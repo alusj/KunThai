@@ -531,6 +531,21 @@ export async function createExplorePost(input, scope = "feed") {
     throw new Error("No active session.");
   }
 
+  // A lost publish response can leave a committed post behind. Check before
+  // uploading media again; the insert conflict check still handles races.
+  if (payload.client_post_id) {
+    const existing = await supabase
+      .from("explore_posts")
+      .select()
+      .eq("user_id", user.id)
+      .eq("client_post_id", payload.client_post_id)
+      .maybeSingle();
+    if (existing.error && !isMissingColumn(existing.error, "client_post_id")) {
+      throw existing.error;
+    }
+    if (existing.data) return existing.data;
+  }
+
   const imageUrl = payload.image_file
     ? await uploadMediaFile(payload.image_file, "image", user.id)
     : payload.image_url
