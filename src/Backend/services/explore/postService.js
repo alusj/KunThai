@@ -484,6 +484,8 @@ async function hydratePostActionCounts(inputPosts) {
   }
 }
 
+const activePostPublishes = new Map();
+
 export async function createExplorePost(input, scope = "feed") {
   const payload = typeof input === "string" ? { body: input } : input || {};
   const trimmedBody = String(payload.body || "").trim();
@@ -531,141 +533,157 @@ export async function createExplorePost(input, scope = "feed") {
     throw new Error("No active session.");
   }
 
-  // A lost publish response can leave a committed post behind. Check before
-  // uploading media again; the insert conflict check still handles races.
-  if (payload.client_post_id) {
-    const existing = await supabase
-      .from("explore_posts")
-      .select()
-      .eq("user_id", user.id)
-      .eq("client_post_id", payload.client_post_id)
-      .maybeSingle();
-    if (existing.error && !isMissingColumn(existing.error, "client_post_id")) {
-      throw existing.error;
-    }
-    if (existing.data) return existing.data;
+  // Share only identical logical publish attempts for the authenticated user.
+  // Do not share across accounts or across independent posts.
+  const key = payload.client_post_id ? JSON.stringify([user.id, payload.client_post_id]) : null;
+  if (!key) return publish();
+  const pending = activePostPublishes.get(key);
+  if (pending) return pending;
+  const task = publish();
+  activePostPublishes.set(key, task);
+  try {
+    return await task;
+  } finally {
+    if (activePostPublishes.get(key) === task) activePostPublishes.delete(key);
   }
 
-  const imageUrl = payload.image_file
-    ? await uploadMediaFile(payload.image_file, "image", user.id)
-    : payload.image_url
-      ? await uploadMediaDataUrl(payload.image_url, "image", user.id)
-      : "";
-  const audioUrl = payload.audio_url ? await uploadMediaDataUrl(payload.audio_url, "audio", user.id) : "";
-  const videoUrl = payload.video_file
-    ? await uploadMediaFile(payload.video_file, "video", user.id)
-    : payload.video_url
-      ? await uploadMediaDataUrl(payload.video_url, "video", user.id)
-      : "";
-  const actor = await getPostActorContext(payload, user);
-
-  const draft = {
-    user_id: user.id,
-    // Idempotency key from the outbox (Phase 0). Optional: dropped gracefully
-    // by insertExplorePostDraft when the column isn't installed yet.
-    client_post_id: payload.client_post_id || null,
-    actor_type: actor.actorType,
-    actor_id: actor.actorId,
-    space_id: actor.spaceId,
-    actor_metadata: actor.actorMetadata,
-    author_name: actor.authorName,
-    author_username: actor.authorUsername,
-    author_avatar_url: actor.authorAvatarUrl,
-    feed_scope: classification.feedScope,
-    post_type: classification.postType,
-    category: classification.category,
-    body: trimmedBody,
-    image_url: imageUrl,
-    audio_url: audioUrl,
-    video_url: videoUrl,
-    video_trim_start: videoTrimWindow.start,
-    video_trim_end: videoTrimWindow.end,
-    moderation_status: moderationStatus,
-    audio_duration_seconds: audioDuration,
-    post_privacy: postPrivacy,
-    hashtags,
-    mentions,
-    primary_topic_slug: primaryTopicSlug || null,
-    media_meta: hasAdvert ? mediaMeta : { ...mediaMeta, title: postTitle },
-    likes_count: 0,
-    comments_count: 0,
-    saves_count: 0,
-    // Advanced Post Controls: saved by this same insert (the database moves
-    // excluded_user_ids into explore_post_exclusions), so the post and its
-    // settings exist together or not at all. Defaults add nothing.
-    ...(hasAdvert ? {} : postControlColumns(payload.post_controls)),
-  };
-
-  logExploreFeed("post creation started", {
-    user_id: user.id,
-    feed_scope: classification.feedScope,
-    post_type: classification.postType,
-    category: classification.category,
-    visibility: postPrivacy,
-    has_image: Boolean(imageUrl),
-    has_audio: Boolean(audioUrl),
-    has_video: Boolean(videoUrl),
-  });
-
-  const { data, error } = await insertExplorePostDraft(draft);
-
-  if (error) {
-    // Idempotency: a retry of a post that actually succeeded conflicts on the
-    // (user_id, client_post_id) unique index. Return the row that already
-    // exists instead of failing or creating a duplicate.
-    if (draft.client_post_id && isUniqueViolation(error)) {
+  async function publish() {
+    // A lost publish response can leave a committed post behind. Check before
+    // uploading media again; the insert conflict check still handles races.
+    if (payload.client_post_id) {
       const existing = await supabase
         .from("explore_posts")
         .select()
         .eq("user_id", user.id)
-        .eq("client_post_id", draft.client_post_id)
+        .eq("client_post_id", payload.client_post_id)
         .maybeSingle();
-      if (existing.data) {
-        return { ...draft, ...existing.data };
+      if (existing.error && !isMissingColumn(existing.error, "client_post_id")) {
+        throw existing.error;
       }
+      if (existing.data) return existing.data;
     }
 
-    if (isMissingColumn(error, "feed_scope")) {
-      const fallbackPost = await createPostWithoutFeedScope(draft, classification.feedScope);
-      await recordHashtagUsage(hashtags, user.id).catch(() => {});
-      return fallbackPost;
+    const imageUrl = payload.image_file
+      ? await uploadMediaFile(payload.image_file, "image", user.id)
+      : payload.image_url
+        ? await uploadMediaDataUrl(payload.image_url, "image", user.id)
+        : "";
+    const audioUrl = payload.audio_url ? await uploadMediaDataUrl(payload.audio_url, "audio", user.id) : "";
+    const videoUrl = payload.video_file
+      ? await uploadMediaFile(payload.video_file, "video", user.id)
+      : payload.video_url
+        ? await uploadMediaDataUrl(payload.video_url, "video", user.id)
+        : "";
+    const actor = await getPostActorContext(payload, user);
+
+    const draft = {
+      user_id: user.id,
+      // Idempotency key from the outbox (Phase 0). Optional: dropped gracefully
+      // by insertExplorePostDraft when the column isn't installed yet.
+      client_post_id: payload.client_post_id || null,
+      actor_type: actor.actorType,
+      actor_id: actor.actorId,
+      space_id: actor.spaceId,
+      actor_metadata: actor.actorMetadata,
+      author_name: actor.authorName,
+      author_username: actor.authorUsername,
+      author_avatar_url: actor.authorAvatarUrl,
+      feed_scope: classification.feedScope,
+      post_type: classification.postType,
+      category: classification.category,
+      body: trimmedBody,
+      image_url: imageUrl,
+      audio_url: audioUrl,
+      video_url: videoUrl,
+      video_trim_start: videoTrimWindow.start,
+      video_trim_end: videoTrimWindow.end,
+      moderation_status: moderationStatus,
+      audio_duration_seconds: audioDuration,
+      post_privacy: postPrivacy,
+      hashtags,
+      mentions,
+      primary_topic_slug: primaryTopicSlug || null,
+      media_meta: hasAdvert ? mediaMeta : { ...mediaMeta, title: postTitle },
+      likes_count: 0,
+      comments_count: 0,
+      saves_count: 0,
+      // Advanced Post Controls: saved by this same insert (the database moves
+      // excluded_user_ids into explore_post_exclusions), so the post and its
+      // settings exist together or not at all. Defaults add nothing.
+      ...(hasAdvert ? {} : postControlColumns(payload.post_controls)),
+    };
+
+    logExploreFeed("post creation started", {
+      user_id: user.id,
+      feed_scope: classification.feedScope,
+      post_type: classification.postType,
+      category: classification.category,
+      visibility: postPrivacy,
+      has_image: Boolean(imageUrl),
+      has_audio: Boolean(audioUrl),
+      has_video: Boolean(videoUrl),
+    });
+
+    const { data, error } = await insertExplorePostDraft(draft);
+
+    if (error) {
+      // Idempotency: a retry of a post that actually succeeded conflicts on the
+      // (user_id, client_post_id) unique index. Return the row that already
+      // exists instead of failing or creating a duplicate.
+      if (draft.client_post_id && isUniqueViolation(error)) {
+        const existing = await supabase
+          .from("explore_posts")
+          .select()
+          .eq("user_id", user.id)
+          .eq("client_post_id", draft.client_post_id)
+          .maybeSingle();
+        if (existing.data) {
+          return { ...draft, ...existing.data };
+        }
+      }
+
+      if (isMissingColumn(error, "feed_scope")) {
+        const fallbackPost = await createPostWithoutFeedScope(draft, classification.feedScope);
+        await recordHashtagUsage(hashtags, user.id).catch(() => {});
+        return fallbackPost;
+      }
+
+      if (isMissingTable(error)) {
+        throw new Error("Explore posts table is not installed yet.");
+      }
+      throw error;
     }
 
-    if (isMissingTable(error)) {
-      throw new Error("Explore posts table is not installed yet.");
+    const created = {
+      ...draft,
+      ...data,
+      feed_scope: data?.feed_scope || classification.feedScope,
+      post_type: data?.post_type || classification.postType,
+      category: data?.category || classification.category,
+      media_meta: data?.media_meta || mediaMeta,
+    };
+
+    logExploreFeed("post creation completed", {
+      post_id: created.id,
+      user_id: created.user_id,
+      feed_scope: created.feed_scope,
+      post_type: created.post_type,
+      category: created.category,
+      visibility: normalizePostPrivacy(created),
+    });
+
+    if (created.video_url) requestVideoFaststartCheck(created.id);
+
+    // A scheduled post tells mentioned people when it goes live (the
+    // publishing job does it), not now.
+    if (isExplorePostVisibleInFeed(created) && !isScheduledForLater(created)) {
+      await notifyMentionedUsers(created, draft);
     }
-    throw error;
+
+    await recordHashtagUsage(hashtags, user.id).catch(() => {});
+
+    return created;
   }
-
-  const created = {
-    ...draft,
-    ...data,
-    feed_scope: data?.feed_scope || classification.feedScope,
-    post_type: data?.post_type || classification.postType,
-    category: data?.category || classification.category,
-    media_meta: data?.media_meta || mediaMeta,
-  };
-
-  logExploreFeed("post creation completed", {
-    post_id: created.id,
-    user_id: created.user_id,
-    feed_scope: created.feed_scope,
-    post_type: created.post_type,
-    category: created.category,
-    visibility: normalizePostPrivacy(created),
-  });
-
-  if (created.video_url) requestVideoFaststartCheck(created.id);
-
-  // A scheduled post tells mentioned people when it goes live (the
-  // publishing job does it), not now.
-  if (isExplorePostVisibleInFeed(created) && !isScheduledForLater(created)) {
-    await notifyMentionedUsers(created, draft);
-  }
-
-  await recordHashtagUsage(hashtags, user.id).catch(() => {});
-
-  return created;
 }
 
 export function isScheduledForLater(post) {
