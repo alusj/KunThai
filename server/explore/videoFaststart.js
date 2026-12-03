@@ -66,16 +66,25 @@ export async function remoteSize(fetchImpl, url) {
 
 /** Layout of a public file, read from its top-level box headers only. */
 export async function remoteLayout(fetchImpl, url, size) {
+  let rangeError;
   const blob = {
     size,
     slice: (start, end) => ({
       arrayBuffer: async () => {
-        const bytes = await fetchRange(fetchImpl, url, start, end - 1);
+        let bytes;
+        try {
+          bytes = await fetchRange(fetchImpl, url, start, end - 1);
+        } catch (error) {
+          rangeError = error;
+          throw error;
+        }
         return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
       },
     }),
   };
-  return (await readMp4Layout(blob)).layout;
+  const { layout } = await readMp4Layout(blob);
+  if (rangeError) throw rangeError;
+  return layout;
 }
 
 let ffmpegBinary = "";
