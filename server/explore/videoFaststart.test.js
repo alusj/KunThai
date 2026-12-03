@@ -44,7 +44,7 @@ function fakeFetch(files, log = []) {
   };
 }
 
-function fakeAdmin(files) {
+function fakeAdmin(files, updated = true) {
   const calls = { uploads: [], updates: [] };
   const admin = {
     storage: {
@@ -65,11 +65,12 @@ function fakeAdmin(files) {
           const chain = {
             eq(column, value) {
               update.filters.push([column, value]);
-              if (update.filters.length === 2) {
-                calls.updates.push(update);
-                return Promise.resolve({ error: null });
-              }
               return chain;
+            },
+            async select(columns) {
+              assert.equal(columns, "id");
+              calls.updates.push(update);
+              return { error: null, data: updated ? [{ id: update.filters[0][1] }] : [] };
             },
           };
           return chain;
@@ -186,4 +187,31 @@ test("ffmpeg turns a real fragmented MP4 into a faststart one without re-encodin
   assert.equal((await readMp4Layout(new Blob([readFileSync(source)]))).layout, "fragmented");
   await ffmpegRewrap(source, target);
   assert.equal((await readMp4Layout(new Blob([readFileSync(target)]))).layout, "faststart");
+});
+
+test("a concurrent post edit is not reported as a successful fix", async () => {
+  const url = `${PUBLIC}u1/race.mp4`;
+  const files = new Map([[url, FRAGMENTED]]);
+  const { admin } = fakeAdmin(files, false);
+  const result = await ensurePostVideoFaststart({
+    post: { id: "race", video_url: url }, supabaseUrl: SUPABASE, admin,
+    fetchImpl: fakeFetch(files),
+    rewrap: async (_source, target) => writeFileSync(target, FASTSTART),
+  });
+  assert.equal(result.status, "skipped");
+  assert.ok(files.has(url));
+});
+
+test("a server ignoring a layout range is rejected without rewrapping", async () => {
+  const url = `${PUBLIC}u1/range.mp4`;
+  const files = new Map([[url, FASTSTART]]);
+  const { admin, calls } = fakeAdmin(files);
+  const normal = fakeFetch(files);
+  await assert.rejects(ensurePostVideoFaststart({
+    post: { id: "range", video_url: url }, supabaseUrl: SUPABASE, admin,
+    fetchImpl: (u, options) => options.headers.Range === "bytes=0-0"
+      ? normal(u, options) : Promise.resolve(new Response(FASTSTART)),
+    rewrap: async () => assert.fail("must not rewrap"),
+  }), /range 200/);
+  assert.equal(calls.uploads.length, 0);
 });
