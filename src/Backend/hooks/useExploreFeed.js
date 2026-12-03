@@ -504,6 +504,7 @@ export function useExploreFeed(scope = "feed") {
   const savedPostsRef = useRef(savedPosts);
   const loadIdRef = useRef(0);
   const lastLoadAttemptRef = useRef(0);
+  const activeLoadRef = useRef(null);
   // key `${type}:${postId}` -> { desired, synced, running } reaction sync state.
   const pendingReactionRef = useRef(new Map());
   const nextOffsetRef = useRef(initialPosts.filter((post) => !isLocalPost(post)).length);
@@ -568,6 +569,18 @@ export function useExploreFeed(scope = "feed") {
   }, [currentUserId, scope]);
 
   async function load(options = {}) {
+    // Background timers must not supersede an active foreground refresh.
+    if (options.background && activeLoadRef.current) return;
+    const token = {};
+    activeLoadRef.current = token;
+    try {
+      return await performLoad(options);
+    } finally {
+      if (activeLoadRef.current === token) activeLoadRef.current = null;
+    }
+  }
+
+  async function performLoad(options = {}) {
     lastLoadAttemptRef.current = Date.now();
     const loadId = loadIdRef.current + 1;
     loadIdRef.current = loadId;
@@ -724,8 +737,10 @@ export function useExploreFeed(scope = "feed") {
         setError("feed-refresh-delayed");
       }
     } finally {
-      setLoading(keepLoading);
-      setRefreshing(false);
+      if (loadId === loadIdRef.current) {
+        setLoading(keepLoading);
+        setRefreshing(false);
+      }
     }
   }
 
