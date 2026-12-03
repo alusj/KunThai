@@ -76,7 +76,7 @@ export function shouldUseCompressedOutput({ outputBytes, originalBytes, trimmed,
  * nothing was done. `trimmed`: the file now holds only trimStart..trimEnd, so
  * that window must no longer be applied when playing it.
  */
-export async function compressVideoForUpload(file, { trimStart = 0, trimEnd = null, onProgress, maxBytes = Infinity } = {}) {
+export async function compressVideoForUpload(file, { trimStart = 0, trimEnd = null, onProgress, maxBytes = Infinity, maxShortSide = UPLOAD_MAX_SHORT_SIDE, videoBitrate = UPLOAD_VIDEO_BITRATE } = {}) {
   if (!file || !canCompressVideosNatively()) return { file, compressed: false, trimmed: false };
   const force = await needsFaststartRewrite(file);
 
@@ -113,8 +113,8 @@ export async function compressVideoForUpload(file, { trimStart = 0, trimEnd = nu
       id,
       startSeconds: start,
       ...(Number.isFinite(end) && end > start ? { endSeconds: end } : {}),
-      maxShortSide: UPLOAD_MAX_SHORT_SIDE,
-      videoBitrate: UPLOAD_VIDEO_BITRATE,
+      maxShortSide,
+      videoBitrate,
       force,
     });
 
