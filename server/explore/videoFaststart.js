@@ -49,7 +49,8 @@ export function faststartPath(path) {
 
 async function fetchRange(fetchImpl, url, start, end) {
   const response = await fetchImpl(url, { headers: { Range: `bytes=${start}-${end}` } });
-  if (response.status !== 206 && !response.ok) {
+  if (response.status !== 206) {
+    await response.body?.cancel?.().catch(() => {});
     throw Object.assign(new Error(`range ${response.status}`), { status: response.status });
   }
   return new Uint8Array(await response.arrayBuffer());
@@ -160,12 +161,14 @@ export async function ensurePostVideoFaststart({ post, supabaseUrl, admin, fetch
 
     // Only if the post still shows the file that was checked (it may have
     // been edited or removed meanwhile).
-    const { error: updateError } = await admin
+    const { data: updated, error: updateError } = await admin
       .from("explore_posts")
       .update({ video_url: newUrl })
       .eq("id", post.id)
-      .eq("video_url", videoUrl);
+      .eq("video_url", videoUrl)
+      .select("id");
     if (updateError) throw new Error(`update: ${updateError.message || updateError}`);
+    if (!updated?.length) return { status: "skipped", layout };
     return { status: "fixed", layout, videoUrl: newUrl };
   } finally {
     rmSync(work, { recursive: true, force: true });
