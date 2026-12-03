@@ -1026,6 +1026,8 @@ export default function FeedComposer({ profile, creating, onSubmit }) {
       trimStart: clipStart,
       trimEnd: clipEnd,
       maxBytes: MAX_EXPLORE_VIDEO_BYTES,
+      maxShortSide: 720,
+      videoBitrate: 1_500_000,
       onProgress: (fraction) => prep.onProgress?.(fraction),
     });
     videoPrepRef.current = prep;
@@ -2118,6 +2120,8 @@ if (!isMobileVideoDevice) {
               trimStart: prepStart,
               trimEnd: prepEnd,
               maxBytes: MAX_EXPLORE_VIDEO_BYTES,
+              maxShortSide: 720,
+              videoBitrate: 1_500_000,
               onProgress: reportPrepProgress,
             });
           if (await stopIfCancelled()) return;
