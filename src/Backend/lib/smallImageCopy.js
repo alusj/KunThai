@@ -1,4 +1,5 @@
 import supabase from "./supabaseClient";
+import { hasTransparency, mayBeTransparent } from "./imageTransparency.js";
 import {
   originalOfSmallCopy,
   smallCopyPath,
@@ -35,12 +36,15 @@ async function drawSmallCopy(file) {
   try {
     const size = smallCopySize(bitmap.width, bitmap.height);
     if (!size) return null;
+    // A see-through logo would get a black background in a JPEG: its copy is
+    // a PNG (served under the same name; the browser goes by its type).
+    const transparent = mayBeTransparent(file) && hasTransparency(bitmap);
     const canvas = document.createElement("canvas");
     canvas.width = size.width;
     canvas.height = size.height;
     canvas.getContext("2d").drawImage(bitmap, 0, 0, size.width, size.height);
     // JPEG: iPhones cannot encode WebP from a canvas.
-    return await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.7));
+    return await new Promise((resolve) => canvas.toBlob(resolve, transparent ? "image/png" : "image/jpeg", 0.7));
   } finally {
     bitmap.close?.();
   }
@@ -57,7 +61,7 @@ export async function uploadSmallCopy(bucket, path, file) {
     if (!blob) return;
     await supabase.storage.from(bucket).upload(smallCopyPath(path), blob, {
       cacheControl: "31536000",
-      contentType: "image/jpeg",
+      contentType: blob.type || "image/jpeg",
       upsert: true,
     });
   } catch {

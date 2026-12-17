@@ -109,6 +109,18 @@ export function readPostingNotice() {
   }
 
   if (wasInterruptedByReload(notice)) {
+    // The post was saved before it started uploading (postOutbox,
+    // keepPostForResume): it is being finished now, so nothing failed.
+    let kept = false;
+    try {
+      kept = Boolean(localStorage.getItem("kunthai.postKept"));
+    } catch {
+      kept = false;
+    }
+    if (kept) {
+      clearPostingNotice(notice.id);
+      return null;
+    }
     return writePostingNotice(interruptedPostingNotice(notice));
   }
 
