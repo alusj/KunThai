@@ -1,5 +1,6 @@
 import supabase from "../../Backend/lib/supabaseClient";
 import { uploadSmallCopy } from "../../Backend/lib/smallImageCopy";
+import { prepareMedia } from "../../Backend/services/media/prepareMedia";
 
 export const TRANSPORT_PUBLIC_MEDIA_BUCKET = "transport-public-media";
 export const TRANSPORT_VERIFICATION_DOCUMENTS_BUCKET = "transport-verification-documents";
@@ -29,11 +30,13 @@ export function getTransportUploadUrl(value) {
   return value.publicUrl || value.fileUrl || value.url || "";
 }
 
-export async function uploadTransportPublicImage({ file, ownerUserId, scope = "fleet", label = "image" }) {
-  if (!file || !ownerUserId) return "";
-  if (!String(file.type || "").startsWith("image/")) {
+export async function uploadTransportPublicImage({ file: picked, ownerUserId, scope = "fleet", label = "image" }) {
+  if (!picked || !ownerUserId) return "";
+  if (!String(picked.type || "").startsWith("image/")) {
     throw new Error(`${label} must be an image file.`);
   }
+  // Resized for UrRide and without its location: these photos are public.
+  const file = await prepareMedia(picked, "transport");
 
   const path = [
     safePathPart(ownerUserId),
@@ -52,8 +55,10 @@ export async function uploadTransportPublicImage({ file, ownerUserId, scope = "f
   return data?.publicUrl || "";
 }
 
-export async function uploadTransportVerificationDocument({ file, ownerUserId, scope = "registration", label = "document" }) {
-  if (!file || !ownerUserId) return null;
+export async function uploadTransportVerificationDocument({ file: picked, ownerUserId, scope = "registration", label = "document" }) {
+  if (!picked || !ownerUserId) return null;
+  // Photos of documents are kept sharp enough to read (PDFs pass untouched).
+  const file = await prepareMedia(picked, "document");
 
   const path = [
     safePathPart(ownerUserId),

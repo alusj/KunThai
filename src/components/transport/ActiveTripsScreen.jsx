@@ -1,5 +1,7 @@
 import { createElement, useCallback, useEffect, useRef, useState } from "react";
 import { formatTripPickupTime } from "./shared/pickupTime";
+import { passengerPickupWarning, tripOnTheWayAt } from "./shared/tripTiming";
+import useNowTick from "./shared/useNowTick";
 import {
   FiAlertTriangle,
   FiCheckCircle,
@@ -88,8 +90,9 @@ function formatLastSeen(timestamp, now) {
   return minutes < 1 ? t("urrideParcel.justNow") : t("urrideParcel.minutesAgo", { count: minutes });
 }
 
-export default function ActiveTripsScreen({ onBack, onViewFleet, onShowVerification, onOpenEmergencyArea, onOpenParcelMap, initialActionRequest = null }) {
+export default function ActiveTripsScreen({ onBack, onViewFleet, onShowVerification, onOpenEmergencyArea, onOpenParcelMap, onFindAnotherOperator, initialActionRequest = null }) {
   useI18n();
+  const now = useNowTick();
   const initialTrips = getActiveTrips();
   const [trips, setTrips] = useState(() => initialTrips);
   const [loading, setLoading] = useState(() => initialTrips.length === 0);
@@ -196,6 +199,11 @@ export default function ActiveTripsScreen({ onBack, onViewFleet, onShowVerificat
       }
       if (options.completeTrip) setCompletedTrip(options.completeTrip);
       setActionScreen(null);
+      // "Find another operator": the cancelled trip's details open a new booking.
+      if (options.afterSuccess) {
+        options.afterSuccess();
+        return;
+      }
       await loadTrips({ quiet: true });
     } catch (err) {
       const message = err.message || t("urride.activeTrips.updateError");
@@ -233,6 +241,7 @@ export default function ActiveTripsScreen({ onBack, onViewFleet, onShowVerificat
         onBack={() => setActionScreen(null)}
         onOpen={(nextScreen) => setActionScreen({ ...nextScreen, trip: nextScreen.trip || actionScreen.trip })}
         onRun={runTripAction}
+        onFindAnotherOperator={onFindAnotherOperator}
         onSubmitSupport={submitSupport}
         onSubmitReview={submitReview}
         onOpenEmergencyArea={onOpenEmergencyArea}
@@ -278,6 +287,8 @@ export default function ActiveTripsScreen({ onBack, onViewFleet, onShowVerificat
               <TripCard
                 key={trip.id}
                 trip={trip}
+                now={now}
+                onFindAnother={onFindAnotherOperator ? () => setActionScreen({ type: "rebook", trip }) : undefined}
                 onOpenActions={() => setActionScreen({ type: "hub", trip })}
                 onTrackParcel={() => setActionScreen({ type: "track", trip })}
                 onCancel={() => setActionScreen({ type: "cancel", trip })}
@@ -350,11 +361,15 @@ function TripTabs({ activeTab, onChange }) {
   );
 }
 
-function TripCard({ trip, onOpenActions, onTrackParcel, onCancel, onConfirmStart, onDeclineStart, onViewFleet, onShowVerification, onReport, onReview }) {
+function TripCard({ trip, now, onOpenActions, onTrackParcel, onCancel, onFindAnother, onConfirmStart, onDeclineStart, onViewFleet, onShowVerification, onReport, onReview }) {
   useI18n();
+  // Booked for later: whether the operator said they're on the way, or, 10
+  // minutes before pickup, that they haven't.
+  const pickupWarning = passengerPickupWarning(trip, now);
+  const onTheWay = trip.rawStatus === "accepted" && tripOnTheWayAt(trip) !== null;
   const isLive = ["in_progress", "paused"].includes(trip.rawStatus);
   const liveParcel = isLiveParcel(trip);
-  const parcelPickup = isParcelPickupPhase(trip);
+  const parcelPickup = isParcelPickupPhase(trip, now);
   const parcelDelivered = trip.tripType === "delivery" && trip.rawStatus === "completed";
   const stageLabel = liveParcel && trip.rawStatus === "in_progress" ? t("urrideParcel.itemCollected") : translateUi(trip.stage);
   const canCancel = ["requested", "waiting_operator", "pending_confirmation", "accepted", "arrived"].includes(trip.rawStatus);
@@ -384,6 +399,31 @@ function TripCard({ trip, onOpenActions, onTrackParcel, onCancel, onConfirmStart
       </div>
 
       <TripProgress trip={trip} />
+
+      {onTheWay ? (
+        <p className="mt-4 flex items-center gap-2 rounded-2xl border border-indigo-100 bg-indigo-50 px-4 py-3 text-sm font-black text-indigo-800" data-testid="passenger-operator-on-the-way">
+          <FiNavigation size={16} />
+          {t("tripReminders.pa.onTheWay")}
+        </p>
+      ) : null}
+
+      {pickupWarning ? (
+        <section className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 p-4" data-testid="passenger-pickup-warning" data-warning={pickupWarning.kind}>
+          <p className="flex items-center gap-2 text-sm font-black text-amber-900">
+            <FiAlertTriangle size={16} className="shrink-0" />
+            {pickupWarning.kind === "notAnswered" ? t("tripReminders.pa.notAnsweredTitle") : t("tripReminders.pa.notConfirmedTitle")}
+          </p>
+          <p className="mt-1 text-xs font-bold leading-5 text-amber-900/80">
+            {t("tripReminders.pa.warningBody", { minutes: pickupWarning.minutes })}
+          </p>
+          {onFindAnother ? (
+            <button type="button" onClick={onFindAnother} className="kt-touchable mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-2xl bg-amber-600 px-4 text-sm font-black text-white">
+              <FiRefreshCw size={16} />
+              {t("tripReminders.pa.findAnother")}
+            </button>
+          ) : null}
+        </section>
+      ) : null}
 
       {trip.rawStatus === "start_requested" ? (
         <section className="mt-4 rounded-2xl border border-blue-100 bg-blue-50 p-4">
@@ -537,7 +577,7 @@ function TripCardMenu({ trip, operatorPhone, completed, onViewFleet, onReport, o
   );
 }
 
-function TripActionScreen({ screen, onBack, onOpen, onRun, onSubmitSupport, onSubmitReview, onOpenEmergencyArea, onOpenParcelMap }) {
+function TripActionScreen({ screen, onBack, onOpen, onRun, onFindAnotherOperator, onSubmitSupport, onSubmitReview, onOpenEmergencyArea, onOpenParcelMap }) {
   useI18n();
   const trip = screen.trip;
   const title = {
@@ -550,6 +590,7 @@ function TripActionScreen({ screen, onBack, onOpen, onRun, onSubmitSupport, onSu
     report: t("urride.activeTrips.actionTitleReport"),
     end: t("urride.activeTrips.actionTitleEnd"),
     cancel: t("urride.activeTrips.actionTitleCancel"),
+    rebook: t("tripReminders.pa.findAnother"),
     review: t("urride.activeTrips.actionTitleReview"),
   }[screen.type] || t("urride.activeTrips.actionTitleDefault");
 
@@ -574,6 +615,7 @@ function TripActionScreen({ screen, onBack, onOpen, onRun, onSubmitSupport, onSu
         {screen.type === "report" ? <ReportScreen trip={trip} priority={screen.priority || "high"} onSubmit={onSubmitSupport} /> : null}
         {screen.type === "end" ? <EndTripScreen trip={trip} onRun={onRun} /> : null}
         {screen.type === "cancel" ? <CancelTripScreen trip={trip} onRun={onRun} /> : null}
+        {screen.type === "rebook" ? <FindAnotherOperatorScreen trip={trip} onRun={onRun} onFindAnotherOperator={onFindAnotherOperator} /> : null}
         {screen.type === "review" ? <ReviewScreen trip={trip} onSubmit={onSubmitReview} /> : null}
       </main>
     </div>
@@ -656,6 +698,43 @@ function CancelTripScreen({ trip, onRun }) {
       actionLabel={t("urride.activeTrips.cancelBooking")}
       danger
       onConfirm={() => onRun(() => cancelTransportTrip(trip.id), t("urride.activeTrips.bookingCancelled"))}
+    />
+  );
+}
+
+// The same pickup, drop-off and contact, for a new open booking right away.
+function rebookDraft(trip) {
+  return {
+    mode: trip.tripType === "delivery" ? "delivery" : "ride",
+    fleetType: trip.fleet?.fleetType || "",
+    form: {
+      pickup: trip.pickup || "",
+      dropoff: trip.destination || "",
+      pickupPoint: trip.pickupPoint || null,
+      dropoffPoint: trip.destinationPoint || null,
+      phone: trip.contactPhone || "",
+      note: trip.tripNote || "",
+      packageDescription: trip.packageDescription || "",
+      pickupTime: "now",
+      scheduledAt: "",
+    },
+  };
+}
+
+function FindAnotherOperatorScreen({ trip, onRun, onFindAnotherOperator }) {
+  useI18n();
+  return (
+    <ConfirmPanel
+      icon={FiRefreshCw}
+      title={t("tripReminders.pa.findAnotherQ")}
+      body={t("tripReminders.pa.findAnotherBody")}
+      actionLabel={t("tripReminders.pa.findAnotherConfirm")}
+      danger
+      onConfirm={() => onRun(
+        () => cancelTransportTrip(trip.id),
+        t("urride.activeTrips.bookingCancelled"),
+        { toast: t("tripReminders.pa.rebookToast"), afterSuccess: () => onFindAnotherOperator?.(rebookDraft(trip)) },
+      )}
     />
   );
 }
@@ -773,7 +852,7 @@ function ParcelTrackScreen({ trip, onOpen, onOpenParcelMap }) {
   }, []);
   const { tracking, position } = useParcelTracking(trip);
   const operatorName = trip.fleet?.operatorName || trip.fleet?.fleetName || t("urride.activeTrips.operatorFallback");
-  const pickupPhase = isParcelPickupPhase(trip);
+  const pickupPhase = isParcelPickupPhase(trip, clock);
   const delivered = trip.rawStatus === "completed";
   const lastSeen = position ? formatLastSeen(position.at, clock) : "";
   const trackingUrl = buildParcelTrackingUrl(tracking?.trackingToken);

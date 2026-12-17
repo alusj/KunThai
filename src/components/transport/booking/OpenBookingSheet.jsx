@@ -1,6 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { FaCarSide, FaMotorcycle, FaShuttleVan } from "react-icons/fa";
-import { MdElectricRickshaw } from "react-icons/md";
 import {
   FiAlertTriangle,
   FiBox,
@@ -19,6 +17,7 @@ import {
 } from "react-icons/fi";
 
 import AppPortal from "../../shared/AppPortal";
+import VehicleEmoji from "../shared/VehicleEmoji";
 import TransportCautionSheet, { PassengerBookingCautionBody } from "../shared/TransportCautionSheet";
 import useBodyScrollLock from "../../shared/useBodyScrollLock";
 import { normalizeAreaLocation } from "../../shared/AddressAreaValidation";
@@ -31,7 +30,7 @@ import {
   formatCountryMoney,
   getActiveCountryProfile,
   getCountryPhoneHint,
-  validateCountryPhone,
+  validateInternationalPhone,
 } from "../../../data/globalCountryProfiles";
 import { getTransportCapabilities } from "../../../data/globalTransportCapabilities";
 import { getTransportSavedPlaces, TRANSPORT_SAVED_PLACES_EVENT } from "../../services/passengerTransportService";
@@ -42,6 +41,7 @@ import { createBroadcastBooking } from "../../services/broadcastBookingService";
 import { raisedOffer } from "../../services/broadcastBookingModels";
 import { requestPreciseLocation } from "../../services/preciseLocationAccess";
 import FindingOperatorSheet from "./FindingOperatorSheet";
+import GrowLocalShareCard from "../../shared/GrowLocalShareCard";
 import { AddressSuggestionInput, FormInput } from "./TransportBookingDrawer";
 import { getBookingPickerLabels } from "./bookingPickerLabels";
 import { PassengerCountSelect, PickupTimeFields } from "./bookingFields";
@@ -53,9 +53,9 @@ import { useTransportPassengerSetting } from "../shared/useTransportPassengerSet
 import MultiSeatNotice from "../shared/MultiSeatNotice";
 import { getSavedAddressContact } from "../../shared/savedAddresses/savedAddressModel";
 import FrontPictureField from "../../shared/frontPicture/FrontPictureField";
+import { KaiFilled, KaiHandoffNote } from "../../ai/KaiFilled";
+import { changedKeys, kaiFilledKeys, useKaiFilled } from "../../ai/kaiFilledFields";
 
-const RIDE_ICONS = { Motorcycle: FaMotorcycle, Tricycle: MdElectricRickshaw, Car: FaCarSide };
-const DELIVERY_ICONS = { Motorcycle: FaMotorcycle, Tricycle: MdElectricRickshaw, Car: FaShuttleVan };
 const OFFER_KEYS = ["economy", "average", "priority"];
 const OFFER_LABELS = { economy: "Economy", average: "Average", priority: "Priority" };
 const OFFER_HINTS = {
@@ -108,7 +108,9 @@ function StepHeading({ number, title, done }) {
   );
 }
 
-function ChoiceCard({ active, icon, title, detail, onClick }) {
+// `visual` (a vehicle picture) replaces the line icon and sits on a light
+// tile, so the emoji keeps its own colours when chosen.
+function ChoiceCard({ active, icon, visual = null, title, detail, onClick }) {
   const Icon = icon;
   return (
     <button
@@ -120,9 +122,15 @@ function ChoiceCard({ active, icon, title, detail, onClick }) {
         active ? "border-emerald-500 bg-emerald-50 shadow-sm" : "border-slate-200 bg-white hover:border-slate-300"
       }`}
     >
-      <span className={`grid h-11 w-11 place-items-center rounded-2xl text-xl ${active ? "bg-emerald-600 text-white" : "bg-slate-100 text-slate-700"}`}>
-        <Icon aria-hidden="true" />
-      </span>
+      {visual ? (
+        <span className={`grid h-11 w-11 place-items-center rounded-2xl ${active ? "bg-white ring-2 ring-emerald-500" : "bg-slate-100"}`}>
+          {visual}
+        </span>
+      ) : (
+        <span className={`grid h-11 w-11 place-items-center rounded-2xl text-xl ${active ? "bg-emerald-600 text-white" : "bg-slate-100 text-slate-700"}`}>
+          <Icon aria-hidden="true" />
+        </span>
+      )}
       <span className="min-w-0 break-words text-sm font-black text-slate-950">{title}</span>
       {detail ? <span className="min-w-0 break-words text-[11px] font-bold leading-4 text-slate-500">{detail}</span> : null}
     </button>
@@ -157,10 +165,15 @@ export default function OpenBookingSheet({ open, draft = null, onClose, onOpenTr
   const [pricesLoading, setPricesLoading] = useState(false);
   const [offerChoice, setOfferChoice] = useState("average");
   const [customAmount, setCustomAmount] = useState("");
+  // The answers KAI filled keep a gold outline and a "KAI" tag until changed.
+  const kai = useKaiFilled();
   const [sending, setSending] = useState(false);
   const { confirmLateHour, lateHourWarning } = useLateHourGate();
   const lateHourCheckingRef = useRef(false);
   const [notice, setNotice] = useState("");
+  // The "no operators in your country" notice: shown with the invite card
+  // until the notice changes (any edit clears it).
+  const [inviteNotice, setInviteNotice] = useState("");
   const [session, setSession] = useState(0);
   const [showCaution, setShowCaution] = useState(false);
   const [dontShowCaution, setDontShowCaution] = useState(false);
@@ -195,6 +208,15 @@ export default function OpenBookingSheet({ open, draft = null, onClose, onOpenTr
     setAreaPicker(null);
     setOfferChoice(["economy", "average", "priority", "custom"].includes(draft?.offerChoice) ? draft.offerChoice : "average");
     setCustomAmount(draft?.customAmount || "");
+    if (draft?.form) {
+      const answered = draft.mode === "delivery" ? "packageDescription" : "passengers";
+      kai.mark([
+        ...kaiFilledKeys(draft, ["mode", "fleetType", "offerChoice"]),
+        ...kaiFilledKeys(draft.form, ["pickup", "dropoff", "passengerName", "phone", answered, "pickupTime", "note"]),
+      ]);
+    } else {
+      kai.clear();
+    }
     setNotice("");
     setShowCaution(!readCautionAccepted());
     setDontShowCaution(false);
@@ -262,10 +284,15 @@ export default function OpenBookingSheet({ open, draft = null, onClose, onOpenTr
     };
   }, [fleetType, mode, open]);
 
-  // No published prices: the passenger names their own amount.
+  // No published prices: the passenger names their own amount (and KAI's
+  // fare choice no longer stands, so its mark comes off).
+  const dropKai = kai.drop;
   useEffect(() => {
-    if (!pricesLoading && fleetType && !offers && offerChoice !== "custom") setOfferChoice("custom");
-  }, [fleetType, offerChoice, offers, pricesLoading]);
+    if (!pricesLoading && fleetType && !offers && offerChoice !== "custom") {
+      dropKai("offerChoice");
+      setOfferChoice("custom");
+    }
+  }, [fleetType, offerChoice, offers, pricesLoading, dropKai]);
 
   useEffect(() => {
     if (!open || !hasText(form.pickup) || !hasText(form.dropoff)) return undefined;
@@ -303,11 +330,18 @@ export default function OpenBookingSheet({ open, draft = null, onClose, onOpenTr
 
   function updateForm(patch) {
     setNotice("");
+    kai.drop(...changedKeys(patch), ...(patch.scheduledAt !== undefined ? ["pickupTime"] : []));
     setForm((current) => ({ ...current, ...patch }));
+  }
+
+  function chooseOffer(choice) {
+    kai.drop("offerChoice");
+    setOfferChoice(choice);
   }
 
   function chooseMode(nextMode) {
     if (nextMode === mode) return;
+    kai.drop("mode", "fleetType", "offerChoice");
     haptics.light("transport");
     setMode(nextMode);
     setFleetType("");
@@ -315,6 +349,7 @@ export default function OpenBookingSheet({ open, draft = null, onClose, onOpenTr
   }
 
   function chooseVehicle(value) {
+    if (value !== fleetType) kai.drop("fleetType", "offerChoice");
     haptics.light("transport");
     setFleetType(value);
     setOfferChoice("average");
@@ -340,7 +375,7 @@ export default function OpenBookingSheet({ open, draft = null, onClose, onOpenTr
     if (routeLoading) return t("urride.booking.calculatingRoute");
     if (!pickupPoint) return translateUi("Use Locate me or Drop pin for your pickup so nearby operators can be found.");
     if (!hasText(form.passengerName)) return t("urride.booking.needName");
-    const phone = validateCountryPhone(form.phone);
+    const phone = validateInternationalPhone(form.phone);
     if (!phone.valid) return phone.message;
     if (mode === "delivery" && !hasText(form.packageDescription)) return t("urride.booking.needPackage");
     if (form.pickupTime === "schedule" && !form.scheduledAt) return t("urride.booking.needScheduledTime");
@@ -385,7 +420,9 @@ export default function OpenBookingSheet({ open, draft = null, onClose, onOpenTr
       });
       if (!booking.notifiedCount) {
         // Only when no operator of this vehicle exists in the country at all.
-        setNotice(translateUi("No {value0} operators are registered in your country yet. Try another vehicle.", { value0: translateUi(vehicle.displayName || vehicle.label) }));
+        const noOperators = translateUi("No {value0} operators are registered in your country yet. Try another vehicle.", { value0: translateUi(vehicle.displayName || vehicle.label) });
+        setNotice(noOperators);
+        setInviteNotice(noOperators);
         return;
       }
       sounds.success("transport");
@@ -470,32 +507,37 @@ export default function OpenBookingSheet({ open, draft = null, onClose, onOpenTr
           ) : (
             <>
               <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-5">
+                <KaiHandoffNote show={kai.any} action={translateUi("Send to nearby operators")} />
                 <p className="rounded-2xl border border-emerald-100 bg-emerald-50 p-3 text-sm font-semibold leading-6 text-emerald-900">
                   {translateUi("No operator to choose: the nearest operators get your request and the first to accept takes the trip.")}
                 </p>
 
                 <section className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
                   <StepHeading number={1} title="Ride or delivery" done={Boolean(mode)} />
+                  <KaiFilled on={kai.has("mode")} box>
                   <div className="grid grid-cols-2 gap-3" role="radiogroup" aria-label={translateUi("Ride or delivery")}>
                     <ChoiceCard active={mode === "ride"} icon={FiUsers} title={t("urride.booking.ride")} detail={translateUi("Move people")} onClick={() => chooseMode("ride")} />
                     <ChoiceCard active={mode === "delivery"} icon={FiPackage} title={t("urride.booking.delivery")} detail={translateUi("Send a package")} onClick={() => chooseMode("delivery")} />
                   </div>
+                  </KaiFilled>
                 </section>
 
                 {mode ? (
                   <section className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
                     <StepHeading number={2} title="Choose a vehicle" done={Boolean(vehicle)} />
+                    <KaiFilled on={kai.has("fleetType")} box>
                     <div className={`grid gap-3 ${vehicleOptions.length >= 3 ? "grid-cols-3" : vehicleOptions.length === 2 ? "grid-cols-2" : "grid-cols-1"}`} role="radiogroup" aria-label={translateUi("Choose a vehicle")}>
                       {vehicleOptions.map((option) => (
                         <ChoiceCard
                           key={option.value}
                           active={fleetType === option.value}
-                          icon={(mode === "delivery" ? DELIVERY_ICONS : RIDE_ICONS)[option.value] || FaCarSide}
+                          visual={<VehicleEmoji vehicle={{ fleetType: option.value, serviceCategory: mode === "delivery" ? "delivery" : "transport" }} size={26} />}
                           title={translateUi(option.label)}
                           onClick={() => chooseVehicle(option.value)}
                         />
                       ))}
                     </div>
+                    </KaiFilled>
                   </section>
                 ) : null}
 
@@ -504,6 +546,7 @@ export default function OpenBookingSheet({ open, draft = null, onClose, onOpenTr
                     <section className="grid gap-3 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
                       <StepHeading number={3} title="Route and details" done={Boolean(pickupPoint && hasText(form.dropoff))} />
                       <div className="grid gap-3 md:grid-cols-2">
+                        <KaiFilled on={kai.has("pickup")} labelled>
                         <AddressSuggestionInput
                           key={`open-pickup-${session}`}
                           icon={FiMapPin}
@@ -527,6 +570,8 @@ export default function OpenBookingSheet({ open, draft = null, onClose, onOpenTr
                           onDropPin={() => setAreaPicker({ kind: "pickup", start: "dropPin" })}
                           placeholder={t("urride.booking.pickupPlaceholder")}
                         />
+                        </KaiFilled>
+                        <KaiFilled on={kai.has("dropoff")} labelled>
                         <AddressSuggestionInput
                           key={`open-dropoff-${session}`}
                           icon={FiNavigation}
@@ -541,6 +586,7 @@ export default function OpenBookingSheet({ open, draft = null, onClose, onOpenTr
                           onDropPin={() => setAreaPicker({ kind: "dropoff", start: "dropPin" })}
                           placeholder={t("urride.booking.dropoffPlaceholder")}
                         />
+                        </KaiFilled>
                       </div>
 
                       <div className={`flex items-center gap-3 rounded-2xl border px-3 py-3 text-sm font-bold ${
@@ -551,6 +597,7 @@ export default function OpenBookingSheet({ open, draft = null, onClose, onOpenTr
                       </div>
 
                       <div className="grid gap-3 md:grid-cols-2">
+                        <KaiFilled on={kai.has("passengerName")} labelled>
                         <FormInput
                           icon={FiUser}
                           label={t("urride.booking.passengerName")}
@@ -558,6 +605,8 @@ export default function OpenBookingSheet({ open, draft = null, onClose, onOpenTr
                           onChange={(value) => updateForm({ passengerName: value })}
                           placeholder={t("urride.booking.passengerNamePlaceholder")}
                         />
+                        </KaiFilled>
+                        <KaiFilled on={kai.has("phone")} labelled>
                         <FormInput
                           icon={FiPhone}
                           label={t("urride.booking.phone")}
@@ -566,9 +615,11 @@ export default function OpenBookingSheet({ open, draft = null, onClose, onOpenTr
                           onChange={(value) => updateForm({ phone: value })}
                           placeholder={getCountryPhoneHint()}
                         />
+                        </KaiFilled>
                       </div>
 
                       {mode === "delivery" ? (
+                        <KaiFilled on={kai.has("packageDescription")} labelled>
                         <FormInput
                           icon={FiBox}
                           label={t("urride.booking.packageDescription")}
@@ -576,23 +627,29 @@ export default function OpenBookingSheet({ open, draft = null, onClose, onOpenTr
                           onChange={(value) => updateForm({ packageDescription: value })}
                           placeholder={t("urride.booking.packagePlaceholder")}
                         />
+                        </KaiFilled>
                       ) : (
                         <>
-                          <label className="space-y-1">
+                          <KaiFilled on={kai.has("passengers")} labelled>
+                          <label className="block space-y-1">
                             <span className="text-xs font-black uppercase text-gray-500">{t("urride.booking.passengers")}</span>
                             <PassengerCountSelect value={form.passengers} max={maxPassengers} onChange={(value) => updateForm({ passengers: value })} />
                           </label>
+                          </KaiFilled>
                           <MultiSeatNotice variant="booking" seats={maxPassengers} />
                         </>
                       )}
 
+                      <KaiFilled on={kai.has("pickupTime")} labelled>
                       <PickupTimeFields
                         pickupTime={form.pickupTime}
                         scheduledAt={form.scheduledAt}
                         onChange={(patch) => updateForm(patch)}
                       />
+                      </KaiFilled>
 
-                      <label className="space-y-1">
+                      <KaiFilled on={kai.has("note")} labelled>
+                      <label className="block space-y-1">
                         <span className="text-xs font-black uppercase text-gray-500">{t("urride.booking.tripNote")}</span>
                         <textarea
                           value={form.note}
@@ -602,6 +659,7 @@ export default function OpenBookingSheet({ open, draft = null, onClose, onOpenTr
                           className="w-full resize-none rounded-xl border border-gray-200 bg-gray-50 px-3 py-3 text-sm font-semibold outline-none focus:border-emerald-500"
                         />
                       </label>
+                      </KaiFilled>
 
                       <FrontPictureField
                         value={form.frontPictureUrl}
@@ -616,6 +674,7 @@ export default function OpenBookingSheet({ open, draft = null, onClose, onOpenTr
                         <p className="rounded-xl bg-slate-50 px-3 py-3 text-sm font-bold text-slate-500">{translateUi("Checking what operators charge...")}</p>
                       ) : offers ? (
                         <>
+                          <KaiFilled on={kai.has("offerChoice") && offerChoice !== "custom"} box>
                           <div className="grid grid-cols-1 gap-2 sm:grid-cols-3" role="radiogroup" aria-label={translateUi("Your fare offer")}>
                             {OFFER_KEYS.map((key) => (
                               <button
@@ -623,7 +682,7 @@ export default function OpenBookingSheet({ open, draft = null, onClose, onOpenTr
                                 type="button"
                                 role="radio"
                                 aria-checked={offerChoice === key}
-                                onClick={() => setOfferChoice(key)}
+                                onClick={() => chooseOffer(key)}
                                 className={`kt-pressable flex min-w-0 flex-row items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-left transition sm:flex-col sm:items-start sm:justify-start ${
                                   offerChoice === key ? "border-emerald-500 bg-emerald-50" : "border-slate-200 bg-white hover:border-slate-300"
                                 }`}
@@ -636,6 +695,7 @@ export default function OpenBookingSheet({ open, draft = null, onClose, onOpenTr
                               </button>
                             ))}
                           </div>
+                          </KaiFilled>
                           <p className="mt-2 text-xs font-semibold leading-5 text-slate-500">
                             {route?.distanceKm
                               ? translateUi("Based on what {value0} operators charge for about {value1}.", { value0: offers.sampleSize, value1: formatBookingDistance(route.distanceKm) })
@@ -648,12 +708,13 @@ export default function OpenBookingSheet({ open, draft = null, onClose, onOpenTr
                         </p>
                       )}
 
-                      <label className={`mt-3 flex items-center gap-3 rounded-2xl border px-4 py-3 ${offerChoice === "custom" ? "border-emerald-500 bg-emerald-50" : "border-slate-200 bg-white"}`}>
+                      <KaiFilled on={kai.has("offerChoice") && offerChoice === "custom"} className="mt-3">
+                      <label className={`flex items-center gap-3 rounded-2xl border px-4 py-3 ${offerChoice === "custom" ? "border-emerald-500 bg-emerald-50" : "border-slate-200 bg-white"}`}>
                         <input
                           type="radio"
                           name="open-booking-offer"
                           checked={offerChoice === "custom"}
-                          onChange={() => setOfferChoice("custom")}
+                          onChange={() => chooseOffer("custom")}
                           className="h-5 w-5 flex-none accent-emerald-600"
                         />
                         <span className="min-w-0 flex-1 text-sm font-black text-slate-800">{translateUi("Own amount")}</span>
@@ -667,6 +728,7 @@ export default function OpenBookingSheet({ open, draft = null, onClose, onOpenTr
                             value={customAmount}
                             onFocus={() => setOfferChoice("custom")}
                             onChange={(event) => {
+                              kai.drop("offerChoice");
                               setOfferChoice("custom");
                               setCustomAmount(event.target.value);
                             }}
@@ -676,6 +738,7 @@ export default function OpenBookingSheet({ open, draft = null, onClose, onOpenTr
                           />
                         </span>
                       </label>
+                      </KaiFilled>
                     </section>
 
                     <section className="rounded-2xl border border-amber-200 bg-amber-50 p-4">
@@ -694,6 +757,9 @@ export default function OpenBookingSheet({ open, draft = null, onClose, onOpenTr
               <footer className="border-t border-gray-100 bg-white px-4 py-3 sm:px-5">
                 {notice ? (
                   <p role="alert" className="mb-2 rounded-xl bg-amber-50 px-3 py-2 text-sm font-bold text-amber-800">{translateUi(notice)}</p>
+                ) : null}
+                {notice && notice === inviteNotice ? (
+                  <GrowLocalShareCard service="urride" delivery={mode === "delivery"} compact className="mb-2" />
                 ) : null}
                 <div className="grid gap-2 sm:grid-cols-[1fr_auto] sm:items-center">
                   <p className={`text-xs font-semibold leading-5 ${blocker ? "text-gray-500" : "text-emerald-700"}`}>

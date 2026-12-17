@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { Bike, Truck } from "lucide-react";
+import VehicleEmoji from "../shared/VehicleEmoji";
 
 import { useI18n, t } from "../../../i18n";
 import AppPortal from "../../shared/AppPortal";
@@ -7,9 +7,9 @@ import AppPortal from "../../shared/AppPortal";
 export default function TransportEntryAnimation({ show }) {
   useI18n();
   const vehicles = [
-    { id: "bike", Icon: Bike },
-    { id: "keke", emoji: "🛺" },
-    { id: "truck", Icon: Truck },
+    { id: "moto" },
+    { id: "keke" },
+    { id: "taxi" },
   ];
 
   return (
@@ -40,8 +40,6 @@ export default function TransportEntryAnimation({ show }) {
 
               <div className="relative flex w-full items-center justify-around px-6">
                 {vehicles.map((vehicle, index) => {
-                  const Icon = vehicle.Icon;
-
                   return (
                     <motion.div
                       key={vehicle.id}
@@ -63,11 +61,7 @@ export default function TransportEntryAnimation({ show }) {
                         ease: "easeInOut",
                       }}
                     >
-                      {Icon ? (
-                        <Icon size={36} strokeWidth={2.5} />
-                      ) : (
-                        <span className="text-4xl">{vehicle.emoji}</span>
-                      )}
+                      <VehicleEmoji vehicle={vehicle.id} size={40} className="-scale-x-100" />
                     </motion.div>
                   );
                 })}

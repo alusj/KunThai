@@ -1,19 +1,12 @@
-import { FaMotorcycle, FaTruck } from "react-icons/fa";
-import { MdElectricRickshaw } from "react-icons/md";
-
 import FleetOptionButton from "../FleetOptionButton";
 import { getDeliveryFleetOptions } from "../../../../data/globalTransportCapabilities";
 import { useI18n, t } from "../../../../i18n";
 import { uiText as translateUi } from "../../../../i18n/index.js";
+import VehicleEmoji from "../../shared/VehicleEmoji";
 
 export default function SendDelivery({ onSelectFleetType }) {
   useI18n();
   const options = getDeliveryFleetOptions();
-  const icons = {
-    Car: <FaTruck />,
-    Motorcycle: <FaMotorcycle />,
-    Tricycle: <MdElectricRickshaw />,
-  };
 
   return (
     <div className="relative overflow-hidden rounded-3xl border border-amber-200 bg-white p-3 shadow-lg shadow-amber-100/70">
@@ -30,7 +23,7 @@ export default function SendDelivery({ onSelectFleetType }) {
           {options.map((option) => (
             <FleetOptionButton
               key={option.value}
-              icon={icons[option.value] || <FaTruck />}
+              icon={<VehicleEmoji vehicle={{ fleetType: option.value, serviceCategory: "delivery" }} size={30} />}
               label={translateUi(option.label)}
               onClick={() => onSelectFleetType("delivery", option.value, option.displayName || option.label)}
             />

@@ -31,11 +31,12 @@ import { searchLocations } from "../../../Backend/services/locationSearchService
 import { getOnboardingProfile } from "../../../Backend/services/onboardingService";
 import {
   getCountryPhoneHint,
-  validateCountryPhone,
+  validateInternationalPhone,
 } from "../../../data/globalCountryProfiles";
 import { createTransportBooking } from "../../services/bookingService";
 import { maxPassengersForVehicle } from "../../services/openBookingModels";
 import { PassengerCountSelect, PickupTimeFields } from "./bookingFields";
+import { earliestLaterPickupInput, isLaterPickup } from "../shared/tripTiming";
 import {
   getNextTransportPlace,
   getTransportSavedPlaces,
@@ -65,6 +66,8 @@ import { requestPreciseLocation } from "../../services/preciseLocationAccess";
 import { useLateHourGate } from "./useLateHourGate";
 import { useTransportPassengerSetting } from "../shared/useTransportPassengerSetting";
 import MultiSeatNotice from "../shared/MultiSeatNotice";
+import { KaiFilled, KaiHandoffNote } from "../../ai/KaiFilled";
+import { changedKeys, kaiFilledKeys, useKaiFilled } from "../../ai/kaiFilledFields";
 
 const PASSENGER_CAUTION_KEY = "kunthai-passenger-booking-caution-accepted";
 
@@ -109,13 +112,15 @@ function hasText(value) {
   return String(value || "").trim().length > 1;
 }
 
-function getBookingRequirementMessage(form, mode) {
+function getBookingRequirementMessage(form, mode, { operatorOnTrip = false } = {}) {
   if (!hasText(form.pickup)) return t("urride.booking.needPickup");
   if (!hasText(form.dropoff)) return t("urride.booking.needDropoff");
   if (!hasText(form.passengerName)) return t("urride.booking.needName");
-  const phoneValidation = validateCountryPhone(form.phone);
+  const phoneValidation = validateInternationalPhone(form.phone);
   if (!phoneValidation.valid) return phoneValidation.message;
   if (form.pickupTime === "schedule" && !form.scheduledAt) return t("urride.booking.needScheduledTime");
+  // An operator on a trip right now can only be booked for later.
+  if (operatorOnTrip && (form.pickupTime !== "schedule" || !isLaterPickup(form.scheduledAt))) return t("tripReminders.booking.busyNeedsLater");
   if (form.bookingMethod === "time" && Number(form.bookedHours || 0) <= 0) return t("urride.booking.needHours");
   if (mode === "delivery" && !hasText(form.packageDescription)) return t("urride.booking.needPackage");
   return "";
@@ -151,6 +156,9 @@ export default function TransportBookingDrawer({ open, target, onClose, onCreate
   const [areaPicker, setAreaPicker] = useState(null);
   const [showPassengerCaution, setShowPassengerCaution] = useState(false);
   const [dontShowPassengerCaution, setDontShowPassengerCaution] = useState(false);
+  // The answers KAI filled keep a gold outline and a "KAI" tag until changed.
+  const kai = useKaiFilled();
+  const { mark: markKai, clear: clearKai } = kai;
 
   const [form, setForm] = useState({
     pickup: "",
@@ -200,6 +208,9 @@ export default function TransportBookingDrawer({ open, target, onClose, onCreate
   // Seats: the chosen fleet's vehicle, else the vehicle filter (motorbike 1,
   // tricycle 3, taxi 4); "any fleet" allows up to 4.
   const maxPassengers = maxPassengersForVehicle(selectedFleet?.fleetType || selection.fleetType);
+  // Shown as "Busy" on the map: on a trip right now, so only "Schedule",
+  // at least 30 minutes ahead (shared/tripTiming.js).
+  const operatorOnTrip = selectedFleet?.liveAvailability === "busy";
   const bookingMode = modeForFleet(bookingFleet, selection.mode);
   const pricingInput = {
     bookingMethod: form.bookingMethod,
@@ -275,7 +286,21 @@ export default function TransportBookingDrawer({ open, target, onClose, onCreate
       note: draftForm?.note || "",
       frontPictureUrl: draftForm?.frontPictureUrl || "",
     }));
-  }, [open, target]);
+    if (target?.fromKai && draftForm) {
+      markKai(kaiFilledKeys(draftForm, [
+        "pickup", "dropoff", "passengerName", "phone", "pickupTime", "passengers", "packageDescription", "note", "bookingMethod",
+        ...(draftForm.bookingMethod === "time" ? ["bookedHours"] : []),
+      ]));
+    } else {
+      clearKai();
+    }
+  }, [open, target, markKai, clearKai]);
+
+  useEffect(() => {
+    if (open && operatorOnTrip && form.pickupTime !== "schedule") {
+      setForm((current) => ({ ...current, pickupTime: "schedule" }));
+    }
+  }, [open, operatorOnTrip, form.pickupTime]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -400,6 +425,7 @@ export default function TransportBookingDrawer({ open, target, onClose, onCreate
   if (!open) return null;
 
   function updateForm(patch) {
+    kai.drop(...changedKeys(patch), ...(patch.scheduledAt !== undefined ? ["pickupTime"] : []));
     setForm((current) => ({ ...current, ...patch }));
   }
 
@@ -494,7 +520,7 @@ export default function TransportBookingDrawer({ open, target, onClose, onCreate
     setStatus("");
     setStatusSuccess(false);
 
-    const nextRequirementMessage = getBookingRequirementMessage(form, bookingMode);
+    const nextRequirementMessage = getBookingRequirementMessage(form, bookingMode, { operatorOnTrip });
     if (nextRequirementMessage) {
       setStatus(nextRequirementMessage);
       return;
@@ -597,6 +623,7 @@ export default function TransportBookingDrawer({ open, target, onClose, onCreate
           </header>
 
           <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5">
+            <KaiHandoffNote show={kai.any} action={t("urride.booking.saveNotify")} className="mb-4" />
             {status ? (
               <p
                 className={`mb-4 rounded-xl p-3 text-sm font-bold ${
@@ -608,6 +635,7 @@ export default function TransportBookingDrawer({ open, target, onClose, onCreate
             ) : null}
 
             <section className="rounded-2xl border border-emerald-100 bg-white p-4 shadow-sm">
+              <KaiFilled on={kai.has("bookingMethod")} labelled>
               <label className="block space-y-1">
                 <span className="text-xs font-black uppercase tracking-[0.16em] text-emerald-700">{t("urride.booking.chooseMethod")}</span>
                 <select
@@ -619,6 +647,7 @@ export default function TransportBookingDrawer({ open, target, onClose, onCreate
                   <option value="time">{t("urride.booking.byTime")}</option>
                 </select>
               </label>
+              </KaiFilled>
               <p className="mt-2 text-xs font-semibold leading-5 text-gray-500">
                 {form.bookingMethod === "time"
                   ? t("urride.booking.methodHintTime")
@@ -725,6 +754,7 @@ export default function TransportBookingDrawer({ open, target, onClose, onCreate
 
             <section className="mt-4 grid gap-3 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
               <div className="grid gap-3 md:grid-cols-2">
+                <KaiFilled on={kai.has("pickup")} labelled>
                 <AddressSuggestionInput
                   key={`pickup-${locationSession}`}
                   icon={FiMapPin}
@@ -748,7 +778,9 @@ export default function TransportBookingDrawer({ open, target, onClose, onCreate
                   onDropPin={() => openBookingLocationPicker("pickup", "dropPin")}
                   placeholder={t("urride.booking.pickupPlaceholder")}
                 />
+                </KaiFilled>
 
+                <KaiFilled on={kai.has("dropoff")} labelled>
                 <AddressSuggestionInput
                   key={`dropoff-${locationSession}`}
                   icon={FiNavigation}
@@ -773,7 +805,9 @@ export default function TransportBookingDrawer({ open, target, onClose, onCreate
                   onDropPin={() => openBookingLocationPicker("dropoff", "dropPin")}
                   placeholder={t("urride.booking.dropoffPlaceholder")}
                 />
+                </KaiFilled>
 
+                <KaiFilled on={kai.has("passengerName")} labelled>
                 <FormInput
                   icon={FiUser}
                   label={t("urride.booking.passengerName")}
@@ -781,7 +815,9 @@ export default function TransportBookingDrawer({ open, target, onClose, onCreate
                   onChange={(value) => updateForm({ passengerName: value })}
                   placeholder={t("urride.booking.passengerNamePlaceholder")}
                 />
+                </KaiFilled>
 
+                <KaiFilled on={kai.has("phone")} labelled>
                 <FormInput
                   icon={FiPhone}
                   label={t("urride.booking.phone")}
@@ -790,6 +826,7 @@ export default function TransportBookingDrawer({ open, target, onClose, onCreate
                   onChange={(value) => updateForm({ phone: value })}
                   placeholder={getCountryPhoneHint()}
                 />
+                </KaiFilled>
               </div>
 
               <div className="grid gap-2 sm:grid-cols-2">
@@ -818,7 +855,8 @@ export default function TransportBookingDrawer({ open, target, onClose, onCreate
                   <span>{routeMessage || t("urride.booking.routePlaceholder")}</span>
                 </div>
               ) : (
-                <label className="space-y-1">
+                <KaiFilled on={kai.has("bookedHours")} labelled>
+                <label className="block space-y-1">
                   <span className="text-xs font-black uppercase text-gray-500">{t("urride.booking.numberOfHours")}</span>
                   <input
                     type="number"
@@ -829,12 +867,27 @@ export default function TransportBookingDrawer({ open, target, onClose, onCreate
                     className="h-12 w-full rounded-xl border border-gray-200 bg-gray-50 px-3 text-sm font-black text-gray-950 outline-none focus:border-emerald-500"
                   />
                 </label>
+                </KaiFilled>
               )}
 
-              <PickupTimeFields pickupTime={form.pickupTime} scheduledAt={form.scheduledAt} onChange={updateForm} />
+              {operatorOnTrip ? (
+                <p role="note" data-testid="booking-operator-on-trip" className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-bold leading-5 text-amber-900">
+                  {t("tripReminders.booking.busyNotice")}
+                </p>
+              ) : null}
+              <KaiFilled on={kai.has("pickupTime")} labelled>
+              <PickupTimeFields
+                pickupTime={form.pickupTime}
+                scheduledAt={form.scheduledAt}
+                allowNow={!operatorOnTrip}
+                minScheduledAt={operatorOnTrip ? earliestLaterPickupInput() : ""}
+                onChange={updateForm}
+              />
+              </KaiFilled>
 
               {bookingMode === "delivery" ? (
                 <>
+                  <KaiFilled on={kai.has("packageDescription")} labelled>
                   <FormInput
                     icon={FiBox}
                     label={t("urride.booking.packageDescription")}
@@ -842,6 +895,7 @@ export default function TransportBookingDrawer({ open, target, onClose, onCreate
                     onChange={(value) => updateForm({ packageDescription: value })}
                     placeholder={t("urride.booking.packagePlaceholder")}
                   />
+                  </KaiFilled>
                   {/* Optional: the receiver gets the tracking link and drop-off code. */}
                   <FormInput
                     icon={FiPhone}
@@ -854,15 +908,18 @@ export default function TransportBookingDrawer({ open, target, onClose, onCreate
                 </>
               ) : (
                 <>
-                  <label className="space-y-1">
+                  <KaiFilled on={kai.has("passengers")} labelled>
+                  <label className="block space-y-1">
                     <span className="text-xs font-black uppercase text-gray-500">{t("urride.booking.passengers")}</span>
                     <PassengerCountSelect value={form.passengers} max={maxPassengers} onChange={(value) => updateForm({ passengers: value })} />
                   </label>
+                  </KaiFilled>
                   <MultiSeatNotice variant="booking" seats={maxPassengers} />
                 </>
               )}
 
-              <label className="space-y-1">
+              <KaiFilled on={kai.has("note")} labelled>
+              <label className="block space-y-1">
                 <span className="text-xs font-black uppercase text-gray-500">{t("urride.booking.tripNote")}</span>
                 <textarea
                   value={form.note}
@@ -872,6 +929,7 @@ export default function TransportBookingDrawer({ open, target, onClose, onCreate
                   className="w-full resize-none rounded-xl border border-gray-200 bg-gray-50 px-3 py-3 text-sm font-semibold outline-none focus:border-emerald-500"
                 />
               </label>
+              </KaiFilled>
 
               <FrontPictureField
                 value={form.frontPictureUrl}

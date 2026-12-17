@@ -55,7 +55,9 @@ import { useCampaignSurfaceRole } from "../../Backend/services/campaigns/campaig
 import CampaignInboxSection from "../shared/campaigns/CampaignInboxSection";
 import { useCampaignInbox } from "../../Backend/hooks/useCampaignInbox";
 import useBodyScrollLock from "../shared/useBodyScrollLock";
-import { requestTransportTripStart, updateTransportTripProgress, updateTransportTripStatus } from "../services/bookingService";
+import { markTransportTripOnTheWay, requestTransportTripStart, updateTransportTripProgress, updateTransportTripStatus } from "../services/bookingService";
+import { isTripWorkingNow, onTheWayState, requestClash, tripPickupTime, upcomingTrips } from "./shared/tripTiming";
+import useNowTick from "./shared/useNowTick";
 import { collectParcel, deliverParcel } from "../services/parcelHandoverService";
 import { showToast } from "../../Backend/services/toastService";
 import { haptics, sounds, stopRinging } from "../../Backend/services/feedbackService";
@@ -110,6 +112,8 @@ import AppPortal from "../shared/AppPortal";
 import FrontPictureView from "../shared/frontPicture/FrontPictureView";
 import { FRONT_PICTURE_KINDS } from "../../Backend/services/frontPictureService";
 import ShareProfileSheet from "../shared/share/ShareProfileSheet";
+import OperatorGrowthTips from "./OperatorGrowthTips";
+import { fleetPhotoCount } from "../../Backend/services/growth/growthFigures";
 import EnforcementNoticeBanner from "../shared/EnforcementNoticeBanner";
 import VerificationRequestNotice from "../shared/VerificationRequestNotice";
 import { useDashboardResumeHold } from "../../Backend/hooks/useDashboardResumeHold";
@@ -157,6 +161,7 @@ const OPERATOR_DASHBOARD_MEMORY = new Map();
 // The Trip controls card on the dashboard; the menu and the tools card scroll
 // to it.
 const TRIP_CONTROLS_SECTION_ID = "operator-trip-controls";
+const OPERATOR_REVIEWS_SECTION_ID = "operator-reviews";
 
 function operatorDashboardCacheKey(account) {
   return `${account?.id || ""}:${account?.fleetId || account?.companyFleetId || ""}`;
@@ -169,6 +174,9 @@ export default function OperatorDashboardScreen({
   companyOperationBadgeCount = 0,
   companyLoading = false,
   initialView = "dashboard",
+  // { tripId, key } from a push (Accept, or a tap on an operator's trip push):
+  // open the requests and bring that card into view.
+  focusRequest = null,
   onBack,
   onAccountUpdate,
   onLocateArea,
@@ -288,6 +296,19 @@ export default function OperatorDashboardScreen({
     operatorNavigation.push({ screen: view });
   }
 
+  const [focusTripId, setFocusTripId] = useState("");
+  const clearFocusTrip = useCallback(() => setFocusTripId(""), []);
+  const focusHandledRef = useRef("");
+  useEffect(() => {
+    const key = focusRequest?.key ? String(focusRequest.key) : "";
+    if (!key || !focusRequest?.tripId || focusHandledRef.current === key) return;
+    focusHandledRef.current = key;
+    setFocusTripId(String(focusRequest.tripId));
+    if (activeView !== "waiting") operatorNavigation.push({ screen: "waiting" });
+    // Read on purpose only when a new request arrives.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusRequest?.key]);
+
   function resetDashboardView() {
     operatorNavigation.reset("dashboard");
   }
@@ -380,11 +401,15 @@ export default function OperatorDashboardScreen({
   const availabilityText = t(`urrideLiveDiscovery.${availabilityLabelKey({ active: isActive, saving: availabilitySaving })}`);
   const waitingPassengers = useMemo(() => dashboard?.waitingPassengers || [], [dashboard?.waitingPassengers]);
   const hasWaitingPassengers = waitingPassengers.length > 0;
+  // Busy only while working on a trip right now. A trip accepted for later
+  // is "upcoming" until the operator taps "I'm on my way" or it is 20
+  // minutes from pickup (shared/tripTiming.js; the server uses the same rule).
+  const now = useNowTick();
   const hasActiveTrip = useMemo(
-    () => waitingPassengers.some((trip) =>
-      ["accepted", "arrived", "start_requested", "in_progress", "paused"].includes(trip.status)),
-    [waitingPassengers],
+    () => waitingPassengers.some((trip) => isTripWorkingNow(trip, now)),
+    [waitingPassengers, now],
   );
+  const scheduledTrips = useMemo(() => upcomingTrips(waitingPassengers, now), [waitingPassengers, now]);
   // An operator mid-trip often leaves the app for a while (driving); returning
   // must land back on the trip, not on a dashboard.
   useDashboardResumeHold(hasActiveTrip, "operator-active-trip");
@@ -404,6 +429,7 @@ export default function OperatorDashboardScreen({
     startOperatorLiveLocation({
       displayName: form.name || "KunThai operator",
       fleetType: form.fleetType,
+      serviceCategory: form.category,
       isBooked: () => activeTripRef.current,
       interactive,
     });
@@ -440,8 +466,8 @@ export default function OperatorDashboardScreen({
   // "Trip accepted" card. On the dashboard view the live trip header card
   // already covers a started trip, so the floating card steps aside there.
   const acceptedTrip = useMemo(
-    () => waitingPassengers.find((passenger) => OPERATOR_LIVE_TRIP_STATUSES.includes(passenger.status)) || null,
-    [waitingPassengers],
+    () => waitingPassengers.find((passenger) => OPERATOR_LIVE_TRIP_STATUSES.includes(passenger.status) && isTripWorkingNow(passenger, now)) || null,
+    [waitingPassengers, now],
   );
   const onDashboardView = activeView !== "waiting" && activeView !== "history";
   const showAcceptedCard = Boolean(acceptedTrip) && !dashboardReadOnly && !(onDashboardView && liveTrip);
@@ -746,7 +772,8 @@ export default function OperatorDashboardScreen({
           await refreshDashboard();
           return;
         }
-      } else if (status === "start_requested") await requestTransportTripStart(trip.id);
+      } else if (status === "on_the_way") await markTransportTripOnTheWay(trip.id);
+      else if (status === "start_requested") await requestTransportTripStart(trip.id);
       else if (status === "parcel_collected" || status === "parcel_delivered") {
         // A wrong hand-over code is answered on the card, not as an error.
         const outcome = await (status === "parcel_collected" ? collectParcel : deliverParcel)(trip.id, patch.code);
@@ -754,6 +781,7 @@ export default function OperatorDashboardScreen({
       } else await updateTransportTripStatus(trip.id, status, status === "cancelled" ? { ...patch, endedBy: "operator" } : patch);
       showToast(
         status === "accepted" ? "Trip has been accepted"
+          : status === "on_the_way" ? t("tripReminders.op.onTheWayToast")
           : status === "arrived" ? "Marked as arrived"
             : status === "start_requested" ? "Trip start requested"
               : status === "parcel_collected" ? t("urrideParcel.collectedToast")
@@ -907,6 +935,7 @@ export default function OperatorDashboardScreen({
           <OperatorVisibilityStatus
             displayName={form.name}
             fleetType={form.fleetType}
+            serviceCategory={form.category}
             isBooked={() => activeTripRef.current}
           />
         ) : null}
@@ -914,6 +943,9 @@ export default function OperatorDashboardScreen({
         {activeView === "waiting" ? (
           <WaitingPassengersScreen
             passengers={waitingPassengers}
+            focusTripId={focusTripId}
+            onFocusShown={clearFocusTrip}
+            now={now}
             fleetName={fleetName}
             isActive={isActive}
             availabilityText={availabilityText}
@@ -1034,6 +1066,45 @@ export default function OperatorDashboardScreen({
           onAction={onEditRegistration}
           className="mb-4"
         />
+        {/* "Get more passengers": a company vehicle's fares and photos are
+            the company's, so it shows in Fleet HQ instead. */}
+        {!dashboardReadOnly && canEditOwnFleet && account?.fleetId ? (
+          <OperatorGrowthTips
+            kind="operator"
+            className="mb-4"
+            fleetIds={[account.fleetId]}
+            fareFleets={[{ id: account.fleetId, pricePerKm: Number(form.pricePerKm || 0) }]}
+            base={{
+              isActive,
+              verificationStatus,
+              setupScore: operatorHealth.known ? operatorHealth.score : null,
+              photoCount: dashboard?.fleet ? fleetPhotoCount(dashboard.fleet.public_fleet_photos) : null,
+              rating: reviews.averageRating,
+              reviewCount: dashboard ? reviews.count ?? 0 : null,
+              areaName: isUsableAreaText(form.operatingArea || form.city) ? form.operatingArea || form.city : "",
+            }}
+            actions={{
+              goOnline: () => handleAvailabilityToggle(),
+              verify: onEditRegistration,
+              editFares: onEditRegistration,
+              addPhotos: onEditRegistration,
+              completeProfile: onEditRegistration,
+              changeArea: onEditRegistration,
+              setHours: openTripControls,
+              shareProfile: () => setShareProfileOpen(true),
+              readReviews: () => document.getElementById(OPERATOR_REVIEWS_SECTION_ID)?.scrollIntoView({ behavior: "smooth", block: "start" }),
+            }}
+          />
+        ) : null}
+
+        {scheduledTrips.length && !dashboardReadOnly ? (
+          <UpcomingTripsContainer
+            trips={scheduledTrips}
+            now={now}
+            onOpen={() => openDashboardView("waiting")}
+            onUpdateTrip={handleTripStatusUpdate}
+          />
+        ) : null}
 
         <div className="grid gap-4 xl:grid-cols-2">
           <TodaysDemandContainer
@@ -1692,6 +1763,62 @@ function DashboardContainer({ id, title, subtitle, icon, children, action }) {
   );
 }
 
+// Trips accepted for later, soonest first. The operator stays free for other
+// bookings until they tap "I'm on my way" (or 20 minutes before pickup).
+function UpcomingTripsContainer({ trips, now, onOpen, onUpdateTrip }) {
+  useI18n();
+  const [busyId, setBusyId] = useState("");
+  async function leaveNow(trip) {
+    setBusyId(trip.id);
+    try {
+      await onUpdateTrip(trip, "on_the_way");
+    } finally {
+      setBusyId("");
+    }
+  }
+  return (
+    <section className="mb-4 rounded-2xl border border-indigo-100 bg-white p-4 shadow-sm" data-testid="operator-upcoming-container">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="flex items-center gap-2 text-base font-black text-gray-950">
+            <FiCalendar size={17} className="text-indigo-600" />
+            {t("tripReminders.op.upcomingTitle")}
+            <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-xs font-black text-indigo-700">{trips.length}</span>
+          </h2>
+          <p className="mt-1 text-xs font-semibold leading-5 text-gray-500">{t("tripReminders.op.upcomingSub")}</p>
+        </div>
+        <button type="button" onClick={onOpen} className="shrink-0 rounded-full border border-gray-200 px-3 py-1.5 text-xs font-black text-gray-700 hover:bg-gray-50">
+          {t("tripReminders.op.openTrips")}
+        </button>
+      </div>
+      <ul className="mt-3 grid gap-2">
+        {trips.slice(0, 3).map((trip) => {
+          const state = onTheWayState(trip, now);
+          return (
+            <li key={trip.id} className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-gray-50 px-3 py-2.5">
+              <button type="button" onClick={onOpen} className="min-w-0 flex-1 text-start">
+                <span className="block text-sm font-black text-gray-950">{formatTripPickupTime(trip.raw?.scheduled_at)}</span>
+                <span className="block truncate text-xs font-semibold text-gray-600">{trip.route}</span>
+              </button>
+              {state === "ready" ? (
+                <button
+                  type="button"
+                  onClick={() => leaveNow(trip)}
+                  disabled={busyId === trip.id}
+                  className="flex h-9 shrink-0 items-center gap-1.5 rounded-xl bg-indigo-600 px-3 text-xs font-black text-white disabled:bg-gray-300"
+                >
+                  <FiNavigation size={14} />
+                  {t("tripReminders.op.onTheWay")}
+                </button>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
 function TodaysDemandContainer({ waitingPassengers, today, account, isActive, loading, onRefresh, onOpenWaiting }) {
   useUiLocale();
   return (
@@ -1901,7 +2028,7 @@ function ReviewsContainer({ reviews }) {
   useUiLocale();
   const items = reviews.items || [];
   return (
-    <DashboardContainer title={t("urride.opDash.reviews")} subtitle={t("urride.opDash.reviewsSub")} icon={FiStar}>
+    <DashboardContainer id={OPERATOR_REVIEWS_SECTION_ID} title={t("urride.opDash.reviews")} subtitle={t("urride.opDash.reviewsSub")} icon={FiStar}>
       <div className="grid gap-3 sm:grid-cols-2">
         <MetricCard label={t("urride.opDash.averageLabel")} value={Number(reviews.averageRating || 0).toFixed(1)} detail={t("urride.opDash.starsDetail")} />
         <MetricCard label={t("urride.opDash.reviewsLabel")} value={reviews.count || 0} detail={t("urride.opDash.totalDetail")} />
@@ -2192,8 +2319,42 @@ function ActionRow({ icon, label, detail, onClick }) {
   );
 }
 
-function WaitingPassengersScreen({ passengers, fleetName, account, isActive, availabilityText, readOnly = false, broadcastNote = "", onBack, onUpdateTrip, onViewRoute }) {
+function WaitingPassengersScreen({ passengers, focusTripId = "", onFocusShown, now, fleetName, account, isActive, availabilityText, readOnly = false, broadcastNote = "", onBack, onUpdateTrip, onViewRoute }) {
   useI18n();
+  // Opened from a push: scroll to that request and ring it for a moment, once
+  // it is in the list (it may still be loading).
+  const [ringedTripId, setRingedTripId] = useState("");
+  const focusInList = Boolean(focusTripId) && passengers.some((trip) => String(trip.id) === focusTripId);
+  useEffect(() => {
+    if (!focusInList) return;
+    const card = document.querySelector(`[data-request-trip-id="${CSS.escape(focusTripId)}"]`);
+    card?.scrollIntoView({ block: "center", behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ? "auto" : "smooth" });
+    setRingedTripId(focusTripId);
+    onFocusShown?.();
+  }, [focusInList, focusTripId, onFocusShown]);
+  useEffect(() => {
+    if (!ringedTripId) return undefined;
+    const timer = window.setTimeout(() => setRingedTripId(""), 2600);
+    return () => window.clearTimeout(timer);
+  }, [ringedTripId]);
+  // Requests and the trip in hand first; trips booked for later below, by pickup.
+  const later = upcomingTrips(passengers, now);
+  const laterIds = new Set(later.map((trip) => trip.id));
+  const current = passengers.filter((trip) => !laterIds.has(trip.id));
+  const renderCard = (passenger) => (
+    <OperatorTripRequestCard
+      key={passenger.id}
+      ringed={ringedTripId === String(passenger.id)}
+      passenger={passenger}
+      account={account}
+      isActive={isActive}
+      readOnly={readOnly}
+      now={now}
+      otherTrips={passengers}
+      onUpdateTrip={onUpdateTrip}
+      onViewRoute={() => onViewRoute(passenger)}
+    />
+  );
   return (
     <section className="mx-auto max-w-5xl">
       <div className="mb-4 flex items-center justify-between gap-3">
@@ -2232,29 +2393,37 @@ function WaitingPassengersScreen({ passengers, fleetName, account, isActive, ava
         ) : null}
 
         <div className="mt-5 grid gap-3">
-          {passengers.length ? passengers.map((passenger) => (
-            <OperatorTripRequestCard
-              key={passenger.id}
-              passenger={passenger}
-              account={account}
-              isActive={isActive}
-              readOnly={readOnly}
-              onUpdateTrip={onUpdateTrip}
-              onViewRoute={() => onViewRoute(passenger)}
-            />
-          )) : (
+          {current.length ? current.map(renderCard) : later.length ? null : (
             <div className="rounded-2xl border border-dashed border-gray-200 bg-gray-50 p-6 text-center text-sm font-bold text-gray-500">
               {t("urride.opDash.emptyRequests")}
             </div>
           )}
         </div>
+
+        {later.length ? (
+          <div className="mt-6" data-testid="operator-upcoming-trips">
+            <h3 className="flex items-center gap-2 text-sm font-black uppercase tracking-wide text-indigo-700">
+              <FiCalendar size={16} />
+              {t("tripReminders.op.upcomingTitle")}
+            </h3>
+            <p className="mt-1 text-xs font-semibold leading-5 text-gray-500">{t("tripReminders.op.upcomingSub")}</p>
+            <div className="mt-3 grid gap-3">{later.map(renderCard)}</div>
+          </div>
+        ) : null}
       </div>
     </section>
   );
 }
 
-export function OperatorTripRequestCard({ passenger, account, isActive, readOnly = false, onUpdateTrip, onViewRoute }) {
+export function OperatorTripRequestCard({ passenger, account, isActive, readOnly = false, ringed = false, now = null, otherTrips = [], onUpdateTrip, onViewRoute }) {
   useI18n();
+  const clockNow = now ?? Date.now();
+  // Booked for later and the operator hasn't left yet: no Arrived / Collected
+  // steps and no live location until they tap "I'm on my way".
+  const isUpcoming = (passenger.status || "requested") === "accepted" && !isTripWorkingNow(passenger, clockNow);
+  const onTheWay = onTheWayState(passenger, clockNow);
+  const clash = readOnly ? null : requestClash(passenger, otherTrips, clockNow);
+  const clashTime = clash?.trip ? formatTripPickupTime(new Date(tripPickupTime(clash.trip)).toISOString()) : "";
   const [fareAmount, setFareAmount] = useState("");
   const [busy, setBusy] = useState(false);
   // Delivery hand-over: "pickup" (sender's code) or "dropoff" (receiver's code).
@@ -2379,7 +2548,12 @@ export function OperatorTripRequestCard({ passenger, account, isActive, readOnly
   ) : null;
 
   return (
-    <article className="rounded-2xl border border-gray-100 bg-gray-50 px-4 py-4">
+    <article
+      data-request-trip-id={passenger.id}
+      className={`rounded-2xl border bg-gray-50 px-4 py-4 transition-shadow duration-500 ${
+        ringed ? "border-green-400 shadow-[0_0_0_4px_rgba(16,185,129,0.28)]" : "border-gray-100"
+      }`}
+    >
       {lateHourWarning}
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
@@ -2404,6 +2578,29 @@ export function OperatorTripRequestCard({ passenger, account, isActive, readOnly
             {broadcastExpired ? t("urrideBroadcastBooking.opExpired") : t("urrideBroadcastBooking.opExpiresIn", { time: formatClock(broadcastSecondsLeft) })}
           </span>
         </div>
+      ) : null}
+
+      {isUpcoming ? (
+        <div className="mt-3 flex flex-wrap items-center gap-2" data-testid="operator-upcoming-badge">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-3 py-1 text-[11px] font-black text-indigo-800">
+            <FiCalendar size={12} />
+            {t("tripReminders.op.upcomingBadge")}
+          </span>
+          {!readOnly ? <span className="text-[11px] font-bold text-gray-500">{t("tripReminders.op.stillFree")}</span> : null}
+        </div>
+      ) : null}
+
+      {clash ? (
+        <p role="note" data-testid="operator-request-clash" data-clash={clash.kind} className="mt-3 flex items-start gap-2 rounded-2xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-bold leading-5 text-amber-900">
+          <FiAlertTriangle size={14} className="mt-0.5 shrink-0" />
+          <span>
+            {clash.kind === "onTrip"
+              ? t("tripReminders.op.clashOnTrip")
+              : clash.kind === "pickupSoon"
+                ? t("tripReminders.op.clashPickupSoon", { time: clashTime })
+                : t("tripReminders.op.clashNearPickup", { time: clashTime })}
+          </span>
+        </p>
       ) : null}
 
       <div className="mt-4 grid gap-2 sm:grid-cols-2">
@@ -2485,13 +2682,47 @@ export function OperatorTripRequestCard({ passenger, account, isActive, readOnly
         </div>
       ) : null}
 
-      {!readOnly && isAccepted && isDelivery ? (
+      {!readOnly && isUpcoming ? (
+        <div className="mt-4" data-testid="operator-on-the-way">
+          <div className="grid gap-2 sm:grid-cols-2">
+            <button
+              type="button"
+              onClick={() => runAction("on_the_way")}
+              disabled={busy || onTheWay !== "ready"}
+              className="flex h-10 items-center justify-center gap-2 rounded-2xl bg-indigo-600 px-4 text-sm font-black text-white disabled:bg-gray-300"
+            >
+              <FiNavigation size={16} />
+              {t("tripReminders.op.onTheWay")}
+            </button>
+            <button
+              type="button"
+              onClick={() => runAction("cancelled")}
+              disabled={busy}
+              className="h-10 rounded-2xl border border-red-100 bg-red-50 px-4 text-sm font-black text-red-700"
+            >
+              {t("urride.opDash.cancel")}
+            </button>
+          </div>
+          <p className="mt-2 text-xs font-bold leading-5 text-gray-500">
+            {onTheWay === "ready" ? t("tripReminders.op.onTheWayHint") : t("tripReminders.op.onTheWayFrom")}
+          </p>
+        </div>
+      ) : null}
+
+      {isAccepted && !isUpcoming && onTheWay === "done" ? (
+        <p className="mt-4 flex items-center gap-2 rounded-2xl border border-indigo-100 bg-indigo-50 px-3 py-2 text-xs font-bold text-indigo-800" data-testid="operator-on-the-way-done">
+          <FiNavigation size={14} />
+          {t("tripReminders.op.onTheWayDone")}
+        </p>
+      ) : null}
+
+      {!readOnly && isAccepted && !isUpcoming && isDelivery ? (
         <p className="mt-4 text-xs font-bold leading-5 text-gray-600">{t("urrideParcel.collectHint")}</p>
       ) : null}
 
-      {!readOnly && isAccepted && codeStep ? codePanel : null}
+      {!readOnly && isAccepted && !isUpcoming && codeStep ? codePanel : null}
 
-      {!readOnly && isAccepted && !codeStep ? (
+      {!readOnly && isAccepted && !isUpcoming && !codeStep ? (
         <div className={`${isDelivery ? "mt-2" : "mt-4"} grid gap-2 sm:grid-cols-2`}>
           <button
             type="button"
@@ -2532,7 +2763,7 @@ export function OperatorTripRequestCard({ passenger, account, isActive, readOnly
 
       {/* Accepted until it ends: share live location with the passenger, and
           see theirs when they share it. */}
-      {!readOnly ? <TripLiveLocationControls trip={{ id: passenger.id, rawStatus: status }} role="operator" className="mt-4" /> : null}
+      {!readOnly && !isUpcoming ? <TripLiveLocationControls trip={{ id: passenger.id, rawStatus: status }} role="operator" className="mt-4" /> : null}
 
       {isInProgress || isPaused ? (
         <div className="mt-4 rounded-2xl border border-green-100 bg-green-50 px-4 py-3 text-sm font-bold text-green-700">

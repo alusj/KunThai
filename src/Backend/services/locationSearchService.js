@@ -546,3 +546,35 @@ export async function reverseGeocodeLabel(point) {
     return "";
   }
 }
+
+const REVERSE_PARTS_CACHE = new Map();
+
+// Every level of a GPS point's address, broadest first, in `language`:
+// { country, region, city, community, street } ("" where OpenStreetMap has
+// none), or null when the lookup fails. Pin labels show the level that
+// matches how far the map is zoomed. Cached per ~110 m cell; never throws.
+export async function reverseGeocodeParts(point, language = "") {
+  const center = normalizeCenter(point);
+  if (!center) return null;
+  const lang = String(language || "").toLowerCase().replace(/[^a-z-]/g, "");
+  const key = `${center.lat.toFixed(3)},${center.lng.toFixed(3)}:${lang}`;
+  if (REVERSE_PARTS_CACHE.has(key)) return REVERSE_PARTS_CACHE.get(key);
+  try {
+    const data = await fetchNominatim(
+      `https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&addressdetails=1&lat=${center.lat}&lon=${center.lng}${lang ? `&accept-language=${lang}` : ""}`,
+    );
+    const address = data?.address || {};
+    const parts = {
+      country: address.country || "",
+      region: address.state || address.region || address.state_district || address.province || address.county || "",
+      city: address.city || address.town || address.village || address.municipality || address.county || "",
+      community: address.neighbourhood || address.quarter || address.suburb || address.hamlet || address.locality || address.city_district || "",
+      street: address.road || address.pedestrian || address.footway || "",
+    };
+    if (REVERSE_PARTS_CACHE.size > 200) REVERSE_PARTS_CACHE.clear();
+    REVERSE_PARTS_CACHE.set(key, parts);
+    return parts;
+  } catch {
+    return null;
+  }
+}

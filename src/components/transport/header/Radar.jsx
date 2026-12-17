@@ -16,6 +16,7 @@ import { t as i18nText } from "../../../i18n/index";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../../i18n/index.js";
 import { inlineErrorMessage } from "../../../Backend/services/friendlyErrorService";
 import FleetTypeIcon from "../shared/FleetTypeIcon";
+import GrowLocalShareCard from "../../shared/GrowLocalShareCard";
 
 function formatDistance(fleet) {
   const distance = Number(fleet.distanceKm || 0);
@@ -106,7 +107,8 @@ export default function Radar({ onOpenChange, onViewFleet }) {
         <AppPortal>
         <div className="kt-backdrop fixed inset-0 z-[1200] overflow-hidden overscroll-none px-3 py-4 touch-none">
           <div className="mx-auto flex h-full w-full max-w-lg items-center justify-center">
-            <section className="kt-modal-enter w-full overflow-hidden rounded-3xl bg-white shadow-2xl">
+            {/* Scrolls on short phones (the empty scan adds the invite card). */}
+            <section className="kt-modal-enter max-h-full w-full overflow-y-auto overscroll-contain rounded-3xl bg-white shadow-2xl touch-pan-y">
               <header className="flex items-start justify-between gap-4 border-b border-slate-100 px-4 py-4">
                 <div>
                   <p className="text-xs font-black uppercase tracking-wide text-green-700">
@@ -155,7 +157,10 @@ export default function Radar({ onOpenChange, onViewFleet }) {
                   ) : error ? (
                     <ScannerState title={t("urride.radar.failedTitle")} body={error} danger />
                   ) : nearbyOperators.length === 0 ? (
-                    <ScannerState title={t("urride.radar.emptyTitle")} body={t("urride.radar.emptyBody")} />
+                    <div className="grid gap-3">
+                      <ScannerState title={t("urride.radar.emptyTitle")} body={t("urride.radar.emptyBody")} />
+                      <GrowLocalShareCard service="urride" compact />
+                    </div>
                   ) : (
                     <div className="space-y-3">
                       <div className="flex items-center justify-between">

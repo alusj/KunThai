@@ -20,6 +20,11 @@ test("an unchanged or empty initial address does not open the accuracy caution",
   assert.equal(shouldOpenAddressAccuracyCaution({ address: "Juba", previousAddress: "Juba" }), false);
 });
 
+test("an address that arrives with its map pin does not open the caution", () => {
+  assert.equal(shouldOpenAddressAccuracyCaution({ address: "12 Siaka Stevens Street", previousAddress: "", pinned: true }), false);
+  assert.equal(shouldOpenAddressAccuracyCaution({ address: "12 Siaka Stevens Street", previousAddress: "", pinned: false }), true);
+});
+
 test("continue writing or a precise-location action suppresses the caution", () => {
   assert.equal(shouldOpenAddressAccuracyCaution({
     address: "Juba Hill",
@@ -68,7 +73,7 @@ test("registration waits for the first character, then covers the field it belon
   // Both the main address and every branch address open writable and are taken
   // back on the first character, rather than being locked before any typing.
   assert.equal(
-    (locationStepSource.match(/useAddressAccuracyCaution\([^)]*\{ gate: false, lockOnEdit: true \}\)/g) || []).length,
+    (locationStepSource.match(/useAddressAccuracyCaution\([^)]*\{ gate: false, lockOnEdit: true(?:, pinned: [^}]*)? \}\)/g) || []).length,
     2,
   );
   // Typing is what raises the caution and closes the field.

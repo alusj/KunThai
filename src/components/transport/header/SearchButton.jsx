@@ -1,11 +1,12 @@
 // Opens transport identity search for operators, codes, plates, and fleet types.
 
 import { useEffect, useMemo, useState } from "react";
-import { Building2, MapPin, Search, Star, X } from "lucide-react";
+import { Building2, MapPin, Search, Star, UserRound, X } from "lucide-react";
 
 import AppPortal from "../../shared/AppPortal";
 import { PremiumHeaderButton } from "../../shared/PremiumHeader";
-import { fetchTransportFleets } from "../../services/transportFleetService";
+import { fetchTransportFleets, searchTransportOperators } from "../../services/transportFleetService";
+import { isServerSearchable, matchesFleetSearch } from "../../services/urrideOperatorSearch";
 import { searchPublicTransportCompanies } from "../../services/publicTransportCompanyService";
 import { getActiveCountryProfile } from "../../../data/globalCountryProfiles";
 import { openPublicCodeResult } from "../../../Backend/services/publicCodeService";
@@ -19,38 +20,19 @@ import { inlineErrorMessage } from "../../../Backend/services/friendlyErrorServi
 import FleetTypeIcon from "../shared/FleetTypeIcon";
 
 // Search scopes shown as pills so a passenger can target a specific identity —
-// car name, plate, service category, operator code, or pickup area — instead of
-// only a broad free-text match.
+// operator or fleet name, plate, vehicle type, operator code, or pickup area —
+// instead of only a broad free-text match. Typed text is searched on the server
+// across every operator in the passenger's country, online or offline
+// (searchTransportOperators); the on-phone match is only the fallback.
 const SEARCH_SCOPES = [
   { id: "all", labelKey: "urride.search.scopeAll" },
-  { id: "company", label: "Companies" },
-  { id: "car", labelKey: "urride.search.scopeCar" },
+  { id: "company", labelKey: "urrideSearchMore.scopeCompanies" },
+  { id: "car", labelKey: "urrideSearchMore.scopeName" },
   { id: "plate", labelKey: "urride.search.scopePlate" },
   { id: "category", labelKey: "urride.search.scopeCategory" },
   { id: "code", labelKey: "urride.search.scopeCode" },
   { id: "location", labelKey: "urride.search.scopeLocation" },
 ];
-
-const SCOPE_FIELDS = {
-  all: ["fleetName", "operatorName", "operatorId", "plateNumber", "displayType", "fleetType", "serviceCategory", "currentLocation", "lastKnownLocation", "operatingArea", "companyName", "companyCode"],
-  company: ["companyName", "companyCode"],
-  car: ["fleetName", "operatorName"],
-  plate: ["plateNumber"],
-  category: ["serviceCategory", "fleetType", "displayType"],
-  code: ["operatorId", "companyCode"],
-  location: ["currentLocation", "lastKnownLocation", "operatingArea"],
-};
-
-function matchesSearch(fleet, query, scope = "all") {
-  const value = query.trim().toLowerCase();
-  if (!value) return true;
-
-  const fields = SCOPE_FIELDS[scope] || SCOPE_FIELDS.all;
-  return fields
-    .map((field) => fleet[field])
-    .filter(Boolean)
-    .some((item) => String(item).toLowerCase().includes(value));
-}
 
 export default function SearchButton({ onOpenChange, onViewCompany, onViewFleet }) {
   useI18n();
@@ -63,6 +45,9 @@ export default function SearchButton({ onOpenChange, onViewCompany, onViewFleet 
   const [companies, setCompanies] = useState([]);
   const [companyLoading, setCompanyLoading] = useState(false);
   const [companyError, setCompanyError] = useState("");
+  const [serverResults, setServerResults] = useState([]);
+  const [searching, setSearching] = useState(false);
+  const [serverFailed, setServerFailed] = useState(false);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -110,7 +95,7 @@ export default function SearchButton({ onOpenChange, onViewCompany, onViewFleet 
         .catch((searchError) => {
           if (alive) {
             setCompanies([]);
-            setCompanyError(inlineErrorMessage(searchError, "Company search is temporarily unavailable."));
+            setCompanyError(inlineErrorMessage(searchError, t("urrideSearchMore.companyError")));
           }
         })
         .finally(() => {
@@ -125,14 +110,53 @@ export default function SearchButton({ onOpenChange, onViewCompany, onViewFleet 
   }, [open, query, scope]);
 
   useEffect(() => {
+    const value = query.trim();
+    if (!open || !isServerSearchable(value, scope)) {
+      setServerResults([]);
+      setSearching(false);
+      setServerFailed(false);
+      return undefined;
+    }
+
+    let alive = true;
+    setSearching(true);
+    const timer = window.setTimeout(() => {
+      searchTransportOperators(value, { scope })
+        .then((items) => {
+          if (!alive) return;
+          setServerResults(items);
+          setServerFailed(false);
+        })
+        .catch(() => {
+          if (!alive) return;
+          setServerResults([]);
+          setServerFailed(true);
+        })
+        .finally(() => {
+          if (alive) setSearching(false);
+        });
+    }, 250);
+
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
+  }, [open, query, scope]);
+
+  useEffect(() => {
     onOpenChange?.(open);
     return () => onOpenChange?.(false);
   }, [onOpenChange, open]);
 
-  const results = useMemo(
-    () => (scope === "company" ? [] : fleets.filter((fleet) => matchesSearch(fleet, query, scope)).slice(0, 20)),
-    [fleets, query, scope],
-  );
+  // Server answers for real searches; the loaded online list while the box is
+  // empty or holds one letter, and as the fallback when the server can't answer.
+  const serverSearch = isServerSearchable(query, scope);
+  const results = useMemo(() => {
+    if (scope === "company") return [];
+    if (serverSearch && !serverFailed) return serverResults;
+    return fleets.filter((fleet) => matchesFleetSearch(fleet, query, scope)).slice(0, 20);
+  }, [fleets, query, scope, serverFailed, serverResults, serverSearch]);
+  const waitingForServer = serverSearch && searching && !serverFailed;
   const codeLookup = usePublicCodeLookup(query);
 
   function openCodeResult(result) {
@@ -205,7 +229,7 @@ export default function SearchButton({ onOpenChange, onViewCompany, onViewFleet 
                 </div>
 
                 <div className="mt-4 max-h-[60vh] space-y-3 overflow-y-auto pr-1">
-                  {codeLookup.kind && codeLookup.kind !== "urride" ? (
+                  {codeLookup.kind && (codeLookup.kind !== "urride" || (!waitingForServer && results.length === 0)) ? (
                     <PublicCodeResultCard lookup={codeLookup} surface="urride" onOpen={openCodeResult} />
                   ) : null}
                   {companyLoading ? <p className="rounded-2xl bg-emerald-50 px-4 py-3 text-sm font-bold text-emerald-800">{i18nText("ui.literals.kb3cab3f793f0")}</p> : null}
@@ -228,10 +252,12 @@ export default function SearchButton({ onOpenChange, onViewCompany, onViewFleet 
                       <button type="button" onClick={() => { setOpen(false); onViewCompany?.(company.id); }} className="kt-touchable mt-3 h-10 w-full rounded-2xl bg-emerald-700 text-sm font-black text-white hover:bg-emerald-800">{i18nText("ui.literals.k1248e2f7f2e4")}</button>
                     </article>
                   ))}
-                  {error ? (
+                  {error && !(serverSearch && !serverFailed) ? (
                     <SearchState title={t("urride.search.errorTitle")} body={error} />
-                  ) : loading && companies.length === 0 ? (
+                  ) : loading && companies.length === 0 && !serverSearch ? (
                     <SearchState title={t("urride.search.loadingTitle")} body={t("urride.search.loadingBody")} />
+                  ) : waitingForServer && results.length === 0 ? (
+                    <SearchState title={t("urrideSearchMore.searching")} body={t("urride.search.loadingBody")} />
                   ) : results.length === 0 && companies.length === 0 && !companyLoading && !companyError ? (
                     <SearchState title={t("urride.search.emptyTitle")} body={t("urride.search.emptyBody")} />
                   ) : results.length ? (
@@ -240,16 +266,26 @@ export default function SearchButton({ onOpenChange, onViewCompany, onViewFleet 
                         <div className="flex items-start justify-between gap-3">
                           <div className="min-w-0">
                             <h3 className="flex min-w-0 items-center gap-2 text-sm font-black text-slate-950"><FleetTypeIcon fleet={fleet} size={13} /><span className="truncate">{fleet.fleetName}</span></h3>
-                            <p className="mt-1 text-xs font-semibold text-slate-500">
-                              {fleet.operatorId} - {fleet.displayType} - {fleet.plateNumber}
+                            <p className="mt-1 flex min-w-0 items-center gap-1.5 text-xs font-bold text-slate-700">
+                              <UserRound size={13} className="shrink-0 text-slate-400" />
+                              <span className="truncate">{fleet.operatorName}</span>
+                            </p>
+                            <p className="mt-1 flex flex-wrap gap-x-1.5 text-xs font-semibold text-slate-500">
+                              {[fleet.operatorId, translateUi(fleet.displayType), fleet.plateNumber].filter(Boolean).map((part, index) => (
+                                <span key={`${index}-${part}`} className="whitespace-nowrap">{index ? `· ${part}` : part}</span>
+                              ))}
                             </p>
                           </div>
                           <VerificationBadge status={fleet.verificationStatus} />
                         </div>
 
-                        <div className="mt-3 flex items-center gap-2 text-xs font-semibold text-slate-600">
-                          <MapPin size={14} />
-                          <span className="truncate">{fleet.currentLocation || fleet.lastKnownLocation}</span>
+                        <div className="mt-3 flex min-w-0 items-center gap-2 text-xs font-semibold text-slate-600">
+                          <MapPin size={14} className="shrink-0" />
+                          <span className="min-w-0 truncate">{translateUi(fleet.activeStatus === "active" ? fleet.currentLocation : fleet.lastKnownLocation)}</span>
+                          <span className={`ml-auto inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-black ${fleet.activeStatus === "active" ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>
+                            <span className={`h-1.5 w-1.5 rounded-full ${fleet.activeStatus === "active" ? "bg-emerald-500" : "bg-slate-400"}`} />
+                            {fleet.activeStatus === "active" ? t("urrideSearchMore.online") : translateUi(fleet.lastActive) || t("urrideSearchMore.offline")}
+                          </span>
                         </div>
 
                         <button

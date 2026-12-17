@@ -20,6 +20,7 @@ import { cachedQuery, invalidateCache } from "../../Backend/lib/queryCache";
 import { resolvePublicCode } from "../../Backend/services/publicCodeService";
 import { fleetOffersService } from "./fleetServiceOffer";
 import { passengerVerificationStatus } from "./passengerVerification";
+import { fleetTypesForQuery, isServerSearchable } from "./urrideOperatorSearch";
 
 const TRANSPORT_FLEET_MEMORY = new Map();
 
@@ -517,6 +518,55 @@ export async function fetchTransportFleets(selection = { mode: "topRated", fleet
     20_000,
     { force: selection.forceRefresh === true },
   );
+}
+
+// Passenger search across every operator in the passenger's current country,
+// online or offline, by plate, KT ID, operator or fleet name, fleet type,
+// company or area (search_urride_operators). The matching rows are then read
+// the normal way, so a passenger only gets rows their read rules allow, and
+// pass the same country and visibility checks as every list. The search's own
+// name, ID and verification fill in what the contacts lookup leaves out for an
+// offline fleet. Throws when the search can't run, so the caller can fall back.
+export async function searchTransportOperators(query, { scope = "all", limit = 30, countryIso = "" } = {}) {
+  const text = String(query || "").trim();
+  if (!isServerSearchable(text, scope)) return [];
+  const currentIso = normalizeCountryIso(countryIso) || getActiveCountryProfile(countryIso).iso2;
+  if (!currentIso) return [];
+
+  const { data: matches, error } = await supabase.rpc("search_urride_operators", {
+    p_query: text,
+    p_country_iso: currentIso,
+    p_fleet_types: ["all", "category"].includes(scope) ? fleetTypesForQuery(text) : [],
+    p_scope: scope,
+    p_limit: limit,
+  });
+  if (error) throw error;
+  if (!matches?.length) return [];
+
+  const order = new Map(matches.map((match, index) => [match.fleet_id, { ...match, index }]));
+  const { data: rows, error: rowsError } = await supabase
+    .from("transport_fleets")
+    .select("*, transport_operators(id, full_name, phone, city, operator_code, display_code, verification_status)")
+    .in("id", Array.from(order.keys()));
+  if (rowsError) throw rowsError;
+
+  const fleets = await hydrateLiveFleets(rows || []);
+  const { items } = filterStrictSameCountry(fleets, currentIso);
+  return items
+    .filter((fleet) => order.has(fleet.id) && passengerVisibilityFilters(fleet, { fleetType: null }, true))
+    .map((fleet) => {
+      const match = order.get(fleet.id);
+      return {
+        ...fleet,
+        operatorName: fleet.operatorName === "Transport operator" && match.operator_name ? match.operator_name : fleet.operatorName,
+        operatorId: fleet.operatorId || match.operator_code || "",
+        verificationStatus: match.operator_verification_status || match.fleet_verification_status
+          ? normalizeVerification(passengerVerificationStatus(match.fleet_verification_status, match.operator_verification_status))
+          : fleet.verificationStatus,
+        searchRank: match.match_rank,
+      };
+    })
+    .sort((a, b) => order.get(a.id).index - order.get(b.id).index);
 }
 
 // "Top Rated near you": the database ranks active fleets around the

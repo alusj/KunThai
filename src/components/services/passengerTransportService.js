@@ -240,6 +240,20 @@ async function mapTrip(row, operatorContact = null) {
     fare: formatFare(row),
     // Empty = booked for "Now"; otherwise the pickup time the passenger chose.
     scheduledAt: row.scheduled_at || "",
+    // Booked for later: when the operator tapped "I'm on my way", and when
+    // they accepted (shared/tripTiming.js decides the 10-minute warning).
+    onTheWayAt: row.operator_on_way_at || "",
+    operatorAcceptedAt: row.operator_accepted_at || "",
+    // What "Find another operator" copies into a new booking.
+    pickupPoint: Number.isFinite(Number(row.pickup_latitude)) && Number.isFinite(Number(row.pickup_longitude)) && row.pickup_latitude != null && row.pickup_longitude != null
+      ? { lat: Number(row.pickup_latitude), lng: Number(row.pickup_longitude) }
+      : null,
+    destinationPoint: Number.isFinite(Number(row.destination_latitude)) && Number.isFinite(Number(row.destination_longitude)) && row.destination_latitude != null && row.destination_longitude != null
+      ? { lat: Number(row.destination_latitude), lng: Number(row.destination_longitude) }
+      : null,
+    contactPhone: row.contact_phone || "",
+    packageDescription: row.package_description || "",
+    tripNote: row.trip_note || "",
     priority: ["pending_confirmation", "waiting_operator", "requested"].includes(row.status) ? "pending" : "live",
     step: getTripStep(row.status),
     createdAt: row.created_at || "",

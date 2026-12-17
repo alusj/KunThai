@@ -1,0 +1,29 @@
+Vehicle images in this folder come from Google's Noto Emoji
+(https://github.com/googlefonts/noto-emoji, folder 2D/svg):
+
+  keke.svg     emoji_u1f6fa.svg  (auto rickshaw)
+  taxi.svg     emoji_u1f695.svg  (taxi)
+  motorcycle.svg  emoji_u1f3cd.svg  (motorcycle)
+  van.svg      emoji_u1f690.svg  (minibus)
+  truck.svg    emoji_u1f69a.svg  (delivery truck)
+
+Copyright 2013 Google LLC. The Noto Emoji README states that its image
+resources are licensed under the Apache License, Version 2.0
+(https://www.apache.org/licenses/LICENSE-2.0). The five files above are
+unchanged.
+
+Two files are changed versions of these drawings, made by KunThai in
+December 2026:
+
+  delivery-bike.svg  emoji_u1f3cd.svg  (motorcycle), with a delivery box
+                     on a rear rack added
+  delivery-keke.svg  emoji_u1f6fa.svg  (auto rickshaw), the roof and
+                     passenger seat behind the driver replaced by an open
+                     cargo tray with parcels
+
+They are under the same Apache License 2.0.
+
+UrRide shows the five unchanged files only on phones whose own emoji font
+can't draw the vehicle emojis. The two delivery drawings have no emoji, so
+every phone shows them for delivery bikes and kekes (see
+src/components/transport/shared/vehiclePictures.js).

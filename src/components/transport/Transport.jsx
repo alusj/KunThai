@@ -56,6 +56,7 @@ import { KAI_TRIP_BOOKING_EVENT } from "../../Backend/services/ai/aiEntityNaviga
 import { REGISTRATION_KINDS } from "../../Backend/services/registration/registrationTaskCore";
 import { subscribeRegistrationTasks } from "../../Backend/services/registration/registrationTaskRunner";
 import { showToast } from "../../Backend/services/toastService";
+import { fetchOperatorRequestState } from "../../Backend/services/pushAnswerButtons";
 import { useI18n, t } from "../../i18n";
 import { uiText as translateUi } from "../../i18n/index.js";
 import { inlineErrorMessage, shortErrorToast } from "../../Backend/services/friendlyErrorService";
@@ -167,6 +168,8 @@ export default function Transport({
   const [operatorDashboardOpen, setOperatorDashboardOpen] = useState(false);
   const [operatorDashboardClosing, setOperatorDashboardClosing] = useState(false);
   const [operatorDashboardView, setOperatorDashboardView] = useState("dashboard");
+  // A push opened one of the operator's trips (Accept, or a tap): { tripId, key }.
+  const [operatorFocusRequest, setOperatorFocusRequest] = useState(null);
   const [fleetEditOpen, setFleetEditOpen] = useState(false);
   const [fleetSelection, setFleetSelection] = useState(null);
   const [activeFleetId, setActiveFleetId] = useState(null);
@@ -325,6 +328,32 @@ export default function Transport({
     setCompanyOperatorDashboardOpen(false);
     setCompanyOperatorAccount(null);
     setOperatorDashboardOpen(true);
+  }
+
+  // An operator's trip push (ride request Accept / tap, or another trip alert):
+  // their requests, on that card. A request that was taken, cancelled or has
+  // expired meanwhile says so ("This request is no longer available").
+  function openOperatorTrip(tripId, { request = false } = {}) {
+    const open = () => {
+      setOperatorFocusRequest({ tripId, key: `${Date.now()}-${tripId}` });
+      openOperatorDashboard("dashboard");
+    };
+    if (request) {
+      fetchOperatorRequestState(tripId).then((state) => {
+        if (state === "gone") showToast(t("pushActions.requestGone"), "warning");
+      });
+    }
+    if (operatorAccount) {
+      open();
+      return;
+    }
+    getOperatorAccount()
+      .then((account) => {
+        if (!account) return;
+        setOperatorAccount(account);
+        open();
+      })
+      .catch(() => {});
   }
 
   // Registration of anything new needs a Business/Both account. Changes to a
@@ -1260,6 +1289,8 @@ export default function Transport({
     } else if (destination === "bookings" || destination === "trips") {
       setActiveTripsActionRequest(null);
       setActiveTripsOpen(true);
+    } else if ((destination === "operator-request" || destination === "operator-trip") && targetId) {
+      openOperatorTrip(targetId, { request: destination === "operator-request" });
     } else if (destination === "operator-dashboard" && operatorAccount) {
       openOperatorDashboard("dashboard");
     } else if (destination === "operator-dashboard") {
@@ -1807,6 +1838,7 @@ export default function Transport({
           companyOperationBadgeCount={companyOperationBadgeCount}
           companyLoading={companyLoading}
           initialView={operatorDashboardView}
+          focusRequest={operatorFocusRequest}
           onBack={closeOperatorDashboard}
           onAccountUpdate={setOperatorAccount}
           onLocateArea={openNearbyAreaRoute}
@@ -1950,6 +1982,14 @@ export default function Transport({
       <div className={`${routePanelClass} kt-mobile-viewport`}>
         <ActiveTripsScreen
           initialActionRequest={activeTripsActionRequest}
+          onFindAnotherOperator={(draft) => {
+            // The trip was cancelled; a new open booking opens with its
+            // pickup, drop-off and contact already filled in.
+            setActiveTripsOpen(false);
+            setBookingTarget(null);
+            setOpenBookingDraft(draft || null);
+            setOpenBookingOpen(true);
+          }}
           onOpenEmergencyArea={(trip) => {
             openNearbyAreaRoute(null, {
               returnTo: "active-trips",

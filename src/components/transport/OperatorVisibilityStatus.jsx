@@ -25,7 +25,7 @@ import { PRECISE_PURPOSE_OPERATOR } from "../services/preciseLocationAccess";
 // native app, an amber hint below it offers Settings when location is only
 // allowed "While using" (iOS) or is off, since sharing with the phone locked
 // needs more.
-export default function OperatorVisibilityStatus({ displayName = "", fleetType = "", isBooked }) {
+export default function OperatorVisibilityStatus({ displayName = "", fleetType = "", serviceCategory = "", isBooked }) {
   useI18n();
   const [status, setStatus] = useState(() => readOperatorPublishStatus());
   const [now, setNow] = useState(() => Date.now());
@@ -57,6 +57,7 @@ export default function OperatorVisibilityStatus({ displayName = "", fleetType =
       await startOperatorLiveLocation({
         displayName: displayName || "KunThai operator",
         fleetType,
+        serviceCategory,
         isBooked: typeof isBooked === "function" ? isBooked : () => false,
         interactive: true,
       });

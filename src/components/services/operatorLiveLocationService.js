@@ -241,6 +241,7 @@ async function publishRow(publisher, position, { force = false } = {}) {
         // recent good one keeps the good position.
         ...(publisher.lastGoodFix ? { good_fix_at: new Date(publisher.lastGoodFix.at).toISOString() } : {}),
         ...(publisher.placeLabel ? { place: publisher.placeLabel } : {}),
+        ...(publisher.serviceCategory ? { service: publisher.serviceCategory } : {}),
       },
       updated_at: new Date(now).toISOString(),
     },
@@ -549,6 +550,7 @@ function startWebWatch(publisher) {
 export async function startOperatorLiveLocation({
   displayName = "",
   fleetType = "",
+  serviceCategory = "",
   isBooked = () => false,
   interactive = false,
 } = {}) {
@@ -575,6 +577,9 @@ export async function startOperatorLiveLocation({
     userId,
     displayName,
     transportType: normalizeAreaTransportType(fleetType),
+    // "transport", "delivery" or "both": the map shows a delivery-only
+    // operator with the delivery picture (box bike, cargo keke, 🚚).
+    serviceCategory: String(serviceCategory || "").trim().toLowerCase(),
     isBooked,
     engine,
     plugin: null,

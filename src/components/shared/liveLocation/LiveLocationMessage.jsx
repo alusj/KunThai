@@ -69,6 +69,7 @@ export default function LiveLocationMessage({ mine, shareId, expiresAt, name = "
         open={viewerOpen}
         onClose={() => setViewerOpen(false)}
         title={mine ? t("liveSharing.yourLiveLocation") : t("liveSharing.nameLiveLocation", { name: name || t("liveSharing.someone") })}
+        pinName={name || ""}
         source={{ kind: "share", shareId }}
         isMine={mine}
         returnTo="explore-messages"

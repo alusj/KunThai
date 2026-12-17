@@ -6,7 +6,7 @@
 // route, distance or location that is not in that record.
 
 import { AI_ERROR_CODES, aiError } from "../aiErrors.js";
-import { cleanLanguage, cleanText, optionalChoice } from "../aiInput.js";
+import { cleanLanguage, cleanLine, cleanText, optionalChoice } from "../aiInput.js";
 import { joinPrompt, labelledInput, languageLine, stripWrappingQuotes } from "../taskHelpers.js";
 import { recordBlock } from "./urmallTasks.js";
 
@@ -108,6 +108,61 @@ export const URRIDE_TASKS = {
           .slice(0, 3),
       };
     },
+  },
+};
+
+// KAI's guided booking asks "Where are you going?" and people answer in a
+// sentence, in any language or in Krio ("a de go Upgun o"). The app first
+// strips common phrases itself; only when that finds nothing does it ask this
+// task to pick out the place, which the app then searches with KunThai's own
+// place search. The model never invents, corrects or locates a place.
+URRIDE_TASKS["urride.place_from_text"] = {
+  id: "urride.place_from_text",
+  tier: "fast",
+  surfaces: ["urride"],
+  label: "Find the place in an answer",
+  cacheable: true,
+  // The answer can name where someone lives: kept per person.
+  cacheScope: "user",
+  output: "json",
+  maxOutputTokens: 120,
+  temperature: 0,
+  schema: {
+    type: "object",
+    properties: {
+      found: { type: "boolean" },
+      place: { type: "string" },
+      from: { type: "string" },
+    },
+    required: ["found", "place"],
+  },
+  instruction: [
+    "A passenger is answering a booking question in a chat. Pick out the place they named: a place name, street, area, landmark or address.",
+    "Copy it exactly as they wrote it: keep their spelling and language, do not translate, correct, complete or add a city or country.",
+    "Leave out everything else: greetings, 'I am going to', 'take me to', 'please', times, passenger counts and notes.",
+    "If they also named where they start ('from X to Y'), put the start in `from`.",
+    "If they did not name any place, set found to false and place to an empty string.",
+    "Never state coordinates, distances, routes or whether the place exists.",
+  ].join(" "),
+  build(input) {
+    const text = cleanLine(input.text, 240);
+    if (!text) {
+      throw aiError(AI_ERROR_CODES.invalidRequest, { message: "Type where you are going first.", details: "place-needs-text" });
+    }
+    const kind = optionalChoice(input.kind, ["destination", "pickup"], "destination");
+    return {
+      prompt: joinPrompt([
+        kind === "pickup" ? "Question asked: Where should the operator pick you up?" : "Question asked: Where are you going?",
+        labelledInput("Passenger's answer", text),
+        "Return JSON only.",
+      ]),
+      cacheKey: ["place_from_text", kind, text.toLowerCase()],
+    };
+  },
+  parse: (parsed) => {
+    const place = cleanLine(parsed?.place, 120);
+    const from = cleanLine(parsed?.from, 120);
+    return { kind: "place", found: Boolean(parsed?.found && place), place, from };
   },
 };
 

@@ -43,7 +43,7 @@ test("message drafts follow the requested language, not the app's interface lang
 test("UrRide tools are split by role: passengers plan trips, operators and companies read their own data", () => {
   assert.deepEqual(
     toolNamesFor("urride", "passenger").filter((name) => name !== "open_section").sort(),
-    ["find_place", "get_my_trips", "get_transport_options", "plan_trip"],
+    ["find_place", "get_my_status", "get_my_trips", "get_transport_options", "plan_trip"],
   );
   assert.ok(toolNamesFor("urride", "operator").includes("get_operator_overview"));
   assert.ok(!toolNamesFor("urride", "operator").includes("get_company_overview"));
@@ -75,4 +75,23 @@ test("the working map is untouched: NearbyAreaMap has no changes and MapLibre is
 
   const pkg = JSON.parse(readFileSync(resolve(WEB_ROOT, "package.json"), "utf8"));
   assert.equal(pkg.dependencies["maplibre-gl"], "^5.24.0");
+});
+
+test("the place-in-a-sentence task only copies the place the passenger named", () => {
+  const task = getTask("urride.place_from_text");
+  assert.equal(taskAllowsSurface(task, "urride"), true);
+  assert.equal(taskAllowsSurface(task, "explore"), false);
+  assert.equal(task.cacheScope, "user");
+  assert.match(task.instruction, /do not translate, correct, complete or add a city or country/);
+  assert.match(task.instruction, /Never state coordinates, distances, routes or whether the place exists/);
+
+  const built = task.build({ text: "a de go Upgun o", kind: "destination" });
+  assert.match(built.prompt, /Where are you going\?/);
+  assert.match(built.prompt, /a de go Upgun o/);
+  assert.match(task.build({ text: "I'm at the big mosque", kind: "pickup" }).prompt, /pick you up/);
+  assert.throws(() => task.build({ text: "  " }), (error) => error.code === AI_ERROR_CODES.invalidRequest);
+
+  assert.deepEqual(task.parse({ found: true, place: " Upgun ", from: "" }), { kind: "place", found: true, place: "Upgun", from: "" });
+  assert.deepEqual(task.parse({ found: true, place: "" }), { kind: "place", found: false, place: "", from: "" });
+  assert.deepEqual(task.parse(null), { kind: "place", found: false, place: "", from: "" });
 });

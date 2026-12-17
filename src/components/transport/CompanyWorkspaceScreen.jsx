@@ -50,6 +50,7 @@ import DeletionReasonPicker from "../shared/DeletionReasonPicker";
 import { deleteWithReason, EMPTY_DELETION_REASON } from "../../Backend/services/accountDeletionReasonService";
 import ShareProfileSheet from "../shared/share/ShareProfileSheet";
 import HealthScoreCard from "../Marketplace/MarketplaceHeader/Business/MyBizDashboardHeader/HealthScoreCard";
+import OperatorGrowthTips from "./OperatorGrowthTips";
 import TrustedTag from "../shared/TrustedTag";
 import { companySetupChecklist, isTrustedSetup, isVerifiedStatus, setupScore } from "../../Backend/services/setupStatus";
 import { useI18n, t } from "../../i18n";
@@ -1041,6 +1042,36 @@ export default function CompanyWorkspaceScreen({ company, initialTab = "Overview
             </div>
           </section>
 
+          {/* "Get more passengers" for the company's vehicles together. */}
+          {access.isOwner || canManageFleets || canAddOperators ? (
+            <OperatorGrowthTips
+              kind="company"
+              className="mt-4"
+              fleetIds={operationalFleets.map((fleet) => fleet.transportFleetId)}
+              fareFleets={operationalFleets
+                .filter((fleet) => fleet.transportFleetId && Number(fleet.pricePerKm || 0) > 0)
+                .map((fleet) => ({ id: fleet.transportFleetId, pricePerKm: Number(fleet.pricePerKm) }))}
+              base={{
+                verificationStatus: company.verificationStatus,
+                setupScore: companyHealth.score,
+                areaName: company.city || company.operatingAreas?.[0] || "",
+                company: {
+                  vehiclesWithoutOperator: canAddOperators || access.isOwner ? vehiclesWithoutOperator.length : null,
+                  waitingRequests: canViewBookingQueue ? visibleBookingQueue.length : null,
+                },
+              }}
+              actions={{
+                verify: access.isOwner ? openCompanyEditor : undefined,
+                completeProfile: access.isOwner ? openCompanyEditor : undefined,
+                changeArea: access.isOwner ? openCompanyEditor : undefined,
+                editFares: () => switchCompanyTab("Fleets"),
+                assignOperator: () => switchCompanyTab("Fleets"),
+                openRequests: () => setBookingQueueOpen(true),
+                shareProfile: company.id ? () => setShareProfileOpen(true) : undefined,
+              }}
+            />
+          ) : null}
+
          <section className="mt-4">
             {company?.id ? (
               <EnforcementNoticeBanner targetTypes={["transport_company"]} targetId={company.id} className="mb-4" />
@@ -1169,6 +1200,7 @@ export default function CompanyWorkspaceScreen({ company, initialTab = "Overview
             open={Boolean(trackedOperator)}
             onClose={() => setTrackedOperator(null)}
             title={t("liveSharing.trackingName", { name: trackedOperator?.name || t("liveSharing.operator") })}
+            pinName={trackedOperator?.name || t("liveSharing.operator")}
             // The vehicle passengers book (transport_fleets), not the company's
             // fleet record: that is what the operator's position is tied to.
             source={trackedOperator ? { kind: "operator", fleetId: operatorVehicleId(trackedOperator, fleets) } : null}

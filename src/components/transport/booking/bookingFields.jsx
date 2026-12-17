@@ -23,8 +23,8 @@ export function PassengerCountSelect({ value, max = 4, onChange }) {
   );
 }
 
-/** Pickup now, or at a scheduled time. */
-export function PickupTimeFields({ pickupTime = "now", scheduledAt = "", onChange }) {
+/** Pickup now, or at a scheduled time. Without "Now" when the operator is on a trip. */
+export function PickupTimeFields({ pickupTime = "now", scheduledAt = "", allowNow = true, minScheduledAt = "", onChange }) {
   useI18n();
   return (
     <div className="grid gap-3 md:grid-cols-3">
@@ -35,7 +35,7 @@ export function PickupTimeFields({ pickupTime = "now", scheduledAt = "", onChang
           onChange={(event) => onChange({ pickupTime: event.target.value })}
           className="h-12 w-full rounded-xl border border-gray-200 bg-gray-50 px-3 text-sm font-black text-gray-950 outline-none focus:border-emerald-500"
         >
-          <option value="now">{t("urride.booking.now")}</option>
+          {allowNow ? <option value="now">{t("urride.booking.now")}</option> : null}
           <option value="schedule">{t("urride.booking.schedule")}</option>
         </select>
       </label>
@@ -45,6 +45,7 @@ export function PickupTimeFields({ pickupTime = "now", scheduledAt = "", onChang
         <input
           type="datetime-local"
           value={scheduledAt}
+          min={minScheduledAt || undefined}
           onChange={(event) => onChange({ scheduledAt: event.target.value })}
           disabled={pickupTime !== "schedule"}
           className="h-12 w-full rounded-xl border border-gray-200 bg-gray-50 px-3 text-sm font-semibold text-gray-950 outline-none focus:border-emerald-500 disabled:text-gray-400"

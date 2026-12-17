@@ -15,7 +15,7 @@ import { uiText as translateUi, useI18n as useUiLocale } from "../../../i18n/ind
         transition-all
       "
     >
-      <span className="flex h-7 items-center text-2xl leading-none">{icon}</span>
+      <span className="flex h-8 items-center text-2xl leading-none">{icon}</span>
       <span className="mt-1 max-w-full truncate text-[11px] font-black leading-tight sm:text-xs">
         {translateUi(label)}
       </span>

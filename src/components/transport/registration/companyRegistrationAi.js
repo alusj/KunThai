@@ -4,10 +4,15 @@ import { t } from "../../../i18n";
 // KAI on the UrRide transport-company registration.
 //
 // KAI may fill the company details, location text, operating areas and each
-// fleet's details and prices. It never fills documents, photos or the map pin.
-// A fleet's service category and vehicle type rebuild that fleet's safety
-// checklist, so the person picks those in the form. Values go through the
-// screen's own setters.
+// fleet's details and prices. Documents, fleet photos and the map pin are
+// never filled from KAI's own words: in KAI's guided questions the person
+// picks the file or photo, or drops the pin, and KAI inserts that. A fleet's
+// service category and vehicle type rebuild that fleet's safety checklist, so
+// the person picks those in the form. Values go through the screen's own
+// setters.
+//
+// The registration is four screens (company, location, fleets, review); KAI
+// fills one at a time and moves on with the screen's own Next.
 
 const COMPANY_TYPES = ["Transport company", "Delivery company", "Taxi union", "Bike riders group", "Community fleet", "Other organization"];
 const MAX_FLEETS = 6;
@@ -29,6 +34,9 @@ const FLEET_NUMBER_FIELDS = [
 ];
 
 const COMPANY_KEYS = new Set(["companyName", "companyType", "registrationNumber", "taxId", "ownerName", "phone", "email"]);
+const SECTION_STEPS = { company: 0, location: 1 };
+const FLEETS_STEP = 2;
+const STEP_COUNT = 4;
 
 function matchCountry(text) {
   const wanted = String(text || "").trim().toLowerCase();
@@ -48,8 +56,17 @@ export function buildCompanyRegistrationAiContext({
   updateForm,
   updateFleet,
   setAreaText,
+  companyDocuments = [],
+  fleetImages = () => [],
+  fleetDocuments = () => [],
+  markCompanyDocument,
+  markFleetDocument,
+  acceptLocation,
+  wizard = null,
 }) {
   const currency = form.currency || "local currency";
+  const canAttachFiles = typeof markCompanyDocument === "function" && typeof markFleetDocument === "function";
+  const fileName = (upload) => (typeof upload === "string" ? upload : upload?.fileName || upload?.name || "");
   const fields = [
     { key: "companyName", label: "Company name", type: "text", required: true, maxLength: 100, value: form.companyName },
     {
@@ -67,10 +84,24 @@ export function buildCompanyRegistrationAiContext({
     { key: "country", label: "Country (full country name)", type: "text", required: true, normalize: matchCountry, value: form.country },
     { key: "city", label: "City / town", type: "text", required: true, maxLength: 80, value: form.city },
     { key: "address", label: "Street address", type: "text", maxLength: 200, value: form.address },
-    { key: "pin", label: "Exact map location (use Locate me or Drop a pin)", type: "file", value: form.coordinates ? "set" : "" },
+    {
+      key: "pin",
+      label: "Exact map location (use Locate me or Drop a pin)",
+      type: "pin",
+      attach: typeof acceptLocation === "function",
+      value: form.coordinates ? form.address || "✓" : "",
+    },
     { key: "operatingAreas", label: "Operating areas (comma separated)", type: "text", maxLength: 300, value: areaText },
     { key: "supportPolicy", label: "Support / customer care policy", type: "textarea", maxLength: 600, value: form.supportPolicy },
-    { key: "documents", label: "Company documents", type: "file", value: Object.keys(form.documents || {}).length ? "some added" : "" },
+    ...companyDocuments.map((document, index) => ({
+      key: `companyDoc.${index}`,
+      label: document.label,
+      type: "file",
+      attach: canAttachFiles,
+      // KAI reads it: an ID is compared with the owner, papers with the company.
+      check: { compare: { name: "ownerName", business: "companyName" } },
+      value: fileName(form.documents?.[document.key]),
+    })),
   ];
 
   (fleets || []).slice(0, MAX_FLEETS).forEach((fleet, index) => {
@@ -94,7 +125,28 @@ export function buildCompanyRegistrationAiContext({
         value: fleet[field],
       });
     });
-    fields.push({ key: `${prefix}.photos`, label: `${name} — photos and documents`, type: "image", value: "" });
+    fleetImages(fleet).forEach((image, imageIndex) => {
+      fields.push({
+        key: `${prefix}.photo${imageIndex}`,
+        label: `${name} — ${image.label}`,
+        type: "image",
+        attach: canAttachFiles,
+        required: true,
+        check: { slot: image.label, compare: { plate: `${prefix}.plateNumber` } },
+        value: fileName(fleet.documents?.[image.key]),
+      });
+    });
+    fleetDocuments(fleet).forEach((document, documentIndex) => {
+      fields.push({
+        key: `${prefix}.doc${documentIndex}`,
+        label: `${name} — ${document.label}`,
+        type: "file",
+        attach: canAttachFiles,
+        // The fleet's driver may not be the owner: papers are checked by plate.
+        check: { slot: document.label, compare: { plate: `${prefix}.plateNumber` } },
+        value: fileName(fleet.documents?.[document.key]),
+      });
+    });
   });
 
   // Each field names its registration step (for KAI's guided filling); every
@@ -105,11 +157,25 @@ export function buildCompanyRegistrationAiContext({
       const fleet = fleets?.[Number(fleetMatch[1].slice(5)) - 1];
       field.section = fleetMatch[1];
       field.sectionLabel = `${t("urride.companyReg.stepFleets")}: ${fleet?.fleetName || fleetMatch[1].replace("fleet", "#")}`;
+      field.step = FLEETS_STEP;
     } else {
-      field.section = COMPANY_KEYS.has(field.key) ? "company" : "location";
+      // Company documents are asked for on the company screen.
+      field.section = COMPANY_KEYS.has(field.key) || field.key.startsWith("companyDoc.") ? "company" : "location";
       field.sectionLabel = t(field.section === "company" ? "urride.companyReg.stepCompany" : "urride.companyReg.stepLocation");
+      field.step = SECTION_STEPS[field.section];
     }
   });
+
+  // The screen's error keys ("companyName", "<fleet id>-plateNumber",
+  // "<fleet id>-Fleet image - Front view") as the fields KAI asks about.
+  const errorFieldKey = (errorKey) => {
+    const index = (fleets || []).slice(0, MAX_FLEETS).findIndex((fleet) => errorKey.startsWith(`${fleet.localId}-`));
+    if (index < 0) return errorKey;
+    const fleet = fleets[index];
+    const rest = errorKey.slice(String(fleet.localId).length + 1);
+    const imageIndex = fleetImages(fleet).findIndex((image) => image.key === rest);
+    return imageIndex >= 0 ? `fleet${index + 1}.photo${imageIndex}` : `fleet${index + 1}.${rest}`;
+  };
 
   const errors = Object.values(fieldErrors || {}).filter(Boolean);
 
@@ -125,6 +191,23 @@ export function buildCompanyRegistrationAiContext({
     ].filter(Boolean).join(" "),
     form: {
       fields: () => fields,
+      ...(wizard
+        ? {
+            wizard: {
+              step: () => step,
+              count: () => STEP_COUNT,
+              advance: () => {
+                const problems = wizard.checkStep() || {};
+                wizard.nextStep();
+                return !Object.keys(problems).length;
+              },
+              errors: () => Object.entries(fieldErrors || {})
+                .filter(([, message]) => message)
+                .map(([key, message]) => ({ key: errorFieldKey(key), message })),
+              busy: () => Boolean(wizard.checking?.()),
+            },
+          }
+        : {}),
       apply: (values) => {
         const fleetPatches = {};
         // Country first: it resets currency and the fleets' allowed options.
@@ -132,10 +215,35 @@ export function buildCompanyRegistrationAiContext({
         const country = getActiveCountryProfile(values.country || form.country);
         Object.entries(values).forEach(([key, value]) => {
           if (key === "country") return;
+          // The base's map pin, with the address typed in the same screen.
+          if (key === "pin") {
+            if (typeof acceptLocation !== "function" || !Number.isFinite(value?.latitude) || !Number.isFinite(value?.longitude)) return;
+            acceptLocation({
+              address: values.address || form.address || value.address,
+              city: values.city || form.city || value.city,
+              country: values.country || value.country || form.country,
+              lat: value.latitude,
+              lng: value.longitude,
+            });
+            return;
+          }
+          if (key.startsWith("companyDoc.")) {
+            const document = companyDocuments[Number(key.slice("companyDoc.".length))];
+            if (document && value?.name && canAttachFiles) markCompanyDocument(document.key, value);
+            return;
+          }
           const fleetMatch = key.match(/^fleet(\d+)\.(.+)$/);
           if (fleetMatch) {
             const fleet = fleets?.[Number(fleetMatch[1]) - 1];
             if (!fleet) return;
+            // A fleet photo or document the person picked in KAI's questions.
+            const fileMatch = fleetMatch[2].match(/^(photo|doc)(\d+)$/);
+            if (fileMatch) {
+              const list = fileMatch[1] === "photo" ? fleetImages(fleet) : fleetDocuments(fleet);
+              const entry = list[Number(fileMatch[2])];
+              if (entry && value?.name && canAttachFiles) markFleetDocument(fleet.localId, entry.key, value);
+              return;
+            }
             fleetPatches[fleet.localId] = {
               ...(fleetPatches[fleet.localId] || {}),
               [fleetMatch[2]]: fleetMatch[2] === "plateNumber" ? String(value).toUpperCase() : value,
