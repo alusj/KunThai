@@ -13,8 +13,15 @@ import { useEffect, useRef, useSyncExternalStore } from "react";
 //   title: "UrMall business registration — Location & contact step",
 //   describe: () => "Short plain-text facts about the screen",
 //   form: {
-//     fields: () => [{ key, label, type, options, required, value, section }],
+//     fields: () => [{ key, label, type, options, required, value, section, step }],
 //     apply: (values) => void,      // values: { [key]: cleanedValue }
+//     wizard: {                     // a form shown one screen (step) at a time
+//       step: () => number,         // the screen the person is on
+//       count: () => number,        // how many screens, the review included
+//       advance: () => true | false | "confirm", // check the screen, move on if it is complete
+//       errors: () => [{ key, message }],        // problems shown on the screen now
+//       confirmText?: () => string, confirmLabel?: () => string, confirm?: () => void,
+//     },
 //   },
 //   messaging: {
 //     thread: () => ({ with: "Customer", messages: [{ from: "me" | "them", text }] }),
@@ -24,9 +31,16 @@ import { useEffect, useRef, useSyncExternalStore } from "react";
 // }
 //
 // Field types: text, textarea, email, phone, url, number, time, select,
-// multiselect, boolean, and — never fillable by KAI — image, file.
+// multiselect, boolean, and — never filled from KAI's own words — image, file
+// and pin (the exact map location). A screen marks one of those `attach: true`
+// when the person may hand it over in the chat (a photo they pick, a pin they
+// drop); only the guided questions insert it, from the person's own choice.
+//
+// In a wizard, each field names its screen (`step`). KAI fills one screen at a
+// time: values for another screen than the one shown are never applied.
 
-const NOT_FILLABLE_TYPES = new Set(["image", "file"]);
+const NOT_FILLABLE_TYPES = new Set(["image", "file", "pin"]);
+const ATTACH_TYPES = new Set(["image", "file", "pin"]);
 const MAX_FORM_VALUE = 600;
 const MAX_THREAD_MESSAGES = 14;
 
@@ -105,6 +119,38 @@ export function useAiScreen(buildContext, { enabled = true } = {}) {
     if (!enabled) return undefined;
     return registerAiScreen(() => builderRef.current?.());
   }, [enabled]);
+
+  // After every render the context above describes the new state: whoever is
+  // waiting for a change they made (KAI inserting a screen) may read it now.
+  useEffect(() => {
+    if (enabled) markAiScreenRendered();
+  });
+}
+
+const renderWaiters = new Set();
+
+function markAiScreenRendered() {
+  const waiters = [...renderWaiters];
+  renderWaiters.clear();
+  waiters.forEach((resolve) => resolve(true));
+}
+
+/**
+ * Resolves after the next screen render (a form's own setters apply on the
+ * next render, not at once), or after `timeoutMs` when nothing re-renders.
+ */
+export function waitForAiScreenRender(timeoutMs = 400) {
+  return new Promise((resolve) => {
+    let timer = null;
+    const done = (rendered) => {
+      if (timer) clearTimeout(timer);
+      renderWaiters.delete(done);
+      // One more tick, so effects that run after that render have run too.
+      setTimeout(() => resolve(rendered), 0);
+    };
+    renderWaiters.add(done);
+    timer = setTimeout(() => done(false), timeoutMs);
+  });
 }
 
 // ---------------------------------------------------------------- visibility
@@ -140,6 +186,76 @@ function fieldsOf(context) {
 
 export function isFillableField(field) {
   return Boolean(field) && !NOT_FILLABLE_TYPES.has(field.type) && field.fillable !== false;
+}
+
+/** A photo, file or map pin the person may hand over in KAI's guided questions. */
+export function isAttachField(field) {
+  return Boolean(field) && ATTACH_TYPES.has(field.type) && field.attach === true;
+}
+
+function isFileLike(value) {
+  return Boolean(value) && typeof value === "object" && typeof value.name === "string" && typeof value.size === "number";
+}
+
+function acceptsFile(field, file) {
+  const type = String(file.type || "").toLowerCase();
+  const name = String(file.name || "").toLowerCase();
+  const image = type.startsWith("image/") || /\.(jpe?g|png|webp|heic|heif|gif)$/.test(name);
+  if (field.type === "image" || field.imageOnly) return image;
+  return image || type === "application/pdf" || name.endsWith(".pdf");
+}
+
+/**
+ * Check a photo, file or pin the person picked for an attach field.
+ * Returns { ok: true, value, display } | { ok: false, reason }.
+ */
+export function checkAttachment(field, value) {
+  if (!isAttachField(field)) return { ok: false, reason: "KAI cannot add this here; add it yourself." };
+  if (field.type === "pin") {
+    const latitude = Number(value?.latitude ?? value?.lat);
+    const longitude = Number(value?.longitude ?? value?.lng);
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) {
+      return { ok: false, reason: "That map location could not be read." };
+    }
+    const address = String(value?.address || "").trim().slice(0, 200);
+    const city = String(value?.city || "").trim().slice(0, 80);
+    const country = String(value?.country || "").trim().slice(0, 80);
+    return {
+      ok: true,
+      value: { latitude, longitude, address, city, country },
+      display: address || `${latitude.toFixed(5)}, ${longitude.toFixed(5)}`,
+    };
+  }
+  if (!isFileLike(value)) return { ok: false, reason: "No file was chosen." };
+  if (!acceptsFile(field, value)) {
+    return { ok: false, reason: field.type === "image" || field.imageOnly ? "Choose a photo." : "Choose a photo or a PDF." };
+  }
+  return { ok: true, value, display: value.name };
+}
+
+/** The screen a field is on, in a wizard (null when the form is one screen). */
+export function fieldStep(field) {
+  return Number.isInteger(field?.step) ? field.step : null;
+}
+
+/** A screen's wizard, when it shows its form one step at a time. */
+// A screen shown as steps gives KAI `form.wizard`: step(), count(), advance()
+// (its own Next: true, false, or "confirm" when the person must confirm
+// first), errors() (what Next refused, as [{ key, message }]), busy() (true
+// while the screen is still checking an answer, such as whether a phone
+// number is another account's) and confirm()/confirmText()/confirmLabel().
+export function aiScreenWizard(context) {
+  const wizard = context?.form?.wizard;
+  return wizard && typeof wizard.step === "function" && typeof wizard.advance === "function" ? wizard : null;
+}
+
+function currentWizardStep(context) {
+  try {
+    const step = aiScreenWizard(context)?.step();
+    return Number.isInteger(step) ? step : null;
+  } catch {
+    return null;
+  }
 }
 
 function normalize(value) {
@@ -261,10 +377,15 @@ export function prepareFormValues(proposed = [], context = getActiveAiScreen()) 
       // A failing screen rule falls back to the plain field checks below.
     }
   }
+  const shownStep = currentWizardStep(context);
   list.forEach(({ key, value }) => {
     const field = byKey.get(key);
     if (!field) {
       skipped.push({ key, label: key, reason: "This field is not on the screen." });
+      return;
+    }
+    if (shownStep !== null && fieldStep(field) !== null && fieldStep(field) !== shownStep) {
+      skipped.push({ key, label: field.label || key, reason: "KAI fills one screen at a time. This is on another screen of the form." });
       return;
     }
     const outcome = coerceFieldValue(field, value);
@@ -285,6 +406,38 @@ export function applyAiFormValues(screenId, values = []) {
   if (!ready.length) return { ok: false, reason: "nothing-to-fill" };
   context.form.apply(Object.fromEntries(ready.map((item) => [item.key, item.value])));
   return { ok: true, filled: ready.length };
+}
+
+/**
+ * Insert one screen's answers from KAI's guided questions — only from the
+ * person's "Insert information" press. Typed answers are checked like any fill;
+ * photos, files and pins the person picked are checked against their field.
+ * Returns { ok, filled } | { ok: false, reason }.
+ */
+export function insertAiFormValues(screenId, items = []) {
+  const context = findScreen(screenId);
+  if (!context?.form?.apply) return { ok: false, reason: "screen-closed" };
+  const byKey = new Map(fieldsOf(context).map((field) => [field.key, field]));
+  const shownStep = currentWizardStep(context);
+  const typed = [];
+  const attached = {};
+  (Array.isArray(items) ? items : []).forEach((item) => {
+    const field = byKey.get(item?.key);
+    if (!field) return;
+    if (isAttachField(field)) {
+      if (shownStep !== null && fieldStep(field) !== null && fieldStep(field) !== shownStep) return;
+      const outcome = checkAttachment(field, item.value);
+      if (outcome.ok) attached[field.key] = outcome.value;
+      return;
+    }
+    typed.push({ key: field.key, value: Array.isArray(item.value) ? item.value.join(", ") : item.value });
+  });
+  const { ready } = prepareFormValues(typed, context);
+  const values = { ...Object.fromEntries(ready.map((item) => [item.key, item.value])), ...attached };
+  const filled = Object.keys(values).length;
+  if (!filled) return { ok: false, reason: "nothing-to-fill" };
+  context.form.apply(values);
+  return { ok: true, filled };
 }
 
 // ---------------------------------------------------------------- messaging
@@ -312,10 +465,11 @@ export function canDraftOnScreen(screenId) {
 
 // ---------------------------------------------------------------- snapshot
 
-function describeField(field) {
+function describeField(field, shownStep = null) {
   const flags = [];
   if (field.required) flags.push("required");
   if (!isFillableField(field)) flags.push("only the person can add this");
+  if (shownStep !== null && fieldStep(field) !== null && fieldStep(field) !== shownStep) flags.push("on another screen: not fillable now");
   const options = Array.isArray(field.options) && field.options.length
     ? ` options: ${field.options.map((option) => (typeof option === "object" ? `${option.value}=${option.label}` : option)).join(" | ")}`
     : "";
@@ -363,8 +517,12 @@ export function snapshotAiScreen(context = getActiveAiScreen()) {
   const fields = fieldsOf(context);
   if (fields.length && context.form?.apply) {
     capabilities.push("form");
+    const shownStep = currentWizardStep(context);
+    if (shownStep !== null) {
+      lines.push(`This form is filled one screen at a time; the person is on screen ${shownStep + 1}. Propose values only for fields on this screen; the guided questions ("Fill this form for me") go through the rest screen by screen.`);
+    }
     lines.push("Form fields on this screen (key [type] \"label\": current value):");
-    fields.forEach((field) => lines.push(describeField(field)));
+    fields.forEach((field) => lines.push(describeField(field, shownStep)));
   }
 
   if (context.messaging?.send) {
@@ -381,6 +539,18 @@ export function snapshotAiScreen(context = getActiveAiScreen()) {
     messages.forEach((message) => {
       lines.push(`${message.from === "me" ? "Me" : "Them"}: ${String(message.text || "").replace(/\s+/g, " ").slice(0, 300)}`);
     });
+  }
+
+  // A product that can be ordered: "Help me order this" runs KAI's guided order.
+  if (typeof context.order?.product === "function") {
+    capabilities.push("order");
+    lines.push("The person can order this product with KAI's guided order (the \"Help me order this\" button); KAI then asks the order questions itself.");
+  }
+
+  // A service provider: "Help me request a quote" runs KAI's guided request.
+  if (typeof context.quote?.provider === "function") {
+    capabilities.push("quote");
+    lines.push("The person can request a quote from this provider with KAI's guided request (the \"Help me request a quote\" button); KAI then asks the request questions itself.");
   }
 
   return {

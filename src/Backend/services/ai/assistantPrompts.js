@@ -1,4 +1,6 @@
-import { t } from "../../../i18n";
+import { getLocale, t } from "../../../i18n";
+import { statusCopy } from "../../../i18n/kaiStatusCards.js";
+import { quoteText } from "./quoteFlow";
 
 // KAI — what the assistant suggests, per section and role.
 //
@@ -26,6 +28,8 @@ export function assistantPromptsFor(surface, role = "") {
 
 const PROGRESS = {
   search_products: "ai.chat.progress.products",
+  search_services: () => quoteText("searching"),
+  get_my_status: () => statusCopy(getLocale(), "searching"),
   search_food_and_stays: "ai.chat.progress.foodStays",
   get_product_details: "ai.chat.progress.details",
   get_product_reviews: "ai.chat.progress.reviews",
@@ -49,9 +53,12 @@ export function registerAssistantProgressLabels(labels) {
   Object.assign(PROGRESS, labels);
 }
 
+// A label is an i18n key, or a function for copy kept outside translations.js.
 export function assistantProgressLabel(progress) {
   const first = String(progress || "").split(",").filter(Boolean)[0];
-  return first && PROGRESS[first] ? t(PROGRESS[first]) : t("ai.thinking");
+  const label = first ? PROGRESS[first] : null;
+  if (typeof label === "function") return label();
+  return label ? t(label) : t("ai.thinking");
 }
 
 const ROLE_LABELS = {

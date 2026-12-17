@@ -16,6 +16,8 @@ import { registerAdminAiTools } from "./adminAiTools";
 import ActionHistoryView from "./views/ActionHistoryView";
 import UsersView from "./views/UsersView";
 import UrMallMessageSupervisionView from "./views/UrMallMessageSupervisionView";
+import AdminPeopleServicesView from "./views/AdminPeopleServicesView";
+import { peopleWaitingCount, usePeopleServicesCounts } from "./views/usePeopleServicesCounts";
 import JoinKunThaiView from "./views/JoinKunThaiView";
 import YourVoiceView from "./views/YourVoiceView";
 import DeletedAccountsView from "./views/DeletedAccountsView";
@@ -118,6 +120,7 @@ function AdminWorkspace({ access, user, preview }) {
   const [navKey, setNavKey] = useState(0);
 
   const visiblePages = useMemo(() => new Set(ADMIN_NAV_GROUPS.flatMap((group) => group.items).filter((item) => canAccess(access, item.permission, item.sector)).map((item) => item.id)), [access]);
+  const peopleCounts = usePeopleServicesCounts(visiblePages.has("urmall-people") && !preview);
 
   // KAI in the admin workspace: admin-only tools, admin context. The
   // server independently re-checks admin access on every AI request.
@@ -196,7 +199,7 @@ function AdminWorkspace({ access, user, preview }) {
   if (loading) return <LoadingScreen message={i18nText("ui.literals.k02fc6db0216b")} />;
 
   let content;
-  if (page === "overview") content = <OverviewView pulse={<PlatformPulse canOpen={(id) => visiblePages.has(id)} onOpen={setPage} />} summary={visibleSummary} cases={countryCases} onOpenCase={setSelectedCase} onNavigate={setPage} refreshing={refreshing} onRefresh={() => refresh(true)} />;
+  if (page === "overview") content = <OverviewView pulse={<PlatformPulse canOpen={(id) => visiblePages.has(id)} onOpen={setPage} peopleCounts={visiblePages.has("urmall-people") ? peopleCounts.counts : null} />} summary={visibleSummary} cases={countryCases} onOpenCase={setSelectedCase} onNavigate={setPage} refreshing={refreshing} onRefresh={() => refresh(true)} />;
   else if (page === "my-work") content = <QueueView title={globalSearch ? i18nText("ui.literals.kc7e7e82fe077", { value0: globalSearch }) : i18nText("ui.literals.k57a125343d6e")} description={globalSearch ? i18nText("ui.literals.k2d6c8f04b6bd") : i18nText("ui.literals.k2d21261b5279")} cases={globalSearch ? searchedCases : myWorkCases} onOpenCase={setSelectedCase} />;
   else if (page === "users") content = <UsersView access={access} />;
   else if (page === "urmall-businesses") content = <DirectoryView key={`biz-${navKey}`} pageId={page} targetType="marketplace_business" access={access} onOpenCase={setSelectedCase} />;
@@ -207,6 +210,7 @@ function AdminWorkspace({ access, user, preview }) {
   else if (page === "reports") content = <QueueView title={i18nText("ui.literals.k6d18054c6543")} description={i18nText("ui.literals.ke6c9a95abd64")} cases={countryCases} defaultQueue="reports" onOpenCase={setSelectedCase} />;
   else if (page === "support") content = <QueueView title={i18nText("ui.literals.k70a2200e7210")} description={i18nText("ui.literals.k6c4075669e51")} cases={countryCases} defaultQueue="support" onOpenCase={setSelectedCase} />;
   else if (page === "message-supervision") content = <UrMallMessageSupervisionView />;
+  else if (page === "urmall-people") content = <AdminPeopleServicesView key={`people-${navKey}`} access={access} counts={peopleCounts.counts} onReloadCounts={peopleCounts.reload} />;
   else if (page === "join-kunthai") content = <JoinKunThaiView access={access} />;
   else if (page === "your-voice") content = <YourVoiceView access={access} />;
   else if (page === "deleted-accounts") content = <DeletedAccountsView />;
@@ -225,7 +229,7 @@ function AdminWorkspace({ access, user, preview }) {
       user={user}
       page={page}
       setPage={setPage}
-      navCounts={{ verification: verificationAttentionCount(countryCases), "your-voice": yourVoiceAttentionCount(countryCases) }}
+      navCounts={{ verification: verificationAttentionCount(countryCases), "your-voice": yourVoiceAttentionCount(countryCases), "urmall-people": peopleWaitingCount(peopleCounts.counts) }}
       caseCount={countryFilter === "all" && typeof summary.openCases === "number" ? summary.openCases : countryCases.filter(isOpenCase).length}
       onActivity={handleAdminActivity}
       onSearch={(value) => { setGlobalSearch(value); setPage("my-work"); }}

@@ -1,0 +1,538 @@
+/*
+ * KAI's colours: forest and gold, from KunThai's welcome screen.
+ *
+ * Forest carries KAI's own surfaces (the button, the panel header, the
+ * person's messages); gold marks what is waiting or next. In dark mode the
+ * panel's light surfaces follow the app's own dark surfaces, so the booking,
+ * order and form cards inside the chat (bg-white, slate text) sit on the same
+ * ground they do everywhere else.
+ */
+:root {
+  --kai-forest: #0b3b31;
+  --kai-forest-deep: #072a23;
+  --kai-forest-glow: #0f5145;
+  --kai-gold: #d4a947;
+  --kai-gold-soft: #f6e2a6;
+  --kai-gold-line: #a87a1e;
+  --kai-gold-text: #7a5a12;
+  --kai-header-sub: #b9ccc4;
+  --kai-header-line: #3f6b5f;
+  --kai-mist: #eef2ef;
+  --kai-card: #ffffff;
+  --kai-ink: #13241e;
+  --kai-muted: #56655f;
+  --kai-field: #d3ddd8;
+  --kai-row-hover: #f4f7f5;
+  --kai-dash: #aebdb5;
+  --kai-hollow: #8d9e96;
+}
+
+html.dark {
+  --kai-gold-line: #c99b3a;
+  --kai-gold-text: #e0bf6a;
+  --kai-mist: var(--kt-app-bg);
+  --kai-card: var(--kt-app-surface);
+  --kai-ink: var(--kt-app-text);
+  --kai-muted: var(--kt-app-text-muted);
+  --kai-field: var(--kt-app-border-strong);
+  --kai-row-hover: var(--kt-app-surface-raised);
+  --kai-dash: #3b5249;
+  --kai-hollow: #5f7069;
+}
+
+/* The floating button: a forest coin with a thin gold ring. */
+.kai-coin {
+  background: radial-gradient(120% 120% at 28% 22%, var(--kai-forest-glow) 0%, var(--kai-forest) 55%, var(--kai-forest-deep) 100%);
+  box-shadow:
+    inset 0 0 0 1.5px rgb(212 169 71 / 0.75),
+    0 10px 24px -8px rgb(7 42 35 / 0.55),
+    0 2px 6px rgb(7 42 35 / 0.25);
+}
+
+/* The panel header: one forest band. */
+.kai-header {
+  background: radial-gradient(140% 160% at 0% 0%, var(--kai-forest-glow) 0%, var(--kai-forest) 48%, var(--kai-forest-deep) 100%);
+}
+
+.kai-header-coin {
+  background: var(--kai-forest-deep);
+  box-shadow: inset 0 0 0 1.5px rgb(212 169 71 / 0.8);
+}
+
+.kai-header-sub {
+  color: var(--kai-header-sub);
+}
+
+.kai-handle {
+  background: var(--kai-header-line);
+}
+
+.kai-handle-zone:focus-visible .kai-handle {
+  background: var(--kai-gold);
+}
+
+.kai-header-button {
+  border: 1px solid rgb(255 255 255 / 0.14);
+  background: rgb(255 255 255 / 0.06);
+}
+
+.kai-header-button:hover {
+  background: rgb(255 255 255 / 0.14);
+}
+
+.kai-mist {
+  background: var(--kai-mist);
+}
+
+.kai-card {
+  background: var(--kai-card);
+  border: 1px solid var(--kai-field);
+}
+
+.kai-ink {
+  color: var(--kai-ink);
+}
+
+.kai-muted {
+  color: var(--kai-muted);
+}
+
+.kai-gold-text {
+  color: var(--kai-gold-text);
+}
+
+.kai-greeting {
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.kai-row + .kai-row {
+  border-top: 1px solid var(--kai-field);
+}
+
+.kai-row:hover,
+.kai-row:focus-visible {
+  background: var(--kai-row-hover);
+}
+
+.kai-row-icon {
+  background: var(--kai-mist);
+  color: var(--kai-forest);
+}
+
+html.dark .kai-row-icon {
+  color: var(--kai-gold);
+}
+
+/* The gold button: what moves things forward. */
+.kai-gold-button {
+  background: var(--kai-gold);
+  color: var(--kai-forest-deep);
+}
+
+.kai-gold-button:hover {
+  background: #e0b85a;
+}
+
+.kai-guide-card {
+  background: var(--kai-card);
+  border: 1px solid var(--kai-field);
+  box-shadow: inset 3px 0 0 var(--kai-gold-line);
+}
+
+/* The person's own messages. */
+.kai-user-bubble {
+  background: var(--kai-forest);
+  color: #ffffff;
+}
+
+.kai-composer {
+  background: var(--kai-card);
+  border-top: 1px solid var(--kai-field);
+}
+
+.kai-field {
+  background: var(--kai-mist);
+  border: 1px solid var(--kai-field);
+  color: var(--kai-ink);
+}
+
+.kai-field:focus {
+  background: var(--kai-card);
+  border-color: var(--kai-gold-line);
+  box-shadow: 0 0 0 3px rgb(212 169 71 / 0.2);
+}
+
+html.dark .kai-field {
+  caret-color: var(--kai-gold);
+}
+
+.kai-send:disabled {
+  background: var(--kai-field);
+  color: var(--kai-muted);
+}
+
+.kai-chip {
+  background: var(--kai-card);
+  border: 1px solid var(--kai-field);
+  color: var(--kai-ink);
+}
+
+.kai-chip:hover {
+  border-color: var(--kai-gold-line);
+}
+
+.kai-text-button {
+  color: var(--kai-forest);
+}
+
+.kai-text-button:hover {
+  background: var(--kai-row-hover);
+}
+
+html.dark .kai-text-button {
+  color: var(--kai-gold);
+}
+
+/* A guided session as a route: a gold line through what is answered, a
+ * dashed line on to what comes next. */
+.kai-thread {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 0 2px;
+}
+
+.kai-stop {
+  position: relative;
+  padding: 0 0 20px 36px;
+}
+
+.kai-stop[data-last] {
+  padding-bottom: 4px;
+}
+
+.kai-stop::before {
+  content: "";
+  position: absolute;
+  left: 10px;
+  top: 26px;
+  bottom: 2px;
+  width: 2px;
+  border-radius: 2px;
+  background: repeating-linear-gradient(to bottom, var(--kai-dash) 0 5px, transparent 5px 10px);
+}
+
+.kai-stop-done::before {
+  background: var(--kai-gold-line);
+}
+
+.kai-stop[data-last]::before {
+  display: none;
+}
+
+.kai-node {
+  position: absolute;
+  left: 1px;
+  top: 1px;
+  width: 20px;
+  height: 20px;
+  border-radius: 9999px;
+  display: grid;
+  place-items: center;
+}
+
+.kai-node-done {
+  background: var(--kai-gold-line);
+  color: #ffffff;
+}
+
+.kai-node-current {
+  background: var(--kai-card);
+  border: 3px solid var(--kai-gold-line);
+  box-shadow: 0 0 0 5px rgb(212 169 71 / 0.25);
+}
+
+.kai-node-note {
+  left: 6px;
+  top: 6px;
+  width: 10px;
+  height: 10px;
+  background: var(--kai-mist);
+  border: 2px solid var(--kai-hollow);
+}
+
+.kai-node-working {
+  border: 2px solid rgb(212 169 71 / 0.25);
+  border-top-color: var(--kai-gold-line);
+  animation: kai-spin 0.9s linear infinite;
+}
+
+.kai-work-track {
+  background: var(--kai-field);
+}
+
+.kai-work-run {
+  background: var(--kai-gold);
+  animation: kai-run 1.3s cubic-bezier(0.32, 0.72, 0, 1) infinite;
+}
+
+@keyframes kai-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes kai-run {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kai-node-working,
+  .kai-work-run {
+    animation: none;
+  }
+}
+
+/* Answer rows: the suggested answer in forest, the rest on white. */
+.kai-choice {
+  background: var(--kai-card);
+  border: 1.5px solid var(--kai-field);
+  color: var(--kai-ink);
+}
+
+.kai-choice:hover {
+  border-color: var(--kai-gold-line);
+}
+
+.kai-choice-primary {
+  background: var(--kai-forest);
+  border-color: var(--kai-forest);
+  color: #ffffff;
+}
+
+.kai-choice-primary:hover {
+  background: var(--kai-forest-glow);
+  border-color: var(--kai-forest-glow);
+}
+
+.kai-choice-icon {
+  background: var(--kai-mist);
+  color: var(--kai-forest);
+}
+
+html.dark .kai-choice-icon {
+  color: var(--kai-gold);
+}
+
+.kai-choice-icon-primary,
+html.dark .kai-choice-icon-primary {
+  background: transparent;
+  border: 1.5px solid var(--kai-gold);
+  color: var(--kai-gold);
+}
+
+.kai-choice-hint {
+  color: var(--kai-muted);
+}
+
+.kai-choice-primary .kai-choice-hint {
+  color: var(--kai-header-sub);
+}
+
+.kai-choice-selected {
+  background: var(--kai-forest);
+  border-color: var(--kai-forest);
+  color: #ffffff;
+}
+
+.kai-check-row + .kai-check-row {
+  border-top: 1px solid var(--kai-field);
+}
+
+/* KAI's answers in the conversation. */
+.kai-reply {
+  background: var(--kai-card);
+  border: 1px solid var(--kai-field);
+}
+
+.kai-icon-button {
+  background: var(--kai-card);
+  border: 1px solid var(--kai-field);
+  color: var(--kai-muted);
+}
+
+.kai-icon-button:hover {
+  color: var(--kai-ink);
+}
+
+/* The panel header during a guided session: a gold line of how far it has got. */
+.kai-header-track {
+  background: #1e4d41;
+}
+
+.kai-header-progress {
+  background: var(--kai-gold);
+  transition: width 0.4s cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.kai-header-pill {
+  border: 1px solid var(--kai-header-line);
+  color: #ffffff;
+}
+
+.kai-header-pill:hover {
+  background: rgb(255 255 255 / 0.08);
+}
+
+/* Forms KAI filled in: a gold outline on each field it answered and a small
+ * "KAI" tag, until the person changes that field. Inputs inside other
+ * components are reached by descendant selectors, so no form changes shape. */
+.kai-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 15px;
+  padding: 0 6px;
+  border-radius: 9999px;
+  border: 1px solid #d3ddd8;
+  background: #ffffff;
+  color: var(--kai-forest);
+  font-size: 9px;
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.kai-tag-corner {
+  position: absolute;
+  top: -7px;
+  right: 12px;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.kai-tag-label {
+  top: 1px;
+  right: 2px;
+}
+
+.kai-filled input:not([type="radio"]):not([type="checkbox"]):not([type="file"]),
+.kai-filled textarea,
+.kai-filled select {
+  border-color: var(--kai-gold) !important;
+  background-color: #fffdf6 !important;
+}
+
+.kai-filled-box {
+  outline: 1.5px solid var(--kai-gold);
+  outline-offset: 4px;
+  border-radius: 1rem;
+}
+
+.kai-filled-photo {
+  box-shadow: 0 0 0 2px var(--kai-gold);
+}
+
+html.dark .kai-tag {
+  border-color: var(--kt-app-border-strong, #3b5249);
+}
+
+html.dark .kai-filled input:not([type="radio"]):not([type="checkbox"]):not([type="file"]),
+html.dark .kai-filled textarea,
+html.dark .kai-filled select {
+  border-color: var(--kai-gold) !important;
+  background-color: rgb(212 169 71 / 0.1) !important;
+}
+
+.kai-handoff-note {
+  background: var(--kai-forest);
+  color: #ffffff;
+  box-shadow: 0 10px 24px rgb(6 42 34 / 0.18);
+}
+
+.kai-handoff-coin {
+  border: 1.5px solid var(--kai-gold);
+  color: #ffffff;
+}
+
+/* Status cards: where an order, ride or quote has got to, as a line of
+ * stages. Gold up to where it is, dashed on to what comes next. */
+.kai-track {
+  display: flex;
+  align-items: flex-start;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.kai-track-stop {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  text-align: center;
+  font-size: 12px;
+  line-height: 15px;
+  color: var(--kai-muted);
+}
+
+.kai-track-stop::after {
+  content: "";
+  position: absolute;
+  top: 6px;
+  left: calc(50% + 12px);
+  right: calc(-50% + 12px);
+  height: 3px;
+  border-radius: 2px;
+  background: repeating-linear-gradient(90deg, var(--kai-dash) 0 4px, transparent 4px 9px);
+}
+
+.kai-track-stop:last-child::after {
+  display: none;
+}
+
+.kai-track-done::after {
+  background: var(--kai-gold-line);
+}
+
+.kai-track-node {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  border-radius: 9999px;
+  border: 2px solid var(--kai-hollow);
+  background: var(--kai-card);
+}
+
+.kai-track-done .kai-track-node {
+  border: 0;
+  background: var(--kai-gold-line);
+}
+
+.kai-track-current {
+  color: var(--kai-gold-text);
+  font-weight: 700;
+}
+
+.kai-track-current .kai-track-node {
+  border: 3px solid var(--kai-gold-line);
+  box-shadow: 0 0 0 4px rgb(212 169 71 / 0.28);
+}
+
+.kai-outline-button {
+  background: var(--kai-card);
+  border: 1.5px solid var(--kai-field);
+  color: var(--kai-ink);
+}
+
+.kai-outline-button:hover {
+  border-color: var(--kai-gold-line);
+}

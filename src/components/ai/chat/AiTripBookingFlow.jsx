@@ -1,21 +1,21 @@
 import { lazy, Suspense, useState } from "react";
-import { motion } from "framer-motion";
-import { BadgeCheck, CalendarClock, Car, ClipboardCheck, Crosshair, MapPin, X } from "lucide-react";
+import { BadgeCheck, CalendarClock, Car, Clock3, Crosshair, LocateFixed, MapPin, Route } from "lucide-react";
 
 import {
-  cancelTripBooking,
   cancelTripPicker,
   chooseTripOption,
+  editTripAnswer,
   submitTripDateTime,
   submitTripPickedLocation,
   tripText,
   useTripBookingFlow,
 } from "../../../Backend/services/ai/tripBookingFlow";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../../i18n/index.js";
+import { KaiCheckCard, KaiChoices, KaiThread } from "./KaiSession";
 
-// KAI — the guided UrRide booking, shown inside the chat. KAI's questions and
-// the person's answers read like the rest of the conversation; options are
-// buttons, and free answers are typed in the normal chat box.
+// KAI — the guided UrRide booking, shown inside the chat as a route of stops:
+// each answered question, the one KAI is waiting on, and what is left. Options
+// are buttons, and free answers are typed in the normal chat box.
 
 const AiTripPinPicker = lazy(() => import("./AiTripPinPicker"));
 
@@ -28,8 +28,8 @@ function OperatorCard({ fleet }) {
   useUiLocale();
   const online = fleet.activeStatus === "active";
   return (
-    <div className="mt-2 flex items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-2.5">
-      <span className="grid h-10 w-10 flex-none place-items-center rounded-xl bg-emerald-50 text-emerald-700">
+    <div className="kai-card mt-3 flex items-center gap-3 rounded-2xl p-2.5">
+      <span className="kai-row-icon grid h-10 w-10 flex-none place-items-center rounded-full">
         <Car size={18} />
       </span>
       <span className="min-w-0 flex-1">
@@ -56,15 +56,15 @@ function LocationCard({ point }) {
   const hasCoordinates = Number.isFinite(lat) && Number.isFinite(lng);
   const accuracy = Number(point?.accuracy);
   return (
-    <div className="mt-2 flex items-start gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/60 p-3">
-      <span className="grid h-10 w-10 flex-none place-items-center rounded-xl bg-white text-emerald-700 shadow-sm">
+    <div className="kai-card mt-3 flex items-start gap-3 rounded-2xl p-3">
+      <span className="kai-row-icon grid h-10 w-10 flex-none place-items-center rounded-full">
         <MapPin size={18} />
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block text-[11px] font-black uppercase tracking-[0.12em] text-emerald-700">{point?.name || tripText("rowPickup")}</span>
-        <span className="mt-0.5 block break-words text-sm font-black leading-5 text-slate-900">{point?.address || "—"}</span>
+        <span className="kai-muted block text-[13px] font-medium">{point?.name || tripText("rowPickup")}</span>
+        <span className="kai-ink mt-0.5 block break-words text-[15px] font-semibold leading-snug">{point?.address || "—"}</span>
         {hasCoordinates ? (
-          <span className="mt-1 flex items-center gap-1 text-[11px] font-semibold text-slate-500">
+          <span className="kai-muted mt-1 flex items-center gap-1 text-xs">
             <Crosshair size={11} />
             {lat.toFixed(5)}, {lng.toFixed(5)}
             {Number.isFinite(accuracy) && accuracy > 0 ? ` · ±${Math.round(accuracy)} m` : ""}
@@ -75,21 +75,32 @@ function LocationCard({ point }) {
   );
 }
 
-function SummaryCard({ rows }) {
+// Pickup → drop-off with the road distance and time UrRide's routing measured.
+function RouteCard({ card }) {
   useUiLocale();
   return (
-    <div className="mt-2 rounded-2xl border border-emerald-200 bg-emerald-50/60 p-3">
-      <p className="flex items-center gap-1.5 text-xs font-black uppercase tracking-[0.12em] text-emerald-700">
-        <ClipboardCheck size={13} /> {tripText("summaryTitle")}
+    <div className="kai-card mt-3 rounded-2xl p-3">
+      <p className="kai-muted flex items-center gap-1.5 text-[13px] font-medium">
+        <Route size={14} /> {tripText("routeTitle")}
       </p>
-      <dl className="mt-2 space-y-1.5">
-        {rows.map(([label, value]) => (
-          <div key={label} className="grid grid-cols-[6.5rem_1fr] gap-2 text-xs">
-            <dt className="font-bold text-slate-500">{label}</dt>
-            <dd className="min-w-0 break-words font-black text-slate-900">{value}</dd>
-          </div>
-        ))}
-      </dl>
+      <ol className="mt-2 space-y-2">
+        <li className="flex items-start gap-2.5">
+          <span className="mt-1.5 h-2.5 w-2.5 flex-none rounded-full border-2 border-[#0b3b31] bg-white" />
+          <span className="kai-ink min-w-0 break-words text-sm font-semibold">{card.pickup}</span>
+        </li>
+        <li className="flex items-start gap-2.5">
+          <span className="mt-1.5 h-2.5 w-2.5 flex-none rounded-full bg-[#a87a1e]" />
+          <span className="kai-ink min-w-0 break-words text-sm font-semibold">{card.dropoff}</span>
+        </li>
+      </ol>
+      <p className="kai-ink mt-3 flex flex-wrap gap-1.5 text-xs font-semibold">
+        <span className="kai-mist inline-flex items-center gap-1 rounded-full px-2.5 py-1">
+          <Route size={12} /> {card.distance}
+        </span>
+        <span className="kai-mist inline-flex items-center gap-1 rounded-full px-2.5 py-1">
+          <Clock3 size={12} /> {tripText("minutesValue", { minutes: card.minutes })}
+        </span>
+      </p>
     </div>
   );
 }
@@ -98,88 +109,80 @@ function DateTimeQuestion() {
   useUiLocale();
   const [value, setValue] = useState(() => localDateTimeValue(new Date(Date.now() + 60 * 60 * 1000)));
   return (
-    <div className="mt-2 flex flex-wrap items-center gap-2">
+    <div className="flex flex-wrap items-center gap-2">
       <input
         type="datetime-local"
         value={value}
         min={localDateTimeValue(new Date())}
         onChange={(event) => setValue(event.target.value)}
-        className="h-10 min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-800 outline-none focus:border-sky-400"
+        className="kai-field h-12 min-w-0 flex-1 rounded-2xl px-3.5 text-[15px] font-medium outline-none"
       />
       <button
         type="button"
         onClick={() => submitTripDateTime(value)}
-        className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-emerald-600 px-3 text-xs font-black text-white"
+        className="kai-gold-button inline-flex h-12 items-center gap-1.5 rounded-full px-4 text-[15px] font-semibold transition"
       >
-        <CalendarClock size={14} /> {tripText("confirmTime")}
+        <CalendarClock size={16} /> {tripText("confirmTime")}
       </button>
     </div>
   );
+}
+
+// Where an answer puts the person: here, a pin on the map, a place found.
+function optionIcon(option) {
+  if (option.value === "__current") return LocateFixed;
+  if (option.value === "__pin" || option.value === "pin") return Crosshair;
+  if (option.place) return MapPin;
+  return null;
 }
 
 export default function AiTripBookingFlow() {
   useUiLocale();
   const flow = useTripBookingFlow();
   if (!flow.transcript.length) return null;
-  const question = flow.active ? flow.question : null;
+  const question = flow.active && !flow.busy && !flow.picker ? flow.question : null;
+  const checking = question?.step === "summary";
+  // Only the summary that is still waiting for an answer can be changed.
+  const liveSummaryId = checking ? [...flow.transcript].reverse().find((entry) => entry.card?.type === "summary")?.id : null;
 
   return (
-    <div className="space-y-3" data-kai-trip-flow>
-      {flow.transcript.map((entry) =>
-        entry.from === "user" ? (
-          <div key={entry.id} className="flex justify-end">
-            <p className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-slate-900 px-3.5 py-2 text-sm leading-relaxed text-white">{entry.text}</p>
+    <div data-kai-trip-flow>
+      <KaiThread
+        transcript={flow.transcript}
+        waiting={Boolean(question)}
+        busy={flow.active ? flow.busy : ""}
+        renderCard={(entry) => {
+          const card = entry.card;
+          if (card?.type === "operator") return <OperatorCard fleet={card.fleet} />;
+          if (card?.type === "route") return <RouteCard card={card} />;
+          if (card?.type === "location") return <LocationCard point={card.point} />;
+          if (card?.type === "summary") {
+            return (
+              <KaiCheckCard
+                title={tripText("summaryTitle")}
+                rows={card.rows}
+                editable={entry.id === liveSummaryId}
+                onEdit={editTripAnswer}
+                changeLabel={(row) => `${tripText("change")}: ${row}`}
+              />
+            );
+          }
+          return null;
+        }}
+      >
+        {question ? (
+          <div className="space-y-2">
+            <KaiChoices
+              options={question.options}
+              final={checking}
+              onChoose={chooseTripOption}
+              isPrimary={(option) => Boolean(option.primary || ["review", "open", "operator"].includes(option.value))}
+              iconFor={optionIcon}
+            />
+            {question.input?.type === "datetime" ? <DateTimeQuestion /> : null}
           </div>
-        ) : (
-          <div key={entry.id} className="max-w-[94%]">
-            <div className="rounded-2xl rounded-bl-md border border-slate-200 bg-white px-3.5 py-3">
-              <p className="whitespace-pre-wrap text-sm leading-relaxed text-slate-800">{entry.text}</p>
-              {entry.card?.type === "operator" ? <OperatorCard fleet={entry.card.fleet} /> : null}
-              {entry.card?.type === "summary" ? <SummaryCard rows={entry.card.rows} /> : null}
-              {entry.card?.type === "location" ? <LocationCard point={entry.card.point} /> : null}
-            </div>
-          </div>
-        ),
-      )}
-
-      {flow.active && flow.busy ? (
-        <div className="flex items-center gap-2 rounded-2xl rounded-bl-md border border-slate-200 bg-white px-3.5 py-3 text-xs font-bold text-slate-500">
-          <motion.span className="h-2 w-2 rounded-full bg-emerald-500" animate={{ opacity: [0.3, 1, 0.3] }} transition={{ duration: 1, repeat: Infinity }} />
-          {flow.busy}
-        </div>
-      ) : null}
-
-      {question && !flow.busy ? (
-        <div className="space-y-2 pl-1">
-          {question.options.length ? (
-            <div className="flex flex-wrap gap-1.5">
-              {question.options.map((option) => (
-                <button
-                  key={option.value}
-                  type="button"
-                  onClick={() => chooseTripOption(option.value)}
-                  className={`max-w-full rounded-2xl border px-3 py-2 text-left text-xs font-black transition ${
-                    option.primary || ["review", "open", "operator"].includes(option.value)
-                      ? "border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700"
-                      : "border-slate-200 bg-white text-slate-700 hover:border-emerald-300 hover:bg-emerald-50"
-                  }`}
-                >
-                  <span className="block">{option.label}</span>
-                  {option.hint ? <span className="mt-0.5 block text-[10px] font-semibold opacity-80">{option.hint}</span> : null}
-                </button>
-              ))}
-            </div>
-          ) : null}
-          {question.input?.type === "datetime" ? <DateTimeQuestion /> : null}
-          <button
-            type="button"
-            onClick={() => cancelTripBooking()}
-            className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-black text-slate-500"
-          >
-            <X size={11} /> {tripText("cancel")}
-          </button>
-        </div>
-      ) : null}
+        ) : null}
+      </KaiThread>
 
       {flow.active && flow.picker ? (
         <Suspense fallback={null}>

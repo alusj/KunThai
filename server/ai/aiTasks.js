@@ -27,6 +27,7 @@ import { EXPLORE_TASKS } from "./tasks/exploreTasks.js";
 import { URMALL_BUYER_TASKS } from "./tasks/urmallTasks.js";
 import { URMALL_SELLER_TASKS } from "./tasks/urmallSellerTasks.js";
 import { URRIDE_TASKS } from "./tasks/urrideTasks.js";
+import { REGISTRATION_TASKS } from "./tasks/registrationTasks.js";
 import { ADMIN_TASKS } from "./tasks/adminTasks.js";
 
 // Applied to EVERY task. The individual task instruction is appended after it.
@@ -278,6 +279,7 @@ export const AI_TASKS = {
 
   // --- UrRide ------------------------------------------------------------------
   ...URRIDE_TASKS,
+  ...REGISTRATION_TASKS,
 
   // --- Admin -------------------------------------------------------------------
   ...ADMIN_TASKS,

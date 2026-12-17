@@ -18,3 +18,14 @@ test("KAI booking flow has complete copy in all newly added languages", () => {
     assert.notEqual(copy.intro, english.intro, `${locale} intro is untranslated`);
   }
 });
+
+test("every language has every booking line, with the same placeholders", () => {
+  const english = KAI_TRIP_FLOW_COPY.en;
+  for (const [locale, copy] of Object.entries(KAI_TRIP_FLOW_COPY)) {
+    assert.deepEqual(Object.keys(copy).sort(), Object.keys(english).sort(), `${locale} booking keys`);
+    for (const [key, source] of Object.entries(english)) {
+      assert.ok(String(copy[key]).trim(), `${locale}.${key} is empty`);
+      assert.deepEqual(placeholders(copy[key]), placeholders(source), `${locale}.${key} placeholders`);
+    }
+  }
+});

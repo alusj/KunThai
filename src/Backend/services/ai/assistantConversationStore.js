@@ -163,6 +163,16 @@ export function stopAssistantReply() {
   controller?.abort();
 }
 
+/**
+ * The person's own message a reply answered ("I need a keke to Upgun for 3
+ * people now"). Guided flows started from that reply's cards read it, so what
+ * it already says is not asked again.
+ */
+export function assistantRequestFor(reply) {
+  if (!reply?.replyTo) return "";
+  return state.messages.find((message) => message.id === reply.replyTo && message.author === "user")?.text || "";
+}
+
 export function clearAssistantConversation() {
   controller?.abort();
   emit({ messages: [], busy: false, progress: "" });

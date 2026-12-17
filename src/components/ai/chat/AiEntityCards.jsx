@@ -1,4 +1,4 @@
-import { Check, Clapperboard, Hash, Hotel, Home, MapPin, Navigation, Newspaper, Package, Star, Store, UserRound, UtensilsCrossed } from "lucide-react";
+import { Check, Clapperboard, Hash, Hotel, Home, MapPin, Navigation, Newspaper, Package, ShoppingBag, Star, Store, UserRound, UtensilsCrossed } from "lucide-react";
 
 import { useI18n } from "../../../i18n";
 import { resizedImageUrl } from "../../../Backend/lib/imageProxy";
@@ -6,6 +6,8 @@ import { formatCurrency } from "../../../Backend/utils/formatCurrency";
 import { moneyLabel, verticalName, verticalPrice } from "../../../Backend/services/ai/urmallAiModels";
 import { areaViewDestinationFromPlace } from "../../../Backend/services/ai/urrideAiModels";
 import { startTripBooking } from "../../../Backend/services/ai/tripBookingFlow";
+import { orderText, startProductOrder } from "../../../Backend/services/ai/orderFlow";
+import { mapVerticalProduct } from "../../Marketplace/verticalListingModel";
 import {
   openExploreResult,
   openMarketplaceProduct,
@@ -13,6 +15,8 @@ import {
   openMarketplaceVertical,
 } from "../../../Backend/services/ai/aiEntityNavigation";
 import { useI18n as useUiLocale } from "../../../i18n/index.js";
+import { ServiceCard } from "./AiQuoteFlow";
+import AiStatusCards from "./AiStatusCards";
 
 // KAI — result cards.
 //
@@ -33,7 +37,7 @@ function Thumb({ src, icon: Icon }) {
   );
 }
 
-function ProductCard({ product, selectable, selected, onToggleSelect, onOpened }) {
+function ProductCard({ product, selectable, selected, onToggleSelect, onOpened, request }) {
   const { t } = useI18n();
   const discount = Number(product.discountPrice);
   const hasDiscount = Number.isFinite(discount) && discount > 0 && discount < Number(product.price || 0);
@@ -62,6 +66,16 @@ function ProductCard({ product, selectable, selected, onToggleSelect, onOpened }
           </span>
         </span>
       </button>
+      {/* KAI's guided order: the questions run here in the chat. */}
+      <button
+        type="button"
+        onClick={() => startProductOrder(product, { request })}
+        aria-label={orderText("orderButtonLabel", { product: product.name })}
+        className="inline-flex h-8 flex-none items-center gap-1 rounded-lg bg-emerald-600 px-2.5 text-[11px] font-black text-white transition hover:bg-emerald-700"
+      >
+        <ShoppingBag size={12} />
+        {orderText("orderButton")}
+      </button>
       {selectable ? (
         <button
           type="button"
@@ -81,35 +95,52 @@ function ProductCard({ product, selectable, selected, onToggleSelect, onOpened }
 
 const VERTICAL_ICONS = { restaurant: UtensilsCrossed, hotel: Hotel, property: Home };
 
-function VerticalCard({ type, item, onOpened }) {
+function VerticalCard({ type, item, onOpened, request }) {
   const { t } = useI18n();
   const price = verticalPrice(type, item);
   const label = price > 0 ? moneyLabel(price, item.currency) : "";
   const image = type === "restaurant" ? item.image_url || (item.image_urls || [])[0] : type === "hotel" ? (item.images || [])[0] : (item.image_urls || [])[0];
+  const name = verticalName(type, item);
 
   return (
-    <button
-      type="button"
-      onClick={() => {
-        openMarketplaceVertical(type, item);
-        onOpened?.();
-      }}
-      className="flex w-full items-center gap-3 rounded-2xl border border-slate-200 bg-white p-2 text-left"
-    >
-      <Thumb src={image} icon={VERTICAL_ICONS[type] || Store} />
-      <span className="min-w-0">
-        <span className="block truncate text-sm font-black text-slate-900">{verticalName(type, item)}</span>
-        {label ? (
-          <span className="block text-sm font-black text-emerald-700">
-            {type === "hotel" ? t("ai.chat.fromPerNight", { price: label }) : label}
+    <div className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-2">
+      <button
+        type="button"
+        onClick={() => {
+          openMarketplaceVertical(type, item);
+          onOpened?.();
+        }}
+        className="flex min-w-0 flex-1 items-center gap-3 text-left"
+      >
+        <Thumb src={image} icon={VERTICAL_ICONS[type] || Store} />
+        <span className="min-w-0">
+          <span className="block truncate text-sm font-black text-slate-900">{name}</span>
+          {label ? (
+            <span className="block text-sm font-black text-emerald-700">
+              {type === "hotel" ? t("ai.chat.fromPerNight", { price: label }) : label}
+            </span>
+          ) : null}
+          <span className="flex items-center gap-1 truncate text-[11px] font-semibold text-slate-500">
+            <MapPin size={10} className="flex-none" />
+            {[item.businessName, item.city].filter(Boolean).join(" · ")}
           </span>
-        ) : null}
-        <span className="flex items-center gap-1 truncate text-[11px] font-semibold text-slate-500">
-          <MapPin size={10} className="flex-none" />
-          {[item.businessName, item.city].filter(Boolean).join(" · ")}
         </span>
-      </span>
-    </button>
+      </button>
+      {/* A restaurant meal is ordered like a product: KAI's guided order,
+          ending on the meal's own order form. Stays and property are booked
+          or viewed, not ordered. */}
+      {type === "restaurant" ? (
+        <button
+          type="button"
+          onClick={() => startProductOrder({ ...mapVerticalProduct({ type, item }), kaiListing: { type, item } }, { request })}
+          aria-label={orderText("orderButtonLabel", { product: name })}
+          className="inline-flex h-8 flex-none items-center gap-1 rounded-lg bg-emerald-600 px-2.5 text-[11px] font-black text-white transition hover:bg-emerald-700"
+        >
+          <ShoppingBag size={12} />
+          {orderText("orderButton")}
+        </button>
+      ) : null}
+    </div>
   );
 }
 
@@ -138,7 +169,7 @@ function StoreCard({ store, onOpened }) {
 
 // "Plan trip" starts KAI's guided booking in the chat (open booking or a
 // chosen operator, then the booking questions) instead of jumping to the map.
-function PlaceCard({ place }) {
+function PlaceCard({ place, request }) {
   const { t } = useI18n();
   const destination = areaViewDestinationFromPlace(place);
   return (
@@ -155,7 +186,7 @@ function PlaceCard({ place }) {
       {destination ? (
         <button
           type="button"
-          onClick={() => startTripBooking(place)}
+          onClick={() => startTripBooking(place, { request })}
           className="inline-flex flex-none items-center gap-1 rounded-xl bg-emerald-600 px-2.5 py-2 text-[11px] font-black text-white"
         >
           <Navigation size={12} />
@@ -195,7 +226,9 @@ function ExploreResultCard({ item, onOpened }) {
   );
 }
 
-export default function AiEntityCards({ entities, selection = [], onToggleSelect, onOpened }) {
+// `request` is the person's message these results answer: Order and Plan trip
+// start their guided questions with what it already says.
+export default function AiEntityCards({ entities, selection = [], onToggleSelect, onOpened, request = "" }) {
   useUiLocale();
   if (!entities) return null;
   const products = entities.products || [];
@@ -203,10 +236,13 @@ export default function AiEntityCards({ entities, selection = [], onToggleSelect
   const stores = entities.stores || [];
   const places = entities.places || [];
   const exploreResults = entities.exploreResults || [];
-  if (!products.length && !verticals.length && !stores.length && !places.length && !exploreResults.length) return null;
+  const services = entities.services || [];
+  const statusCount = (entities.statusOrders || []).length + (entities.statusTrips || []).length + (entities.statusJobs || []).length;
+  if (!products.length && !verticals.length && !stores.length && !places.length && !exploreResults.length && !services.length && !statusCount) return null;
 
   return (
     <div className="mt-2 space-y-1.5">
+      <AiStatusCards entities={entities} onOpened={onOpened} />
       {products.map((product) => (
         <ProductCard
           key={`p-${product.id}`}
@@ -215,16 +251,20 @@ export default function AiEntityCards({ entities, selection = [], onToggleSelect
           selected={selection.includes(product.id)}
           onToggleSelect={onToggleSelect}
           onOpened={onOpened}
+          request={request}
         />
       ))}
       {verticals.map(({ type, item }) => (
-        <VerticalCard key={`v-${type}-${item.id}`} type={type} item={item} onOpened={onOpened} />
+        <VerticalCard key={`v-${type}-${item.id}`} type={type} item={item} onOpened={onOpened} request={request} />
       ))}
       {stores.map((store) => (
         <StoreCard key={`s-${store.id}`} store={store} onOpened={onOpened} />
       ))}
       {places.map((place) => (
-        <PlaceCard key={`pl-${place.id}`} place={place} />
+        <PlaceCard key={`pl-${place.id}`} place={place} request={request} />
+      ))}
+      {services.map((provider) => (
+        <ServiceCard key={`sv-${provider.userId}`} provider={provider} onOpened={onOpened} request={request} />
       ))}
       {exploreResults.map((item) => (
         <ExploreResultCard key={`ex-${item.type}-${item.id}`} item={item} onOpened={onOpened} />

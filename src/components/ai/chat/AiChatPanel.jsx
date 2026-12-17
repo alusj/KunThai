@@ -5,14 +5,12 @@ import { AnimatePresence, motion } from "framer-motion";
 import { createPortal } from "react-dom";
 import {
   AlertTriangle,
-  ArrowRight,
   Check,
+  ChevronRight,
   ClipboardList,
   Copy,
   CornerDownLeft,
   MessageSquarePlus,
-  Minus,
-  Plus,
   RefreshCw,
   Scale,
   Send,
@@ -27,6 +25,7 @@ import { useI18n } from "../../../i18n";
 import { aiSurfaceLabel } from "../../../Backend/services/ai/aiSurfaceService";
 import { snapshotAiScreen, useAiScreenVersion } from "../../../Backend/services/ai/aiScreenContext";
 import {
+  assistantRequestFor,
   clearAssistantConversation,
   rateAssistantReply,
   regenerateAssistantReply,
@@ -59,7 +58,46 @@ import {
   submitFormGuideText,
   useFormGuideFlow,
 } from "../../../Backend/services/ai/formGuideFlow";
+import AiOrderFlow from "./AiOrderFlow";
+import {
+  cancelOrderFlow,
+  onOrderHandOff,
+  orderFlowWantsText,
+  orderText,
+  startProductOrder,
+  submitOrderText,
+  useOrderFlow,
+} from "../../../Backend/services/ai/orderFlow";
+import AiQuoteFlow from "./AiQuoteFlow";
+import {
+  cancelQuoteFlow,
+  onQuoteHandOff,
+  quoteFlowWantsText,
+  quoteText,
+  startServiceQuote,
+  submitQuoteText,
+  useQuoteFlow,
+} from "../../../Backend/services/ai/quoteFlow";
+import AiPostFlow from "./AiPostFlow";
+import {
+  cancelPostFlow,
+  isPostRequest,
+  onPostHandOff,
+  postFlowWantsText,
+  postText,
+  startPostFlow,
+  submitPostText,
+  usePostFlow,
+} from "../../../Backend/services/ai/postFlow";
+import { getActiveAiScreen } from "../../../Backend/services/ai/aiScreenContext";
+import { setKaiWaiting } from "../../../Backend/services/ai/kaiWaitingSignal";
+import { firstNameFrom, greetingKey, kaiWhereLine } from "../../../Backend/services/ai/kaiGreeting";
+import supabase from "../../../Backend/lib/supabaseClient";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../../i18n/index.js";
+import { DEFAULT_PROMPT_ICON, promptIconMap } from "./kaiPromptIcons";
+import { KaiUserBubble, KaiWorking } from "./KaiSession";
+import { guideProgress, orderProgress, quoteProgress, tripProgress } from "./kaiSessionProgress";
+import "../kaiTheme.css";
 
 // KAI — the conversational assistant.
 //
@@ -69,9 +107,20 @@ import { uiText as translateUi, useI18n as useUiLocale } from "../../../i18n/ind
 // real KunThai records under each answer. Nothing it shows is actioned without
 // the person pressing a button.
 
-// The panel opens at 75% of the screen height; "-" and "+" step between these.
+// The panel opens at 75% of the screen height. Dragging the header (or its
+// handle) snaps to one of these; dragging it below CLOSE_BELOW closes KAI.
 const HEIGHT_STEPS = [25, 50, 75];
 const DEFAULT_HEIGHT = 75;
+const CLOSE_BELOW = 15;
+const DRAG_SLOP = 6;
+
+function nearestHeightStep(percent) {
+  let best = 0;
+  HEIGHT_STEPS.forEach((step, index) => {
+    if (Math.abs(step - percent) < Math.abs(HEIGHT_STEPS[best] - percent)) best = index;
+  });
+  return best;
+}
 
 // One smooth slide that settles without bouncing (the iOS sheet curve), in
 // and out. A spring overshot, and on phones the keyboard opening mid-slide
@@ -90,9 +139,7 @@ function IconButton({ onClick, label, children, disabled = false, active = "" })
       disabled={disabled}
       aria-label={translateUi(label)}
       title={translateUi(label)}
-      className={`grid h-7 w-7 place-items-center rounded-full border transition disabled:opacity-40 ${
-        active || "border-slate-200 bg-white text-slate-500 hover:text-slate-800"
-      }`}
+      className={`grid h-8 w-8 place-items-center rounded-full border transition disabled:opacity-40 ${active || "kai-icon-button"}`}
     >
       {children}
     </button>
@@ -110,14 +157,27 @@ export default function AiChatPanel({ open, request, onClose }) {
   // time, and each section is filled only from its "Fill" button.
   const formGuide = useFormGuideFlow();
   const guideQuestion = formGuide.active ? formGuide.question : null;
+  // KAI's guided UrMall order: same idea, ending on UrMall's own order form.
+  const orderFlow = useOrderFlow();
+  const orderQuestion = orderFlow.active && !orderFlow.picker ? orderFlow.question : null;
+  const quoteFlow = useQuoteFlow();
+  const quoteQuestion = quoteFlow.active ? quoteFlow.question : null;
+  // KAI writing a whole Explore post: same idea, ending on Explore's own
+  // post composer.
+  const postFlow = usePostFlow();
+  const postQuestion = postFlow.active ? postFlow.question : null;
   const [draft, setDraft] = useState("");
   const [selection, setSelection] = useState([]);
   const [copiedId, setCopiedId] = useState("");
-  // The panel opens at 75% of the screen. "-" steps it down (75 -> 50 -> 25)
-  // and "+" steps it back up; the conversation stays visible at every size and
-  // the panel grows or shrinks into the new height.
+  // The panel opens at 75% of the screen. Dragging the header follows the
+  // finger and snaps to 25, 50 or 75% on release; tapping the handle switches
+  // between 75 and 50%, and the arrow keys step through the sizes. The
+  // conversation stays visible at every size.
   const [heightStep, setHeightStep] = useState(HEIGHT_STEPS.indexOf(DEFAULT_HEIGHT));
   const heightPercent = HEIGHT_STEPS[heightStep];
+  const [dragHeight, setDragHeight] = useState(null); // px, while the header is dragged
+  const resizeRef = useRef(null);
+  const [firstName, setFirstName] = useState("");
   const listRef = useRef(null);
   const inputRef = useRef(null);
   const autoSentRef = useRef("");
@@ -131,11 +191,15 @@ export default function AiChatPanel({ open, request, onClose }) {
   const prompts = useMemo(() => {
     const capabilities = (open ? snapshotAiScreen()?.capabilities : null) || [];
     const screenPrompts = [
+      capabilities.includes("order") ? orderText("promptOrder") : "",
+      capabilities.includes("quote") ? quoteText("promptQuote") : "",
       capabilities.includes("form") ? t("ai.chat.screen.promptFill") : "",
       capabilities.includes("message") ? t("ai.chat.screen.promptReply") : "",
       capabilities.length ? t("ai.chat.screen.promptHelp") : "",
     ].filter(Boolean);
-    return [...screenPrompts, ...assistantPromptsFor(surface, role)].slice(0, 6);
+    // Explore already suggests "Help me write a post about my business".
+    const postPrompts = surface === "global" ? [postText("prompt")] : [];
+    return [...screenPrompts, ...postPrompts, ...assistantPromptsFor(surface, role)].slice(0, 6);
     // screenVersion re-runs this when the screen underneath changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [surface, role, open, screenVersion, t, memoLocale]);
@@ -143,6 +207,13 @@ export default function AiChatPanel({ open, request, onClose }) {
   const fillPrompt = t("ai.chat.screen.promptFill");
   const bookRidePrompt = t("ai.chat.prompts.passenger1");
   const formCapable = prompts.includes(fillPrompt);
+  const orderPrompt = orderText("promptOrder");
+  const orderCapable = prompts.includes(orderPrompt);
+  const quotePrompt = quoteText("promptQuote");
+  const quoteCapable = prompts.includes(quotePrompt);
+  // The suggestions that start KAI's post writer. They ask what the post is
+  // about ("my business" is not a subject).
+  const postPrompts = [postText("prompt"), t("ai.chat.prompts.explore1")];
 
   // One guided flow at a time.
   function beginFormGuide() {
@@ -163,8 +234,33 @@ export default function AiChatPanel({ open, request, onClose }) {
     if (!open) return;
     settledRef.current = false;
     setSizeAnimated(false);
+    setDragHeight(null);
     setHeightStep(HEIGHT_STEPS.indexOf(DEFAULT_HEIGHT));
   }, [open, request?.key]);
+
+  // The greeting uses the first name from the person's own sign-in (read
+  // from the phone, no network), and goes without a name when there is none.
+  useEffect(() => {
+    if (!open) return undefined;
+    let live = true;
+    supabase.auth
+      .getSession()
+      .then(({ data }) => {
+        if (live) setFirstName(firstNameFrom(data?.session?.user));
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [open]);
+
+  // A guided booking, order, quote, post or form filling left open while the
+  // panel is closed: the KAI button shows its gold "waiting" arc.
+  const flowOpen = Boolean(tripFlow.active || formGuide.active || orderFlow.active || quoteFlow.active || postFlow.active);
+  useEffect(() => {
+    setKaiWaiting(flowOpen && !open);
+  }, [flowOpen, open]);
+  useEffect(() => () => setKaiWaiting(false), []);
 
   function send(text, extra = {}) {
     if (tripFlowWantsText()) {
@@ -176,6 +272,46 @@ export default function AiChatPanel({ open, request, onClose }) {
       submitFormGuideText(text);
       setDraft("");
       return;
+    }
+    if (orderFlowWantsText()) {
+      submitOrderText(text);
+      setDraft("");
+      return;
+    }
+    if (quoteFlowWantsText()) {
+      submitQuoteText(text);
+      setDraft("");
+      return;
+    }
+    if (postFlowWantsText()) {
+      submitPostText(text);
+      setDraft("");
+      return;
+    }
+    // "Write a post with me", or "write a post about…" in any language, runs
+    // the guided post writing, ending on Explore's own composer.
+    if (surface !== "admin" && (postPrompts.includes(text) || isPostRequest(text))) {
+      startPostFlow(text, { fromPrompt: postPrompts.includes(text) });
+      setDraft("");
+      return;
+    }
+    // "Help me order this" on an open product runs the guided order.
+    if (text === orderPrompt && orderCapable) {
+      const product = getActiveAiScreen()?.order?.product?.();
+      if (product) {
+        startProductOrder(product);
+        setDraft("");
+        return;
+      }
+    }
+    // "Help me request a quote" on an open provider runs the guided request.
+    if (text === quotePrompt && quoteCapable) {
+      const provider = getActiveAiScreen()?.quote?.provider?.();
+      if (provider) {
+        startServiceQuote(provider);
+        setDraft("");
+        return;
+      }
     }
     // "Fill this form for me" runs the guided questions instead of a model
     // reply that fills everything at once.
@@ -194,6 +330,9 @@ export default function AiChatPanel({ open, request, onClose }) {
     // A finished (or cancelled) guided flow makes way for the new question.
     if (tripFlow.transcript.length) cancelTripBooking({ silent: true });
     if (formGuide.transcript.length) cancelFormGuide({ silent: true });
+    if (orderFlow.transcript.length) cancelOrderFlow({ silent: true });
+    if (quoteFlow.transcript.length) cancelQuoteFlow({ silent: true });
+    if (postFlow.transcript.length) cancelPostFlow({ silent: true });
     sendAssistantMessage({
       text,
       surface,
@@ -232,10 +371,14 @@ export default function AiChatPanel({ open, request, onClose }) {
     if (!isTouchDevice()) inputRef.current?.focus({ preventScroll: true });
   }
 
+  // The opening screen (nothing asked yet) reads from the top, greeting first;
+  // once there is a conversation the list follows the latest message.
+  const openingRef = useRef(true);
   useEffect(() => {
     // Jump to the latest message while the panel slides in; glide afterwards.
+    if (openingRef.current) return;
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: settledRef.current ? "smooth" : "auto" });
-  }, [conversation.messages.length, conversation.busy, tripFlow.transcript.length, tripFlow.busy, formGuide.transcript.length, formGuide.question]);
+  }, [conversation.messages.length, conversation.busy, tripFlow.transcript.length, tripFlow.busy, formGuide.transcript.length, formGuide.question, orderFlow.transcript.length, orderFlow.busy, quoteFlow.transcript.length, quoteFlow.busy, postFlow.transcript.length, postFlow.busy]);
 
   // A short vibration for each thing KAI does: a light tap when it starts
   // answering, the smallest tick each time it moves to a new step mid-search
@@ -245,7 +388,7 @@ export default function AiChatPanel({ open, request, onClose }) {
   const lastReply = [...conversation.messages].reverse().find((message) => message.author !== "user");
   const replyStatus = lastReply ? `${lastReply.id}:${lastReply.status}` : "";
   const progressStep = conversation.busy ? String(conversation.progress || "").split(",").filter(Boolean)[0] || "" : "";
-  const anyFlowBusy = Boolean(tripFlow.busy);
+  const anyFlowBusy = Boolean(tripFlow.busy || orderFlow.busy || postFlow.busy);
   const hapticStateRef = useRef({ busy: false, step: "", reply: "", flowBusy: false });
   useEffect(() => {
     const previous = hapticStateRef.current;
@@ -277,7 +420,7 @@ export default function AiChatPanel({ open, request, onClose }) {
   }
   function scrollToLatest() {
     const list = listRef.current;
-    if (list) list.scrollTop = list.scrollHeight;
+    if (list && !openingRef.current) list.scrollTop = list.scrollHeight;
   }
   function keepLatestInView() {
     pinnedToLatestRef.current = true;
@@ -298,6 +441,9 @@ export default function AiChatPanel({ open, request, onClose }) {
 
   // When the filled booking form opens, the chat steps out of the way.
   useEffect(() => onTripHandOff(() => onClose?.()), [onClose]);
+  useEffect(() => onOrderHandOff(() => onClose?.()), [onClose]);
+  useEffect(() => onQuoteHandOff(() => onClose?.()), [onClose]);
+  useEffect(() => onPostHandOff(() => onClose?.()), [onClose]);
 
   function toggleSelect(id) {
     setSelection((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id].slice(-3)));
@@ -318,22 +464,142 @@ export default function AiChatPanel({ open, request, onClose }) {
     onClose?.();
   }
 
+  function stepHeight(delta) {
+    setHeightStep((current) => Math.min(HEIGHT_STEPS.length - 1, Math.max(0, current + delta)));
+  }
+
+  function toggleHeight() {
+    const largest = HEIGHT_STEPS.length - 1;
+    setHeightStep((current) => (current === largest ? largest - 1 : largest));
+  }
+
+  function onHeaderPointerDown(event) {
+    if (event.button !== undefined && event.button !== 0) return;
+    if (event.target.closest?.("button")) return;
+    const sheet = event.currentTarget.closest("section");
+    if (!sheet) return;
+    resizeRef.current = {
+      pointerId: event.pointerId,
+      startY: event.clientY,
+      startHeight: sheet.getBoundingClientRect().height,
+      fromHandle: Boolean(event.target.closest?.("[data-kai-handle]")),
+      moved: false,
+    };
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+  }
+
+  function onHeaderPointerMove(event) {
+    const drag = resizeRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const dy = event.clientY - drag.startY;
+    if (!drag.moved && Math.abs(dy) < DRAG_SLOP) return;
+    drag.moved = true;
+    const viewport = window.innerHeight || 1;
+    setDragHeight(Math.min(viewport * 0.92, Math.max(0, drag.startHeight - dy)));
+  }
+
+  function onHeaderPointerUp(event) {
+    const drag = resizeRef.current;
+    resizeRef.current = null;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    if (!drag.moved) {
+      if (drag.fromHandle) toggleHeight();
+      return;
+    }
+    const viewport = window.innerHeight || 1;
+    const percent = ((drag.startHeight - (event.clientY - drag.startY)) / viewport) * 100;
+    if (percent < CLOSE_BELOW) {
+      // The panel slides away from where the finger left it.
+      onClose?.();
+      return;
+    }
+    const step = nearestHeightStep(percent);
+    setDragHeight(null);
+    setHeightStep(step);
+    if (step !== heightStep) haptics.selection();
+  }
+
+  function onHandleKeyDown(event) {
+    const keys = {
+      ArrowUp: () => stepHeight(1),
+      ArrowRight: () => stepHeight(1),
+      ArrowDown: () => stepHeight(-1),
+      ArrowLeft: () => stepHeight(-1),
+      Home: () => setHeightStep(0),
+      End: () => setHeightStep(HEIGHT_STEPS.length - 1),
+      Enter: toggleHeight,
+      " ": toggleHeight,
+    };
+    if (!keys[event.key]) return;
+    event.preventDefault();
+    keys[event.key]();
+  }
+
   if (typeof document === "undefined") return null;
 
-  const empty = !conversation.messages.length && !tripFlow.transcript.length && !formGuide.transcript.length;
+  const empty = !conversation.messages.length && !tripFlow.transcript.length && !formGuide.transcript.length && !orderFlow.transcript.length && !orderFlow.busy && !quoteFlow.transcript.length && !quoteFlow.busy && !postFlow.transcript.length;
+  openingRef.current = empty;
   const inputPlaceholder = tripQuestion
     ? tripQuestion.input?.placeholder || tripText("typeAnswer")
     : guideQuestion
       ? guideText("typeAnswer")
-      : t("ai.chat.placeholder");
+      : orderQuestion
+        ? orderQuestion.input?.placeholder || orderText("typeAnswer")
+        : quoteQuestion
+          ? quoteQuestion.input?.placeholder || orderText("typeAnswer")
+          : postQuestion
+            ? postQuestion.input?.placeholder || postText("typeAnswer")
+            : t("ai.chat.placeholder");
   const guideInputType = guideQuestion?.kind === "text" ? guideQuestion.inputType : "";
+  const greetingWord = t(`ai.chat.${greetingKey()}`);
+  const greeting = firstName
+    ? t("ai.chat.greetName", { greeting: greetingWord, name: firstName })
+    : t("ai.chat.greetPlain", { greeting: greetingWord });
+  const whereLine = kaiWhereLine(t, aiSurfaceLabel(surface), roleLabel);
+  // A guided session running in the chat: its name, how far it has got, and
+  // Stop in the header (the flows no longer carry their own Cancel).
+  const session = tripFlow.active
+    ? {
+        title: t(tripFlow.data?.mode === "delivery" ? "ai.chat.sessionDelivery" : "ai.chat.sessionTrip"),
+        progress: tripProgress(tripFlow.data, tripFlow.question),
+        stop: () => cancelTripBooking(),
+      }
+    : orderFlow.active
+      ? { title: t("ai.chat.sessionOrder"), progress: orderProgress(orderFlow.data, orderFlow.question), stop: () => cancelOrderFlow() }
+      : quoteFlow.active
+        ? { title: t("ai.chat.sessionQuote"), progress: quoteProgress(quoteFlow.data, quoteFlow.question, quoteFlow.provider), stop: () => cancelQuoteFlow() }
+        : formGuide.active
+          ? { title: t("ai.chat.sessionGuide"), progress: guideProgress(formGuide), stop: () => cancelFormGuide() }
+          : postFlow.active
+            ? { title: t("ai.chat.sessionPost"), progress: null, stop: () => cancelPostFlow() }
+            : null;
+  const sessionProgress = session?.progress && session.progress.total > (session.progress.parts ? 1 : 0) ? session.progress : null;
+  const headerTitle = session?.title || request?.title || t("ai.chat.title");
+  const headerLine = sessionProgress
+    ? sessionProgress.ready
+      ? t("ai.chat.progressReady")
+      : t(sessionProgress.parts ? "ai.chat.progressParts" : "ai.chat.progressDetails", { done: sessionProgress.done, total: sessionProgress.total })
+    : session && formGuide.active && formGuide.screenTitle
+      ? formGuide.screenTitle
+      : whereLine;
+  const promptIcons = promptIconMap(t, {
+    order: orderPrompt,
+    quote: quotePrompt,
+    fill: fillPrompt,
+    reply: t("ai.chat.screen.promptReply"),
+    help: t("ai.chat.screen.promptHelp"),
+    post: postText("prompt"),
+  });
 
-  // "New chat" starts over completely: the conversation, any guided booking
-  // or form filling (finished ones too), the selection and the typed draft.
+  // "New chat" starts over completely: the conversation, any guided booking,
+  // form filling or order (finished ones too), the selection and the typed draft.
   function startNewChat() {
     clearAssistantConversation();
     cancelTripBooking({ silent: true });
     cancelFormGuide({ silent: true });
+    cancelOrderFlow({ silent: true });
+    cancelQuoteFlow({ silent: true });
+    cancelPostFlow({ silent: true });
     setSelection([]);
     setDraft("");
   }
@@ -355,9 +621,9 @@ export default function AiChatPanel({ open, request, onClose }) {
             role="dialog"
             aria-modal="true"
             aria-label={t("ai.chat.title")}
-            style={{ height: `${heightPercent}dvh`, willChange: "transform" }}
-            className={`flex w-full flex-col overflow-hidden rounded-t-3xl bg-slate-50 shadow-2xl sm:max-w-md sm:rounded-l-3xl sm:rounded-tr-none ${
-              sizeAnimated ? "transition-[height] duration-300 ease-out motion-reduce:transition-none" : ""
+            style={{ height: dragHeight === null ? `${heightPercent}dvh` : `${dragHeight}px`, willChange: "transform" }}
+            className={`kai-mist flex w-full flex-col overflow-hidden rounded-t-[28px] shadow-2xl sm:max-w-md sm:rounded-l-[28px] sm:rounded-tr-none ${
+              sizeAnimated && dragHeight === null ? "transition-[height] duration-300 ease-out motion-reduce:transition-none" : ""
             }`}
             initial={{ y: "100%" }}
             animate={{ y: 0, transition: { duration: 0.36, ease: SHEET_EASE_IN } }}
@@ -366,65 +632,77 @@ export default function AiChatPanel({ open, request, onClose }) {
             onMouseDown={(event) => event.stopPropagation()}
           >
             <motion.header
-              className="flex items-center gap-2.5 bg-gradient-to-br from-slate-900 via-slate-800 to-sky-900 px-4 py-3 text-white"
+              className="kai-header relative touch-none select-none px-4 pb-3.5 text-white"
+              data-gesture-lock="true"
+              onPointerDown={onHeaderPointerDown}
+              onPointerMove={onHeaderPointerMove}
+              onPointerUp={onHeaderPointerUp}
+              onPointerCancel={() => {
+                resizeRef.current = null;
+                setDragHeight(null);
+              }}
             >
-              <span className="grid h-9 w-9 flex-none place-items-center rounded-2xl border border-white/20 bg-white/10">
-                <Sparkles size={17} />
-              </span>
-              <div className="min-w-0 flex-1">
-                <h2 className="truncate text-sm font-black">{request?.title || t("ai.chat.title")}</h2>
-                <p className="truncate text-[11px] font-semibold uppercase tracking-[0.14em] text-sky-200">
-                  {aiSurfaceLabel(surface)}
-                  {roleLabel ? ` · ${roleLabel}` : ""}
-                </p>
+              <div
+                data-kai-handle
+                role="slider"
+                tabIndex={0}
+                aria-label={t("ai.chat.resize")}
+                aria-orientation="vertical"
+                aria-valuemin={HEIGHT_STEPS[0]}
+                aria-valuemax={HEIGHT_STEPS[HEIGHT_STEPS.length - 1]}
+                aria-valuenow={heightPercent}
+                aria-valuetext={t("ai.chat.sizeValue", { percent: heightPercent })}
+                title={t("ai.chat.resize")}
+                onKeyDown={onHandleKeyDown}
+                className="kai-handle-zone -mx-4 flex h-6 cursor-grab items-center justify-center outline-none active:cursor-grabbing"
+              >
+                <span className="kai-handle h-1 w-10 rounded-full transition-colors" />
               </div>
-              {!empty ? (
+              <div className="flex items-center gap-3">
+                <span className="kai-header-coin grid h-10 w-10 flex-none place-items-center rounded-full">
+                  <Sparkles size={18} />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <h2 className="truncate text-base font-bold leading-tight">{headerTitle}</h2>
+                  <p className="kai-header-sub mt-0.5 truncate text-xs font-medium" aria-live="polite">{headerLine}</p>
+                </div>
+                {session ? (
+                  <button
+                    type="button"
+                    onClick={session.stop}
+                    className="kai-header-pill h-10 flex-none rounded-full px-4 text-sm font-semibold transition"
+                  >
+                    {t("ai.stop")}
+                  </button>
+                ) : !empty ? (
+                  <button
+                    type="button"
+                    onClick={startNewChat}
+                    aria-label={t("ai.chat.newChat")}
+                    title={t("ai.chat.newChat")}
+                    className="kai-header-button grid h-10 w-10 flex-none place-items-center rounded-full transition"
+                  >
+                    <MessageSquarePlus size={17} />
+                  </button>
+                ) : null}
                 <button
                   type="button"
-                  onClick={startNewChat}
-                  className="inline-flex items-center gap-1 rounded-full border border-white/20 bg-white/10 px-2.5 py-1.5 text-[11px] font-black transition hover:bg-white/20"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onClose?.();
+                  }}
+                  aria-label={t("ai.close")}
+                  title={t("ai.close")}
+                  className="kai-header-button grid h-10 w-10 flex-none place-items-center rounded-full transition"
                 >
-                  <MessageSquarePlus size={13} />
-                  {t("ai.chat.newChat")}
+                  <X size={18} />
                 </button>
+              </div>
+              {sessionProgress ? (
+                <span className="kai-header-track absolute inset-x-0 bottom-0 h-[3px]" aria-hidden="true">
+                  <span className="kai-header-progress block h-full" style={{ width: `${Math.round(sessionProgress.fraction * 100)}%` }} />
+                </span>
               ) : null}
-              <button
-                type="button"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  setHeightStep((current) => Math.max(0, current - 1));
-                }}
-                disabled={heightStep === 0}
-                aria-label={t("ai.chat.minimize", { percent: HEIGHT_STEPS[Math.max(0, heightStep - 1)] })}
-                title={t("ai.chat.minimize", { percent: HEIGHT_STEPS[Math.max(0, heightStep - 1)] })}
-                className="rounded-full border border-white/20 bg-white/10 p-1.5 transition hover:bg-white/20 disabled:opacity-30"
-              >
-                <Minus size={16} />
-              </button>
-              <button
-                type="button"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  setHeightStep((current) => Math.min(HEIGHT_STEPS.length - 1, current + 1));
-                }}
-                disabled={heightStep === HEIGHT_STEPS.length - 1}
-                aria-label={t("ai.chat.maximize", { percent: HEIGHT_STEPS[Math.min(HEIGHT_STEPS.length - 1, heightStep + 1)] })}
-                title={t("ai.chat.maximize", { percent: HEIGHT_STEPS[Math.min(HEIGHT_STEPS.length - 1, heightStep + 1)] })}
-                className="rounded-full border border-white/20 bg-white/10 p-1.5 transition hover:bg-white/20 disabled:opacity-30"
-              >
-                <Plus size={16} />
-              </button>
-              <button
-                type="button"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onClose?.();
-                }}
-                aria-label={t("ai.close")}
-                className="rounded-full border border-white/20 bg-white/10 p-1.5 transition hover:bg-white/20"
-              >
-                <X size={16} />
-              </button>
             </motion.header>
 
             <div
@@ -434,73 +712,72 @@ export default function AiChatPanel({ open, request, onClose }) {
               aria-live="polite"
             >
               {empty ? (
-                <div className="space-y-3 px-1">
-                  <div className="rounded-2xl border border-slate-200 bg-white p-4">
-                    <p className="text-sm font-black text-slate-900">{t("ai.chat.welcomeTitle")}</p>
-                    <p className="mt-1 text-xs leading-relaxed text-slate-500">{t("ai.chat.welcomeBody")}</p>
-                  </div>
+                <div className="px-2 pb-2 pt-3" data-kai-opening>
+                  <h3 className="kai-greeting kai-ink text-[27px] leading-[1.15]">{greeting}</h3>
+                  <p className="kai-muted mt-2 max-w-[36ch] text-sm leading-relaxed">{t("ai.chat.welcomeBody")}</p>
                   {formCapable ? (
-                    <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4" data-kai-form-guide-start>
-                      <p className="flex items-center gap-1.5 text-sm font-black text-emerald-900">
-                        <ClipboardList size={15} /> {guideText("startTitle")}
+                    <div className="kai-guide-card mt-5 rounded-2xl p-4" data-kai-form-guide-start>
+                      <p className="kai-ink flex items-center gap-2 text-sm font-semibold">
+                        <ClipboardList size={16} className="kai-gold-text flex-none" /> {guideText("startTitle")}
                       </p>
-                      <p className="mt-1 text-xs leading-relaxed text-emerald-800">{guideText("startBody")}</p>
+                      <p className="kai-muted mt-1 text-[13px] leading-relaxed">{guideText("startBody")}</p>
                       <button
                         type="button"
                         onClick={beginFormGuide}
-                        className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-black text-white hover:bg-emerald-700"
+                        className="kai-gold-button mt-3 inline-flex h-10 items-center rounded-full px-5 text-sm font-semibold transition"
                       >
-                        {guideText("startButton")} <ArrowRight size={13} />
+                        {guideText("startButton")}
                       </button>
                     </div>
                   ) : null}
-                  <p className="px-1 text-[10px] font-black uppercase tracking-[0.18em] text-slate-400">{t("ai.tryAsking")}</p>
-                  {prompts.map((prompt) => (
-                    <button
-                      key={prompt}
-                      type="button"
-                      onClick={() => send(prompt)}
-                      className="flex w-full items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-left text-sm font-semibold text-slate-700 transition hover:border-sky-300 hover:bg-sky-50"
-                    >
-                      {prompt}
-                      <ArrowRight size={14} className="flex-none text-slate-400" />
-                    </button>
-                  ))}
+                  <p className="kai-muted mt-6 px-1 text-xs font-medium">{t("ai.tryAsking")}</p>
+                  <div className="kai-card mt-2 overflow-hidden rounded-2xl">
+                    {prompts.map((prompt) => {
+                      const Icon = promptIcons.get(prompt) || DEFAULT_PROMPT_ICON;
+                      return (
+                        <button
+                          key={prompt}
+                          type="button"
+                          onClick={() => send(prompt)}
+                          className="kai-row flex w-full items-center gap-3 px-3 py-3 text-left outline-none transition-colors"
+                        >
+                          <span className="kai-row-icon grid h-8 w-8 flex-none place-items-center rounded-full">
+                            <Icon size={15} />
+                          </span>
+                          <span className="kai-ink min-w-0 flex-1 text-sm font-medium leading-snug">{prompt}</span>
+                          <ChevronRight size={16} className="kai-muted flex-none" />
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               ) : null}
 
               {conversation.messages.map((message) =>
                 message.author === "user" ? (
-                  <div key={message.id} className="flex justify-end">
-                    <p className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-slate-900 px-3.5 py-2 text-sm leading-relaxed text-white">
-                      {message.text}
-                    </p>
-                  </div>
+                  <KaiUserBubble key={message.id}>{message.text}</KaiUserBubble>
                 ) : (
                   <div key={message.id} className="max-w-[94%]">
                     {message.status === "loading" ? (
-                      <div className="flex items-center justify-between gap-3 rounded-2xl rounded-bl-md border border-slate-200 bg-white px-3.5 py-3">
-                        <span className="flex items-center gap-2 text-xs font-bold text-slate-500">
-                          <motion.span
-                            className="h-2 w-2 rounded-full bg-sky-500"
-                            animate={{ opacity: [0.3, 1, 0.3] }}
-                            transition={{ duration: 1, repeat: Infinity }}
-                          />
-                          {assistantProgressLabel(conversation.progress)}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={stopAssistantReply}
-                          className="inline-flex items-center gap-1 rounded-full border border-slate-200 px-2.5 py-1 text-[11px] font-black text-slate-600"
-                        >
-                          <Square size={10} />
-                          {t("ai.stop")}
-                        </button>
+                      <div className="kai-reply rounded-[20px] rounded-bl-md px-4 py-3.5">
+                        <KaiWorking
+                          label={assistantProgressLabel(conversation.progress)}
+                          action={
+                            <button
+                              type="button"
+                              onClick={stopAssistantReply}
+                              className="kai-chip inline-flex h-9 flex-none items-center gap-1.5 rounded-full px-3.5 text-sm font-semibold"
+                            >
+                              <Square size={11} />
+                              {t("ai.stop")}
+                            </button>
+                          }
+                        />
                       </div>
                     ) : null}
 
                     {message.status === "stopped" ? (
-                      <div className="flex items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-bold text-slate-500">
+                      <div className="kai-reply kai-muted flex items-center justify-between gap-2 rounded-[20px] px-4 py-2.5 text-sm font-medium">
                         {t("ai.chat.stopped")}
                         <IconButton onClick={() => regenerateAssistantReply(message.id)} label={t("ai.retry")} disabled={conversation.busy}>
                           <RefreshCw size={12} />
@@ -529,22 +806,23 @@ export default function AiChatPanel({ open, request, onClose }) {
                     ) : null}
 
                     {message.status === "done" ? (
-                      <div className="rounded-2xl rounded-bl-md border border-slate-200 bg-white px-3.5 py-3">
-                        <p className="whitespace-pre-wrap text-sm leading-relaxed text-slate-800">{message.text}</p>
+                      <div className="kai-reply rounded-[20px] rounded-bl-md px-4 py-3">
+                        <p className="kai-ink whitespace-pre-wrap text-[15px] leading-relaxed">{message.text}</p>
                         <AiEntityCards
                           entities={message.entities}
                           selection={selection}
                           onToggleSelect={toggleSelect}
                           onOpened={onClose}
+                          request={assistantRequestFor(message)}
                         />
                         <AiScreenActionCards actions={message.actions} onDone={onClose} />
-                        <AiChatActionButtons actions={message.actions} onRun={(action) => runAssistantAction(action, { onDone: onClose })} />
-                        <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-2">
+                        <AiChatActionButtons actions={message.actions} onRun={(action) => runAssistantAction(action, { onDone: onClose, request: assistantRequestFor(message) })} />
+                        <div className="mt-3 flex flex-wrap items-center gap-1.5 pt-2.5" style={{ borderTop: "1px solid var(--kai-field)" }}>
                           {canInsert ? (
                             <button
                               type="button"
                               onClick={() => insert(message)}
-                              className="inline-flex items-center gap-1 rounded-full bg-slate-900 px-2.5 py-1 text-[11px] font-black text-white"
+                              className="kai-choice-primary inline-flex h-8 items-center gap-1 rounded-full px-3 text-xs font-semibold"
                             >
                               <CornerDownLeft size={11} />
                               {request?.insertLabel || t("ai.useThis")}
@@ -580,15 +858,18 @@ export default function AiChatPanel({ open, request, onClose }) {
               )}
               <AiTripBookingFlow />
               <AiFormGuideFlow />
+              <AiOrderFlow />
+              <AiQuoteFlow />
+              <AiPostFlow />
             </div>
 
             {selection.length >= 2 ? (
-              <div className="border-t border-sky-100 bg-sky-50 px-3 py-2">
+              <div className="kai-composer px-3 py-2">
                 <button
                   type="button"
                   disabled={conversation.busy}
                   onClick={() => send(t("ai.chat.compareMessage"), { selection })}
-                  className="flex w-full items-center justify-center gap-2 rounded-2xl bg-sky-600 px-3 py-2.5 text-sm font-black text-white disabled:opacity-50"
+                  className="kai-gold-button flex h-11 w-full items-center justify-center gap-2 rounded-full px-3 text-sm font-semibold disabled:opacity-50"
                 >
                   <Scale size={15} />
                   {t("ai.chat.compareSelected", { count: selection.length })}
@@ -596,15 +877,15 @@ export default function AiChatPanel({ open, request, onClose }) {
               </div>
             ) : null}
 
-            <footer data-kt-keyboard-avoid="off" className="border-t border-slate-200 bg-white px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2.5">
-              {!empty && !conversation.busy && !tripQuestion && !guideQuestion ? (
+            <footer data-kt-keyboard-avoid="off" className="kai-composer px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2.5">
+              {!empty && !conversation.busy && !tripQuestion && !guideQuestion && !orderQuestion && !quoteQuestion && !postQuestion && !postFlow.busy ? (
                 <div className="-mx-3 mb-2 flex gap-1.5 overflow-x-auto px-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" aria-label={t("ai.chat.quickActions")}>
                   {prompts.map((prompt) => (
                     <button
                       key={prompt}
                       type="button"
                       onClick={() => send(prompt)}
-                      className="flex-none rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-[11px] font-bold text-slate-600 transition hover:border-sky-300 hover:bg-sky-50"
+                      className="kai-chip flex-none rounded-full px-3.5 py-2 text-[13px] font-semibold transition"
                     >
                       {prompt}
                     </button>
@@ -631,9 +912,9 @@ export default function AiChatPanel({ open, request, onClose }) {
                   }}
                   rows={1}
                   inputMode={
-                    tripQuestion?.input?.type === "number" || guideInputType === "number"
+                    tripQuestion?.input?.type === "number" || guideInputType === "number" || orderQuestion?.input?.type === "number"
                       ? "decimal"
-                      : tripQuestion?.input?.type === "tel" || guideInputType === "tel"
+                      : tripQuestion?.input?.type === "tel" || guideInputType === "tel" || orderQuestion?.input?.type === "tel"
                         ? "tel"
                         : guideInputType === "email"
                           ? "email"
@@ -642,14 +923,14 @@ export default function AiChatPanel({ open, request, onClose }) {
                             : undefined
                   }
                   placeholder={inputPlaceholder}
-                  className="max-h-28 min-h-[2.75rem] flex-1 resize-none rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-800 outline-none transition focus:border-sky-400 focus:bg-white"
+                  className="kai-field max-h-28 min-h-[2.75rem] flex-1 resize-none rounded-[22px] px-4 py-2.5 text-sm outline-none transition"
                 />
                 {conversation.busy ? (
                   <button
                     type="button"
                     onClick={stopAssistantReply}
                     aria-label={t("ai.stop")}
-                    className="grid h-11 w-11 flex-none place-items-center rounded-2xl bg-slate-200 text-slate-700"
+                    className="kai-field grid h-11 w-11 flex-none place-items-center rounded-full"
                   >
                     <Square size={15} />
                   </button>
@@ -658,13 +939,13 @@ export default function AiChatPanel({ open, request, onClose }) {
                     type="submit"
                     disabled={!draft.trim()}
                     aria-label={t("ai.send")}
-                    className="grid h-11 w-11 flex-none place-items-center rounded-2xl bg-slate-900 text-white transition disabled:opacity-40"
+                    className="kai-gold-button kai-send grid h-11 w-11 flex-none place-items-center rounded-full transition"
                   >
                     <Send size={16} />
                   </button>
                 )}
               </form>
-              <p className="mt-1.5 text-center text-[10px] font-semibold text-slate-400">{t("ai.chat.disclaimer")}</p>
+              <p className="kai-muted mt-1.5 text-center text-[11px]">{t("ai.chat.disclaimer")}</p>
             </footer>
           </motion.section>
         </motion.div>

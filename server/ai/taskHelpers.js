@@ -91,5 +91,8 @@ export function resultHasContent(result) {
   if (result.topic?.slug) return true;
   if (result.category) return true;
   if (result.search) return true;
+  // Structured answers where "nothing found" is itself the answer: the place
+  // named in a booking reply, and what KAI read on a registration document.
+  if (result.kind === "place" || result.kind === "document_check") return true;
   return false;
 }

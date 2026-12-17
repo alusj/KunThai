@@ -63,6 +63,45 @@ export function openKaiTripBooking(booking) {
   dispatchUntilHandled(KAI_TRIP_BOOKING_EVENT, { booking }, "urride");
 }
 
+export const KAI_ORDER_EVENT = "kunthai-kai-order";
+// Sent first: a product or meal that is already open fills its own form.
+export const KAI_ORDER_FORM_EVENT = "kunthai-kai-order-form";
+
+/**
+ * Hand KAI's order answers to UrMall's real order form: the product (or
+ * restaurant meal) opens with its order form already filled in. The buyer
+ * checks it there and taps Complete order (after the usual caution card);
+ * nothing is ordered here. `listing` is the meal's catalog row when known.
+ */
+export function openKaiOrder({ product, order, listing = null } = {}) {
+  if (!product?.id || !order || typeof window === "undefined") return;
+  const openHere = { product, order };
+  window.dispatchEvent(new CustomEvent(KAI_ORDER_FORM_EVENT, { detail: openHere }));
+  if (openHere.handled === true) {
+    if (getAiSurface().surface !== "urmall") openSection("urmall");
+    return;
+  }
+  dispatchUntilHandled(KAI_ORDER_EVENT, { product, order, listing }, "urmall");
+}
+
+export const KAI_QUOTE_EVENT = "kunthai-kai-quote";
+
+/**
+ * Hand KAI's quote request answers to the provider's REAL "Request a quote"
+ * form: the provider opens with the form filled in. The person checks it
+ * there and taps Send; nothing is sent here.
+ */
+export function openKaiQuote({ provider, request } = {}) {
+  if (!provider?.userId || !request) return;
+  dispatchUntilHandled(KAI_QUOTE_EVENT, { provider, request }, "urmall");
+}
+
+/** Open a service provider KAI found, on UrMall's own provider screen. */
+export function openServiceProvider(provider) {
+  if (!provider?.userId) return;
+  dispatchUntilHandled("urmall-open-people-screen", { screen: "service-provider", provider, providerId: provider.userId }, "urmall");
+}
+
 /** Open an Explore search result through Explore's own events. */
 export function openExploreResult(item) {
   if (!item) return;
