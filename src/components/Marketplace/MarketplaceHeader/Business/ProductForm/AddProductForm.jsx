@@ -1,3 +1,4 @@
+import { hideListingUpload } from "../../../../../Backend/services/marketplace/listingUploadActivity";
 import { useEffect, useRef, useState } from "react";
 
 import { useSellerProductForm } from "../../../../../Backend/hooks/useSellerProductForm";
@@ -10,6 +11,7 @@ import ProductMediaStep from "./ProductMediaStep";
 import ProductPreview from "./ProductPreview";
 import ProductPricingStep from "./ProductPricingStep";
 import ListingUploadProgressCard from "../../../shared/ListingUploadProgressCard";
+import { useListingCautionGate } from "../../../shared/useListingCautionGate";
 import AppBackTab from "../../../../shared/AppBackTab";
 import { StepScrollTransition } from "../../../../shared/motion";
 import { useDirectionalStep } from "../../../../shared/motionHooks";
@@ -26,9 +28,12 @@ export default function AddProductForm({ mode = "create", product = null, onCanc
   useI18n();
   const [finishing, setFinishing] = useState(false);
   const formTopRef = useRef(null);
+  const [confirmListing, listingCaution] = useListingCautionGate();
   const productForm = useSellerProductForm({
     mode,
     product,
+    confirmPublish: () => confirmListing("product"),
+    uploadTitle: mode === "edit" ? t("urmall.biz.pform.updatingProduct") : t("urmall.biz.pform.addingProduct"),
     onComplete(savedProduct) {
       setFinishing(true);
       window.setTimeout(() => onComplete?.(savedProduct), 360);
@@ -149,6 +154,12 @@ export default function AddProductForm({ mode = "create", product = null, onCanc
               <ListingUploadProgressCard
                 stage={productForm.saveStatus}
                 title={editing ? t("urmall.biz.pform.updatingProduct") : t("urmall.biz.pform.addingProduct")}
+                // The form closes; the product goes on being added behind
+                // the small pill (ListingUploadPill).
+                onHide={() => {
+                  hideListingUpload();
+                  onCancel?.();
+                }}
               />
             ) : null}
           </main>
@@ -156,6 +167,7 @@ export default function AddProductForm({ mode = "create", product = null, onCanc
           <ProductPreview preview={productForm.preview} />
         </div>
       </div>
+      {listingCaution}
     </div>
   );
 }

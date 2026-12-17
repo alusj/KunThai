@@ -98,7 +98,9 @@ function getCurrentPosition() {
 }
 
 // Idempotent: safe to call from multiple mount points; only one resolution runs.
-export async function ensureBuyerLocation() {
+// askPermission: the person tapped a "use my location" button, so the
+// permission prompt may show. Everywhere else it never does.
+export async function ensureBuyerLocation({ askPermission = false } = {}) {
   if (inFlight || state.status === "loading") return;
   const cached = state.location;
   if (cached && cached.ts && Date.now() - cached.ts < MAX_AGE_MS) {
@@ -106,7 +108,7 @@ export async function ensureBuyerLocation() {
     // Fresh enough; don't re-hit the network.
     return;
   }
-  if (!(await shouldAutoResolve())) return;
+  if (askPermission ? typeof navigator === "undefined" || !navigator.geolocation : !(await shouldAutoResolve())) return;
 
   inFlight = true;
   emit({ status: "loading", location: state.location });

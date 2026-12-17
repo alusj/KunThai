@@ -7,7 +7,7 @@ import { COUNTRY_PRIMARY_TIMEZONES } from "../../../data/timezoneCountries";
 import { assertPromotionTargeting, normalizeCountrySelection, promotionReachesCountry } from "../regions/promotionTargeting";
 import { getActiveCountryProfile } from "../../../data/globalCountryProfiles";
 import { uiText } from "../../../i18n/index.js";
-import { MAX_EXTRA_IMAGE_COUNT, validateVerticalMediaPackage } from "./verticalMediaValidation";
+import { MAX_EXTRA_IMAGE_COUNT, MAX_VERTICAL_VIDEO_BYTES, validateVerticalMediaPackage } from "./verticalMediaValidation";
 import { withClipFragment } from "../media/videoClipUrl";
 import { prepareVideoForUpload } from "../media/nativeVideoCompression";
 import { assertBusinessCapacity, parseBusinessPlanError } from "../businessSubscriptionService";
@@ -83,7 +83,7 @@ export async function uploadMarketplaceVerticalImage(file, businessId, folder = 
   const { data: userData, error: userError } = await supabase.auth.getUser();
   if (userError || !userData?.user?.id) throw new Error("Sign in before uploading business images.");
   // Downscale + re-encode before upload to keep Storage and Egress down.
-  const optimized = await optimizeImageFile(file);
+  const optimized = await optimizeImageFile(file, "product");
   const extension = optimized.name?.split(".").pop() || "jpg";
   const path = `${userData.user.id}/${folder}/${businessId}/${Date.now()}-${crypto.randomUUID()}.${extension}`;
   const { error } = await supabase.storage.from("marketplace-business-media").upload(path, optimized, { cacheControl: "31536000", contentType: optimized.type || undefined, upsert: false });
@@ -119,11 +119,14 @@ async function uploadVerticalMediaPackage(businessId, input, folders, onProgress
   }
   onProgress?.("video");
   // In the app the video is compressed on the phone first (just the trimmed
-  // part, up to 1080p, ~5 Mbps); otherwise the original plus the chosen
+  // part, 720p at ~1.2 Mbps); otherwise the original plus the chosen
   // window, as on Explore.
   let videoUrl = existing.video || "";
   if (input.videoFile) {
-    const prepared = await prepareVideoForUpload(input.videoFile, { trimStart: input.videoTrimStart, trimEnd: input.videoTrimEnd });
+    const prepared = await prepareVideoForUpload(input.videoFile, { trimStart: input.videoTrimStart, trimEnd: input.videoTrimEnd, maxBytes: MAX_VERTICAL_VIDEO_BYTES, profile: "product" });
+    if (Number(prepared.file?.size || 0) >= MAX_VERTICAL_VIDEO_BYTES) {
+      throw new Error("This video could not be made small enough to add. Trim a shorter part and try again.");
+    }
     videoUrl = withClipFragment(await uploadMarketplaceVerticalVideo(prepared.file, businessId, folders.video), prepared.trimStart, prepared.trimEnd);
   }
   return [coverUrl, extraUrls, videoUrl];

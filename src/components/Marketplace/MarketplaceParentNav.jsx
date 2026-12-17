@@ -1,4 +1,4 @@
-import { Grid2X2, Hotel, House, Store, UtensilsCrossed } from "lucide-react";
+import { Grid2X2, Hotel, House, Store, UserRound, UtensilsCrossed, Wrench } from "lucide-react";
 
 import { useI18n } from "../../i18n";
 
@@ -8,6 +8,8 @@ const parents = [
   { id: "food", labelKey: "urmall.parents.food", icon: UtensilsCrossed },
   { id: "hotels", labelKey: "urmall.parents.hotels", icon: Hotel },
   { id: "property", labelKey: "urmall.parents.property", icon: House },
+  { id: "people", labelKey: "urmallPeople.parents.people", icon: UserRound },
+  { id: "services", labelKey: "urmallPeople.parents.services", icon: Wrench },
 ];
 
 export default function MarketplaceParentNav({ active, onChange, enabledParents = ["shop", "food", "hotels", "property"] }) {

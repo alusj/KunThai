@@ -10,6 +10,7 @@ import {
   validateVerticalVideo,
 } from "../../../../Backend/services/marketplace/verticalMediaValidation";
 import VideoTrimmerScreen from "../../../shared/VideoTrimmerScreen";
+import { canCompressVideosNatively } from "../../../../Backend/services/media/nativeVideoCompression";
 import { useI18n, t } from "../../../../i18n";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../../../i18n/index.js";
 import { inlineErrorMessage } from "../../../../Backend/services/friendlyErrorService";
@@ -62,8 +63,11 @@ export default function VerticalMediaFields({ media, setMedia, accent = "emerald
       ...current,
       videoFile: trimmedFile,
       videoDuration: meta.durationSeconds || 0,
-      videoTrimStart: instant ? meta.trimStart : null,
-      videoTrimEnd: instant ? meta.trimEnd : null,
+      // A re-recorded clip can run a little over what was chosen: only the
+      // chosen length of it is the clip.
+      // ("phone": the phone already cut it exactly, so it is the whole file.)
+      videoTrimStart: instant ? meta.trimStart : meta.durationSeconds && meta.strategy !== "phone" ? 0 : null,
+      videoTrimEnd: instant ? meta.trimEnd : meta.strategy !== "phone" ? meta.durationSeconds || null : null,
     }));
   }
 
@@ -139,6 +143,13 @@ export default function VerticalMediaFields({ media, setMedia, accent = "emerald
           maxMb={MAX_VERTICAL_VIDEO_MB}
           eyebrow={t("urmall.biz.pform.trimVideo")}
           instantRange
+          mediaProfile="product"
+          // In the app the phone cuts and shrinks the chosen part as the
+          // listing uploads, whatever the original weighs. Re-recording it
+          // here instead (what a video over the limit used to get) ran long
+          // on the iPhone: a 10-second choice came out 13 seconds and the
+          // listing was then refused.
+          instantRangeAnySize={canCompressVideosNatively()}
         />
       ) : null}
     </>
@@ -156,10 +167,17 @@ function MediaInput({ accept, detail, disabled = false, icon: Icon, label, multi
         accept={accept}
         multiple={multiple}
         disabled={disabled}
-        className="sr-only"
+        // Not on the page at all (the label still opens it): a hidden-but-
+        // focusable picker made Android scroll the sheet to it, pushing the
+        // sheet's header and its Add button out of view.
+        className="hidden"
         onChange={(event) => {
-          onFiles(event.target.files || []);
+          // A copy, taken before the picker is cleared: the picker's own
+          // list empties when it is cleared, and the cover image was read
+          // from it afterwards, so no cover was ever picked up.
+          const files = Array.from(event.target.files || []);
           event.target.value = "";
+          onFiles(files);
         }}
       />
     </label>

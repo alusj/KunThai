@@ -14,6 +14,7 @@ import PremiumHeader, { PremiumHeaderButton } from "../../shared/PremiumHeader";
 import BuyerNotifications from "./BuyerNotifications";
 import Cart from "./Cart/Cart";
 import Menu from "./Menu/Menu";
+import { usePeopleAttentionCount } from "../people/peopleHooks";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../../i18n/index.js";
 
 const BUYER_MESSAGE_SCOPE = "urmall:buyer:messages";
@@ -31,6 +32,7 @@ function mapHeaderItem(prefix, item) {
 
 export default function MarketplaceHeader({
   onMyBizClick,
+  onSellChoiceClick,
   onMessagesClick,
   onOrdersClick,
   onSearchClick,
@@ -53,7 +55,9 @@ export default function MarketplaceHeader({
   const [cartOpen, setCartOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
-  const businessLabel = loading || hasBusiness ? t("urmall.header.openWorkspace") : t("urmall.header.registerBusiness");
+  const businessLabel = loading || hasBusiness ? t("urmall.header.openWorkspace") : t("urmallPeople.choice.buttonLabel");
+  // Listings waiting for a "Still for sale?" answer, shown on the "+".
+  const peopleAttentionCount = usePeopleAttentionCount();
   // Pending orders are actionable. Merely viewing them must not clear the
   // badge; it disappears only after the order status changes.
   const orderCount = orderItems.length;
@@ -151,8 +155,10 @@ export default function MarketplaceHeader({
     onMessagesClick?.();
   }
 
-  // The business button (or its loading placeholder) is a sixth button.
-  const showsBusinessButton = !(!loading && !hasBusiness && !accountTypeLoading && !canRegister);
+  // The business / "+" button (or its loading placeholder) is a sixth button.
+  // Everyone gets it now: without a workspace it opens the choice of selling
+  // one item, offering a service or (business accounts) registering a business.
+  const showsBusinessButton = true;
 
   return (
     <PremiumHeader
@@ -162,9 +168,10 @@ export default function MarketplaceHeader({
       className="z-20"
       crowded={showsBusinessButton}
       left={(
-        // A Personal account never sees "Register business"; an existing
-        // workspace (owned or administered) always stays reachable.
-        !loading && !hasBusiness && !accountTypeLoading && !canRegister ? null : loading || (!hasBusiness && accountTypeLoading) ? (
+        // An existing workspace (owned or administered) always stays reachable;
+        // without one, "+" opens the sell / offer a service / register choice
+        // (a Personal account never sees "Register business" in it).
+        loading || (!hasBusiness && accountTypeLoading) ? (
           <div
             className="kt-premium-icon-button kt-premium-icon-button-square kt-startup-shimmer rounded-2xl border-slate-200 bg-slate-200/70"
             data-loading-region="seller-entry"
@@ -174,13 +181,14 @@ export default function MarketplaceHeader({
           <PremiumHeaderButton
             active={!hasBusiness}
             accent="emerald"
-            badge={sellerNotificationCount}
-            direction={hasBusiness ? undefined : "urmall-register"}
+            badge={hasBusiness ? sellerNotificationCount : peopleAttentionCount}
+            direction={hasBusiness || !canRegister ? undefined : "urmall-register"}
             icon={hasBusiness ? Store : Plus}
             label={translateUi(businessLabel)}
             onClick={() => {
               if (guardGuestAction("open", "seller workspace")) return;
-              onMyBizClick?.();
+              if (hasBusiness || !onSellChoiceClick) onMyBizClick?.();
+              else onSellChoiceClick();
             }}
           />
         )

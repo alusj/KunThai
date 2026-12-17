@@ -10,7 +10,9 @@ const LISTING_UPLOAD_STAGES = [
   { id: "save", labelKey: "urmall.upload.save" },
 ];
 
-export default function ListingUploadProgressCard({ stage, title }) {
+// onHide: shows "Hide progress" at the top right. The form closes and the
+// listing goes on being added behind a small pill (ListingUploadPill).
+export default function ListingUploadProgressCard({ stage, title, onHide }) {
   useI18n();
   const cardTitle = title || t("urmall.upload.title");
   const activeIndex = LISTING_UPLOAD_STAGES.findIndex((step) => step.id === stage);
@@ -20,8 +22,12 @@ export default function ListingUploadProgressCard({ stage, title }) {
   return (
     <div className="rounded-2xl border border-emerald-200 bg-white p-4 shadow-xl" role="status" aria-live="polite">
       <div className="flex items-center justify-between gap-3">
-        <p className="text-sm font-black text-gray-950">{cardTitle}</p>
-        <span className="text-xs font-black text-emerald-700">{percent}%</span>
+        <p className="min-w-0 truncate text-sm font-black text-gray-950">{cardTitle} <span className="text-xs text-emerald-700">{percent}%</span></p>
+        {onHide ? (
+          <button type="button" onClick={onHide} className="kt-pressable h-8 flex-none rounded-full border border-emerald-200 bg-emerald-50 px-3 text-xs font-black text-emerald-800">
+            {t("listingUpload.hideProgress")}
+          </button>
+        ) : null}
       </div>
       <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-gray-100">
         <div className="h-full rounded-full bg-emerald-500 transition-all duration-500" style={{ width: `${percent}%` }} />

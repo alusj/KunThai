@@ -1,5 +1,6 @@
 import supabase from "../../lib/supabaseClient";
 import { uploadSmallCopy } from "../../lib/smallImageCopy";
+import { prepareMedia } from "../media/prepareMedia";
 import { assertCanCreateBusinessType } from "./businessTypeCapacityService";
 import { canonicalBusinessType } from "./businessTypePolicy";
 import {
@@ -145,8 +146,11 @@ async function getCurrentUserId() {
   return data.user.id;
 }
 
-async function uploadBusinessFile(userId, file, folder) {
-  if (!file) return "";
+async function uploadBusinessFile(userId, picked, folder) {
+  if (!picked) return "";
+  // Logos and banners are resized like product photos (see-through logos
+  // stay see-through) and lose their location: this bucket is public.
+  const file = await prepareMedia(picked, folder === "documents" ? "document" : "product");
 
   const extension = file.name.split(".").pop() || "bin";
   const path = `${userId}/${folder}/${Date.now()}-${crypto.randomUUID()}.${extension}`;
@@ -170,8 +174,10 @@ async function uploadBusinessFile(userId, file, folder) {
 // upload is used so registration keeps working.
 export const BUSINESS_DOCUMENTS_BUCKET = "marketplace-business-documents";
 
-async function uploadBusinessDocument(userId, file) {
-  if (!file) return null;
+async function uploadBusinessDocument(userId, picked) {
+  if (!picked) return null;
+  // Photos of documents are kept sharp enough to read (PDFs pass untouched).
+  const file = await prepareMedia(picked, "document");
   const extension = file.name.split(".").pop() || "bin";
   const path = `${userId}/documents/${Date.now()}-${crypto.randomUUID()}.${extension}`;
   const { error } = await supabase.storage.from(BUSINESS_DOCUMENTS_BUCKET).upload(path, file, {

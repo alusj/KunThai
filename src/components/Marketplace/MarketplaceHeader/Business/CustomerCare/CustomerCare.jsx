@@ -90,6 +90,8 @@ export default function CustomerCare({ onBack, initialChat = null } = {}) {
     [activeId, conversations],
   );
   const visibleConversation = activeConversation || closingConversation;
+  const activeConversationRef = useRef(null);
+  activeConversationRef.current = activeConversation;
 
   const threadMessages = useMemo(() => {
     if (!visibleConversation) return [];
@@ -176,6 +178,12 @@ export default function CustomerCare({ onBack, initialChat = null } = {}) {
       // One thread per buyer: the buyer's message shows at once in it, and
       // the quiet reload confirms it.
       if (row?.buyer_id) setEchoes((current) => addDeliveredMessage(current, row.buyer_id, row, "seller"));
+      // That buyer's chat is open: they see "Seen" now, not on the next visit.
+      const open = activeConversationRef.current;
+      if (open && row?.buyer_id && (open.buyerId === row.buyer_id || open.id === row.buyer_id) && (row.sender_role || "buyer") === "buyer") {
+        markSellerConversationRead(open).then(() => reload?.()).catch(() => {});
+        return;
+      }
       reload?.();
     }, {
       // Edits and deletes for everyone from the buyer, and the receipts on
@@ -187,7 +195,7 @@ export default function CustomerCare({ onBack, initialChat = null } = {}) {
         }
         if (row?.sender_role !== "seller") return;
         window.clearTimeout(receiptReloadTimer);
-        receiptReloadTimer = window.setTimeout(() => { if (active) reload?.(); }, 500);
+        receiptReloadTimer = window.setTimeout(() => { if (active) reload?.(); }, 150);
       },
     })
       .then((cleanup) => {
@@ -278,7 +286,7 @@ export default function CustomerCare({ onBack, initialChat = null } = {}) {
     }
 
     try {
-      const dataUrl = await readFileAsDataUrl(await optimizeImageFile(file));
+      const dataUrl = await readFileAsDataUrl(await optimizeImageFile(file, "message"));
       setAttachment({ dataUrl, name: file.name || t("urmall.biz.care.selectedPhoto") });
       setSendError("");
     } catch (err) {

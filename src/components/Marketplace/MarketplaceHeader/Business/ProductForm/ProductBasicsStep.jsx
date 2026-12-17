@@ -1,8 +1,11 @@
 import ProductFormField from "./ProductFormField";
 import ProductFormInput from "./ProductFormInput";
 import { useI18n, t } from "../../../../../i18n";
+import { Sparkles } from "lucide-react";
+
 import AiAssistButton from "../../../../ai/AiAssistButton";
 import { appendKeywordsToDescription, listingDraftFacts } from "../../../../../Backend/services/ai/sellerAiModels";
+import { kaiTextStillUsed, recordKaiInsert } from "../../../../../Backend/services/ai/kaiLabel";
 
 const CONDITION_KEYS = { new: "condNew", used: "condUsed", refurbished: "condRefurbished" };
 const CONDITIONS = ["new", "used", "refurbished"];
@@ -13,17 +16,22 @@ export default function ProductBasicsStep({ productForm }) {
 
   // KAI fills these fields only when the seller chooses a suggestion;
   // nothing is saved or published until they finish the form themselves.
+  // basics.kaiInserts remembers KAI's text (kept with the draft); the product
+  // carries the KAI label if enough of it is still there when it is saved.
   function applyAiResult(value, meta = {}) {
     if (meta.task === "urmall.listing_title") {
-      updateSection("basics", { name: String(value || "").slice(0, 120) });
+      const name = String(value || "").slice(0, 120);
+      updateSection("basics", { name, kaiInserts: recordKaiInsert(form.basics.kaiInserts, "name", name) });
     } else if (meta.kind === "category") {
       if (options.categories.includes(value)) updateSection("basics", { category: value });
     } else if (meta.kind === "keywords") {
       updateSection("basics", { description: appendKeywordsToDescription(form.basics.description, value, t("ai.seller.keywordsLabel")) });
     } else {
-      updateSection("basics", { description: String(value || "") });
+      const description = String(value || "");
+      updateSection("basics", { description, kaiInserts: recordKaiInsert(form.basics.kaiInserts, "description", description) });
     }
   }
+  const kaiLabelled = kaiTextStillUsed({ name: form.basics.name, description: form.basics.description }, form.basics.kaiInserts);
 
   function buildAiRequest() {
     const listing = listingDraftFacts(form);
@@ -74,6 +82,12 @@ export default function ProductBasicsStep({ productForm }) {
       <div className="-mb-3 flex justify-end">
         <AiAssistButton getRequest={buildAiRequest} label={t("ai.seller.writeWithAi")} />
       </div>
+      {kaiLabelled ? (
+        <p data-kai-will-label className="-mb-2 flex items-center justify-end gap-1.5 text-xs font-bold text-indigo-700">
+          <Sparkles size={13} aria-hidden="true" />
+          {t("kaiLabel.willShowListing")}
+        </p>
+      ) : null}
       <ProductFormField label={t("urmall.biz.pform.shortDesc")} error={errors.description}>
         <textarea
           value={form.basics.description}

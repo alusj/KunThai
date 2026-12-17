@@ -20,6 +20,7 @@ import { useAiAvailability } from "../../../Backend/hooks/useAiTask";
 import { openAiAssistant, openAiChat } from "../../../Backend/services/ai/aiSurfaceService";
 import { describeListingForAi, productFactsForAi, readBuyerCoordinates, reviewFactsForAi, verticalDetailFactsForAi } from "../../../Backend/services/ai/urmallAiModels";
 import { useAiScreen } from "../../../Backend/services/ai/aiScreenContext";
+import { KAI_ORDER_FORM_EVENT } from "../../../Backend/services/ai/aiEntityNavigation";
 import { ensureBuyerLocation, useBuyerLocation } from "../../../Backend/utils/buyerLocationContext";
 import { resizedImageUrl } from "../../../Backend/lib/imageProxy";
 import { BuyerProductCard } from "./BuyerProductGrid";
@@ -33,9 +34,12 @@ import {
 } from "../../shared/AddressAreaValidation";
 import SavedAddressSuggestions from "../../shared/savedAddresses/SavedAddressSuggestions";
 import DialCodeInput from "../../shared/DialCodeInput";
-import { constrainAddressPhone, getSavedAddressContact } from "../../shared/savedAddresses/savedAddressModel";
+import { constrainAddressPhone } from "../../shared/savedAddresses/savedAddressModel";
+import { mapSavedAddressToOrder } from "../shared/orderAddressFill";
 import NearbyAreaScreen from "../../transport/NearbyAreaScreen";
 import useBodyScrollLock from "../../shared/useBodyScrollLock";
+import { KaiFilled, KaiHandoffNote } from "../../ai/KaiFilled";
+import { changedKeys, kaiFilledKeys, useKaiFilled } from "../../ai/kaiFilledFields";
 import MediaGalleryViewer from "../../shared/MediaGalleryViewer";
 import { formatCurrency } from "../../../Backend/utils/formatCurrency";
 import { cleanAddressString } from "../../../Backend/utils/geoAddress";
@@ -65,25 +69,7 @@ import useOrderCautionGate from "../shared/useOrderCautionGate";
 import { orderCautionKindForProduct } from "../shared/orderCaution";
 import ClipVideo from "../../shared/ClipVideo";
 import FrontPictureField from "../../shared/frontPicture/FrontPictureField";
-
-// Picking a saved delivery address fills the whole order contact in one tap:
-// the address and its map point, plus the saved contact name, phone, note and
-// front picture. Values the saved address lacks leave the typed ones alone.
-function mapSavedAddressToOrder(address = {}) {
-  const contact = getSavedAddressContact(address);
-  return {
-    addressType: address.category || address.type || "Resident",
-    customCategory: address.customCategory || "",
-    ...(contact.name ? { buyerName: contact.name } : {}),
-    ...(contact.phone ? { phone: contact.phone } : {}),
-    ...(contact.note ? { note: contact.note } : {}),
-    // A saved address without a picture keeps one the buyer added here.
-    ...(contact.frontPictureUrl ? { frontPictureUrl: contact.frontPictureUrl } : {}),
-    address: address.street || address.address || address.detectedAddress || "",
-    detectedAddress: address.detectedAddress || "",
-    coordinates: address.coordinates || null,
-  };
-}
+import KaiBadge from "../../ai/KaiBadge";
 
 function readSavedAddresses() {
   return readBuyerAddressList();
@@ -543,6 +529,10 @@ export default function ProductDetailDrawer({
   // context the floating KAI chat reads while this detail is open.
   onAskAi,
   aiScreen,
+  // KAI's guided order ({ key, productId, order }): the order form opens
+  // filled in with the buyer's answers; `onKaiOrderUsed` clears it.
+  kaiOrder = null,
+  onKaiOrderUsed,
 }) {
   useI18n();
   const buyerLocation = useBuyerLocation();
@@ -560,6 +550,8 @@ export default function ProductDetailDrawer({
   const [verificationAnchor, setVerificationAnchor] = useState(null);
   const [orderSubmitting, setOrderSubmitting] = useState(false);
   const [orderForm, setOrderForm] = useState(() => ({ ...readDefaultAddress(), quantity: 1, fulfillment: "delivery" }));
+  // The order fields KAI filled keep a gold outline and a "KAI" tag until changed.
+  const kai = useKaiFilled();
   const [savedAddresses, setSavedAddresses] = useState(readSavedAddresses);
   const [orderAddressSession, setOrderAddressSession] = useState(0);
   const [orderAreaPicker, setOrderAreaPicker] = useState(null);
@@ -599,6 +591,8 @@ export default function ProductDetailDrawer({
       return {
         id: `urmall-product-detail-${product.id}`,
         title: `UrMall product detail — ${String(product.name || "").slice(0, 50)}`,
+        // "Help me order this" in KAI starts the guided order for this product.
+        ...(actionMode === "order" && showOrder && !product.isVertical ? { order: { product: () => product } } : {}),
         describe: () => {
           const buyer = readBuyerCoordinates();
           return product.isVertical
@@ -609,6 +603,36 @@ export default function ProductDetailDrawer({
     },
     { enabled: Boolean(open && product?.id) },
   );
+
+  // KAI's guided order arrives here once the product is open: the order form
+  // opens already filled in. The buyer checks it and taps Complete order; the
+  // caution card still shows on Send, as for any form not opened from Order.
+  const appliedKaiOrderRef = useRef("");
+  useEffect(() => {
+    if (!open || !kaiOrder?.key || appliedKaiOrderRef.current === kaiOrder.key) return;
+    if (!product?.seller || String(product.id) !== String(kaiOrder.productId)) return;
+    appliedKaiOrderRef.current = kaiOrder.key;
+    openOrderForm(kaiOrder.order);
+    onKaiOrderUsed?.();
+    // openOrderForm reads this render's product; the order key is the trigger.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, product?.id, product?.seller, kaiOrder?.key]);
+
+  // The person asked KAI while this product or meal was open: its own form
+  // fills in, wherever the detail was opened from.
+  const openOrderFormRef = useRef(null);
+  openOrderFormRef.current = openOrderForm;
+  useEffect(() => {
+    if (!open || actionMode !== "order" || !showOrder || !product?.id) return undefined;
+    function handleKaiOrderForm(event) {
+      const detail = event.detail || {};
+      if (detail.handled || String(detail.product?.id) !== String(product.id) || !detail.order) return;
+      detail.handled = true;
+      openOrderFormRef.current?.(detail.order);
+    }
+    window.addEventListener(KAI_ORDER_FORM_EVENT, handleKaiOrderForm);
+    return () => window.removeEventListener(KAI_ORDER_FORM_EVENT, handleKaiOrderForm);
+  }, [open, actionMode, showOrder, product?.id]);
 
   useEffect(() => {
     if (!open) return;
@@ -771,6 +795,7 @@ export default function ProductDetailDrawer({
         : "grid-cols-2";
 
   function updateOrderForm(patch) {
+    kai.drop(...changedKeys(patch));
     setOrderForm((current) => ({ ...current, ...patch }));
   }
 
@@ -797,7 +822,8 @@ export default function ProductDetailDrawer({
     });
   }
 
-  async function openOrderForm() {
+  // `prefill`: the answers from KAI's guided order, on top of the defaults.
+  async function openOrderForm(prefill = null) {
     const localAddresses = readSavedAddresses();
     setSavedAddresses(localAddresses);
     setOrderForm({
@@ -806,7 +832,13 @@ export default function ProductDetailDrawer({
       fulfillment: product.deliveryAvailable ? "delivery" : "pickup",
       startDate: "",
       endDate: "",
+      ...(prefill && typeof prefill === "object" ? prefill : {}),
     });
+    if (prefill && typeof prefill === "object") {
+      kai.mark(kaiFilledKeys(prefill, ["quantity", "fulfillment", "buyerName", "phone", "address", "note", "frontPictureUrl"]));
+    } else {
+      kai.clear();
+    }
     setOrderAreaPicker(null);
     setOrderAddressSession((current) => current + 1);
     setOrderOpen(true);
@@ -1124,7 +1156,10 @@ export default function ProductDetailDrawer({
 
               <div>
                 <VerticalCategoryPills product={product} className="mb-2.5" />
-                <h3 className="font-black text-gray-950">{t("urmall.detail.description")}</h3>
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="font-black text-gray-950">{t("urmall.detail.description")}</h3>
+                  {product.aiAssisted ? <KaiBadge kind="listing" /> : null}
+                </div>
                 <p className="mt-1.5 text-sm font-medium leading-5 text-gray-600">
                   {product.description || t("urmall.detail.noDescription")}
                 </p>
@@ -1276,8 +1311,10 @@ export default function ProductDetailDrawer({
                 </button>
               </div>
 
+              <KaiHandoffNote show={kai.any} action={t("urmall.detail.completeOrder")} className="mt-3" />
+
               <div className="mt-4 grid grid-cols-2 gap-2">
-                {!isBooking ? <div className="col-span-2 grid grid-cols-2 gap-2 rounded-lg bg-gray-50 p-1">
+                {!isBooking ? <KaiFilled on={kai.has("fulfillment")} box className="col-span-2"><div className="grid grid-cols-2 gap-2 rounded-lg bg-gray-50 p-1">
                   <button
                     type="button"
                     disabled={!product.deliveryAvailable}
@@ -1298,19 +1335,23 @@ export default function ProductDetailDrawer({
                   >
                     {t("urmall.browse.pickupChip")}
                   </button>
-                </div> : null}
-                <input
-                  value={orderForm.buyerName}
-                  onChange={(event) => updateOrderForm({ buyerName: event.target.value })}
-                  placeholder={t("urmall.detail.fullName")}
-                  className="h-11 min-w-0 rounded-lg border border-gray-200 px-3 text-sm font-semibold outline-none focus:border-emerald-500"
-                />
-                <DialCodeInput
-                  value={orderForm.phone}
-                  onChange={(event) => updateOrderForm({ phone: event.target.value })}
-                  wrapperClassName="min-w-0"
-                  className="h-11 w-full min-w-0 rounded-lg border border-gray-200 px-3 text-sm font-semibold outline-none focus:border-emerald-500"
-                />
+                </div></KaiFilled> : null}
+                <KaiFilled on={kai.has("buyerName")}>
+                  <input
+                    value={orderForm.buyerName}
+                    onChange={(event) => updateOrderForm({ buyerName: event.target.value })}
+                    placeholder={t("urmall.detail.fullName")}
+                    className="h-11 w-full min-w-0 rounded-lg border border-gray-200 px-3 text-sm font-semibold outline-none focus:border-emerald-500"
+                  />
+                </KaiFilled>
+                <KaiFilled on={kai.has("phone")}>
+                  <DialCodeInput
+                    value={orderForm.phone}
+                    onChange={(event) => updateOrderForm({ phone: event.target.value })}
+                    wrapperClassName="min-w-0"
+                    className="h-11 w-full min-w-0 rounded-lg border border-gray-200 px-3 text-sm font-semibold outline-none focus:border-emerald-500"
+                  />
+                </KaiFilled>
                 {isBooking ? (
                   <>
                     <label className={bookingUsesEndDate ? "space-y-1" : "col-span-2 space-y-1"}>
@@ -1339,7 +1380,8 @@ export default function ProductDetailDrawer({
 
               {!isBooking ? <div className="mt-2 grid gap-2 sm:grid-cols-[1fr_120px]">
                 {orderForm.fulfillment === "pickup" ? (
-                  <label className="min-w-0 space-y-1">
+                  <KaiFilled on={kai.has("address")} labelled>
+                  <label className="block min-w-0 space-y-1">
                     <span className="text-xs font-black uppercase text-gray-500">{t("urmall.detail.pickupNote")}</span>
                     <input
                       value={orderForm.address}
@@ -1348,7 +1390,9 @@ export default function ProductDetailDrawer({
                       className="h-11 w-full min-w-0 rounded-lg border border-gray-200 px-3 text-sm font-semibold outline-none focus:border-emerald-500"
                     />
                   </label>
+                  </KaiFilled>
                 ) : (
+                  <KaiFilled on={kai.has("address")} labelled>
                   <DeliveryAddressField
                     key={orderAddressSession}
                     value={orderForm.address}
@@ -1359,8 +1403,10 @@ export default function ProductDetailDrawer({
                     onLocateMe={() => openOrderAreaPicker("current")}
                     onDropPin={() => openOrderAreaPicker("dropPin")}
                   />
+                  </KaiFilled>
                 )}
-                <label className="space-y-1">
+                <KaiFilled on={kai.has("quantity")} labelled>
+                <label className="block space-y-1">
                   <span className="text-xs font-black uppercase text-gray-500">{t("urmall.detail.qty")}</span>
                   <input
                     type="number"
@@ -1369,9 +1415,10 @@ export default function ProductDetailDrawer({
                     value={orderForm.quantity}
                     onChange={(event) => updateOrderForm({ quantity: event.target.value })}
                     placeholder={t("urmall.detail.qty")}
-                    className="h-11 min-w-0 rounded-lg border border-gray-200 px-3 text-sm font-semibold outline-none focus:border-emerald-500"
+                    className="h-11 w-full min-w-0 rounded-lg border border-gray-200 px-3 text-sm font-semibold outline-none focus:border-emerald-500"
                   />
                 </label>
+                </KaiFilled>
               </div> : null}
 
               {!isBooking && orderForm.fulfillment !== "pickup" ? (
@@ -1384,20 +1431,23 @@ export default function ProductDetailDrawer({
                 </div>
               ) : null}
 
-              <input
-                value={orderForm.note}
-                onChange={(event) => updateOrderForm({ note: event.target.value })}
-                placeholder={isBooking ? t("urmall.detail.bookingNotePlaceholder") : t("urmall.detail.orderNotePlaceholder")}
-                className="mt-2 h-11 w-full rounded-lg border border-gray-200 px-3 text-sm font-semibold outline-none focus:border-emerald-500"
-              />
+              <KaiFilled on={kai.has("note")} className="mt-2">
+                <input
+                  value={orderForm.note}
+                  onChange={(event) => updateOrderForm({ note: event.target.value })}
+                  placeholder={isBooking ? t("urmall.detail.bookingNotePlaceholder") : t("urmall.detail.orderNotePlaceholder")}
+                  className="h-11 w-full rounded-lg border border-gray-200 px-3 text-sm font-semibold outline-none focus:border-emerald-500"
+                />
+              </KaiFilled>
 
               {!isBooking && orderForm.fulfillment !== "pickup" ? (
-                <FrontPictureField
-                  className="mt-3"
-                  value={orderForm.frontPictureUrl || ""}
-                  onChange={(value) => updateOrderForm({ frontPictureUrl: value })}
-                  disabled={orderSubmitting}
-                />
+                <KaiFilled on={kai.has("frontPictureUrl")} box labelled className="mt-3">
+                  <FrontPictureField
+                    value={orderForm.frontPictureUrl || ""}
+                    onChange={(value) => updateOrderForm({ frontPictureUrl: value })}
+                    disabled={orderSubmitting}
+                  />
+                </KaiFilled>
               ) : null}
 
               {!isBooking ? <div className="mt-4 rounded-lg bg-gray-50 p-3">

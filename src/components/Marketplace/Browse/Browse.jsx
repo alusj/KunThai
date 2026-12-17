@@ -28,6 +28,7 @@ import PublicCodeResultCard from "../../shared/PublicCodeResultCard";
 import { usePublicCodeLookup } from "../../../Backend/hooks/usePublicCodeLookup";
 import { rankSimilarMarketplaceProducts } from "../../../Backend/services/marketplace/marketplaceDiscovery";
 import { BUYER_ADDRESS_SELECTED_EVENT } from "../shared/buyerAddressPreferences";
+import { KAI_ORDER_EVENT } from "../../../Backend/services/ai/aiEntityNavigation";
 
 import BuyerDiscoveryBar from "./BuyerDiscoveryBar";
 import PromotedAdsCarousel from "./PromotedAdsCarousel";
@@ -145,6 +146,8 @@ export default function Browse({ activeTab = "new", onProductModeChange, onClose
   const [selectedProduct, setSelectedProduct] = useState(null);
   const [selectedSeller, setSelectedSeller] = useState(null);
   const [detailOpen, setDetailOpen] = useState(false);
+  // KAI's guided order, waiting for its product to open ({ key, productId, order }).
+  const [kaiOrder, setKaiOrder] = useState(null);
   const [sellerOpen, setSellerOpen] = useState(false);
   const noticeTimerRef = useRef(null);
   const catalogRef = useRef(catalog);
@@ -387,6 +390,22 @@ export default function Browse({ activeTab = "new", onProductModeChange, onClose
 
     window.addEventListener("marketplace-open-product", handleExternalProductOpen);
     return () => window.removeEventListener("marketplace-open-product", handleExternalProductOpen);
+  }, [openProduct]);
+
+  // KAI's guided order: the product opens, then its order form opens filled
+  // in with the buyer's answers (see ProductDetailDrawer). Nothing is sent.
+  useEffect(() => {
+    function handleKaiOrder(event) {
+      const { product, order } = event.detail || {};
+      if (!product?.id || !order || product.isVertical) return;
+      event.detail.handled = true;
+      setSellerOpen(false);
+      setKaiOrder({ key: `${product.id}-${Date.now()}`, productId: product.id, order });
+      openProduct(product);
+    }
+
+    window.addEventListener(KAI_ORDER_EVENT, handleKaiOrder);
+    return () => window.removeEventListener(KAI_ORDER_EVENT, handleKaiOrder);
   }, [openProduct]);
 
   useEffect(() => {
@@ -672,6 +691,8 @@ export default function Browse({ activeTab = "new", onProductModeChange, onClose
         relatedProducts={relatedProducts}
         relatedSavedIds={savedIds}
         onRelatedProductSelect={openProduct}
+        kaiOrder={kaiOrder}
+        onKaiOrderUsed={() => setKaiOrder(null)}
       />
 
       <SellerProfileDrawer

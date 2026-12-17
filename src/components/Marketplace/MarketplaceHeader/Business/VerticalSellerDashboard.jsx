@@ -36,12 +36,35 @@ import PlanFeatureGate from "../../../shared/PlanFeatureGate";
 import { t as i18nText } from "../../../../i18n/index";
 import AddressLocationField from "../../../shared/AddressLocationField";
 import ListingUploadProgressCard from "../../shared/ListingUploadProgressCard";
+import { useListingCautionGate } from "../../shared/useListingCautionGate";
+import { recordLifecycle } from "../../../../Backend/services/lifecycleAudit";
+import { beginListingUpload, hideListingUpload } from "../../../../Backend/services/marketplace/listingUploadActivity";
+
+// A save that failed: the reason in plain words for the form, and the raw one
+// kept in the phone's own log so it can be looked into afterwards.
+function noteSaveFailure(kind, error) {
+  const raw = String(error?.message || error || "");
+  try {
+    recordLifecycle("urmall-save-failed", kind, `${error?.code || ""} ${raw}`.trim().slice(0, 300));
+  } catch {
+    // The log is optional.
+  }
+  return friendlyErrorMessage(error, raw);
+}
+
+// The upload's step goes to this screen and to the pill outside it.
+function trackStage(tracker, setStage) {
+  return (stage) => {
+    setStage(stage);
+    tracker.stage(stage);
+  };
+}
 import useBodyScrollLock from "../../../shared/useBodyScrollLock";
 import { useI18n, t } from "../../../../i18n";
 import PromotionSetupPanel from "./Promotion/PromotionSetupPanel";
 import { normalizePromotionSettings } from "./Promotion/promotionSetup";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../../../i18n/index.js";
-import { inlineErrorMessage, shortErrorToast } from "../../../../Backend/services/friendlyErrorService";
+import { friendlyErrorMessage, inlineErrorMessage, shortErrorToast } from "../../../../Backend/services/friendlyErrorService";
 import { fetchBusinessSubscription, getMealDayLimit } from "../../../../Backend/services/businessSubscriptionService";
 import { ALL_WEEKDAYS, checkMealDays, mealServedDays, restaurantMealDays } from "../../../../Backend/services/marketplace/restaurantMealDays";
 import ClipVideo from "../../../shared/ClipVideo";
@@ -184,9 +207,11 @@ function RestaurantDashboard({ business, canManage = true, initialWorkspace = nu
   const [formOpen, setFormOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [uploadStage, setUploadStage] = useState("");
+  const [saveError, setSaveError] = useState("");
   const [promoteItem, setPromoteItem] = useState(null);
   const [insightsItem, setInsightsItem] = useState(null);
   const submissionLock = useRef(false);
+  const [confirmListing, listingCaution] = useListingCautionGate();
   const [form, setForm] = useState(emptyMealForm);
   const editingMeal = Boolean(form.id);
   // Free plan: meals on at most N weekdays (null = every day allowed). The
@@ -287,15 +312,22 @@ function RestaurantDashboard({ business, canManage = true, initialWorkspace = nu
       setLimitNotice({ reason: dayCheck.reason });
       return;
     }
+    // A new meal goes live straight away, so the seller confirms the UrMall
+    // caution card first (edits don't ask again).
+    if (!editingMeal && !(await confirmListing("meal"))) return;
+    if (submissionLock.current) return;
     submissionLock.current = true;
     setSubmitting(true);
+    setSaveError("");
+    // Reports the adding steps outside this screen too (listingUploadActivity).
+    let tracker = null;
     try {
       const wasEditing = editingMeal;
       const promotionSettings = normalizePromotionSettings(form);
       if (!wasEditing && form.promote) {
         await assertVisibilityCreditsAvailable(promotionSettings.promotionCredits);
       }
-      const saved = await saveRestaurantMenuItem(business.id, { ...form, day_of_week: day }, setUploadStage);
+      const saved = await saveRestaurantMenuItem(business.id, { ...form, day_of_week: day }, trackStage(tracker = beginListingUpload(t("urmall.biz.vert.addingMeal")), setUploadStage));
       // Post & promote: boost the freshly created meal. Best-effort — the meal
       // is already saved, so a boost failure only shows a traceable warning.
       if (!wasEditing && form.promote && saved?.id) {
@@ -320,7 +352,9 @@ function RestaurantDashboard({ business, canManage = true, initialWorkspace = nu
       haptics.success("marketplace");
       sounds.success("marketplace");
       showToast(wasEditing ? "Updated successfully" : "Added successfully", "success", urMallShareToastOptions());
+      tracker?.done();
     } catch (error) {
+      tracker?.fail();
       if (error?.code === "KUNTHAI_PLAN_LIMIT") {
         // Explain the plan limit inside the form, with the way to upgrade.
         const reason = error.resource === "meal_days"
@@ -333,6 +367,7 @@ function RestaurantDashboard({ business, canManage = true, initialWorkspace = nu
         }
         showToast(t("urmallPlans2026.limits.toast"), "danger");
       } else {
+        setSaveError(noteSaveFailure("meal", error));
         showToast(shortErrorToast(error, "Couldn't save meal"), "danger");
       }
     } finally { submissionLock.current = false; setSubmitting(false); setUploadStage(""); }
@@ -347,11 +382,12 @@ function RestaurantDashboard({ business, canManage = true, initialWorkspace = nu
         <div className="mt-5 grid gap-3 md:grid-cols-2" aria-busy={loading || undefined}>{loading ? <VerticalListingsSkeleton variant="meal" /> : items.map((item) => <MealCard key={item.id} item={item} business={business} canManage={canManage} onEdit={() => editMeal(item)} onInsights={() => setInsightsItem(item)} onPromote={() => setPromoteItem(item)} onDelete={async () => { await deleteRestaurantMenuItem(item); await load(); refreshMealDayRules(); notifyVerticalListingUpdated(business.id); showToast("Meal has been deleted", "success"); }} onToggle={async () => { await toggleRestaurantMenuItem(item, !item.available); await load(); notifyVerticalListingUpdated(business.id); }} />)}</div>
         {!loading && !items.length ? <EmptyState text={t("urmall.biz.vert.noMeals", { day: dayLong(day) })} /> : null}
       </section>
-      <VerticalEditorSheet open={formOpen} onClose={() => setFormOpen(false)} title={editingMeal ? t("urmall.biz.vert.editMeal") : t("urmall.biz.vert.addMeal")} subtitle={t("urmall.biz.vert.dayMenu", { day: dayLong(day) })} formId="restaurant-meal-form" actionLabel={editingMeal ? t("urmall.biz.vert.saveChanges") : form.promote ? t("urmall.biz.pform.pubPromote") : t("urmall.biz.vert.addMeal")} processingLabel={editingMeal ? t("urmall.biz.vert.saving") : t("urmall.biz.vert.adding")} processing={submitting} accentClass="bg-orange-600" uploadStage={uploadStage} uploadTitle={t("urmall.biz.vert.addingMeal")}>
+      <VerticalEditorSheet open={formOpen} onClose={() => setFormOpen(false)} title={editingMeal ? t("urmall.biz.vert.editMeal") : t("urmall.biz.vert.addMeal")} subtitle={t("urmall.biz.vert.dayMenu", { day: dayLong(day) })} formId="restaurant-meal-form" actionLabel={editingMeal ? t("urmall.biz.vert.saveChanges") : form.promote ? t("urmall.biz.pform.pubPromote") : t("urmall.biz.vert.addMeal")} processingLabel={editingMeal ? t("urmall.biz.vert.saving") : t("urmall.biz.vert.adding")} processing={submitting} accentClass="bg-orange-600" error={saveError} uploadStage={uploadStage} uploadTitle={t("urmall.biz.vert.addingMeal")}>
         <RestaurantForm formId="restaurant-meal-form" form={form} setForm={setForm} onSubmit={save} dayRules={mealDayRules} limitNotice={limitNotice} onLimitNotice={setLimitNotice} onOpenPlans={openPlansFromMeal} />
       </VerticalEditorSheet>
       {promoteItem ? <VerticalPromoteSheet listingType="meal" listing={promoteItem} onClose={() => setPromoteItem(null)} onPromoted={load} /> : null}
       {insightsItem ? <VerticalInsightsSheet listingType="meal" businessId={business.id} listing={insightsItem} onClose={() => setInsightsItem(null)} /> : null}
+      {listingCaution}
     </WorkspaceShell>
   );
 }
@@ -527,7 +563,9 @@ function HotelDashboard({ business, canManage = true, initialWorkspace = null })
   const [formOpen, setFormOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [uploadStage, setUploadStage] = useState("");
+  const [saveError, setSaveError] = useState("");
   const submissionLock = useRef(false);
+  const [confirmListing, listingCaution] = useListingCautionGate();
   const [media, setMedia] = useState(createEmptyVerticalMedia);
   const activity = useVerticalActivity(business.id);
   const load = useCallback(async () => {
@@ -544,10 +582,15 @@ function HotelDashboard({ business, canManage = true, initialWorkspace = null })
   async function save(event) {
     event.preventDefault();
     if (submissionLock.current) return;
+    if (!(await confirmListing("hotel"))) return;
+    if (submissionLock.current) return;
     submissionLock.current = true;
     setSubmitting(true);
+    setSaveError("");
+    // Reports the adding steps outside this screen too (listingUploadActivity).
+    let tracker = null;
     try {
-      await saveHotelMediaPackage(business.id, media, setUploadStage);
+      await saveHotelMediaPackage(business.id, media, trackStage(tracker = beginListingUpload(t("urmall.biz.vert.addingHotelMedia")), setUploadStage));
       setMedia(createEmptyVerticalMedia());
       setFormOpen(false);
       await load();
@@ -555,7 +598,8 @@ function HotelDashboard({ business, canManage = true, initialWorkspace = null })
       haptics.success("marketplace");
       sounds.success("marketplace");
       showToast("Added successfully", "success", urMallShareToastOptions());
-    } catch (error) { showToast(shortErrorToast(error, "Couldn't add media"), "danger"); } finally { submissionLock.current = false; setSubmitting(false); setUploadStage(""); }
+      tracker?.done();
+    } catch (error) { tracker?.fail(); setSaveError(noteSaveFailure("hotel", error)); showToast(shortErrorToast(error, "Couldn't add media"), "danger"); } finally { submissionLock.current = false; setSubmitting(false); setUploadStage(""); }
   }
 
   return (
@@ -567,9 +611,10 @@ function HotelDashboard({ business, canManage = true, initialWorkspace = null })
         {workspace.videoUrl ? <div className="relative mt-4"><ClipVideo src={workspace.videoUrl} controls preload="metadata" className="max-h-72 w-full rounded-2xl bg-black" /><div className="absolute right-3 top-3"><SellerItemActions label={t("urmall.biz.vert.hotelVideoLabel", { name: business.name })} canManage={canManage} shareUrl={workspace.videoUrl} onDelete={async () => { await deleteHotelVideo(business.id, workspace.videoUrl); await load(); notifyVerticalListingUpdated(business.id); showToast(t("urmall.biz.vert.hotelVideoDeleted"), "success"); }} /></div></div> : null}
       </section>
       <BookingRequests bookings={activity.recentBookings} />
-      <VerticalEditorSheet open={formOpen} onClose={() => setFormOpen(false)} title={t("urmall.biz.vert.addHotel")} subtitle={t("urmall.biz.vert.hotelGalleryVideo")} formId="hotel-media-form" actionLabel={t("urmall.biz.vert.addHotel")} processingLabel={t("urmall.biz.vert.adding")} processing={submitting} accentClass="bg-blue-600" uploadStage={uploadStage} uploadTitle={t("urmall.biz.vert.addingHotelMedia")}>
+      <VerticalEditorSheet open={formOpen} onClose={() => setFormOpen(false)} title={t("urmall.biz.vert.addHotel")} subtitle={t("urmall.biz.vert.hotelGalleryVideo")} formId="hotel-media-form" actionLabel={t("urmall.biz.vert.addHotel")} processingLabel={t("urmall.biz.vert.adding")} processing={submitting} accentClass="bg-blue-600" error={saveError} uploadStage={uploadStage} uploadTitle={t("urmall.biz.vert.addingHotelMedia")}>
         <form id="hotel-media-form" onSubmit={save} className="grid gap-3 rounded-2xl bg-blue-50 p-4"><p className="text-sm font-semibold leading-6 text-blue-950">{t("urmall.biz.vert.hotelFormHint")}</p><VerticalMediaFields media={media} setMedia={setMedia} accent="blue" noun="hotel" /></form>
       </VerticalEditorSheet>
+      {listingCaution}
     </WorkspaceShell>
   );
 }
@@ -587,9 +632,11 @@ function PropertyDashboard({ business, canManage = true, initialWorkspace = null
   const [formOpen, setFormOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [uploadStage, setUploadStage] = useState("");
+  const [saveError, setSaveError] = useState("");
   const [promoteItem, setPromoteItem] = useState(null);
   const [insightsItem, setInsightsItem] = useState(null);
   const submissionLock = useRef(false);
+  const [confirmListing, listingCaution] = useListingCautionGate();
   const [form, setForm] = useState({ title: "", description: "", purpose: "rent", property_type: "house", price: "", rent_period: "month", bedrooms: 0, bathrooms: 0, furnished: false, parking_spaces: 0, land_size: "", land_size_unit: "plots", floor_area: "", floor_area_unit: "sqm", rooms: 0, star_rating: "", address: "", city: business.location || "", latitude: "", longitude: "", amenitiesText: "", published: true, ...createEmptyVerticalMedia() });
   const editingProperty = Boolean(form.id);
   const activity = useVerticalActivity(business.id);
@@ -629,15 +676,20 @@ function PropertyDashboard({ business, canManage = true, initialWorkspace = null
   async function save(event) {
     event.preventDefault();
     if (submissionLock.current) return;
+    if (!editingProperty && !(await confirmListing("property"))) return;
+    if (submissionLock.current) return;
     submissionLock.current = true;
     setSubmitting(true);
+    setSaveError("");
+    // Reports the adding steps outside this screen too (listingUploadActivity).
+    let tracker = null;
     try {
       const wasEditing = editingProperty;
       const promotionSettings = normalizePromotionSettings(form);
       if (!wasEditing && form.promote) {
         await assertVisibilityCreditsAvailable(promotionSettings.promotionCredits);
       }
-      const saved = await savePropertyListing(business.id, form, setUploadStage);
+      const saved = await savePropertyListing(business.id, form, trackStage(tracker = beginListingUpload(t("urmall.biz.vert.addingProperty")), setUploadStage));
       // Post & promote: boost the freshly created property (best-effort).
       if (!wasEditing && form.promote && saved?.id) {
         try {
@@ -659,7 +711,8 @@ function PropertyDashboard({ business, canManage = true, initialWorkspace = null
       haptics.success("marketplace");
       sounds.success("marketplace");
       showToast(wasEditing ? "Updated successfully" : "Added successfully", "success", urMallShareToastOptions());
-    } catch (error) { showToast(shortErrorToast(error, "Couldn't save property"), "danger"); } finally { submissionLock.current = false; setSubmitting(false); setUploadStage(""); }
+      tracker?.done();
+    } catch (error) { tracker?.fail(); setSaveError(noteSaveFailure("property", error)); showToast(shortErrorToast(error, "Couldn't save property"), "danger"); } finally { submissionLock.current = false; setSubmitting(false); setUploadStage(""); }
   }
 
   return (
@@ -671,11 +724,12 @@ function PropertyDashboard({ business, canManage = true, initialWorkspace = null
         {!loading && !listings.length ? <EmptyState text={t("urmall.biz.vert.propertyEmpty")} /> : null}
       </section>
       <BookingRequests bookings={activity.recentBookings} />
-      <VerticalEditorSheet open={formOpen} onClose={() => setFormOpen(false)} title={editingProperty ? t("urmall.biz.vert.editProperty") : t("urmall.biz.vert.addProperty")} subtitle={t("urmall.biz.vert.propertyListing")} formId="property-listing-form" actionLabel={editingProperty ? t("urmall.biz.vert.saveChanges") : form.promote ? t("urmall.biz.pform.pubPromote") : t("urmall.biz.vert.addProperty")} processingLabel={editingProperty ? t("urmall.biz.vert.saving") : t("urmall.biz.vert.adding")} processing={submitting} accentClass="bg-violet-700" uploadStage={uploadStage} uploadTitle={t("urmall.biz.vert.addingProperty")}>
+      <VerticalEditorSheet open={formOpen} onClose={() => setFormOpen(false)} title={editingProperty ? t("urmall.biz.vert.editProperty") : t("urmall.biz.vert.addProperty")} subtitle={t("urmall.biz.vert.propertyListing")} formId="property-listing-form" actionLabel={editingProperty ? t("urmall.biz.vert.saveChanges") : form.promote ? t("urmall.biz.pform.pubPromote") : t("urmall.biz.vert.addProperty")} processingLabel={editingProperty ? t("urmall.biz.vert.saving") : t("urmall.biz.vert.adding")} processing={submitting} accentClass="bg-violet-700" error={saveError} uploadStage={uploadStage} uploadTitle={t("urmall.biz.vert.addingProperty")}>
         <PropertyForm formId="property-listing-form" form={form} setForm={setForm} onSubmit={save} />
       </VerticalEditorSheet>
       {promoteItem ? <VerticalPromoteSheet listingType="property" listing={promoteItem} onClose={() => setPromoteItem(null)} onPromoted={load} /> : null}
       {insightsItem ? <VerticalInsightsSheet listingType="property" businessId={business.id} listing={insightsItem} onClose={() => setInsightsItem(null)} /> : null}
+      {listingCaution}
     </WorkspaceShell>
   );
 }
@@ -778,14 +832,20 @@ function PropertyForm({ formId, form, setForm, onSubmit }) {
   );
 }
 
-function VerticalEditorSheet({ accentClass, actionLabel, children, formId, onClose, open, processing, processingLabel, subtitle, title, uploadStage = "", uploadTitle = t("urmall.biz.vert.addingListing") }) {
+function VerticalEditorSheet({ accentClass, actionLabel, children, error = "", formId, onClose, open, processing, processingLabel, subtitle, title, uploadStage = "", uploadTitle = t("urmall.biz.vert.addingListing") }) {
+  // "Hide progress": the sheet closes and the listing goes on being added
+  // behind the small pill (ListingUploadPill).
+  const hideProgress = () => {
+    hideListingUpload();
+    onClose?.();
+  };
   useUiLocale();
   useBodyScrollLock(open);
   if (!open) return null;
   return createPortal(
     <div className="fixed inset-0 z-[1200] flex items-end" role="presentation">
       <button type="button" aria-label={t("urmall.biz.vert.closeSheet", { title })} disabled={processing} onClick={onClose} className="absolute inset-0 bg-slate-950/55 backdrop-blur-[2px] disabled:cursor-wait" />
-      <section role="dialog" aria-modal="true" aria-labelledby={`${formId}-title`} className="relative z-10 flex h-[68dvh] min-h-[420px] w-full flex-col overflow-hidden rounded-t-[30px] bg-white shadow-2xl">
+      <section role="dialog" aria-modal="true" aria-labelledby={`${formId}-title`} className="relative z-10 flex h-[68dvh] min-h-[420px] w-full flex-col overflow-clip rounded-t-[30px] bg-white shadow-2xl">
         <header className="flex shrink-0 items-center gap-3 border-b border-gray-200 bg-white px-4 py-3 sm:px-6">
           <button type="button" onClick={onClose} disabled={processing} className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-gray-100 text-gray-700 disabled:opacity-40" aria-label={t("urmall.biz.vert.closeSheet", { title })}><X size={19} /></button>
           <div className="min-w-0 flex-1"><p className="truncate text-xs font-black uppercase tracking-wide text-emerald-700">{translateUi(subtitle)}</p><h2 id={`${formId}-title`} className="truncate text-lg font-black text-gray-950">{translateUi(title)}</h2></div>
@@ -794,10 +854,16 @@ function VerticalEditorSheet({ accentClass, actionLabel, children, formId, onClo
             {processing ? processingLabel : actionLabel}
           </button>
         </header>
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 pb-[calc(env(safe-area-inset-bottom)+1.5rem)] sm:p-6">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 pb-[calc(env(safe-area-inset-bottom)+1.5rem)] sm:p-6">
+          {/* Why the last save did not go through, in full (the toast only has room for a few words). */}
+          {error && !processing ? (
+            <div role="alert" className="mb-3 rounded-2xl border border-red-200 bg-red-50 p-3 text-sm font-bold leading-5 text-red-700">{error}</div>
+          ) : null}
+          {children}
+        </div>
         {processing && uploadStage ? (
           <div className="absolute inset-x-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-20 mx-auto max-w-md">
-            <ListingUploadProgressCard stage={uploadStage} title={translateUi(uploadTitle)} />
+            <ListingUploadProgressCard stage={uploadStage} title={translateUi(uploadTitle)} onHide={hideProgress} />
           </div>
         ) : null}
       </section>

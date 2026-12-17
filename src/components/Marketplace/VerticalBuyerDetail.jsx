@@ -44,7 +44,7 @@ function openListingAi(product, type) {
 // Both are stay bookings, so they share the check-in/check-out flow.
 const STAY_TYPES = ["hotel", "room"];
 
-export default function VerticalBuyerDetail({ onClose, onMessage, onOpenSeller, onOrder, onRelatedProductSelect, product, relatedProducts, type }) {
+export default function VerticalBuyerDetail({ kaiOrder = null, onClose, onKaiOrderUsed, onMessage, onOpenSeller, onOrder, onRelatedProductSelect, product, relatedProducts, type }) {
   useUiLocale();
   const isRestaurant = type === "restaurant";
   const isStay = STAY_TYPES.includes(type);
@@ -94,9 +94,13 @@ export default function VerticalBuyerDetail({ onClose, onMessage, onOpenSeller, 
       serviceLabel={type === "restaurant" ? t("urmall.vertical.fulfilment") : isStay ? t("urmall.vertical.stay") : t("urmall.vertical.viewing")}
       serviceValue={serviceValue}
       onAskAi={() => openListingAi(product, type)}
+      kaiOrder={kaiOrder}
+      onKaiOrderUsed={onKaiOrderUsed}
       aiScreen={() => ({
         id: `urmall-${type}-detail-${product.id}`,
         title: `UrMall ${(KAI_COPY[type] || KAI_COPY.property).screen} — ${String(product.name || "").slice(0, 50)}`,
+        // A meal can be ordered with KAI's guided order ("Help me order this").
+        ...(isRestaurant ? { order: { product: () => product } } : {}),
         describe: () => describeListingForAi(listingFacts(product)),
       })}
     />

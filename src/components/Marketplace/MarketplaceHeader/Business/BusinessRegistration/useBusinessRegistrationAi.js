@@ -17,6 +17,7 @@ import {
   usesMarketplaceCategories,
 } from "../../../../../Backend/services/marketplace/marketplaceBusinessKinds";
 import { constrainCountryPhoneInput, getActiveCountryProfile, GLOBAL_COUNTRY_PROFILES } from "../../../../../data/globalCountryProfiles";
+import { formatDocumentRequirementLabel, getUrMallDocumentRequirements } from "../../../../../data/globalDocumentRequirements";
 import { getLocale, t } from "../../../../../i18n";
 import { BUSINESS_TYPES, SALES_MODELS, SELLING_UNITS, VENDOR_TYPES } from "./operationsOptions";
 
@@ -29,12 +30,25 @@ import { BUSINESS_TYPES, SALES_MODELS, SELLING_UNITS, VENDOR_TYPES } from "./ope
 // estate. Until the person has chosen the kind, no kind-specific field is
 // offered at all, so KAI (and the guided questions) ask for the kind first.
 //
-// It never fills the logo, banner, documents, the map pin or bank details —
-// the person adds those themselves. Values are applied through the same
+// The logo, banner, documents and the map pin are never filled from KAI's own
+// words: in KAI's guided questions the person picks the photo or file, or
+// drops the pin, and KAI inserts that. Values are applied through the same
 // setters the form uses, so every rule the form enforces (country currency,
 // phone format, business-type defaults) holds.
+//
+// The registration is five screens; KAI fills them one at a time and moves on
+// with the form's own Next (useBusinessRegistrationAi's `wizard`).
 
 const STEP_TITLE_KEYS = ["stepIdentity", "stepLocation", "stepOperations", "stepVerification", "stepReview"];
+const SECTION_STEPS = { identity: 0, location: 1, operations: 2, trustPayout: 3 };
+const DOCUMENT_KEY_PREFIX = "trustPayout.doc.";
+
+// The documents this business's country asks for (database list, else the
+// built-in one), each with the form fields its file goes into.
+function documentRequirements(form) {
+  return getUrMallDocumentRequirements({ country: form.location.country, countryCode: form.location.countryIso })
+    .filter((requirement) => requirement?.key && requirement.fileField && requirement.nameField);
+}
 const WEEK_DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 function matchCountry(text) {
@@ -126,8 +140,9 @@ export function buildFields(registration, { confirmed = true } = {}) {
 
   fields.push(
     { key: "identity.description", label: descriptionLabel(kind, confirmed), type: "textarea", maxLength: 600, value: form.identity.description },
-    { key: "identity.logo", label: "Logo", type: "image", value: form.identity.logoName || "" },
-    { key: "identity.banner", label: "Banner", type: "image", value: form.identity.bannerName || "" },
+    // A logo or banner is the business's own picture: nothing for KAI to check.
+    { key: "identity.logo", label: "Logo", type: "image", attach: true, check: false, value: form.identity.logoName || "" },
+    { key: "identity.banner", label: "Banner", type: "image", attach: true, check: false, value: form.identity.bannerName || "" },
     {
       key: "location.country",
       label: "Country (full country name)",
@@ -142,8 +157,9 @@ export function buildFields(registration, { confirmed = true } = {}) {
     {
       key: "location.pin",
       label: "Exact map location (use Locate me or Drop a pin)",
-      type: "file",
-      value: form.location.coordinates ? "set" : "",
+      type: "pin",
+      attach: true,
+      value: form.location.coordinates ? form.location.address || "✓" : "",
     },
     { key: "location.phone", label: "Business phone", type: "phone", required: true, value: form.location.phone },
     { key: "location.whatsappEnabled", label: "Customers can reach you on WhatsApp", type: "boolean", value: form.location.whatsappEnabled ? "yes" : "no" },
@@ -189,10 +205,16 @@ export function buildFields(registration, { confirmed = true } = {}) {
     },
     { key: "operations.openTime", label: "Opening time", type: "time", value: form.operations.openTime },
     { key: "operations.closeTime", label: "Closing time", type: "time", value: form.operations.closeTime },
-    { key: "trustPayout.idDocument", label: "ID document", type: "file", value: form.trustPayout.idDocumentName || "" },
-    { key: "trustPayout.businessDocument", label: "Business registration document", type: "file", value: form.trustPayout.businessDocumentName || "" },
-    // Bank details stay with the person.
-    { key: "trustPayout.bankDetails", label: "Bank / payout details", type: "text", fillable: false, value: form.trustPayout.accountName ? "provided" : "" },
+    // The verification screen asks for documents only (no bank details).
+    ...documentRequirements(form).map((requirement) => ({
+      key: `${DOCUMENT_KEY_PREFIX}${requirement.key}`,
+      label: formatDocumentRequirementLabel(requirement),
+      type: "file",
+      attach: true,
+      // KAI reads it and compares a business document with the business name.
+      check: { compare: { business: "identity.businessName" } },
+      value: form.trustPayout[requirement.nameField] || "",
+    })),
   );
 
   // The policy filter is the single gate for kind-specific fields. Each field
@@ -200,7 +222,9 @@ export function buildFields(registration, { confirmed = true } = {}) {
   // the form one step at a time.
   return filterFieldsForKind(fields, kind, { confirmed }).map((field) => {
     const section = field.key.split(".")[0];
-    return SECTION_STEP_KEYS[section] ? { ...field, section, sectionLabel: t(`urmall.biz.reg.${SECTION_STEP_KEYS[section]}`) } : field;
+    return SECTION_STEP_KEYS[section]
+      ? { ...field, section, sectionLabel: t(`urmall.biz.reg.${SECTION_STEP_KEYS[section]}`), step: SECTION_STEPS[section] }
+      : field;
   });
 }
 
@@ -214,11 +238,39 @@ export function applyValues(registration, values, { confirmed = true } = {}) {
     Object.entries(values || {}).map(([key, value]) => ({ key, value })),
     { kind: form.identity.businessKind, confirmed },
   );
-  const patches = { identity: {}, location: {}, operations: {} };
+  const patches = { identity: {}, location: {}, operations: {}, trustPayout: {} };
+  const documents = documentRequirements(form);
+  let pin = null;
   kept.forEach(({ key, value }) => {
+    // Photos, documents and the pin the person handed over in the chat.
+    if (key === "identity.logo" || key === "identity.banner") {
+      if (!value?.name) return;
+      const field = key === "identity.logo" ? "logo" : "banner";
+      patches.identity[`${field}File`] = value;
+      patches.identity[`${field}Name`] = value.name;
+      return;
+    }
+    if (key.startsWith(DOCUMENT_KEY_PREFIX)) {
+      const requirement = documents.find((item) => item.key === key.slice(DOCUMENT_KEY_PREFIX.length));
+      if (!requirement || !value?.name) return;
+      patches.trustPayout[requirement.fileField] = value;
+      patches.trustPayout[requirement.nameField] = value.name;
+      return;
+    }
+    if (key === "location.pin") {
+      pin = value;
+      return;
+    }
     const [section, field] = key.split(".");
-    if (patches[section]) patches[section][field] = value;
+    if (patches[section] && section !== "trustPayout") patches[section][field] = value;
   });
+  // The pin goes in with the address in the same change: a new address alone
+  // clears an old pin, so they must arrive together.
+  if (pin && Number.isFinite(pin.latitude) && Number.isFinite(pin.longitude)) {
+    patches.location.coordinates = { latitude: pin.latitude, longitude: pin.longitude };
+    if (!patches.location.address && !form.location.address && pin.address) patches.location.address = pin.address;
+    if (!patches.location.city && !form.location.city && pin.city) patches.location.city = pin.city;
+  }
   if (patches.identity.businessKind) patches.identity.businessKind = resolvedKind || patches.identity.businessKind;
 
   // Changing the business type resets what depends on it, exactly as the
@@ -256,6 +308,24 @@ export function applyValues(registration, values, { confirmed = true } = {}) {
   if (Object.keys(patches.identity).length) updateSection("identity", patches.identity);
   if (Object.keys(locationRest).length) updateSection("location", locationRest);
   if (Object.keys(patches.operations).length) updateSection("operations", patches.operations);
+  if (Object.keys(patches.trustPayout).length) updateSection("trustPayout", patches.trustPayout);
+}
+
+// The form's own error keys ("businessName", "fulfillment", "idDocument") as
+// the fields KAI asks about, so KAI can ask again for what is missing.
+export function registrationErrorFields(registration, fields) {
+  const documents = documentRequirements(registration.form);
+  return Object.entries(registration.errors || {})
+    .filter(([, message]) => message)
+    .map(([errorKey, message]) => {
+      const document = documents.find((item) => item.errorKey === errorKey);
+      const key = document
+        ? `${DOCUMENT_KEY_PREFIX}${document.key}`
+        : errorKey === "fulfillment"
+          ? "operations.deliveryEnabled"
+          : fields.find((field) => field.key.split(".").pop() === errorKey)?.key || errorKey;
+      return { key, message };
+    });
 }
 
 export function useBusinessRegistrationAi(registration, { editing = false, active = true } = {}) {
@@ -285,6 +355,23 @@ export function useBusinessRegistrationAi(registration, { editing = false, activ
       },
       form: {
         fields: () => buildFields(registration, { confirmed }),
+        // A new registration is five screens: KAI fills the one shown, then
+        // moves on with the form's own Next (which checks that screen).
+        ...(editing
+          ? {}
+          : {
+              wizard: {
+                step: () => Number(registration.step || 0),
+                count: () => STEP_TITLE_KEYS.length,
+                advance: () => {
+                  registration.next();
+                  return true;
+                },
+                errors: () => registrationErrorFields(registration, buildFields(registration, { confirmed })),
+                // The business phone is checked against other accounts first.
+                busy: () => Boolean(registration.phoneOwnership?.checking),
+              },
+            }),
         // Sent to the server, which applies the same field policy to whatever
         // the model proposes.
         meta: () => ({ businessKind: kind, kindConfirmed: confirmed }),
