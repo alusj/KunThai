@@ -1,0 +1,936 @@
+/*
+ * The way in (Login.jsx): sign in, sign up, the phone code and password
+ * recovery. Same deep green as the phone's launch screen and the welcome
+ * screen, in light and dark mode alike, so first launch to signed in reads as
+ * one place. Gold is kept for what can be tapped; titles use the welcome
+ * opening's slanted serif, everything else the app's own face.
+ *
+ * Moving between screens: the old one slides a little the way it came and
+ * fades out first, the new one slides in from the other side and fades in
+ * (forward to sign up or a code, back with the back arrow). Transitions only,
+ * no keyframes: WebKit backdates keyframes, so a keyframed slide can jump.
+ */
+
+.kt-door {
+  --door-night: #04211b;
+  --door-canopy: #0b3d33;
+  --door-edge: #3f7a6a;
+  --door-hair: rgb(159 189 179 / 0.2);
+  --door-gold: #e8c46a;
+  --door-mist: #eaf2ef;
+  --door-sage: #9fbdb3;
+  --door-display: "Didot", "Bodoni 72", "Playfair Display", "Noto Serif", Georgia, "Times New Roman", serif;
+  --door-ease: var(--kt-nav-ease, cubic-bezier(0.32, 0.72, 0, 1));
+  --door-nav-ms: 380ms;
+  --door-shift: 4.5rem;
+  --door-side: 1;
+  --door-safe-top: var(--kt-safe-area-top, env(safe-area-inset-top, 0px));
+  --door-safe-right: var(--kt-safe-area-right, env(safe-area-inset-right, 0px));
+  --door-safe-bottom: var(--kt-safe-area-bottom, env(safe-area-inset-bottom, 0px));
+  --door-safe-left: var(--kt-safe-area-left, env(safe-area-inset-left, 0px));
+
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: radial-gradient(130% 55% at 50% 0%, #0e4c40 0%, #072e26 48%, var(--door-night) 100%);
+  color: var(--door-mist);
+  -webkit-font-smoothing: antialiased;
+  color-scheme: dark;
+}
+
+[dir="rtl"] .kt-door { --door-side: -1; }
+
+.kt-door :focus-visible {
+  outline: 2px solid var(--door-gold);
+  outline-offset: 2px;
+}
+
+/* ---------- Frame ---------- */
+
+.kt-door__scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding:
+    max(calc(var(--door-safe-top) + 1rem), 4vh)
+    calc(var(--door-safe-right) + 1.5rem)
+    calc(var(--door-safe-bottom) + 2rem)
+    calc(var(--door-safe-left) + 1.5rem);
+}
+
+.kt-door.has-foot .kt-door__scroll { padding-bottom: 1.75rem; }
+
+.kt-door__stage {
+  position: relative;
+  width: 100%;
+  max-width: 25rem;
+  margin: 0 auto;
+}
+
+.kt-door__screen {
+  position: relative;
+  opacity: 1;
+  transform: none;
+}
+
+.kt-door__screen.is-leaving {
+  position: absolute;
+  inset: 0 0 auto;
+  pointer-events: none;
+}
+
+.kt-door__stage.is-from .kt-door__screen { transition: none; }
+
+.kt-door__stage.is-run .kt-door__screen.is-current {
+  transition: transform var(--door-nav-ms) var(--door-ease), opacity 260ms ease 90ms;
+}
+
+.kt-door__stage.is-run .kt-door__screen.is-leaving {
+  transition: transform var(--door-nav-ms) var(--door-ease), opacity 150ms ease-in;
+}
+
+.kt-door__stage.is-forward.is-from .kt-door__screen.is-current {
+  opacity: 0;
+  transform: translate3d(calc(var(--door-shift) * var(--door-side)), 0, 0);
+}
+
+.kt-door__stage.is-back.is-from .kt-door__screen.is-current {
+  opacity: 0;
+  transform: translate3d(calc(var(--door-shift) * var(--door-side) * -1), 0, 0);
+}
+
+.kt-door__stage.is-forward.is-run .kt-door__screen.is-leaving {
+  opacity: 0;
+  transform: translate3d(calc(var(--door-shift) * var(--door-side) * -1), 0, 0);
+}
+
+.kt-door__stage.is-back.is-run .kt-door__screen.is-leaving {
+  opacity: 0;
+  transform: translate3d(calc(var(--door-shift) * var(--door-side)), 0, 0);
+}
+
+/* "New to KunThai? Sign up", pinned under the screen. */
+.kt-door__foot {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.125rem 0.375rem;
+  padding:
+    0.875rem
+    calc(var(--door-safe-right) + 1.5rem)
+    calc(var(--door-safe-bottom) + 0.875rem)
+    calc(var(--door-safe-left) + 1.5rem);
+  border-top: 1px solid var(--door-hair);
+  background: rgb(4 33 27 / 0.94);
+  color: var(--door-sage);
+  font-size: 0.9375rem;
+  opacity: 1;
+  transition: opacity 260ms ease 120ms;
+}
+
+.kt-door__foot.is-waiting { opacity: 0; transition: none; }
+
+.kt-door__foot-link {
+  min-height: 2.75rem;
+  padding: 0 0.25rem;
+  color: var(--door-gold);
+  font-weight: 700;
+}
+
+.kt-door__foot-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+/* ---------- Heading ---------- */
+
+.kt-door__top {
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+  margin-bottom: 1.5rem;
+}
+
+.kt-door__mark {
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 22%;
+  background: var(--kt-launch-image) center / 112% no-repeat, #0b3d33;
+  box-shadow: 0 0 0 1px rgb(232 196 106 / 0.25), 0 0.6rem 1.4rem -0.6rem rgb(0 0 0 / 0.7);
+}
+
+.kt-door__back {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  margin-inline-start: -0.625rem;
+  border-radius: 999px;
+  color: var(--door-mist);
+  transition: background-color 160ms ease;
+}
+
+.kt-door__back:hover { background: rgb(255 255 255 / 0.07); }
+.kt-door__back:active { background: rgb(255 255 255 / 0.12); }
+[dir="rtl"] .kt-door__back svg { transform: scaleX(-1); }
+
+.kt-door__head { margin-bottom: 1.75rem; }
+
+/* Sign-in has no top bar: the title leads, a little clear of the status bar. */
+.kt-door__lead { padding-top: 0.75rem; }
+
+.kt-door__title {
+  color: var(--door-mist);
+  font-family: var(--door-display);
+  font-size: 2.125rem;
+  font-style: italic;
+  font-weight: 700;
+  line-height: 1.12;
+  letter-spacing: -0.005em;
+  text-wrap: balance;
+}
+
+/* The serif has no Chinese, Japanese, Arabic or Indian letters; those read
+   better upright in the phone's own face than in a slanted stand-in. */
+html:is(:lang(zh), :lang(ja), :lang(ar), :lang(ur), :lang(hi), :lang(mr), :lang(bn)) .kt-door__title,
+html:is(:lang(zh), :lang(ja), :lang(ar), :lang(ur), :lang(hi), :lang(mr), :lang(bn)) .kt-sheet__title {
+  font-family: inherit;
+  font-style: normal;
+  letter-spacing: 0;
+}
+
+.kt-door__subtitle {
+  max-width: 34ch;
+  margin-top: 0.625rem;
+  color: var(--door-sage);
+  font-size: 0.9375rem;
+  line-height: 1.55;
+}
+
+.kt-door__subtitle strong {
+  color: var(--door-mist);
+  font-weight: 600;
+  unicode-bidi: isolate;
+  direction: ltr;
+}
+
+/* ---------- Fields ---------- */
+
+.kt-door__form {
+  display: grid;
+  gap: 1.125rem;
+}
+
+.kt-field {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.kt-field__label {
+  color: var(--door-mist);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.kt-field__box {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  min-height: 3.375rem;
+  overflow: hidden;
+  border: 1px solid var(--door-edge);
+  border-radius: 1rem;
+  background: rgb(11 61 51 / 0.7);
+  transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
+}
+
+.kt-field__box:focus-within {
+  border-color: var(--door-gold);
+  background: var(--door-canopy);
+  box-shadow: 0 0 0 3px rgb(232 196 106 / 0.22);
+}
+
+.kt-field__box:focus-within :focus-visible { outline: none; }
+
+.kt-door .kt-field__input {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  padding: 0 1rem;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--door-mist);
+  -webkit-text-fill-color: var(--door-mist);
+  caret-color: var(--door-gold);
+  font-size: 1rem;
+  font-weight: 500;
+}
+
+.kt-door .kt-field__input::placeholder {
+  color: rgb(159 189 179 / 0.7) !important;
+  -webkit-text-fill-color: rgb(159 189 179 / 0.7) !important;
+  opacity: 1 !important;
+}
+
+.kt-door .kt-field__input:-webkit-autofill,
+.kt-door .kt-field__input:-webkit-autofill:hover,
+.kt-door .kt-field__input:-webkit-autofill:focus {
+  -webkit-text-fill-color: var(--door-mist) !important;
+  caret-color: var(--door-gold) !important;
+  -webkit-box-shadow: 0 0 0 1000px var(--door-canopy) inset !important;
+  box-shadow: 0 0 0 1000px var(--door-canopy) inset !important;
+}
+
+/* The phone number reads left to right in every language. */
+.kt-door .kt-field__input[type="tel"] { direction: ltr; }
+[dir="rtl"] .kt-door .kt-field__input[type="tel"] { text-align: right; }
+
+.kt-door .kt-field__input--code {
+  padding-inline-start: 1.5rem;
+  font-size: 1.5rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  letter-spacing: 0.45em;
+  text-align: center;
+}
+
+/* The country sits inside the phone field: flag and dialling code. */
+.kt-field__country {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0 0.75rem 0 0.875rem;
+  border-inline-end: 1px solid var(--door-hair);
+  color: var(--door-mist);
+  font-size: 0.9375rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  direction: ltr;
+  transition: background-color 160ms ease;
+}
+
+.kt-field__country:hover { background: rgb(255 255 255 / 0.05); }
+.kt-field__country:active { background: rgb(255 255 255 / 0.09); }
+
+.kt-field__country svg:last-child {
+  width: 1rem;
+  height: 1rem;
+  color: var(--door-sage);
+}
+
+.kt-field__flag {
+  width: 1.625rem;
+  height: 1.2rem;
+  border-radius: 0.2rem;
+}
+
+.kt-field__reveal {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 3rem;
+  color: var(--door-sage);
+  transition: color 160ms ease;
+}
+
+.kt-field__reveal:hover { color: var(--door-mist); }
+
+/* "Forgot password?" opens under the password once a country is known. */
+.kt-door__reveal-row {
+  display: grid;
+  grid-template-rows: 0fr;
+  margin-top: -0.625rem;
+  transition: grid-template-rows 300ms var(--door-ease);
+}
+
+.kt-door__reveal-row.is-open { grid-template-rows: 1fr; }
+.kt-door__reveal-row > div { overflow: hidden; }
+
+.kt-door__forgot {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.25rem;
+  padding-top: 0.125rem;
+}
+
+.kt-door__hint {
+  color: #ffc2b8;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  text-align: end;
+}
+
+/* ---------- Actions ---------- */
+
+.kt-door__primary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.625rem;
+  width: 100%;
+  min-height: 3.375rem;
+  padding: 0 1.25rem;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #f2d68e 0%, var(--door-gold) 55%, #dab354 100%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.4), 0 0.85rem 1.6rem -1.1rem rgb(232 196 106 / 0.75);
+  color: var(--door-night);
+  font-size: 1rem;
+  font-weight: 700;
+  transition: transform 140ms ease, opacity 160ms ease;
+}
+
+.kt-door__primary:active:not(:disabled) { transform: scale(0.98); }
+.kt-door__primary:disabled { opacity: 0.6; }
+
+.kt-door__secondary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 3.125rem;
+  padding: 0 1.25rem;
+  border: 1px solid rgb(232 196 106 / 0.5);
+  border-radius: 999px;
+  color: var(--door-gold);
+  font-size: 0.9375rem;
+  font-weight: 700;
+  transition: background-color 160ms ease;
+}
+
+.kt-door__secondary:hover { background: rgb(232 196 106 / 0.08); }
+
+.kt-door__link {
+  min-height: 2.25rem;
+  color: var(--door-gold);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.kt-door__link:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 3px; }
+.kt-door__link:disabled { opacity: 0.6; }
+
+.kt-door__link--center {
+  display: block;
+  margin: -0.25rem auto 0;
+  text-align: center;
+}
+
+.kt-door__spin {
+  width: 1.05rem;
+  height: 1.05rem;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  border-radius: 999px;
+  animation: kt-door-spin 700ms linear infinite;
+}
+
+@keyframes kt-door-spin {
+  to { transform: rotate(360deg); }
+}
+
+/* SMS fallback (OtpSmsFallbackButton) in the door's colours. */
+.kt-door__sms button { color: var(--door-gold); }
+.kt-door__sms button:hover { background: rgb(255 255 255 / 0.06); }
+.kt-door__sms button:disabled { color: var(--door-sage); }
+.kt-door__sms p { color: #9ee6c4; }
+
+/* ---------- Notices ---------- */
+
+.kt-door__notices {
+  display: grid;
+  gap: 0.625rem;
+}
+
+.kt-door__notices:empty { display: none; }
+
+.kt-door__notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.625rem;
+  padding: 0.75rem 0.875rem;
+  border: 1px solid;
+  border-radius: 0.875rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.45;
+}
+
+.kt-door__notice svg { flex: none; margin-top: 0.1rem; }
+
+.kt-door__notice--danger {
+  border-color: rgb(255 155 138 / 0.35);
+  background: rgb(255 155 138 / 0.12);
+  color: #ffc9c0;
+}
+
+.kt-door__notice--success {
+  border-color: rgb(126 226 184 / 0.35);
+  background: rgb(126 226 184 / 0.1);
+  color: #b9f1d8;
+}
+
+.kt-door__notice--info {
+  border-color: rgb(232 196 106 / 0.4);
+  background: rgb(232 196 106 / 0.1);
+  color: #f5e0a8;
+}
+
+/* "No account for this number" opens above the button and pushes it down. */
+.kt-door__unfold {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 300ms var(--door-ease);
+}
+
+.kt-door__unfold.is-open { grid-template-rows: 1fr; }
+.kt-door__unfold > div { overflow: hidden; }
+
+.kt-door__unfold .kt-door__notice {
+  margin-bottom: 0.75rem;
+  opacity: 0;
+  transform: translate3d(0, -0.4rem, 0);
+  transition: opacity 240ms ease, transform 300ms var(--door-ease);
+}
+
+.kt-door__unfold.is-open .kt-door__notice {
+  opacity: 1;
+  transform: none;
+  transition-delay: 100ms;
+}
+
+/* ---------- Other ways in ---------- */
+
+/* "Or continue with", between two hairlines, over Google, Apple and Facebook. */
+.kt-door__or {
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+  margin: 1.75rem 0 1rem;
+  color: var(--door-sage);
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.3;
+  text-align: center;
+}
+
+/* On sign-in it follows the "Recover with email" link, whose tap area
+   already leaves room above it. */
+.kt-door__or--close { margin-top: 0.5rem; }
+
+.kt-door__or::before,
+.kt-door__or::after {
+  content: "";
+  flex: 1 1 1.5rem;
+  min-width: 1.5rem;
+  height: 1px;
+  background: var(--door-hair);
+}
+
+.kt-door__social {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.625rem;
+}
+
+.kt-door__provider {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-height: 4.25rem;
+  padding: 0.5rem 0.25rem;
+  border: 1px solid rgb(159 189 179 / 0.32);
+  border-radius: 1rem;
+  background: rgb(255 255 255 / 0.04);
+  color: var(--door-mist);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  transition: background-color 160ms ease, transform 140ms ease;
+}
+
+.kt-door__provider:hover:not(:disabled) { background: rgb(255 255 255 / 0.08); }
+.kt-door__provider:active:not(:disabled) { transform: scale(0.97); }
+.kt-door__provider:disabled { opacity: 0.55; }
+
+.kt-door__provider-icon {
+  display: grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+}
+
+.kt-door__provider-icon svg { width: 1.375rem; height: 1.375rem; }
+
+/* "Visit as guest", right under Sign in: a full-width outlined button. */
+.kt-door__guest {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+  width: 100%;
+  min-height: 3.375rem;
+  padding: 0 1.25rem;
+  border: 1px solid rgb(234 242 239 / 0.34);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.05);
+  color: var(--door-mist);
+  font-size: 1rem;
+  font-weight: 700;
+  transition: background-color 160ms ease, border-color 160ms ease;
+}
+
+/* Paired with Sign in, a little closer than the fields above. */
+.kt-door__form > .kt-door__guest { margin-top: -0.375rem; }
+
+.kt-door__guest svg { flex: none; color: var(--door-gold); }
+.kt-door__guest:hover:not(:disabled) { background: rgb(255 255 255 / 0.09); border-color: rgb(234 242 239 / 0.5); }
+.kt-door__guest:active:not(:disabled) { background: rgb(255 255 255 / 0.13); }
+.kt-door__guest:disabled { opacity: 0.6; }
+
+.kt-door__terms {
+  margin-top: 1.25rem;
+  color: rgb(159 189 179 / 0.88);
+  font-size: 0.75rem;
+  line-height: 1.6;
+  text-align: center;
+}
+
+.kt-door__terms a {
+  color: var(--door-mist);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: rgb(234 242 239 / 0.4);
+  text-underline-offset: 2px;
+}
+
+/* ---------- Signing in, guest prompt ---------- */
+
+.kt-door__cover {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 1.25rem;
+  background: radial-gradient(130% 55% at 50% 0%, #0e4c40 0%, #072e26 48%, var(--door-night) 100%);
+  color: var(--door-mist);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.kt-door__cover-mark {
+  position: relative;
+  width: 4rem;
+  height: 4rem;
+}
+
+.kt-door__cover-mark .kt-door__mark {
+  width: 100%;
+  height: 100%;
+}
+
+.kt-door__cover-mark::after {
+  content: "";
+  position: absolute;
+  inset: -0.6rem;
+  border: 2px solid rgb(232 196 106 / 0.18);
+  border-top-color: var(--door-gold);
+  border-radius: 999px;
+  animation: kt-door-spin 900ms linear infinite;
+}
+
+.kt-door__scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0 0.75rem calc(var(--door-safe-bottom) + 0.75rem);
+  background: rgb(2 14 11 / 0.66);
+  animation: kt-door-fade-in 200ms ease both;
+}
+
+.kt-door__scrim.is-closing {
+  pointer-events: none;
+  animation: kt-door-fade-out 220ms ease both;
+}
+
+.kt-door__dialog {
+  width: 100%;
+  max-width: 28rem;
+  padding: 1.5rem;
+  border: 1px solid var(--door-hair);
+  border-radius: 1.5rem;
+  background: #0a372e;
+  box-shadow: 0 -1rem 3rem rgb(0 0 0 / 0.45);
+  animation: kt-door-rise 320ms var(--door-ease) both;
+}
+
+.kt-door__dialog-icon {
+  display: grid;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  border-radius: 0.875rem;
+  background: rgb(232 196 106 / 0.14);
+  color: var(--door-gold);
+}
+
+.kt-door__dialog h2 {
+  margin-top: 1rem;
+  font-size: 1.375rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.kt-door__dialog p {
+  margin-top: 0.625rem;
+  color: var(--door-sage);
+  font-size: 0.9375rem;
+  line-height: 1.55;
+}
+
+.kt-door__dialog-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.625rem;
+  margin-top: 1.5rem;
+}
+
+.kt-door__dialog-actions > button { padding: 0 0.75rem; }
+
+@keyframes kt-door-rise {
+  from { opacity: 0; transform: translate3d(0, 1.5rem, 0); }
+  to { opacity: 1; transform: none; }
+}
+
+/* Closing: the card sinks back the way it came while the dimming lifts. */
+.kt-door__scrim.is-closing .kt-door__dialog {
+  animation: kt-door-sink 220ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+@keyframes kt-door-sink {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translate3d(0, 2rem, 0); }
+}
+
+@keyframes kt-door-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes kt-door-fade-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@media (min-height: 46rem) and (min-width: 40rem) {
+  .kt-door__dialog { margin-bottom: 20vh; }
+}
+
+/* ---------- Country sheet (CountrySheet.jsx) ---------- */
+
+.kt-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.kt-sheet__scrim {
+  position: absolute;
+  inset: 0;
+  background: rgb(2 14 11 / 0.66);
+  opacity: 0;
+  transition: opacity 280ms ease;
+}
+
+.kt-sheet.is-shown .kt-sheet__scrim { opacity: 1; }
+
+.kt-sheet__panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 30rem;
+  height: min(85dvh, 44rem);
+  padding-bottom: var(--door-safe-bottom);
+  border: 1px solid var(--door-hair);
+  border-bottom: 0;
+  border-radius: 1.5rem 1.5rem 0 0;
+  outline: none;
+  background: #082f27;
+  box-shadow: 0 -1.25rem 3rem rgb(0 0 0 / 0.45);
+  transform: translate3d(0, 100%, 0);
+  transition: transform 340ms var(--door-ease);
+}
+
+.kt-sheet.is-shown .kt-sheet__panel { transform: none; }
+
+.kt-sheet__grip {
+  width: 2.25rem;
+  height: 0.3rem;
+  margin: 0.5rem auto 0;
+  border-radius: 999px;
+  background: rgb(159 189 179 / 0.35);
+}
+
+.kt-sheet__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.75rem 1.25rem 0.5rem;
+}
+
+.kt-sheet__title {
+  font-family: var(--door-display);
+  font-size: 1.5rem;
+  font-style: italic;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.kt-sheet__close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.07);
+  color: var(--door-mist);
+}
+
+.kt-sheet__search {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-height: 3rem;
+  margin: 0.5rem 1.25rem 0.75rem;
+  padding: 0 0.875rem;
+  border: 1px solid var(--door-hair);
+  border-radius: 0.875rem;
+  background: rgb(255 255 255 / 0.06);
+  color: var(--door-sage);
+  transition: border-color 160ms ease;
+}
+
+.kt-sheet__search:focus-within { border-color: var(--door-gold); }
+
+.kt-door .kt-sheet__search input {
+  flex: 1;
+  min-width: 0;
+  height: 2.875rem;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--door-mist);
+  -webkit-text-fill-color: var(--door-mist);
+  caret-color: var(--door-gold);
+  font-size: 1rem;
+}
+
+.kt-door .kt-sheet__search input::placeholder {
+  color: rgb(159 189 179 / 0.7) !important;
+  -webkit-text-fill-color: rgb(159 189 179 / 0.7) !important;
+}
+
+.kt-sheet__list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 0.5rem 0.75rem;
+}
+
+.kt-sheet__row {
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+  width: 100%;
+  min-height: 3.25rem;
+  padding: 0 0.75rem;
+  border-radius: 0.75rem;
+  color: var(--door-mist);
+  font-size: 0.9375rem;
+  text-align: start;
+  transition: background-color 120ms ease;
+}
+
+.kt-sheet__row:hover { background: rgb(255 255 255 / 0.05); }
+.kt-sheet__row[aria-selected="true"] { background: rgb(232 196 106 / 0.1); }
+
+.kt-sheet__flag {
+  flex: none;
+  width: 1.75rem;
+  height: 1.3rem;
+  border-radius: 0.2rem;
+}
+
+.kt-sheet__name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kt-sheet__dial {
+  flex: none;
+  color: var(--door-sage);
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+  direction: ltr;
+}
+
+.kt-sheet__check {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 1.25rem;
+  color: var(--door-gold);
+}
+
+.kt-sheet__empty {
+  padding: 2rem 1rem;
+  color: var(--door-sage);
+  font-size: 0.9375rem;
+  text-align: center;
+}
+
+/* ---------- Short phones and reduced motion ---------- */
+
+@media (max-height: 40rem) {
+  .kt-door__top { margin-bottom: 1rem; }
+  .kt-door__head { margin-bottom: 1.25rem; }
+  .kt-door__title { font-size: 1.75rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kt-door__stage.is-run .kt-door__screen.is-current,
+  .kt-door__stage.is-run .kt-door__screen.is-leaving {
+    transition: opacity 160ms ease;
+  }
+
+  .kt-door__stage .kt-door__screen { transform: none !important; }
+  .kt-door__dialog,
+  .kt-door__scrim,
+  .kt-door__scrim.is-closing,
+  .kt-door__scrim.is-closing .kt-door__dialog { animation: none; }
+  .kt-sheet__panel { transition: none; }
+  .kt-door__reveal-row,
+  .kt-door__unfold,
+  .kt-door__unfold .kt-door__notice { transition: none; }
+}

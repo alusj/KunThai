@@ -18,22 +18,27 @@ test("the launch logo is a small local asset with an offline cache path", () => 
   assert.match(workerSource, /cache\.match\(event\.request/);
 });
 
-test("hard refresh begins directly with React instead of a preliminary skeleton or logo", () => {
-  assert.match(indexSource, /<div id="root"><\/div>/);
-  assert.doesNotMatch(indexSource, /kt-startup-shell/);
-  assert.doesNotMatch(indexSource, /kt-boot-intro/);
-  assert.doesNotMatch(indexSource, /__KUNTHAI_BOOT_STARTED_AT__/);
-  assert.doesNotMatch(indexSource, /preload[^>]+kunthai-launch-logo/);
+test("first paint includes the bundled logo before React and its stylesheet load", () => {
+  assert.match(indexSource, /--kt-launch-image:[^;]+kunthai-launch-logo\.webp\?inline/);
+  assert.match(indexSource, /<div id="root">\s*<div class="kt-launch"/);
+  assert.match(indexSource, /import\("\/src\/main\.jsx"\)/);
 });
 
-test("no KunThai logo when someone returns to the open app (2026-10-22)", () => {
-  // The splash is only for a returning signed-in member's fresh start, shown
-  // by the native app; the web app never shows a logo intro on return.
+test("a first visit opens on the welcome intro, drawn by the start page, with the KAFT credit", () => {
+  const introSource = readFileSync(new URL("../../components/welcome/welcomeIntroBoot.js", import.meta.url), "utf8");
+  const css = readFileSync(new URL("../../components/welcome/WelcomeIntro.css", import.meta.url), "utf8");
+  assert.doesNotMatch(indexSource, /\.kt-launch::before\s*\{\s*content:\s*none/);
+  assert.match(css, /\.kt-intro__logo\s*\{[^}]*var\(--kt-launch-image\)/);
+  assert.match(introSource, />FROM KAFT</);
+  assert.match(indexSource, /<!-- kunthai-welcome -->/);
+});
+
+test("returning to the open web app resumes the current screen", () => {
   assert.doesNotMatch(appSource, /ReturningUserIntro|setReturningIntroOpen|startupIntroOpen/);
   assert.doesNotMatch(appSource, /hasStoredAuthSession/);
 });
 
-test("the native app knows whether to show the splash: signed in, signed out, Add account", () => {
+test("native resume behavior tracks sign-in, sign-out and Add account", () => {
   assert.match(appSource, /setNativeSignedIn\(Boolean\(user && !guestSession\)\)/);
   // Both reload or sign out before React re-renders, so they clear it first.
   assert.equal((sessionSource.match(/await setNativeSignedIn\(false\)/g) || []).length, 2);

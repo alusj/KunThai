@@ -14,6 +14,7 @@ test("the welcome slides carry the same keys in every language", () => {
     assert.match(WELCOME_SLIDES[locale].slideLabel, /\{n\}/, locale);
     assert.match(WELCOME_SLIDES[locale].slideLabel, /\{total\}/, locale);
     assert.match(WELCOME_SLIDES[locale].urmallTitle, /UrMall/, `${locale} keeps the name UrMall`);
+    assert.match(WELCOME_SLIDES[locale].urmallBusiness, /UrMall/, `${locale} names UrMall for businesses`);
     assert.match(WELCOME_SLIDES[locale].urrideTitle, /UrRide/, `${locale} keeps the name UrRide`);
     assert.match(WELCOME_SLIDES[locale].exploreBody, /Swip/, `${locale} keeps the name Swip`);
   }

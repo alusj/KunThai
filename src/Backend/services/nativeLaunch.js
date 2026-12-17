@@ -34,10 +34,19 @@ export function setNativeChatKeyboard(active) {
   return KunThaiLaunch.setChatKeyboard({ active: Boolean(active) }).catch(() => {});
 }
 
-// Whether a member is signed in on this phone. The native app reads it at the
-// next fresh start: the KunThai splash only for a returning signed-in member;
-// a first-time visitor, or anyone after signing out or "Add account", goes
-// straight to the sign-up screen.
+// The native logo hands off to the welcome on a fresh install and directly
+// to the app after the welcome or sign-in has completed.
+export function setNativeReturning(returning) {
+  try {
+    if (!Capacitor.isNativePlatform() || !Capacitor.isPluginAvailable("KunThaiLaunch")) return Promise.resolve();
+  } catch {
+    return Promise.resolve();
+  }
+  return KunThaiLaunch.setReturning({ returning: Boolean(returning) }).catch(() => {});
+}
+
+// A signed-in member: the native app shows the logo splash at the next start
+// and when the app resumes after a long absence.
 export function setNativeSignedIn(signedIn) {
   try {
     if (!Capacitor.isNativePlatform() || !Capacitor.isPluginAvailable("KunThaiLaunch")) return Promise.resolve();

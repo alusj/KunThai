@@ -1,7 +1,17 @@
-import { forwardRef, useEffect, useMemo, useRef, useState } from "react";
-import { FaApple, FaFacebookF } from "react-icons/fa";
+import { forwardRef, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { FaApple, FaFacebook } from "react-icons/fa";
 import { FcGoogle } from "react-icons/fc";
-import { Eye, EyeOff, Globe2, ShieldAlert, UserPlus } from "lucide-react";
+import {
+  AlertCircle,
+  CheckCircle2,
+  ChevronDown,
+  ChevronLeft,
+  Eye,
+  EyeOff,
+  Globe2,
+  ShieldAlert,
+  UserPlus,
+} from "lucide-react";
 
 import supabase from "./Backend/lib/supabaseClient";
 import { consumeAuthIntent, enterGuestMode } from "./Backend/services/guestModeService";
@@ -28,6 +38,8 @@ import OtpSmsFallbackButton from "./components/auth/OtpSmsFallbackButton";
 import { GLOBAL_COUNTRY_CODES } from "./data/globalCountryCodes";
 import {
   constrainCountryPhoneInput,
+  detectDeviceCountryIso,
+  readStoredCountryIso,
   storeCountryContext,
   stripNationalTrunkZero,
 } from "./data/globalCountryProfiles";
@@ -49,230 +61,15 @@ import {
   startNativeOAuth,
 } from "./Backend/services/nativeOAuthService";
 import FindAccountModal from "./components/auth/FindAccountModal";
+import CountrySheet from "./components/auth/CountrySheet";
+import "./components/auth/AuthDoor.css";
 import EmailRecoveryModal from "./components/auth/EmailRecoveryModal";
 import { clearEmailRecoveryFlag, readEmailRecoveryFlag } from "./Backend/services/emailRecoveryService";
-import { t as i18nText } from "./i18n/index";
 import { inlineErrorMessage } from "./Backend/services/friendlyErrorService";
 import { takeOAuthReturnFailure } from "./Backend/services/oauthReturnService";
-import { uiText as translateUi, useI18n as useUiLocale } from "./i18n/index.js";
+import { uiText as translateUi } from "./i18n/index.js";
 import { isNativeApp } from "./Backend/lib/apiUrl";
 import { OAUTH_RETURNING_EVENT } from "./Backend/services/oauthProgress";
-
-function AuthMessage({ tone = "info", children }) {
-  useUiLocale();
-  const tones = {
-    info: "border-sky-200 bg-sky-50 text-sky-700",
-    success: "border-emerald-200 bg-emerald-50 text-emerald-700",
-    danger: "border-rose-200 bg-rose-50 text-rose-700",
-  };
-
-  return (
-    <div className={`rounded-xl border px-4 py-3 text-sm ${tones[tone]}`}>
-      {children}
-    </div>
-  );
-}
-
-const AuthInput = forwardRef(function AuthInput({ label, ...props }, ref) {
-  useUiLocale();
-  return (
-    <label className="block">
-      <span className="mb-2 block text-sm font-semibold text-slate-700">
-        {translateUi(label)}
-      </span>
-      <input
-        {...props}
-        ref={ref}
-        className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20"
-      />
-    </label>
-  );
-});
-
-// Password field with a tap-to-reveal eye icon. Users on phones can't see what
-// they type, so a hard-to-see password is a common signup blocker; the toggle
-// lets them confirm their entry. Defaults to hidden and never persists the
-// revealed state anywhere.
-const AuthPasswordInput = forwardRef(function AuthPasswordInput({ label, ...props }, ref) {
-  const { t } = useI18n();
-  const [visible, setVisible] = useState(false);
-
-  return (
-    <label className="block">
-      <span className="mb-2 block text-sm font-semibold text-slate-700">
-        {translateUi(label)}
-      </span>
-      <div className="relative">
-        <input
-          {...props}
-          ref={ref}
-          type={visible ? "text" : "password"}
-          className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 pr-12 text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20"
-        />
-        <button
-          type="button"
-          onClick={() => setVisible((current) => !current)}
-          aria-label={visible ? t("auth.hidePassword") : t("auth.showPassword")}
-          aria-pressed={visible}
-          title={visible ? t("auth.hidePassword") : t("auth.showPassword")}
-          className="absolute inset-y-0 right-0 flex w-12 items-center justify-center rounded-r-xl text-slate-500 transition hover:text-slate-700 focus:outline-none focus-visible:text-blue-600"
-          tabIndex={-1}
-        >
-          {visible ? <EyeOff className="h-5 w-5" aria-hidden="true" /> : <Eye className="h-5 w-5" aria-hidden="true" />}
-        </button>
-      </div>
-    </label>
-  );
-});
-
-function CountryPicker({ country, onCountryChange, compact = false }) {
-  const { t } = useI18n();
-  const [open, setOpen] = useState(false);
-  const pickerRef = useRef(null);
-
-  useEffect(() => {
-    function handlePointerDown(event) {
-      if (!pickerRef.current?.contains(event.target)) {
-        setOpen(false);
-      }
-    }
-
-    document.addEventListener("mousedown", handlePointerDown);
-    document.addEventListener("touchstart", handlePointerDown);
-
-    return () => {
-      document.removeEventListener("mousedown", handlePointerDown);
-      document.removeEventListener("touchstart", handlePointerDown);
-    };
-  }, []);
-
-  return (
-    <div ref={pickerRef} className="relative">
-      <button
-        type="button"
-        onClick={() => setOpen((current) => !current)}
-        className={`flex min-h-12 w-full items-center gap-2 rounded-xl border border-slate-300 bg-white px-3 text-left text-sm font-semibold text-slate-900 outline-none transition hover:bg-slate-50 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 ${
-          compact ? "justify-center" : ""
-        }`}
-        aria-label={t("auth.chooseCountryAria")}
-      >
-        {country ? (
-          <FlagIcon code={country.iso2} className="h-5 w-7 shrink-0 rounded-[4px]" />
-        ) : (
-          <Globe2 className="h-5 w-5 shrink-0 text-slate-500" aria-hidden="true" />
-        )}
-        <span className={compact ? "sr-only" : "min-w-0 flex-1 truncate"}>
-          {country ? i18nText("ui.literals.kc6d23992c795", { value0: country.iso2, value1: country.name }) : t("auth.chooseCountry")}
-        </span>
-        {compact ? (
-          <span className="shrink-0 text-sm font-semibold text-slate-900">
-            {country?.dialCode || t("auth.countryShort")}
-          </span>
-        ) : null}
-        <svg
-  className={`h-4 w-4 shrink-0 text-slate-500 transition-transform ${open ? "rotate-180" : ""}`}
-  viewBox="0 0 20 20"
-  fill="currentColor"
-  aria-hidden="true"
->
-  <path
-    fillRule="evenodd"
-    d="M5.23 7.21a.75.75 0 011.06.02L10 11.17l3.71-3.94a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z"
-    clipRule="evenodd"
-  />
-</svg>
-      </button>
-
-      {open ? (
-        <div className="absolute left-0 z-30 mt-2 max-h-48 w-[min(20rem,calc(100vw-4rem))] overflow-y-auto rounded-xl border border-slate-200 bg-white p-1 shadow-xl">
-          {GLOBAL_COUNTRY_CODES.map((item) => (
-            <button
-              key={item.iso2}
-              type="button"
-              onClick={() => {
-                storeCountryContext(item);
-                onCountryChange(item);
-                setOpen(false);
-              }}
-              className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm transition ${
-                item.iso2 === country?.iso2
-                  ? "bg-blue-50 font-semibold text-blue-700"
-                  : "text-slate-700 hover:bg-slate-50"
-              }`}
-            >
-              <FlagIcon code={item.iso2} className="h-5 w-7 shrink-0 rounded-[4px]" />
-              <span className="min-w-0 flex-1 truncate">
-                {item.iso2} - {item.name}
-              </span>
-              <span className="text-xs font-semibold text-slate-400">
-                {item.dialCode}
-              </span>
-            </button>
-          ))}
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
-function PhoneInput({ country, phone, onCountryChange, onPhoneChange, label }) {
-  const { t } = useI18n();
-  return (
-    <div className="block">
-      <span className="mb-2 block text-sm font-semibold text-slate-700">
-        {label ?? t("auth.phoneNumber")}
-      </span>
-      <div className="flex gap-2">
-        <div className="w-[7.75rem] shrink-0 sm:w-[8.5rem]">
-          <CountryPicker country={country} onCountryChange={onCountryChange} compact />
-        </div>
-        <input
-          type="tel"
-          inputMode="tel"
-          value={phone}
-          onChange={(event) => {
-            if (country) onPhoneChange(constrainCountryPhoneInput(event.target.value, country));
-          }}
-          placeholder={country?.placeholder || t("auth.chooseCountryFirst")}
-          autoComplete="tel"
-          disabled={!country}
-          className="min-h-12 min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-4 text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 disabled:cursor-not-allowed disabled:bg-slate-100"
-          required
-        />
-      </div>
-    </div>
-  );
-}
-
-function PhoneAccountInput({ country, value, onCountryChange, onValueChange }) {
-  const { t } = useI18n();
-  return (
-    <div className="block">
-      <span className="mb-2 block text-sm font-semibold text-slate-700">
-        {t("auth.phoneAccount")}
-      </span>
-      <div className="flex gap-2">
-        <div className="w-[7.75rem] shrink-0 sm:w-[8.5rem]">
-          <CountryPicker country={country} onCountryChange={onCountryChange} compact />
-        </div>
-        <input
-          id="kt-signin-phone"
-          type="tel"
-          inputMode="tel"
-          value={value}
-          onChange={(event) => {
-            if (country) onValueChange(constrainCountryPhoneInput(event.target.value, country));
-          }}
-          placeholder={country?.placeholder || t("auth.chooseCountryFirst")}
-          autoComplete="tel"
-          disabled={!country}
-          className="min-h-12 min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-4 text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 disabled:cursor-not-allowed disabled:bg-slate-100"
-          required
-        />
-      </div>
-    </div>
-  );
-}
 
 const isInvalidCredentialsError = (error) =>
   error?.code === "invalid_credentials" || /invalid login credentials/i.test(String(error?.message || ""));
@@ -301,71 +98,235 @@ const buildPhoneForAuth = (value, country) => {
   return `${country.dialCode}${normalizePhoneDigits(trimmed, country)}`;
 };
 
+// The screens scroll inside the sign-in frame (AuthDoor.css), not the page.
 const scrollAuthToTop = () => {
   window.requestAnimationFrame(() => {
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    document.querySelector(".kt-door__scroll")?.scrollTo?.({ top: 0, behavior: "smooth" });
   });
 };
 
-function AuthDivider() {
-  const { t } = useI18n();
+// How long one screen takes to replace another (AuthDoor.css --door-nav-ms).
+const DOOR_NAV_MS = 380;
+// How deep each screen sits: going deeper moves forward, coming up moves back.
+const GUEST_CARD_CLOSE_MS = 220;
+const SCREEN_DEPTH = { signin: 0, signup: 1, recovery: 1, signupOtp: 2, recoveryOtp: 2 };
+
+// Which screen shows, and the one leaving while the next comes in. "wait":
+// the welcome screen still covers this one, which waits off to the side;
+// "from": both are drawn where they start; "run": they move; "done": still.
+function useDoorNavigation(screen, covered) {
+  const [nav, setNav] = useState(() => ({
+    shown: screen,
+    leaving: null,
+    dir: "forward",
+    phase: covered ? "wait" : "done",
+  }));
+
+  // A new screen: settled during this render, so the first frame drawn is
+  // already the start of the move.
+  if (nav.shown !== screen) {
+    setNav({
+      shown: screen,
+      leaving: nav.shown,
+      dir: (SCREEN_DEPTH[screen] ?? 0) >= (SCREEN_DEPTH[nav.shown] ?? 0) ? "forward" : "back",
+      phase: "from",
+    });
+  }
+
+  useEffect(() => {
+    if (nav.phase === "wait" && covered) return undefined;
+    if (nav.phase === "wait" || nav.phase === "from") {
+      let second = 0;
+      const first = window.requestAnimationFrame(() => {
+        second = window.requestAnimationFrame(() => setNav((current) => ({ ...current, phase: "run" })));
+      });
+      return () => {
+        window.cancelAnimationFrame(first);
+        window.cancelAnimationFrame(second);
+      };
+    }
+    if (nav.phase === "run") {
+      const timer = window.setTimeout(
+        () => setNav((current) => ({ ...current, leaving: null, phase: "done" })),
+        DOOR_NAV_MS + 60,
+      );
+      return () => window.clearTimeout(timer);
+    }
+    return undefined;
+  }, [covered, nav.shown, nav.phase]);
+
+  return nav;
+}
+
+// The country to start from: the one chosen before on this phone, otherwise
+// the country of the phone's time zone. The person can still change it.
+function initialAuthCountry() {
+  const iso2 = readStoredCountryIso() || detectDeviceCountryIso();
+  return GLOBAL_COUNTRY_CODES.find((item) => item.iso2 === iso2) || null;
+}
+
+function DoorNotice({ tone = "info", icon: Icon, children }) {
   return (
-    <div className="flex items-center gap-4 py-2">
-      <div className="h-px flex-1 bg-slate-200" />
-      <span className="text-xs font-bold uppercase tracking-wide text-slate-400">
-        {t("auth.or")}
-      </span>
-      <div className="h-px flex-1 bg-slate-200" />
+    <div className={`kt-door__notice kt-door__notice--${tone}`} role={tone === "danger" ? "alert" : "status"}>
+      {Icon ? <Icon size={18} aria-hidden="true" /> : null}
+      <span>{children}</span>
     </div>
   );
 }
 
-function SocialAuthButtons({ providerLoading, isLoading, onOAuth }) {
+const DoorField = forwardRef(function DoorField({ id, label, className = "", ...props }, ref) {
+  return (
+    <div className="kt-field">
+      <label className="kt-field__label" htmlFor={id}>{label}</label>
+      <div className="kt-field__box">
+        <input {...props} id={id} ref={ref} className={`kt-field__input ${className}`} />
+      </div>
+    </div>
+  );
+});
+
+// Password field with a tap-to-reveal eye. People on phones can't see what
+// they type, so a hard-to-see password is a common signup blocker; the toggle
+// lets them confirm their entry. Defaults to hidden and never persists the
+// revealed state anywhere.
+const DoorPasswordField = forwardRef(function DoorPasswordField({ id, label, ...props }, ref) {
+  const { t } = useI18n();
+  const [visible, setVisible] = useState(false);
+  const toggleLabel = visible ? t("auth.hidePassword") : t("auth.showPassword");
+
+  return (
+    <div className="kt-field">
+      <label className="kt-field__label" htmlFor={id}>{label}</label>
+      <div className="kt-field__box">
+        <input {...props} id={id} ref={ref} type={visible ? "text" : "password"} className="kt-field__input" />
+        <button
+          type="button"
+          className="kt-field__reveal"
+          onClick={() => setVisible((current) => !current)}
+          aria-label={toggleLabel}
+          aria-pressed={visible}
+          title={toggleLabel}
+        >
+          {visible ? <EyeOff size={20} aria-hidden="true" /> : <Eye size={20} aria-hidden="true" />}
+        </button>
+      </div>
+    </div>
+  );
+});
+
+// One field: the country (flag and dialling code) opens the country sheet,
+// the number is typed beside it. Without a country, tapping the number opens
+// the sheet first.
+function PhoneField({ id, label, country, value, onValueChange, onOpenCountries }) {
   const { t } = useI18n();
   return (
-    <div className="space-y-3 pt-1">
-      <button
-        type="button"
-        onClick={() => onOAuth("google")}
-        disabled={isLoading}
-        className="flex min-h-12 w-full items-center justify-center gap-3 rounded-xl border border-slate-300 px-4 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-60"
-      >
-        <FcGoogle className="h-6 w-6 shrink-0" aria-hidden="true" />
-        <span>
-          {providerLoading === "google"
-            ? t("auth.connectingGoogle")
-            : t("auth.continueWithGoogle")}
-        </span>
-      </button>
+    <div className="kt-field">
+      <label className="kt-field__label" htmlFor={id}>{label}</label>
+      <div className="kt-field__box">
+        <button
+          type="button"
+          className="kt-field__country"
+          onClick={onOpenCountries}
+          aria-label={country ? `${t("auth.chooseCountryAria")}: ${country.name} ${country.dialCode}` : t("auth.chooseCountryAria")}
+        >
+          {country ? (
+            <FlagIcon code={country.iso2} className="kt-field__flag" />
+          ) : (
+            <Globe2 size={20} aria-hidden="true" />
+          )}
+          <span>{country?.dialCode || t("auth.countryShort")}</span>
+          <ChevronDown aria-hidden="true" />
+        </button>
+        <input
+          id={id}
+          type="tel"
+          inputMode="tel"
+          value={value}
+          onChange={(event) => {
+            if (country) onValueChange(constrainCountryPhoneInput(event.target.value, country));
+          }}
+          onFocus={() => {
+            if (!country) onOpenCountries();
+          }}
+          readOnly={!country}
+          placeholder={country?.placeholder || t("auth.chooseCountryFirst")}
+          autoComplete="tel"
+          className="kt-field__input"
+          required
+        />
+      </div>
+    </div>
+  );
+}
 
-      <button
-        type="button"
-        onClick={() => onOAuth("apple")}
-        disabled={isLoading}
-        className="flex min-h-12 w-full items-center justify-center gap-3 rounded-xl border border-slate-300 px-4 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-60"
-      >
-        <FaApple className="h-7 w-7 shrink-0 text-black" aria-hidden="true" />
-        <span>
-          {providerLoading === "apple"
-            ? t("auth.connectingApple")
-            : t("auth.continueWithApple")}
-        </span>
-      </button>
+function DoorTop({ onBack }) {
+  const { t } = useI18n();
+  return (
+    <div className="kt-door__top">
+      {onBack ? (
+        <button type="button" className="kt-door__back" onClick={onBack} aria-label={t("auth.back")}>
+          <ChevronLeft size={26} aria-hidden="true" />
+        </button>
+      ) : (
+        <span className="kt-door__mark" role="img" aria-label="KunThai" />
+      )}
+    </div>
+  );
+}
 
-      <button
-        type="button"
-        onClick={() => onOAuth("facebook")}
-        disabled={isLoading}
-        className="flex min-h-12 w-full items-center justify-center gap-3 rounded-xl border border-slate-300 px-4 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-60"
-      >
-        <FaFacebookF className="h-6 w-6 shrink-0 text-[#1877F2]" aria-hidden="true" />
-        <span>
-          {providerLoading === "facebook"
-            ? t("auth.connectingFacebook")
-            : t("auth.continueWithFacebook")}
-        </span>
-      </button>
-      <TermsAgreementNote />
+function DoorHead({ title, subtitle }) {
+  return (
+    <div className="kt-door__head">
+      <h1 className="kt-door__title">{title}</h1>
+      {subtitle ? <p className="kt-door__subtitle">{subtitle}</p> : null}
+    </div>
+  );
+}
+
+function DoorPrimary({ busy, busyLabel, children, ...props }) {
+  return (
+    <button {...props} className="kt-door__primary">
+      {busy ? (
+        <>
+          <span className="kt-door__spin" aria-hidden="true" />
+          <span>{busyLabel}</span>
+        </>
+      ) : children}
+    </button>
+  );
+}
+
+const SOCIAL_PROVIDERS = [
+  { id: "google", name: "Google", Icon: FcGoogle, label: "auth.continueWithGoogle", busy: "auth.connectingGoogle" },
+  { id: "apple", name: "Apple", Icon: FaApple, label: "auth.continueWithApple", busy: "auth.connectingApple" },
+  { id: "facebook", name: "Facebook", Icon: FaFacebook, label: "auth.continueWithFacebook", busy: "auth.connectingFacebook", color: "#1877F2" },
+];
+
+// Google, Apple and Facebook side by side: each says which account it uses,
+// and all three fit on the screen with the phone form above them.
+function SocialRow({ providerLoading, isLoading, onOAuth }) {
+  const { t } = useI18n();
+  return (
+    <div className="kt-door__social">
+      {SOCIAL_PROVIDERS.map(({ id, name, Icon, label, busy, color }) => {
+        const connecting = providerLoading === id;
+        return (
+          <button
+            key={id}
+            type="button"
+            className="kt-door__provider"
+            onClick={() => onOAuth(id)}
+            disabled={isLoading}
+            aria-label={t(connecting ? busy : label)}
+            aria-busy={connecting || undefined}
+          >
+            <span className="kt-door__provider-icon" style={color ? { color } : undefined}>
+              {connecting ? <span className="kt-door__spin" /> : <Icon aria-hidden="true" />}
+            </span>
+            <span aria-hidden="true">{name}</span>
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -394,7 +355,7 @@ function TermsAgreementNote() {
   const { t } = useI18n();
   const parts = String(t("authTerms.agreement")).split(/(\{terms\}|\{standards\})/);
   return (
-    <p className="px-1 pt-1 text-center text-xs font-medium leading-5 text-slate-500">
+    <p className="kt-door__terms">
       {parts.map((part, index) => {
         const key = part === "{terms}" ? "terms" : part === "{standards}" ? "standards" : "";
         if (!key) return <span key={index}>{part}</span>;
@@ -405,7 +366,6 @@ function TermsAgreementNote() {
             target="_blank"
             rel="noopener noreferrer"
             onClick={(event) => openLegalPage(event, LEGAL_PAGES[key])}
-            className="font-bold text-sky-700 underline underline-offset-2"
           >
             {t(`authTerms.${key}`)}
           </a>
@@ -415,30 +375,20 @@ function TermsAgreementNote() {
   );
 }
 
-function GuestButton({ isLoading, onOpen }) {
-  const { t } = useI18n();
-  return (
-    <button
-      type="button"
-      onClick={onOpen}
-      disabled={isLoading}
-      className="flex min-h-12 w-full items-center justify-center gap-3 rounded-xl border border-dashed border-slate-300 px-4 py-3 text-sm font-semibold text-slate-500 transition hover:border-slate-400 hover:bg-slate-50 hover:text-slate-700 disabled:opacity-60"
-    >
-      <Eye className="h-5 w-5 shrink-0" aria-hidden="true" />
-      <span>{t("auth.visitAsGuest")}</span>
-    </button>
-  );
-}
-
-export default function Login({ finishingSignIn = false }) {
+// `covered`: the welcome screen is over this one; its first screen waits to
+// slide in until the welcome screen leaves.
+export default function Login({ finishingSignIn = false, covered = false }) {
   const { t } = useI18n();
   const [mode, setMode] = useState(() => (consumeAuthIntent() === "signup" ? "signup" : "signin"));
   const [signupStep, setSignupStep] = useState("details");
   const [guestPromptOpen, setGuestPromptOpen] = useState(false);
+  // The guest card sinks away before it is removed (Go back, a tap outside it, Escape).
+  const [guestPromptClosing, setGuestPromptClosing] = useState(false);
   const [guestEntering, setGuestEntering] = useState(false);
 
   const [signInAccount, setSignInAccount] = useState("");
-  const [selectedCountry, setSelectedCountry] = useState(null);
+  const [selectedCountry, setSelectedCountry] = useState(initialAuthCountry);
+  const [countrySheetOpen, setCountrySheetOpen] = useState(false);
   const [phoneNumber, setPhoneNumber] = useState("");
   const [pendingPhone, setPendingPhone] = useState("");
   const [otpCode, setOtpCode] = useState("");
@@ -469,12 +419,39 @@ export default function Login({ finishingSignIn = false }) {
   const [recoveryOtp, setRecoveryOtp] = useState("");
   const [lastOtpNoticeOpen, setLastOtpNoticeOpen] = useState(false);
   const otpInputRef = useRef(null);
+  const scrollRef = useRef(null);
 
   const redirectTo = window.location.origin;
   const phoneDigits = useMemo(
     () => normalizePhoneDigits(phoneNumber, selectedCountry),
     [phoneNumber, selectedCountry],
   );
+
+  // Not while KunThai is entering as a guest: that would leave the person
+  // unsure whether it happened.
+  const guestCanClose = guestPromptOpen && !guestPromptClosing && !guestEntering;
+  const closeGuestPrompt = () => {
+    if (guestCanClose) setGuestPromptClosing(true);
+  };
+
+  useEffect(() => {
+    if (!guestPromptClosing) return undefined;
+    const still = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+    const timer = window.setTimeout(() => {
+      setGuestPromptOpen(false);
+      setGuestPromptClosing(false);
+    }, still ? 0 : GUEST_CARD_CLOSE_MS);
+    return () => window.clearTimeout(timer);
+  }, [guestPromptClosing]);
+
+  useEffect(() => {
+    if (!guestCanClose) return undefined;
+    const onKeyDown = (event) => {
+      if (event.key === "Escape") setGuestPromptClosing(true);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [guestCanClose]);
 
   useEffect(() => {
     const prefill = consumeSwitchAccountPrefill();
@@ -921,31 +898,57 @@ export default function Login({ finishingSignIn = false }) {
 
   const isLoading = providerLoading !== "" || loading;
   const forgotVisible = Boolean(selectedCountry);
+  const screen = mode === "signin"
+    ? "signin"
+    : mode === "signup"
+      ? (signupStep === "otp" ? "signupOtp" : "signup")
+      : (recoveryStep === "otp" ? "recoveryOtp" : "recovery");
+  const nav = useDoorNavigation(screen, covered);
 
-  return (
-    <div className="kt-auth-shell flex flex-col items-center overflow-y-auto bg-slate-100 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-4 sm:pt-[max(2rem,env(safe-area-inset-top))] sm:pb-[max(2rem,env(safe-area-inset-bottom))]">
-      {finishingSignIn || completingSignIn ? (
-        // Signed in; the account check is still running. Cover the form so it
-        // does not look like sign-in bounced back to this screen.
-        <div
-          role="status"
-          aria-live="polite"
-          className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-slate-100"
-        >
-          <span className="h-9 w-9 animate-spin rounded-full border-4 border-slate-300 border-t-slate-900" aria-hidden="true" />
-          <p className="text-sm font-semibold text-slate-700">{t("auth.signingYouIn")}</p>
-        </div>
+  // Every new screen starts at its top.
+  useLayoutEffect(() => {
+    scrollRef.current?.scrollTo?.({ top: 0 });
+  }, [nav.shown]);
+
+  const openCountries = () => setCountrySheetOpen(true);
+
+  const notices = (
+    <div className="kt-door__notices">
+      {message ? <DoorNotice tone="success" icon={CheckCircle2}>{translateUi(message)}</DoorNotice> : null}
+      {error ? <DoorNotice tone="danger" icon={AlertCircle}>{translateUi(error)}</DoorNotice> : null}
+      {phoneConflict ? (
+        <button type="button" className="kt-door__secondary" onClick={() => setRecoveryOpen(true)}>
+          {t("auth.findMyAccount")}
+        </button>
       ) : null}
-      <div className="my-auto w-full max-w-md rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-8">
-        {/* No heading: the welcome screen before this one already greets. */}
-        <h1 className="sr-only">{t("auth.welcomeTitle")}</h1>
+    </div>
+  );
 
-        {mode === "signin" && (
-          <form onSubmit={handleSignInWithPhone} className="space-y-4">
-            <PhoneAccountInput
+  const otherWaysIn = (intent) => (
+    <>
+      <p className={`kt-door__or${intent === "signin" ? " kt-door__or--close" : ""}`}>{t("authScreen.continueWith")}</p>
+      <SocialRow
+        providerLoading={providerLoading}
+        isLoading={isLoading}
+        onOAuth={(provider) => handleOAuth(provider, intent)}
+      />
+    </>
+  );
+
+  function renderScreen(key) {
+    if (key === "signin") {
+      return (
+        <>
+          <div className="kt-door__lead">
+            <DoorHead title={t("authScreen.signInTitle")} />
+          </div>
+          <form onSubmit={handleSignInWithPhone} className="kt-door__form">
+            <PhoneField
+              id="kt-signin-phone"
+              label={t("authScreen.phoneLabel")}
               country={selectedCountry}
               value={signInAccount}
-              onCountryChange={handleCountryChange}
+              onOpenCountries={openCountries}
               onValueChange={(value) => {
                 setSignInAccount(value);
                 setNoAccountNumber("");
@@ -953,7 +956,8 @@ export default function Login({ finishingSignIn = false }) {
               }}
             />
 
-            <AuthPasswordInput
+            <DoorPasswordField
+              id="kt-signin-password"
               label={t("auth.password")}
               value={password}
               onChange={(event) => setPassword(event.target.value)}
@@ -962,52 +966,36 @@ export default function Login({ finishingSignIn = false }) {
               required
             />
 
-            {/* Slides in under the password as soon as a country is chosen. */}
+            {/* Opens under the password as soon as a country is known. */}
             <div
-              className={`!mt-0 grid transition-[grid-template-rows] duration-300 ease-out motion-reduce:transition-none ${
-                forgotVisible ? "grid-rows-[1fr]" : "grid-rows-[0fr]"
-              }`}
+              className={`kt-door__reveal-row${forgotVisible ? " is-open" : ""}`}
               aria-hidden={!forgotVisible}
               inert={forgotVisible ? undefined : "true"}
             >
-              <div className="overflow-hidden">
-                <div
-                  className={`flex justify-end pt-2 transition duration-300 ease-out motion-reduce:transition-none ${
-                    forgotVisible ? "translate-y-0 opacity-100" : "-translate-y-2 opacity-0"
-                  }`}
-                >
+              <div>
+                <div className="kt-door__forgot">
                   <button
                     type="button"
+                    className="kt-door__link"
                     onClick={handleForgotPassword}
                     disabled={isLoading || forgotChecking}
-                    className="text-sm font-semibold text-blue-700 transition hover:text-blue-800 disabled:opacity-60"
                   >
                     {forgotChecking ? t("auth.forgotChecking") : t("auth.forgotPassword")}
                   </button>
+                  {forgotHint ? <p role="alert" className="kt-door__hint">{translateUi(forgotHint)}</p> : null}
                 </div>
-                {forgotHint ? (
-                  <p role="alert" className="pt-1 text-right text-xs font-semibold text-rose-700">{translateUi(forgotHint)}</p>
-                ) : null}
               </div>
             </div>
+
+            {notices}
 
             <div>
               {/* Unregistered number: the notice opens above the button (pushing
                   it down) and the button becomes "Sign up instead". */}
-              <div
-                className={`grid transition-[grid-template-rows] duration-300 ease-out motion-reduce:transition-none ${
-                  noAccountNumber ? "grid-rows-[1fr]" : "grid-rows-[0fr]"
-                }`}
-                aria-hidden={!noAccountNumber}
-              >
-                <div className="overflow-hidden">
-                  <div
-                    role={noAccountNumber ? "alert" : undefined}
-                    className={`mb-3 flex items-start gap-2.5 rounded-xl border border-amber-300/70 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-900 transition duration-300 ease-out motion-reduce:transition-none ${
-                      noAccountNumber ? "translate-y-0 opacity-100 delay-100" : "-translate-y-2 opacity-0"
-                    }`}
-                  >
-                    <UserPlus size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
+              <div className={`kt-door__unfold${noAccountNumber ? " is-open" : ""}`} aria-hidden={!noAccountNumber}>
+                <div>
+                  <div role={noAccountNumber ? "alert" : undefined} className="kt-door__notice kt-door__notice--info">
+                    <UserPlus size={18} aria-hidden="true" />
                     <span>{t("auth.errNoAccountForNumber")}</span>
                   </div>
                 </div>
@@ -1016,63 +1004,69 @@ export default function Login({ finishingSignIn = false }) {
               {noAccountNumber ? (
                 <button
                   type="button"
+                  className="kt-door__primary"
                   onClick={() => {
                     const number = noAccountNumber;
                     switchMode("signup");
                     setPhoneNumber(number);
                   }}
-                  className="min-h-12 w-full rounded-xl bg-blue-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-blue-700"
                 >
-                  <span key="signup" className="kt-fade-up inline-block" style={{ animationDuration: "320ms", animationDelay: "160ms" }}>
-                    {t("auth.signUpInstead")}
-                  </span>
+                  {t("auth.signUpInstead")}
                 </button>
               ) : (
-                <button
-                  type="submit"
-                  disabled={isLoading}
-                  className="min-h-12 w-full rounded-xl bg-blue-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:opacity-60"
-                >
-                  {loading ? t("auth.loggingIn") : t("auth.loginWithPhone")}
-                </button>
+                <DoorPrimary type="submit" disabled={isLoading} busy={loading} busyLabel={t("authScreen.signingIn")}>
+                  {t("authScreen.signInAction")}
+                </DoorPrimary>
               )}
             </div>
 
             <button
               type="button"
+              className="kt-door__guest"
+              onClick={() => setGuestPromptOpen(true)}
+              disabled={isLoading}
+            >
+              <Eye size={20} aria-hidden="true" />
+              <span>{t("auth.visitAsGuest")}</span>
+            </button>
+
+            <button
+              type="button"
+              className="kt-door__link kt-door__link--center"
               onClick={() => {
                 resetMessages();
                 setEmailRecoveryOpen(true);
               }}
               disabled={isLoading}
-              className="block w-full text-center text-sm font-semibold text-blue-700 transition hover:text-blue-800 disabled:opacity-60"
             >
               {t("auth.emailRecovery.entry")}
             </button>
-
-            <AuthDivider />
-
-            <SocialAuthButtons
-              providerLoading={providerLoading}
-              isLoading={isLoading}
-              onOAuth={(provider) => handleOAuth(provider, "signin")}
-            />
-
-            <GuestButton isLoading={isLoading} onOpen={() => setGuestPromptOpen(true)} />
           </form>
-        )}
 
-        {mode === "signup" && signupStep === "details" && (
-          <form onSubmit={handleCreateAccount} className="space-y-4">
-            <PhoneInput
+          {otherWaysIn("signin")}
+
+          <TermsAgreementNote />
+        </>
+      );
+    }
+
+    if (key === "signup") {
+      return (
+        <>
+          <DoorTop onBack={() => switchMode("signin")} />
+          <DoorHead title={t("authScreen.signUpTitle")} subtitle={t("authScreen.signUpSubtitle")} />
+          <form onSubmit={handleCreateAccount} className="kt-door__form">
+            <PhoneField
+              id="kt-signup-phone"
+              label={t("authScreen.phoneLabel")}
               country={selectedCountry}
-              phone={phoneNumber}
-              onCountryChange={handleCountryChange}
-              onPhoneChange={setPhoneNumber}
-              label={t("auth.phoneAccount")}
+              value={phoneNumber}
+              onOpenCountries={openCountries}
+              onValueChange={setPhoneNumber}
             />
 
-            <AuthPasswordInput
+            <DoorPasswordField
+              id="kt-signup-password"
               label={t("auth.password")}
               value={password}
               onChange={(event) => setPassword(event.target.value)}
@@ -1081,7 +1075,8 @@ export default function Login({ finishingSignIn = false }) {
               required
             />
 
-            <AuthPasswordInput
+            <DoorPasswordField
+              id="kt-signup-confirm"
               label={t("auth.confirmPassword")}
               value={confirmPassword}
               onChange={(event) => setConfirmPassword(event.target.value)}
@@ -1090,94 +1085,83 @@ export default function Login({ finishingSignIn = false }) {
               required
             />
 
-            <button
-              type="submit"
-              disabled={isLoading}
-              className="min-h-12 w-full rounded-xl bg-blue-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:opacity-60"
-            >
-              {loading ? t("auth.creatingAccount") : t("auth.signupWithPhone")}
-            </button>
+            {notices}
 
-            <AuthDivider />
-
-            <SocialAuthButtons
-              providerLoading={providerLoading}
-              isLoading={isLoading}
-              onOAuth={(provider) => handleOAuth(provider, "signup")}
-            />
+            <DoorPrimary type="submit" disabled={isLoading} busy={loading} busyLabel={t("authScreen.creatingAccount")}>
+              {t("authScreen.signUpAction")}
+            </DoorPrimary>
           </form>
-        )}
 
-        {mode === "signup" && signupStep === "otp" && (
-          <form onSubmit={handleVerifyPhoneOtp} className="space-y-4">
-            <button
-              type="button"
-              onClick={() => {
-                setSignupStep("details");
-                scrollAuthToTop();
-              }}
-              className="text-sm font-semibold text-slate-500"
-            >
-              {t("auth.back")}
-            </button>
+          {otherWaysIn("signup")}
 
-            <h2 className="text-center text-xl font-bold text-slate-900">
-              {t("auth.verifyPhoneTitle")}
-            </h2>
+          <TermsAgreementNote />
+        </>
+      );
+    }
 
-            <p className="text-center text-sm text-slate-500">
-              {t(WHATSAPP_OTP_ENABLED ? "auth.otpSentToWhatsApp" : "auth.otpSentTo", { phone: pendingPhone })}
-            </p>
-
-            <AuthInput
-              label={t("auth.otpCode")}
+    if (key === "signupOtp") {
+      return (
+        <>
+          <DoorTop
+            onBack={() => {
+              resetMessages();
+              setSignupStep("details");
+            }}
+          />
+          <DoorHead
+            title={t("auth.verifyPhoneTitle")}
+            subtitle={t(WHATSAPP_OTP_ENABLED ? "auth.otpSentToWhatsApp" : "auth.otpSentTo", { phone: pendingPhone })}
+          />
+          <form onSubmit={handleVerifyPhoneOtp} className="kt-door__form">
+            <DoorField
+              id="kt-signup-code"
+              label={t("authScreen.codeLabel")}
               type="text"
               inputMode="numeric"
               ref={otpInputRef}
               value={otpCode}
               onChange={(event) => setOtpCode(event.target.value.replace(/\D/g, "").slice(0, 8))}
-              placeholder={t("auth.enterOtp")}
               autoComplete="one-time-code"
+              className="kt-field__input--code"
               required
             />
 
-            <button
-              type="submit"
-              disabled={isLoading}
-              className="w-full rounded-xl bg-blue-600 py-3 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:opacity-60"
-            >
-              {loading ? t("auth.verifying") : t("auth.verifyPhone")}
-            </button>
+            {notices}
+
+            <DoorPrimary type="submit" disabled={isLoading} busy={loading} busyLabel={t("auth.verifying")}>
+              {t("auth.verifyPhone")}
+            </DoorPrimary>
 
             <button
               type="button"
+              className="kt-door__link kt-door__link--center"
               onClick={handleResendPhoneOtp}
               disabled={isLoading}
-              className="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-60"
             >
-              {t("auth.resendOtp")}
+              {t("authScreen.resendCode")}
             </button>
 
-            {WHATSAPP_OTP_ENABLED && <OtpSmsFallbackButton phone={pendingPhone} sentAt={otpSentAt} disabled={isLoading} />}
+            {WHATSAPP_OTP_ENABLED ? (
+              <div className="kt-door__sms">
+                <OtpSmsFallbackButton phone={pendingPhone} sentAt={otpSentAt} disabled={isLoading} />
+              </div>
+            ) : null}
           </form>
-        )}
+        </>
+      );
+    }
 
-        {mode === "recovery" && recoveryStep === "password" && (
-          <form onSubmit={handleRecoveryPasswordSubmit} className="space-y-4">
-            <button
-              type="button"
-              onClick={() => switchMode("signin")}
-              className="text-sm font-semibold text-slate-500"
-            >
-              {t("auth.backToSignIn")}
-            </button>
-
-            <h2 className="text-center text-xl font-bold text-slate-900">{t("auth.resetPasswordTitle")}</h2>
-            <p className="text-center text-sm text-slate-500">
-              {t("auth.resetPasswordSubtitle", { phone: recoveryActivePhone })}
-            </p>
-
-            <AuthPasswordInput
+    if (key === "recovery") {
+      return (
+        <>
+          <DoorTop onBack={() => switchMode("signin")} />
+          <DoorHead
+            title={t("auth.resetPasswordTitle")}
+            subtitle={t("auth.resetPasswordSubtitle", { phone: recoveryActivePhone })}
+          />
+          <form onSubmit={handleRecoveryPasswordSubmit} className="kt-door__form">
+            <DoorPasswordField
+              id="kt-recovery-password"
               label={t("auth.newPassword")}
               value={newPassword}
               onChange={(event) => setNewPassword(event.target.value)}
@@ -1186,7 +1170,8 @@ export default function Login({ finishingSignIn = false }) {
               required
             />
 
-            <AuthPasswordInput
+            <DoorPasswordField
+              id="kt-recovery-confirm"
               label={t("auth.confirmNewPassword")}
               value={confirmNewPassword}
               onChange={(event) => setConfirmNewPassword(event.target.value)}
@@ -1195,107 +1180,120 @@ export default function Login({ finishingSignIn = false }) {
               required
             />
 
-            <button
-              type="submit"
-              disabled={isLoading}
-              className="min-h-12 w-full rounded-xl bg-blue-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:opacity-60"
-            >
-              {loading ? t("auth.sendingOtp") : t("auth.sendVerificationOtp")}
-            </button>
+            {notices}
+
+            <DoorPrimary type="submit" disabled={isLoading} busy={loading} busyLabel={t("auth.sendingOtp")}>
+              {t("auth.sendVerificationOtp")}
+            </DoorPrimary>
           </form>
-        )}
+        </>
+      );
+    }
 
-        {mode === "recovery" && recoveryStep === "otp" && (
-          <form onSubmit={handleRecoveryOtpVerify} className="space-y-4">
-            <button
-              type="button"
-              onClick={() => {
-                setRecoveryStep("password");
-                scrollAuthToTop();
-              }}
-              className="text-sm font-semibold text-slate-500"
-            >
-              {t("auth.back")}
-            </button>
+    // key === "recoveryOtp"
+    return (
+      <>
+        <DoorTop
+          onBack={() => {
+            resetMessages();
+            setRecoveryStep("password");
+          }}
+        />
+        <DoorHead
+          title={t("auth.confirmItsYouTitle")}
+          subtitle={t(WHATSAPP_OTP_ENABLED ? "auth.recoveryOtpSubtitleWhatsApp" : "auth.recoveryOtpSubtitle", { phone: recoveryActivePhone })}
+        />
+        <form onSubmit={handleRecoveryOtpVerify} className="kt-door__form">
+          <DoorField
+            id="kt-recovery-code"
+            label={t("authScreen.codeLabel")}
+            type="text"
+            inputMode="numeric"
+            ref={otpInputRef}
+            value={recoveryOtp}
+            onChange={(event) => setRecoveryOtp(event.target.value.replace(/\D/g, "").slice(0, 8))}
+            autoComplete="one-time-code"
+            className="kt-field__input--code"
+            required
+          />
 
-            <h2 className="text-center text-xl font-bold text-slate-900">{t("auth.confirmItsYouTitle")}</h2>
-            <p className="text-center text-sm text-slate-500">
-              {t(WHATSAPP_OTP_ENABLED ? "auth.recoveryOtpSubtitleWhatsApp" : "auth.recoveryOtpSubtitle", { phone: recoveryActivePhone })}
-            </p>
+          {notices}
 
-            <AuthInput
-              label={t("auth.otpCode")}
-              type="text"
-              inputMode="numeric"
-              ref={otpInputRef}
-              value={recoveryOtp}
-              onChange={(event) => setRecoveryOtp(event.target.value.replace(/\D/g, "").slice(0, 8))}
-              placeholder={t("auth.enterOtp")}
-              autoComplete="one-time-code"
-              required
-            />
-
-            <button
-              type="submit"
-              disabled={isLoading}
-              className="w-full rounded-xl bg-blue-600 py-3 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:opacity-60"
-            >
-              {loading ? t("auth.verifying") : t("auth.verifyUpdatePassword")}
-            </button>
-
-            <button
-              type="button"
-              onClick={handleRecoveryResendOtp}
-              disabled={isLoading}
-              className="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-60"
-            >
-              {t("auth.resendOtp")}
-            </button>
-
-            {WHATSAPP_OTP_ENABLED && <OtpSmsFallbackButton phone={recoveryActivePhone} sentAt={otpSentAt} disabled={isLoading} />}
-          </form>
-        )}
-
-        <div className="my-6 grid grid-cols-2 gap-2 rounded-xl bg-slate-100 p-1">
-          <button
-            type="button"
-            onClick={() => switchMode("signin")}
-            className={`rounded-lg py-3 text-sm font-semibold transition ${
-              mode === "signin"
-                ? "bg-white text-slate-900 shadow-sm"
-                : "text-slate-500"
-            }`}
-          >
-            {t("auth.signIn")}
-          </button>
+          <DoorPrimary type="submit" disabled={isLoading} busy={loading} busyLabel={t("auth.verifying")}>
+            {t("auth.verifyUpdatePassword")}
+          </DoorPrimary>
 
           <button
             type="button"
-            onClick={() => switchMode("signup")}
-            className={`rounded-lg py-3 text-sm font-semibold transition ${
-              mode === "signup"
-                ? "bg-white text-slate-900 shadow-sm"
-                : "text-slate-500"
-            }`}
+            className="kt-door__link kt-door__link--center"
+            onClick={handleRecoveryResendOtp}
+            disabled={isLoading}
           >
-            {t("auth.signUp")}
+            {t("authScreen.resendCode")}
           </button>
-        </div>
 
-        <div className="space-y-3">
-          {message && <AuthMessage tone="success">{translateUi(message)}</AuthMessage>}
-          {error && <AuthMessage tone="danger">{translateUi(error)}</AuthMessage>}
-          {phoneConflict ? (
-            <button
-              type="button"
-              onClick={() => setRecoveryOpen(true)}
-              className="w-full rounded-xl border border-blue-300 bg-blue-50 px-4 py-3 text-sm font-semibold text-blue-700 transition hover:bg-blue-100"
-            >
-              {t("auth.findMyAccount")}
-            </button>
+          {WHATSAPP_OTP_ENABLED ? (
+            <div className="kt-door__sms">
+              <OtpSmsFallbackButton phone={recoveryActivePhone} sentAt={otpSentAt} disabled={isLoading} />
+            </div>
           ) : null}
+        </form>
+      </>
+    );
+  }
+
+  // "New to KunThai? Sign up" under sign-in, and the way back under sign-up.
+  const foot = screen === "signin"
+    ? { text: t("authScreen.newHere"), action: t("authScreen.signUpLink"), go: () => switchMode("signup") }
+    : screen === "signup"
+      ? { text: t("authScreen.haveAccount"), action: t("authScreen.signInLink"), go: () => switchMode("signin") }
+      : null;
+
+  return (
+    <div className={`kt-door kt-auth-shell${foot ? " has-foot" : ""}`}>
+      {finishingSignIn || completingSignIn ? (
+        // Signed in; the account check is still running. Cover the form so it
+        // does not look like sign-in bounced back to this screen.
+        <div role="status" aria-live="polite" className="kt-door__cover">
+          <span className="kt-door__cover-mark" aria-hidden="true">
+            <span className="kt-door__mark" />
+          </span>
+          <p>{t("auth.signingYouIn")}</p>
+        </div>
+      ) : null}
+
+      <div ref={scrollRef} className="kt-door__scroll">
+        <div className={`kt-door__stage is-${nav.dir} is-${nav.phase === "wait" ? "from" : nav.phase}`}>
+          {nav.leaving ? (
+            <section key={nav.leaving} className="kt-door__screen is-leaving" aria-hidden="true" inert="true">
+              {renderScreen(nav.leaving)}
+            </section>
+          ) : null}
+          <section key={nav.shown} className="kt-door__screen is-current">
+            {renderScreen(nav.shown)}
+          </section>
         </div>
       </div>
+
+      {foot ? (
+        <div key={screen} className={`kt-door__foot${nav.phase === "wait" ? " is-waiting" : ""}`}>
+          <span>{foot.text}</span>
+          <button type="button" className="kt-door__foot-link" onClick={foot.go} disabled={isLoading}>
+            {foot.action}
+          </button>
+        </div>
+      ) : null}
+
+      <CountrySheet
+        open={countrySheetOpen}
+        country={selectedCountry}
+        onClose={() => setCountrySheetOpen(false)}
+        onPick={(item) => {
+          storeCountryContext(item);
+          handleCountryChange(item);
+          setCountrySheetOpen(false);
+        }}
+      />
 
       <LastOtpNoticeCard
         open={lastOtpNoticeOpen}
@@ -1324,31 +1322,37 @@ export default function Login({ finishingSignIn = false }) {
       {emailRecoveryOpen ? <EmailRecoveryModal onClose={() => setEmailRecoveryOpen(false)} /> : null}
 
       {guestPromptOpen ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 px-4 py-6 backdrop-blur-sm" role="presentation">
+        <div
+          className={`kt-door__scrim${guestPromptClosing ? " is-closing" : ""}`}
+          role="presentation"
+          // A tap on the dimmed area around the card (not on the card) closes it.
+          onClick={(event) => {
+            if (event.target === event.currentTarget) closeGuestPrompt();
+          }}
+        >
           <section
             role="alertdialog"
             aria-modal="true"
-            aria-label={t("auth.guestTitle")}
-            className="kt-toast-expand-in w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl"
+            aria-labelledby="kt-guest-title"
+            className="kt-door__dialog"
           >
-            <span className="grid h-12 w-12 place-items-center rounded-xl bg-amber-50 text-amber-600">
+            <span className="kt-door__dialog-icon">
               <ShieldAlert size={24} aria-hidden="true" />
             </span>
-            <h2 className="mt-4 text-2xl font-bold text-slate-950">{t("auth.guestTitle")}</h2>
-            <p className="mt-3 text-sm font-semibold leading-6 text-slate-600">
-              {t("auth.guestBody")}
-            </p>
-            <div className="mt-5 grid grid-cols-2 gap-2">
+            <h2 id="kt-guest-title">{t("auth.guestTitle")}</h2>
+            <p>{t("auth.guestBody")}</p>
+            <div className="kt-door__dialog-actions">
               <button
                 type="button"
-                onClick={() => setGuestPromptOpen(false)}
+                className="kt-door__secondary"
+                onClick={closeGuestPrompt}
                 disabled={guestEntering}
-                className="rounded-xl border border-slate-300 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-60"
               >
                 {t("auth.guestGoBack")}
               </button>
               <button
                 type="button"
+                className="kt-door__primary"
                 disabled={guestEntering}
                 onClick={async () => {
                   setGuestEntering(true);
@@ -1361,7 +1365,6 @@ export default function Login({ finishingSignIn = false }) {
                     setGuestEntering(false);
                   }
                 }}
-                className="rounded-xl bg-slate-950 py-3 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:opacity-60"
               >
                 {guestEntering ? t("auth.guestEntering") : t("auth.guestEnter")}
               </button>

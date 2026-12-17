@@ -33,6 +33,10 @@
     </script>
     <title>KunThai</title>
     <style>
+      :root {
+        --kt-launch-image: url("/public/brand/kunthai-launch-logo.webp?inline");
+      }
+
       body {
         margin: 0;
         background: #f1f5f9;
@@ -42,10 +46,32 @@
       html.dark body {
         background: #020617;
       }
+
+      .kt-launch {
+        position: fixed;
+        inset: 0;
+        display: grid;
+        place-items: center;
+      }
+
+      .kt-launch::before {
+        content: "";
+        width: min(8.5rem, 42vmin);
+        aspect-ratio: 1;
+        border-radius: 22%;
+        background: var(--kt-launch-image) center / 112% no-repeat;
+      }
+
     </style>
   </head>
   <body>
-    <div id="root"></div>
-    <script type="module" src="/src/main.jsx"></script>
+    <div id="root">
+      <div class="kt-launch" role="img" aria-label="KunThai"></div>
+    </div>
+    <!-- kunthai-welcome -->
+    <script type="module">
+      // Give the first welcome frame a chance to paint before parsing the app.
+      Promise.resolve(window.__ktBootIntro?.loadApp).then(() => import("/src/main.jsx"));
+    </script>
   </body>
 </html>

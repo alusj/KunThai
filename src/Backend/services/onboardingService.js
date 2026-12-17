@@ -9,6 +9,13 @@ import { hasUsableReturningProfile } from "./returningProfileRules";
 import { NAME_PREFILL_PROVIDERS, providerNameParts } from "./providerNames";
 import { getStoredVisibilityInviteCode } from "./visibilityCreditService";
 import {
+  clearPendingOnboardingDone,
+  isSignedOutError,
+  onboardingDoneMetadata,
+  readPendingOnboardingDone,
+  writePendingOnboardingDone,
+} from "./onboardingDone";
+import {
   checkKunThaiIdentityAvailability,
   EMAIL_ALREADY_LINKED_CODE,
   EMAIL_ALREADY_LINKED_MESSAGE,
@@ -64,6 +71,9 @@ export function buildProfileFromUser(user) {
     ? providerNameParts(metadata)
     : { firstName: "", lastName: "" };
   const profile = {
+    // The account the profile belongs to (onboarding's last screen keeps its
+    // choices on the phone under it when the server can't be reached).
+    userId: user?.id || "",
     firstName: metadata.first_name ?? "",
     middleName: metadata.middle_name ?? "",
     lastName: metadata.last_name ?? "",
@@ -367,7 +377,22 @@ export async function getOnboardingProfile(sessionUser = null) {
 
   const authProfile = buildProfileFromUser(user);
   if (authProfile.onboardingComplete) {
+    clearPendingOnboardingDone(user.id);
     return authProfile;
+  }
+
+  // Finished onboarding on this phone while the server couldn't be reached:
+  // the person is in. The choices are saved as soon as it can be.
+  const pendingDone = readPendingOnboardingDone(user.id);
+  if (pendingDone) {
+    watchPendingOnboardingDone(user.id);
+    return {
+      ...authProfile,
+      interests: pendingDone.interests,
+      primarySurface: pendingDone.primary_surface,
+      onboardingComplete: true,
+      onboardingStep: 4,
+    };
   }
 
   // A recently created account that is explicitly marked "onboarding not
@@ -605,10 +630,77 @@ export async function saveAccountCountry(value) {
   return savedProfile;
 }
 
-export async function markOnboardingComplete(profile) {
-  return updateOnboardingProfile({
-    ...profile,
-    onboardingComplete: true,
-    onboardingStep: 4,
-  });
+// Onboarding's last screen: saves only its choices (what the person cares
+// about, which part opens first) and the "done" mark. The identity screen
+// before it already saved the account, so nothing is checked twice. Throws
+// only when the sign-in is gone; any other failure keeps the choices on this
+// phone, lets the person in ({ synced: false }) and saves them later.
+export async function finishOnboarding(userId, choices) {
+  const metadata = onboardingDoneMetadata(choices);
+  try {
+    const { data, error } = await withTimeout(
+      supabase.auth.updateUser({ data: metadata }),
+      "KunThai could not reach the server. Please try again.",
+      12000,
+    );
+    if (error) throw error;
+    clearPendingOnboardingDone(userId);
+    return { profile: data?.user ? buildProfileFromUser(data.user) : null, synced: true };
+  } catch (error) {
+    if (!userId || isSignedOutError(error)) throw error;
+    writePendingOnboardingDone(userId, metadata);
+    watchPendingOnboardingDone(userId);
+    return { profile: null, synced: false };
+  }
+}
+
+const PENDING_DONE_FIRST_TRY_MS = 3000;
+const PENDING_DONE_MAX_WAIT_MS = 5 * 60 * 1000;
+let pendingDoneWatch = null;
+
+// Saves the choices waiting on this phone, only into the account they belong
+// to (never into another account signed in on the same phone since).
+async function syncPendingOnboardingDone(userId) {
+  const metadata = readPendingOnboardingDone(userId);
+  if (!metadata) return "done";
+  const { data: sessionData } = await supabase.auth.getSession();
+  if (sessionData?.session?.user?.id !== userId) return "other-account";
+  const { error } = await supabase.auth.updateUser({ data: metadata });
+  if (error) throw error;
+  clearPendingOnboardingDone(userId);
+  return "done";
+}
+
+// Retries soon, then less often (up to every 5 minutes), and at once when the
+// phone comes back online. Stops once saved, signed out or switched account.
+function watchPendingOnboardingDone(userId) {
+  if (typeof window === "undefined" || !userId) return;
+  if (pendingDoneWatch?.userId === userId) return;
+  pendingDoneWatch?.stop();
+
+  let attempt = 0;
+  let timer = 0;
+  const watch = { userId };
+  const stop = () => {
+    window.clearTimeout(timer);
+    window.removeEventListener("online", tryNow);
+    if (pendingDoneWatch === watch) pendingDoneWatch = null;
+  };
+  function tryNow() {
+    window.clearTimeout(timer);
+    syncPendingOnboardingDone(userId)
+      .then(stop)
+      .catch((error) => {
+        if (isSignedOutError(error)) {
+          stop();
+          return;
+        }
+        attempt += 1;
+        timer = window.setTimeout(tryNow, Math.min(PENDING_DONE_MAX_WAIT_MS, 15000 * 2 ** Math.min(attempt, 5)));
+      });
+  }
+  watch.stop = stop;
+  pendingDoneWatch = watch;
+  window.addEventListener("online", tryNow);
+  timer = window.setTimeout(tryNow, PENDING_DONE_FIRST_TRY_MS);
 }

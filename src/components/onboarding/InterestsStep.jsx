@@ -4,6 +4,8 @@ import { Compass, Store, CarFront, BellRing, MessageSquare, MapPinned, Sparkles 
 import { EXPLORE_TOPIC_CATALOG, STARTER_EXPLORE_TOPICS } from "../../data/exploreTopics";
 import { useI18n, t } from "../../i18n";
 import OnboardingFrame from "./OnboardingFrame";
+import OnboardingActions from "./OnboardingActions";
+import { uiText as translateUi } from "../../i18n/index.js";
 
 const options = [
   { id: "nearby", labelKey: "optNearby", icon: MapPinned },
@@ -20,7 +22,9 @@ const surfaceOptions = [
   { id: "transport", labelKey: "openTransport", bodyKey: "openTransportBody" },
 ];
 
-export default function InterestsStep({ values, saving = false, onToggleInterest, onToggleContentTopic, onChange, onBack, onNext }) {
+// The last sign-up screen. Nothing here is required (every choice has a
+// default), so it can be skipped, and "Enter KunThai" finishes sign-up.
+export default function InterestsStep({ values, saving = false, error = "", onToggleInterest, onToggleContentTopic, onChange, onBack, onFinish, onSkip }) {
   useI18n();
   const [showAllTopics, setShowAllTopics] = useState(false);
   const visibleTopics = showAllTopics ? EXPLORE_TOPIC_CATALOG : STARTER_EXPLORE_TOPICS;
@@ -28,9 +32,11 @@ export default function InterestsStep({ values, saving = false, onToggleInterest
   return (
     <OnboardingFrame
       step={2}
-      total={3}
+      total={2}
       title={t("onboarding.interests.title")}
       subtitle={t("onboarding.interests.subtitle")}
+      onSkip={onSkip}
+      skipDisabled={saving}
     >
       <div className="grid gap-6 lg:grid-cols-[1.1fr_0.9fr]">
         <div className="rounded-[28px] border border-slate-200 bg-white p-5 shadow-sm">
@@ -129,23 +135,19 @@ export default function InterestsStep({ values, saving = false, onToggleInterest
         </button>
       </div>
 
-      <div className="mt-6 flex flex-wrap gap-3">
-        <button
-          type="button"
-          onClick={onBack}
-          className="rounded-[20px] border border-slate-300 bg-white px-5 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
-        >
-          {t("onboarding.back")}
-        </button>
-        <button
-          type="button"
-          onClick={onNext}
-          disabled={saving}
-          className="rounded-[20px] bg-slate-950 px-5 py-3 text-sm font-semibold text-white transition hover:bg-slate-800"
-        >
-          {saving ? t("onboarding.saving") : t("onboarding.interests.reviewSetup")}
-        </button>
-      </div>
+      {error ? (
+        <p className="mt-6 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700" role="alert">
+          {translateUi(error)}
+        </p>
+      ) : null}
+
+      <OnboardingActions
+        primaryLabel={t("onboarding.ready.enterKunThai")}
+        busyLabel={t("onboardingFinish.entering")}
+        busy={saving}
+        onPrimary={(event) => onFinish?.(event)}
+        onBack={onBack}
+      />
     </OnboardingFrame>
   );
 }

@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { markOnboardingComplete, updateOnboardingProfile } from "../../Backend/services/onboardingService";
+import { finishOnboarding, updateOnboardingProfile } from "../../Backend/services/onboardingService";
+import { isSignedOutError } from "../../Backend/services/onboardingDone";
 import { fetchUserTopicFollows, saveUserTopicFollows } from "../../Backend/services/explore/topicService";
 import { getActiveCountryProfile } from "../../data/globalCountryProfiles";
 import ProfileStep from "./ProfileStep";
 import InterestsStep from "./InterestsStep";
-import ReadyStep from "./ReadyStep";
 import { StepSlideTransition } from "../shared/motion";
 import { useI18n, t } from "../../i18n";
 import { inlineErrorMessage } from "../../Backend/services/friendlyErrorService";
@@ -55,11 +55,13 @@ function normalizeProfile(profile) {
   };
 }
 
-// Saved steps keep their old numbers (2 = identity, 3 = interests, 4 = ready).
-// Step 1 was a "<provider> connected" welcome screen; it is gone for every
-// kind of sign-up, so onboarding opens on the identity screen.
+// Saved steps keep their old numbers (2 = identity, 3 = choices, 4 = done).
+// Step 1 was a "<provider> connected" welcome screen and the old step 4 a
+// summary ("You are ready to enter KunThai"); both are gone, so sign-up is
+// the identity screen, then the choices screen, which finishes it. Someone
+// who stopped on the old summary comes back to the choices screen.
 const FIRST_STEP = 2;
-const LAST_STEP = 4;
+const LAST_STEP = 3;
 
 function clampStep(step) {
   return Math.min(Math.max(Number(step) || FIRST_STEP, FIRST_STEP), LAST_STEP);
@@ -152,15 +154,14 @@ export default function OnboardingFlow({ profile, onComplete }) {
     });
   };
 
+  // The identity screen saves the account itself (names, birthday, phone,
+  // username): the checks that keep accounts real and unique run here.
   const persistStep = async (nextStep) => {
     await updateOnboardingProfile({
       ...safeValues,
       onboardingStep: nextStep,
       onboardingComplete: false,
     });
-    if (step === 3) {
-      await saveUserTopicFollows(safeValues.contentTopics, { source: "onboarding" });
-    }
   };
 
   const handleNext = async () => {
@@ -192,29 +193,46 @@ export default function OnboardingFlow({ profile, onComplete }) {
     setStep(nextStep);
   };
 
-  const handleFinish = async (event) => {
+  // "Enter KunThai" (or Skip, which keeps the defaults: Explore first,
+  // nothing picked). Saves only this screen's choices and the "done" mark;
+  // when the server can't be reached the person goes in anyway and the
+  // choices are saved later (finishOnboarding). Only a sign-in that has gone
+  // stops them here, with a message.
+  const handleFinish = async (event, { skip = false } = {}) => {
+    if (saving) return;
     const buttonRect = event?.currentTarget?.getBoundingClientRect?.();
     const origin = buttonRect
       ? { x: `${buttonRect.left + buttonRect.width / 2}px`, y: `${buttonRect.top + buttonRect.height / 2}px` }
       : { x: "50%", y: "70%" };
+    const choices = skip
+      ? { interests: [], primarySurface: "explore" }
+      : { interests: safeValues.interests, primarySurface: safeValues.primarySurface || "explore" };
 
+    navigatedRef.current = true;
     setSaving(true);
+    setError("");
+    setErrorCode("");
 
     try {
-      await saveUserTopicFollows(safeValues.contentTopics, { source: "onboarding" });
-      const finishedProfile = await markOnboardingComplete(safeValues);
+      // Topics are kept on the phone first and synced on their own; they
+      // never hold up entering KunThai.
+      if (!skip) saveUserTopicFollows(safeValues.contentTopics, { source: "onboarding" }).catch(() => {});
+      const { profile: finishedProfile } = await finishOnboarding(profile?.userId || "", choices);
       setTransitionOrigin(origin);
       setFinishing(true);
       await new Promise((resolve) => window.setTimeout(resolve, 600));
-      // Always carry the user's chosen landing surface: the saved profile echo
-      // does not reliably include it, which previously defaulted them to Explore.
+      // Always carry the chosen landing surface: the saved profile echo does
+      // not reliably include it, which previously defaulted people to Explore.
       onComplete?.(origin, {
-        ...(finishedProfile || safeValues),
-        primarySurface: safeValues.primarySurface || finishedProfile?.primarySurface || "explore",
+        ...safeValues,
+        ...(finishedProfile || {}),
+        interests: choices.interests,
+        primarySurface: choices.primarySurface,
+        onboardingComplete: true,
       });
     } catch (error) {
       setSaving(false);
-      setError(inlineErrorMessage(error, t("onboarding.completeFailed")));
+      setError(isSignedOutError(error) ? t("onboardingFinish.signInAgain") : inlineErrorMessage(error, t("onboarding.completeFailed")));
       setErrorCode(error.code || "");
     }
   };
@@ -224,25 +242,27 @@ export default function OnboardingFlow({ profile, onComplete }) {
   if (step <= FIRST_STEP) {
     // The first screen: nothing to go back to.
     content = <ProfileStep values={safeValues} saving={saving} error={error} errorCode={errorCode} onChange={updateField} onNext={handleNext} />;
-  } else if (step === 3) {
+  } else {
     content = (
       <InterestsStep
         values={safeValues}
         saving={saving}
+        error={error}
         onToggleInterest={toggleInterest}
         onToggleContentTopic={toggleContentTopic}
         onChange={updateField}
         onBack={handleBack}
-        onNext={handleNext}
+        onFinish={(event) => handleFinish(event)}
+        onSkip={(event) => handleFinish(event, { skip: true })}
       />
     );
-  } else {
-    content = <ReadyStep values={safeValues} saving={saving} error={error} onBack={handleBack} onFinish={handleFinish} />;
   }
 
   return (
     <div
-      className={`${finishing ? "kt-onboarding-collapse-out" : ""} min-h-screen w-full overflow-x-hidden`}
+      // clip, not hidden: hidden would make this a scroll box and stop the
+      // phone's bottom button bar from staying pinned (as html/body/#root do).
+      className={`${finishing ? "kt-onboarding-collapse-out" : ""} min-h-screen w-full overflow-x-clip`}
       style={{ "--kt-transition-x": transitionOrigin.x, "--kt-transition-y": transitionOrigin.y }}
     >
       <StepSlideTransition direction={direction} stepKey={step}>
