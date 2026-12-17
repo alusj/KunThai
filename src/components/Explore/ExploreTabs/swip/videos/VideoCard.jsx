@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BarChart3, CircleHelp, Copy, Download, Eye, EyeOff, Flag, Heart, Link, Repeat2, Send, SlidersHorizontal, Sparkles, Trash2, VolumeX, X } from "lucide-react";
+import { BarChart3, CircleHelp, Copy, Download, Eye, EyeOff, Flag, Link, Repeat2, Send, SlidersHorizontal, Sparkles, Trash2, VolumeX, X } from "lucide-react";
 
 import { useBrowserBack } from "../../../../../Backend/hooks/useBrowserBack";
 import {
@@ -13,12 +13,14 @@ import PublishedPostSettings from "../../../shared/postControls/PublishedPostSet
 import { formatPostTime, postControlsOf, postInteractionRules, postLifecycle } from "../../../../../Backend/services/explore/postControls";
 import { copyPostLink, sharePost } from "../../urfeed/feed/post/postUtils";
 import { haptics } from "../../../../../Backend/services/feedbackService";
+import { isGuestMode } from "../../../../../Backend/services/guestModeService";
 import { useI18n } from "../../../../../i18n";
 import { readExploreSettings } from "../../../../../Backend/services/explore/preferencesService";
 import { isExploreVideoHeld, mediaReleasedForHiding, pauseOtherExploreMedia, playExploreMedia, releaseVideoElement, stopAllExploreMedia } from "../../../shared/singleMediaPlayback";
 import ExploreActionDrawer from "../../../shared/ExploreActionDrawer";
 import PostAnalyticsPanel from "../../../shared/PostAnalyticsPanel";
 import RepostComposer from "../../../shared/RepostComposer";
+import { LikeBurst } from "../../../shared/LikeMotion";
 import { isAdvertPost } from "../../../shared/advertUtils";
 import { useAiAvailability } from "../../../../../Backend/hooks/useAiTask";
 import { openPostReaderAi } from "../../../../../Backend/services/ai/exploreAi";
@@ -195,6 +197,21 @@ export default function VideoCard({
   const primingRef = useRef(false);
   // The person tapped to pause this clip: autoplay leaves it paused.
   const userPausedRef = useRef(false);
+  // Shows the play button over a clip the person paused, until it plays again.
+  const [pausedByTap, setPausedByTap] = useState(false);
+  // The clip on screen standing still for any other reason (the phone would
+  // not start it by itself): the same button, after a moment, so it never
+  // flashes while a clip is only starting.
+  useEffect(() => {
+    if (!active) return undefined;
+    const timer = window.setInterval(() => {
+      const video = videoRef.current;
+      if (!video || primingRef.current) return;
+      const standing = video.paused && !video.ended && video.readyState >= 2;
+      setPausedByTap((current) => (standing ? true : current && video.paused));
+    }, 900);
+    return () => window.clearInterval(timer);
+  }, [active]);
   const primedUrlRef = useRef("");
   const playbackSignalRef = useRef({
     started: false,
@@ -482,6 +499,7 @@ export default function VideoCard({
     if (active) {
       primingRef.current = false;
       userPausedRef.current = false;
+      setPausedByTap(false);
       startPlaybackSignals();
       // Keep the buffered (or primed) start: only rewind a clip that moved.
       if (video.ended || Math.abs(video.currentTime - clip.start) > 0.25) video.currentTime = clip.start;
@@ -737,9 +755,11 @@ export default function VideoCard({
         setNeedsSoundUnlock(false);
       }
       userPausedRef.current = false;
+      setPausedByTap(false);
       requestActivePlayback({ sound: true, userGesture: true });
     } else {
       userPausedRef.current = true;
+      setPausedByTap(true);
       video.pause();
     }
   }
@@ -752,9 +772,15 @@ export default function VideoCard({
     setQuickDeckOpen(false);
     setQuickDeckClosing(false);
     if (!interactionRules.canLike) return;
-    setLikeBurst(true);
+    // A guest is asked to join instead (onLike below); no thumb for them.
+    if (isGuestMode()) {
+      onLike?.();
+      return;
+    }
+    // A double tap during the burst starts it again.
+    setLikeBurst(Date.now());
     window.clearTimeout(likeBurstTimerRef.current);
-    likeBurstTimerRef.current = window.setTimeout(() => setLikeBurst(false), 620);
+    likeBurstTimerRef.current = window.setTimeout(() => setLikeBurst(false), 780);
 
     if (!liked) {
       onLike?.();
@@ -1144,6 +1170,7 @@ export default function VideoCard({
         onLoadStart={() => setVideoLoading(true)}
         onPlaying={() => {
           setVideoLoading(false);
+          if (!primingRef.current) setPausedByTap(false);
           if (!primingRef.current) markPlaybackViewed();
           if (!primingRef.current && (activeRef.current || active)) notifyPostedVideoPlaying(post.id);
           if (startupCopyUrl && !primingRef.current && (activeRef.current || active)) {
@@ -1185,6 +1212,18 @@ export default function VideoCard({
         </div>
       ) : null}
 
+      {/* Paused by a tap: the play button, so it is clear the clip is paused
+          and a tap starts it again. Taps pass through to the clip. */}
+      {pausedByTap && active && !mediaError ? (
+        <div className="pointer-events-none absolute inset-0 z-[2] flex items-center justify-center" aria-hidden="true">
+          <div className="kt-toast-expand-in flex h-[72px] w-[72px] items-center justify-center rounded-full bg-black/45">
+            <svg viewBox="0 0 24 24" className="ml-1 h-9 w-9 text-white" fill="currentColor">
+              <path d="M8 5.14v13.72a1 1 0 0 0 1.52.86l11.14-6.86a1 1 0 0 0 0-1.72L9.52 4.28A1 1 0 0 0 8 5.14z" />
+            </svg>
+          </div>
+        </div>
+      ) : null}
+
       {ownLifecycle !== "live" ? (
         <p className={`pointer-events-none absolute left-4 top-4 z-20 rounded-full px-3 py-1.5 text-xs font-black shadow-lg ${ownLifecycle === "scheduled" ? "bg-sky-600 text-white" : "bg-slate-800 text-white"}`}>
           {ownLifecycle === "scheduled"
@@ -1221,10 +1260,9 @@ export default function VideoCard({
       ) : null}
 
       {likeBurst ? (
+        // The same thumb as the Like button, filled; no blur over the video.
         <div className="pointer-events-none absolute inset-0 z-[6] grid place-items-center">
-          <span className="kt-swip-like-burst grid h-24 w-24 place-items-center rounded-full bg-white/16 text-white shadow-[0_24px_80px_rgba(255,255,255,0.22)] backdrop-blur-sm">
-            <Heart size={54} fill="currentColor" strokeWidth={1.8} />
-          </span>
+          <LikeBurst key={likeBurst} />
         </div>
       ) : null}
 

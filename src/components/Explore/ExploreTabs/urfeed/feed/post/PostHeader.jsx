@@ -3,6 +3,8 @@ import { HiOutlineEllipsisHorizontal } from "react-icons/hi2";
 import { formatRelativeTime } from "../../../../../../Backend/services/exploreService";
 import { useI18n } from "../../../../../../i18n";
 import Avatar from "../../../../shared/Avatar";
+import KaiBadge from "../../../../../ai/KaiBadge";
+import { isKaiAssisted } from "../../../../../../Backend/services/ai/kaiLabel";
 import { t as i18nText } from "../../../../../../i18n/index";
 
 export default function PostHeader({ post, isOwner, followed, onFollow, onOptions, onViewProfile }) {
@@ -64,15 +66,19 @@ export default function PostHeader({ post, isOwner, followed, onFollow, onOption
         </div>
       </div>
 
-      <button
-        type="button"
-        onClick={openOptions}
-        data-post-options-toggle={post.id}
-        className="kt-pressable flex h-9 w-9 flex-none items-center justify-center rounded-full text-xl text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-        aria-label={t("post.postOptions")}
-      >
-        <HiOutlineEllipsisHorizontal />
-      </button>
+      <div className="flex flex-none items-center gap-1">
+        {/* KAI helped write this post: a small label that explains itself on tap. */}
+        {isKaiAssisted(post) ? <KaiBadge kind="post" /> : null}
+        <button
+          type="button"
+          onClick={openOptions}
+          data-post-options-toggle={post.id}
+          className="kt-pressable flex h-9 w-9 flex-none items-center justify-center rounded-full text-xl text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+          aria-label={t("post.postOptions")}
+        >
+          <HiOutlineEllipsisHorizontal />
+        </button>
+      </div>
     </div>
   );
 }

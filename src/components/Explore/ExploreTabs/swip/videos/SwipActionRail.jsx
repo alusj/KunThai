@@ -4,13 +4,14 @@ import {
   HiOutlineChatBubbleOvalLeft,
   HiOutlineArrowsPointingOut,
   HiOutlineArrowsPointingIn,
-  HiOutlineHandThumbUp,
 } from "react-icons/hi2";
 import { t as i18nText } from "../../../../../i18n/index";
+import RollingCount from "../../../../shared/RollingCount";
+import { LikeGlyph } from "../../../shared/LikeMotion";
 import { postInteractionRules } from "../../../../../Backend/services/explore/postControls";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../../../../i18n/index.js";
 
-function RailButton({ active, children, label, title, onClick, danger = false, emphasis = "tap" }) {
+function RailButton({ active, activeClassName = "text-rose-200", children, label, title, onClick, danger = false, emphasis = "tap" }) {
   useUiLocale();
   const [tapped, setTapped] = useState(false);
 
@@ -43,18 +44,21 @@ function RailButton({ active, children, label, title, onClick, danger = false, e
           danger
             ? "text-rose-200 group-hover:text-rose-100"
             : active
-              ? "text-rose-200"
+              ? activeClassName
               : "text-white/92 group-hover:text-white"
         }`}
         style={{
-          transform: tapped ? "scale(0.94)" : "scale(1)",
+          // The like thumb has its own pop; only the other buttons press in.
+          transform: tapped && emphasis !== "like" ? "scale(0.94)" : "scale(1)",
           transition: "transform 140ms ease, background-color 160ms ease, color 160ms ease",
         }}
       >
         {children}
       </span>
       {label !== undefined && label !== "" ? (
-        <span className="max-w-9 truncate text-[9px] font-black leading-none text-white/90 drop-shadow xs:max-w-10 xs:text-[10px]">{translateUi(label)}</span>
+        <span className="max-w-9 truncate text-[9px] font-black leading-none text-white/90 drop-shadow xs:max-w-10 xs:text-[10px]">
+          {typeof label === "number" ? <RollingCount value={label} /> : translateUi(label)}
+        </span>
       ) : null}
     </button>
   );
@@ -82,8 +86,8 @@ export default function SwipActionRail({
       data-gesture-lock="swip-actions"
     >
       {rules.canLike ? (
-        <RailButton active={liked} emphasis="like" label={rules.showLikeCount ? post.likes_count ?? 0 : ""} title={i18nText("ui.literals.kc7e02c95fe85")} onClick={onLike}>
-          <HiOutlineHandThumbUp />
+        <RailButton active={liked} activeClassName="text-sky-400" emphasis="like" label={rules.showLikeCount ? post.likes_count ?? 0 : ""} title={i18nText("ui.literals.kc7e02c95fe85")} onClick={onLike}>
+          <LikeGlyph liked={liked} />
         </RailButton>
       ) : null}
       <RailButton label={rules.showCommentCount ? post.comments_count ?? 0 : ""} title={i18nText("ui.literals.kfce06e20e5f7")} onClick={onComment}>

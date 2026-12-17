@@ -1,7 +1,7 @@
 import supabase from "../../lib/supabaseClient";
 import { isMissingColumn, isMissingTable } from "./errors";
 import { SPACE_IDENTITY_TYPE, getIdentityKey } from "./identityService";
-import { uploadMediaDataUrl } from "./mediaService";
+import { uploadProfileImage } from "./mediaService";
 import { resolvePublicCode } from "../publicCodeService";
 import { normalizeSocialLinks } from "./socialLinks";
 import { validateSpaceSlug } from "./profilePostsModel";
@@ -215,14 +215,6 @@ async function makeAvailableSpaceSlug(seed) {
   return `${base}-${Date.now().toString(36)}`;
 }
 
-async function uploadSpaceImage(value, type, userId) {
-  if (!String(value || "").startsWith("data:")) {
-    return value || "";
-  }
-
-  return uploadMediaDataUrl(value, type, userId);
-}
-
 async function createDefaultDepartments(spaceId, userId) {
   if (!spaceId || !userId) return [];
 
@@ -354,8 +346,8 @@ export async function createExploreSpace(input = {}) {
   }
 
   const slug = await makeAvailableSpaceSlug(input.slug || name);
-  const avatarUrl = await uploadSpaceImage(input.avatarUrl || input.avatar_url || "", "profile", user.id);
-  const coverUrl = await uploadSpaceImage(input.coverUrl || input.cover_url || "preset:gradient", "profile-cover", user.id);
+  const avatarUrl = await uploadProfileImage(input.avatarUrl || input.avatar_url || "", "profile", user.id);
+  const coverUrl = await uploadProfileImage(input.coverUrl || input.cover_url || "preset:gradient", "profile-cover", user.id);
   const payload = {
     owner_user_id: user.id,
     name,
@@ -496,10 +488,10 @@ export async function updateExploreSpace(spaceId, patch = {}) {
     payload.settings = { ...(current.settings || {}), social_links: normalizeSocialLinks(patch.socialLinks) };
   }
   if (patch.avatarUrl != null || patch.avatar_url != null) {
-    payload.avatar_url = await uploadSpaceImage(patch.avatarUrl || patch.avatar_url || "", "profile", user.id);
+    payload.avatar_url = await uploadProfileImage(patch.avatarUrl || patch.avatar_url || "", "profile", user.id);
   }
   if (patch.coverUrl != null || patch.cover_url != null) {
-    payload.cover_url = await uploadSpaceImage(patch.coverUrl || patch.cover_url || "preset:gradient", "profile-cover", user.id);
+    payload.cover_url = await uploadProfileImage(patch.coverUrl || patch.cover_url || "preset:gradient", "profile-cover", user.id);
   }
 
   if (!Object.keys(payload).length) {

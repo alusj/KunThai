@@ -1,3 +1,4 @@
+import { isNewerProfileVersion } from "./profilePostsModel.js";
 import { PROFILE_STORAGE_PREFIX } from "./constants";
 import { normalizeSocialLinks } from "./socialLinks";
 
@@ -34,13 +35,24 @@ export function writeStoredProfile(userId, profile) {
     return;
   }
 
+  if (profile?.updatedAt) {
+    const cached = readStoredProfile(userId);
+    if (isNewerProfileVersion(cached, profile)) return cached;
+  }
+
   const normalized = {
     ...profile,
     socialLinks: normalizeSocialLinks(profile?.socialLinks),
   };
 
-  localStorage.setItem(getProfileStorageKey(userId), JSON.stringify(normalized));
-  localStorage.setItem(LAST_PROFILE_KEY, JSON.stringify(normalized));
+  try {
+    const serialized = JSON.stringify(normalized);
+    localStorage.setItem(getProfileStorageKey(userId), serialized);
+    localStorage.setItem(LAST_PROFILE_KEY, serialized);
+  } catch {
+    // A full or disabled device cache does not undo the saved remote profile.
+  }
+  return normalized;
 }
 
 export function getMetadataAvatar(metadata = {}) {
@@ -74,6 +86,7 @@ export function buildExploreProfileFromUser(user) {
 
   return {
     userId: user?.id || "",
+    updatedAt: cached.updatedAt || "",
     displayName,
     username,
     email: metadata.contact_email || cached.email || user?.email || "",

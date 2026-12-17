@@ -1,3 +1,4 @@
+import { feedPage } from "./feedPagination.js";
 import supabase from "../../lib/supabaseClient";
 import { CONTENT_MODERATION_ENABLED } from "../../../config/contentModeration";
 import { isMissingColumn, isMissingTable, isUniqueViolation } from "./errors";
@@ -11,6 +12,7 @@ import { normalizeSpaceResponsibilities } from "./spaceService";
 import { shouldUseLegacyMentionInsert } from "./mentionFallback.js";
 import { postControlColumns } from "./postControls";
 import { hydrateLiveReposts } from "./postControlsService";
+import { isKaiAssisted } from "../ai/kaiLabel.js";
 
 const MAX_SWIP_SECONDS = 15;
 const SPACE_POSTING_ROLES = new Set(["owner", "administrator", "moderator", "editor", "customer_support"]);
@@ -305,7 +307,10 @@ async function getPostActorContext(payload, user) {
 }
 
 export async function fetchExplorePosts(scope = "feed", options = {}) {
-  const context = await getCurrentUserContext();
+  return (await fetchExplorePostPage(scope, options)).posts;
+}
+
+export async function fetchExplorePostPage(scope = "feed", options = {}) {
   const limit = Math.max(1, Math.min(Number(options.limit) || 30, 50));
   const offset = Math.max(0, Number(options.offset) || 0);
   let query = supabase
@@ -318,7 +323,8 @@ export async function fetchExplorePosts(scope = "feed", options = {}) {
     query = query.eq("feed_scope", scope);
   }
 
-  let { data, error } = await query;
+  const [context, result] = await Promise.all([getCurrentUserContext(), query]);
+  let { data, error } = result;
 
   if (error && isMissingColumn(error, "feed_scope")) {
     const fallback = await supabase
@@ -333,7 +339,7 @@ export async function fetchExplorePosts(scope = "feed", options = {}) {
 
   if (error) {
     if (isMissingTable(error)) {
-      return [];
+      return feedPage([], "recent", offset, 0, limit);
     }
     throw error;
   }
@@ -360,7 +366,7 @@ export async function fetchExplorePosts(scope = "feed", options = {}) {
     scoped_count: scopedPosts.length,
   });
 
-  return hydratePostActionCounts(visiblePosts);
+  return feedPage(await hydratePostActionCounts(visiblePosts), "recent", offset, data?.length || 0, limit);
 }
 
 // Notification and search deep-links must be able to resolve a post that is
@@ -572,6 +578,10 @@ export async function createExplorePost(input, scope = "feed") {
     mentions,
     primary_topic_slug: primaryTopicSlug || null,
     media_meta: hasAdvert ? mediaMeta : { ...mediaMeta, title: postTitle },
+    // KAI helped write it. media_meta.kai carries the same flag through the
+    // composer and the resume queue (and the database copies it into this
+    // column), so the column is only sent when the label applies.
+    ...(isKaiAssisted({ ai_assisted: payload.ai_assisted, media_meta: mediaMeta }) ? { ai_assisted: true } : {}),
     likes_count: 0,
     comments_count: 0,
     saves_count: 0,
@@ -734,6 +744,7 @@ async function insertExplorePostDraft(draft) {
     "moderation_status",
     "media_meta",
     "primary_topic_slug",
+    "ai_assisted",
   ];
 
   for (let attempt = 0; attempt <= optionalColumns.length; attempt += 1) {

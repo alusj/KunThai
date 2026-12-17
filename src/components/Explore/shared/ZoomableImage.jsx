@@ -15,6 +15,8 @@ import { uiText as translateUi, useI18n as useUiLocale } from "../../../i18n/ind
 // Unmounting at 340ms while the 360ms zoom-back is still running cuts the final
 // frame and exposes the feed's scroll-lock correction underneath.
 const VIEWER_TRANSITION_MS = 390;
+// The same window as Swip's double tap to like.
+const DOUBLE_TAP_MS = 260;
 
 function getContainedImageRect(image) {
   const viewportWidth = window.innerWidth;
@@ -71,6 +73,29 @@ function readElementRect(element) {
 // `interactive` opts out of the viewer entirely (e.g. composer previews) and
 // renders the plain thumbnail. Class-name props let each surface keep its own
 // framing while sharing one viewer.
+// The feed draws the small copy saved beside every photo (640 px wide).
+// It used to draw camera originals: a 12-megapixel photo takes about 48 MB
+// once decoded, a few of them filled the iPhone's memory, and iOS ended the
+// page (the app "reloading" on UrFeed, seen in the reload log as a memory
+// warning then webcontent-terminated). The full photo still opens on a tap,
+// and a photo with no small copy falls back to its original by itself
+// (smallImageCopy.js).
+const FEED_PHOTO_WIDTH = 640;
+
+// Photos already shown since the app opened (their addresses only; the
+// pictures themselves stay in the phone's own cache). Kept small.
+const shownImageSources = new Set();
+const SHOWN_IMAGES_KEPT = 600;
+
+function rememberShownImage(src) {
+  if (!src) return;
+  shownImageSources.delete(src);
+  shownImageSources.add(src);
+  if (shownImageSources.size > SHOWN_IMAGES_KEPT) {
+    shownImageSources.delete(shownImageSources.values().next().value);
+  }
+}
+
 export default function ZoomableImage({
   src,
   alt = "",
@@ -82,13 +107,22 @@ export default function ZoomableImage({
   imgClassName = "h-full max-h-[520px] w-full max-w-full object-cover",
   restRadius = 20,
   allowSave = true,
+  // With onDoubleTap, a second tap within DOUBLE_TAP_MS calls it instead of
+  // opening the photo, so one tap opens the photo a moment later. The
+  // overlay is drawn over the thumbnail (UrFeed's like thumb).
+  onDoubleTap,
+  overlay = null,
 }) {
   const { t } = useI18n();
   const [imagePreviewOpen, setImagePreviewOpen] = useState(false);
   const [viewerPhase, setViewerPhase] = useState("closed");
   const [viewerOrigin, setViewerOrigin] = useState(null);
   const [viewerTarget, setViewerTarget] = useState(null);
-  const [imageStatus, setImageStatus] = useState(src ? "loading" : "idle");
+  // A photo this session has already shown is drawn at once when its post is
+  // built again (coming back to UrFeed from Swip): no grey placeholder and no
+  // fade, as the phone still has the file.
+  const shownBefore = Boolean(src) && shownImageSources.has(src);
+  const [imageStatus, setImageStatus] = useState(src ? (shownBefore ? "loaded" : "loading") : "idle");
   const [imageRetryKey, setImageRetryKey] = useState(0);
   // The full-size photo fades in over the feed's copy once it has loaded.
   const [fullImageLoaded, setFullImageLoaded] = useState(false);
@@ -98,6 +132,8 @@ export default function ZoomableImage({
   const viewerTimerRef = useRef(null);
   const viewerFrameRef = useRef(null);
   const viewerSecondFrameRef = useRef(null);
+  const tapTimerRef = useRef(null);
+  const lastTapAtRef = useRef(0);
 
   const closeImagePreview = useCallback(() => {
     if (!imagePreviewOpen || viewerPhase === "exiting") return;
@@ -131,6 +167,7 @@ export default function ZoomableImage({
 
   useEffect(() => () => {
     window.clearTimeout(viewerTimerRef.current);
+    window.clearTimeout(tapTimerRef.current);
     window.cancelAnimationFrame(viewerFrameRef.current);
     window.cancelAnimationFrame(viewerSecondFrameRef.current);
   }, []);
@@ -191,6 +228,25 @@ export default function ZoomableImage({
     setImagePreviewOpen(true);
   }
 
+  function handleThumbnailClick() {
+    if (!onDoubleTap) {
+      openImagePreview();
+      return;
+    }
+    const now = Date.now();
+    window.clearTimeout(tapTimerRef.current);
+    if (now - lastTapAtRef.current < DOUBLE_TAP_MS) {
+      lastTapAtRef.current = 0;
+      onDoubleTap();
+      return;
+    }
+    lastTapAtRef.current = now;
+    tapTimerRef.current = window.setTimeout(() => {
+      lastTapAtRef.current = 0;
+      openImagePreview();
+    }, DOUBLE_TAP_MS);
+  }
+
   if (!src) return null;
 
   return (
@@ -208,7 +264,7 @@ export default function ZoomableImage({
           <button
             ref={thumbnailButtonRef}
             type="button"
-            onClick={openImagePreview}
+            onClick={handleThumbnailClick}
             disabled={!interactive}
             className={`${buttonClassName} ${imagePreviewOpen ? "opacity-0" : "opacity-100"}`}
             aria-label={t("post.previewImage")}
@@ -219,15 +275,30 @@ export default function ZoomableImage({
               ref={thumbnailImageRef}
               key={`${src}-${imageRetryKey}`}
               loading={eager ? "eager" : "lazy"}
+              decoding={shownBefore ? "sync" : undefined}
               fetchpriority={eager ? "high" : "auto"}
-              src={resizedImageUrl(src, { width: 720, quality: 72 })}
+              src={resizedImageUrl(src, { width: FEED_PHOTO_WIDTH })}
               alt={translateUi(alt)}
-              onLoad={() => setImageStatus("loaded")}
-              onError={() => setImageStatus("error")}
-              className={`${imgClassName} transition-opacity duration-200 ${
+              onLoad={() => {
+                rememberShownImage(src);
+                setImageStatus("loaded");
+              }}
+              onError={(event) => {
+                // The small copy is missing (an older photo): it has just been
+                // noted (smallImageCopy.js), so draw again, now the original.
+                const asked = event.currentTarget.getAttribute("src") || "";
+                if (asked !== src && resizedImageUrl(src, { width: FEED_PHOTO_WIDTH }) === src) {
+                  setImageRetryKey((value) => value + 1);
+                  return;
+                }
+                shownImageSources.delete(src);
+                setImageStatus("error");
+              }}
+              className={`${imgClassName} ${shownBefore ? "" : "transition-opacity duration-200"} ${
                 imageStatus === "loaded" ? "opacity-100" : "opacity-0"
               }`}
             />
+            {overlay ? <span className="pointer-events-none absolute inset-0 grid place-items-center">{overlay}</span> : null}
           </button>
         )}
       </div>
@@ -324,7 +395,7 @@ export default function ZoomableImage({
                     {/* The copy already shown in the feed: decoded, so the zoom
                         never starts on a blank frame. */}
                     <img
-                      src={resizedImageUrl(src, { width: 720, quality: 72 })}
+                      src={resizedImageUrl(src, { width: FEED_PHOTO_WIDTH })}
                       alt={translateUi(alt)}
                       draggable="false"
                       className="pointer-events-none absolute inset-0 h-full w-full select-none object-contain"

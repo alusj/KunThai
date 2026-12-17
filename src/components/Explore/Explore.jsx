@@ -34,6 +34,7 @@ import {
   readPostingNotice,
   writePostingNotice,
 } from "../../Backend/services/explore/postingProgressService";
+import { isNewerProfileVersion } from "../../Backend/services/explore/profilePostsModel";
 import { getIdentityKey } from "../../Backend/services/explore/identityService";
 import { cancelPendingVideoReviewJob, resumePendingVideoReviewJobs } from "../../Backend/services/explore/videoReviewService";
 import { EXPLORE_SETTINGS_EVENT, readExploreSettings } from "../../Backend/services/explore/preferencesService";
@@ -77,7 +78,7 @@ import useBodyScrollLock from "../shared/useBodyScrollLock";
 import ExploreHeader from "./components/header/ExploreHeader";
 import { SocialMenuContent } from "./components/header/HeaderMenu";
 import { useSpaceActivity } from "../../Backend/hooks/useSpaceActivity";
-import { EXPLORE_OPEN_SPACE_INBOX_EVENT } from "../../Backend/services/explore/messageService";
+import { EXPLORE_OPEN_SPACE_INBOX_EVENT, peekPendingConversationOpen } from "../../Backend/services/explore/messageService";
 import ExploreTabs from "./ExploreTabs/ExploreTabs";
 import PostingStatusBanner from "./shared/PostingStatusBanner";
 import PostOutboxIndicator from "./shared/PostOutboxIndicator";
@@ -136,11 +137,6 @@ const TAB_TAP_SLIDE_MS = 320;
 const KEEP_BUILT_TABS = Capacitor.getPlatform() === "ios" ? [] : ["UrFeed", "Swip"];
 // Quiet time on a tab before the other one is built in the background.
 const TAB_WARM_DELAY_MS = 1200;
-// UrFeed, Swip and Connections change by a tap on their tab only. A finger
-// slide across Explore belongs to the home screens: to the left it goes on
-// to UrMall from any tab (on UrFeed, to the right still opens the Social
-// menu). Set to true to bring back sliding between the tabs.
-const TAB_FINGER_SLIDE = false;
 // The longest a tapped tab's slide waits for that tab to be built.
 const TAB_BUILD_WAIT_MS = 450;
 const LEFT_SIDE_MENU_SCREENS = new Set(["Menu", "Messages"]);
@@ -206,6 +202,8 @@ export default function Explore({ active = true, onNavigateMain, onScreenModeCha
   const tabWindowScrollRef = useRef(0);
   const leavingTabRef = useRef(null);
   const tabScrollRef = useRef({});
+  const swipPlaceRef = useRef(null);
+  const connectionsPlaceRef = useRef(null);
   const exploreGestureRef = useRef(null);
   const tabPanelRefs = useRef({});
   const drawerAsideRef = useRef(null);
@@ -252,6 +250,7 @@ export default function Explore({ active = true, onNavigateMain, onScreenModeCha
   leavingTabRef.current = leavingTab;
   clearTabDragStylesRef.current = clearTabDragStyles;
   const switchIdentityRef = useRef(null);
+  const pendingInboxIdentityRef = useRef(null);
   switchIdentityRef.current = switchExploreIdentity;
   openPostTargetRef.current = openExplorePostTarget;
   const isSwipTab = activeTab === "Swip";
@@ -357,13 +356,22 @@ export default function Explore({ active = true, onNavigateMain, onScreenModeCha
     };
   }, [activeSpaceId]);
 
-  // A message notification for a Space thread: switch to that Space and open
-  // its inbox, where the pending conversation is then opened.
+  // On cold launch the tapped thread can resolve before our Spaces load.
+  // Apply its identity once available, while the same tap is still pending.
   useEffect(() => {
     function openSpaceInbox(event) {
-      const space = spaceProfiles.find((item) => item.spaceId === event.detail?.spaceId);
-      if (space && space.membershipStatus !== "pending") switchIdentityRef.current?.(space, { openMessages: true });
+      if (event) pendingInboxIdentityRef.current = event.detail;
+      const target = pendingInboxIdentityRef.current;
+      if (!target || target.conversationId !== peekPendingConversationOpen()) {
+        pendingInboxIdentityRef.current = null;
+        return;
+      }
+      const space = spaceProfiles.find((item) => item.spaceId === target.spaceId);
+      if (target.spaceId && (!space || space.membershipStatus === "pending")) return;
+      pendingInboxIdentityRef.current = null;
+      switchIdentityRef.current?.(space || null, { openMessages: true });
     }
+    openSpaceInbox();
     window.addEventListener(EXPLORE_OPEN_SPACE_INBOX_EVENT, openSpaceInbox);
     return () => window.removeEventListener(EXPLORE_OPEN_SPACE_INBOX_EVENT, openSpaceInbox);
   }, [spaceProfiles]);
@@ -638,6 +646,11 @@ export default function Explore({ active = true, onNavigateMain, onScreenModeCha
     window.clearTimeout(dragSettleTimerRef.current);
     window.clearTimeout(leavingTabTimerRef.current);
     window.clearTimeout(exitDragCleanupTimerRef.current);
+    if (tabSlideRef.current) {
+      window.cancelAnimationFrame(tabSlideRef.current.frame);
+      window.clearTimeout(tabSlideRef.current.timer);
+      tabSlideRef.current = null;
+    }
   }, []);
 
   // Back on Explore before the swipe-out cleanup ran: drop the offset before
@@ -776,9 +789,19 @@ export default function Explore({ active = true, onNavigateMain, onScreenModeCha
     ])
       .then(([profileData, spaces]) => {
         if (alive) {
-          setProfileOverride(profileData);
-          setSpaceProfiles(spaces || []);
-          writeCachedExploreSpaces(authenticatedUser.id, spaces || []);
+          setProfileOverride((current) => isNewerProfileVersion(current, profileData) ? current : profileData);
+          setSpaceProfiles((current) => (spaces || []).map((space) => {
+            const latest = current.find((entry) => entry.spaceId === space.spaceId);
+            return isNewerProfileVersion(latest, space)
+              ? {
+                ...latest,
+                memberRole: space.memberRole,
+                membershipId: space.membershipId,
+                membershipStatus: space.membershipStatus,
+                responsibilities: space.responsibilities,
+              }
+              : space;
+          }));
           const savedIdentity = readActiveExploreIdentity();
           if (savedIdentity.type === "space" && !(spaces || []).some((space) => space.spaceId === savedIdentity.id && space.membershipStatus !== "pending")) {
             writeActiveExploreIdentity({ type: "profile" });
@@ -1254,16 +1277,16 @@ export default function Explore({ active = true, onNavigateMain, onScreenModeCha
       setYourVoiceDraft(options.prefill || null);
     }
 
+    if (screen === "Messages") {
+      setMessageRecipient(null);
+      setMessageRecipientOwnerId("");
+    }
     if (menuStack.at(-1) === screen) {
       return;
     }
 
     window.clearTimeout(stackCleanupTimerRef.current);
     setMenuStackAction("push");
-    if (screen === "Messages") {
-      setMessageRecipient(null);
-      setMessageRecipientOwnerId("");
-    }
     exploreNav.openMenuScreen(screen, options);
   }
 
@@ -1547,7 +1570,7 @@ export default function Explore({ active = true, onNavigateMain, onScreenModeCha
 
     const targetIndex = deltaX > 0 ? currentIndex - 1 : currentIndex + 1;
 
-    if (TAB_FINGER_SLIDE && targetIndex >= 0 && targetIndex < EXPLORE_TAB_ORDER.length) {
+    if (targetIndex >= 0 && targetIndex < EXPLORE_TAB_ORDER.length) {
       gesture.mode = "tabs";
       gesture.incomingTab = EXPLORE_TAB_ORDER[targetIndex];
       buildTabForSlide(gesture.incomingTab);
@@ -1700,27 +1723,31 @@ export default function Explore({ active = true, onNavigateMain, onScreenModeCha
       incoming.style.transform = commit ? "translate3d(0, 0, 0)" : `translate3d(${-gesture.sign * gesture.width}px, 0, 0)`;
     }
 
-    window.clearTimeout(dragSettleTimerRef.current);
-    dragSettleTimerRef.current = window.setTimeout(() => {
-      if (!commit) {
+    // Share the tap transition's lock and queue so a second gesture or tap
+    // cannot take over half-settled panels.
+    const slide = { tab: commit ? gesture.incomingTab : activeTab, frame: 0, timer: 0 };
+    tabSlideRef.current = slide;
+    if (commit) setTabHighlight(slide.tab);
+    slide.timer = window.setTimeout(() => {
+      if (tabSlideRef.current !== slide) return;
+      tabSlideRef.current = null;
+      if (commit) {
+        tabDragCleanupPendingRef.current = true;
+        commitExploreTabRef.current?.(slide.tab, { animate: false });
+      } else {
         clearTabDragStyles();
-        return;
       }
-      // Cleared in the switch's commit (the activeTab layout effect), so the
-      // incoming tab never drops back out of view first.
-      tabDragCleanupPendingRef.current = true;
-      switchExploreTabRef.current?.(gesture.incomingTab, { animate: false });
-      // Should the switch not happen, the panels still settle.
-      window.setTimeout(() => {
-        if (!tabDragCleanupPendingRef.current) return;
-        tabDragCleanupPendingRef.current = false;
-        clearTabDragStylesRef.current?.();
-      }, 600);
-    }, TAB_DRAG_SETTLE_MS + 30);
+      setTabHighlight("");
+      setQueuedTabTick((tick) => tick + 1);
+    }, TAB_DRAG_SETTLE_MS);
   }
 
   function handleExploreTouchStart(event) {
-    if (!active || anyExploreOverlayVisible || composerVisible || drawerDragging || event.touches.length !== 1) {
+    if (event.touches.length !== 1) {
+      cancelHorizontalDrag();
+      return;
+    }
+    if (!active || anyExploreOverlayVisible || composerVisible || drawerDragging || tabSlideRef.current) {
       exploreGestureRef.current = null;
       return;
     }
@@ -1751,8 +1778,9 @@ export default function Explore({ active = true, onNavigateMain, onScreenModeCha
 
   function handleExploreTouchMove(event) {
     const gesture = exploreGestureRef.current;
-    if (!gesture || event.touches.length !== 1 || navigationGesturesLocked()) {
-      if (navigationGesturesLocked()) cancelHorizontalDrag();
+    if (!gesture) return;
+    if (event.touches.length !== 1 || navigationGesturesLocked()) {
+      cancelHorizontalDrag();
       return;
     }
 
@@ -1782,13 +1810,15 @@ export default function Explore({ active = true, onNavigateMain, onScreenModeCha
       return;
     }
 
-    // Once Explore owns the horizontal gesture, stop the browser's native
-    // back/forward or rubber-band movement from shifting the page underneath.
-    if (event.cancelable) event.preventDefault();
+    // The Explore surface reserves horizontal gestures with touch-action: pan-y.
     updateHorizontalDrag(gesture, deltaX);
   }
 
-  function handleExploreTouchEnd() {
+  function handleExploreTouchEnd(event) {
+    if (event.touches.length || navigationGesturesLocked()) {
+      cancelHorizontalDrag();
+      return;
+    }
     const gesture = exploreGestureRef.current;
     exploreGestureRef.current = null;
 
@@ -1907,6 +1937,7 @@ export default function Explore({ active = true, onNavigateMain, onScreenModeCha
     if (screenKey === "EditProfile") {
       return (
         <ProfileEditScreen
+          key={getIdentityKey(profile)}
           authProfile={authProfile}
           currentUserId={currentUserId}
           onProfileUpdate={updateCurrentIdentityProfile}
@@ -1933,7 +1964,8 @@ export default function Explore({ active = true, onNavigateMain, onScreenModeCha
         <ProfileScreen
           // Never fall back to the viewer's own profile: a viewed Space or
           // person must not turn into "me" while it loads.
-          profile={viewedProfile}
+          key={getIdentityKey(viewedProfile)}
+          profile={viewedEditable ? (viewedIsSpace ? activeSpaceProfile : personalProfile) : viewedProfile}
           authProfile={authProfile}
           currentUserId={currentUserId}
           hideHeader
@@ -2265,6 +2297,7 @@ export default function Explore({ active = true, onNavigateMain, onScreenModeCha
       {exploreTabBuilt("Swip") ? <MemoSwip
         active={active && activeTab === "Swip" && swipFullScreen && !feedCovered}
         standby={activeTab !== "Swip"}
+        placeRef={swipPlaceRef}
         currentUserId={profile.userId}
         focusPostId={postFocusRequest?.tab === "Swip" ? postFocusRequest.postId : swipPreviewTarget}
         focusPost={postFocusRequest?.tab === "Swip" ? postFocusRequest.post : null}
@@ -2283,6 +2316,7 @@ export default function Explore({ active = true, onNavigateMain, onScreenModeCha
       style={getExploreTabPanelStyle("Connections")}
     >
       {exploreTabBuilt("Connections") ? <MemoConnections
+        placeRef={connectionsPlaceRef}
         currentUserId={profile.userId}
         onViewProfile={viewProfileFromTab}
       /> : null}

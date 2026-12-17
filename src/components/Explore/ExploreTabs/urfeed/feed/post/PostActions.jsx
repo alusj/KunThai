@@ -1,15 +1,16 @@
 import { createElement } from "react";
 import {
   HiOutlineChatBubbleOvalLeft,
-  HiOutlineHandThumbUp,
   HiOutlineShare,
 } from "react-icons/hi2";
 
 import { useI18n } from "../../../../../../i18n";
+import RollingCount from "../../../../../shared/RollingCount";
+import { LikeGlyph } from "../../../../shared/LikeMotion";
 import { postInteractionRules } from "../../../../../../Backend/services/explore/postControls";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../../../../../i18n/index.js";
 
-function ActionButton({ active, icon, label, meta, onClick }) {
+function ActionButton({ active, glyph, icon, label, meta, onClick }) {
   useUiLocale();
   function handleClick(event) {
     event.preventDefault();
@@ -26,9 +27,9 @@ function ActionButton({ active, icon, label, meta, onClick }) {
         active ? "bg-sky-50 text-sky-700" : "text-slate-600 hover:bg-slate-50 hover:text-slate-950"
       }`}
     >
-      {createElement(icon, { className: "text-lg" })}
+      {glyph ? <span className="flex text-lg">{glyph}</span> : createElement(icon, { className: "text-lg" })}
       <span className="truncate">{translateUi(label)}</span>
-      {meta !== undefined ? <span className="text-[11px] text-slate-400">{meta}</span> : null}
+      {meta !== undefined ? <RollingCount value={meta} className={`text-[11px] ${active ? "text-sky-600" : "text-slate-400"}`} /> : null}
     </button>
   );
 }
@@ -41,7 +42,7 @@ export default function PostActions({ post, liked, isOwner = false, onLike, onCo
   return (
     <div className={`grid ${rules.canLike ? "grid-cols-3" : "grid-cols-2"} gap-1 border-t border-slate-100 px-2 py-2`}>
       {rules.canLike ? (
-        <ActionButton active={liked} icon={HiOutlineHandThumbUp} label={t("post.like")} meta={rules.showLikeCount ? post.likes_count ?? 0 : undefined} onClick={onLike} />
+        <ActionButton active={liked} glyph={<LikeGlyph liked={liked} />} label={t("post.like")} meta={rules.showLikeCount ? post.likes_count ?? 0 : undefined} onClick={onLike} />
       ) : null}
       <ActionButton icon={HiOutlineChatBubbleOvalLeft} label={t("post.comments")} meta={rules.showCommentCount ? post.comments_count ?? 0 : undefined} onClick={onComment} />
       <ActionButton icon={HiOutlineShare} label={t("post.share")} onClick={onShare} />

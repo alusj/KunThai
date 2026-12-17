@@ -39,7 +39,8 @@ export default function JoinDocumentsSection({ applicationId, documents = [], re
     if (inputRef.current) inputRef.current.value = "";
     if (!file) return;
 
-    const validation = validateApplicationDocument(file);
+    // A heavy photo is fine here: it is shrunk as it uploads.
+    const validation = validateApplicationDocument(file, { prepared: false });
     if (validation) {
       setError(validation);
       return;

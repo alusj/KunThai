@@ -10,6 +10,7 @@ import {
   PenSquare,
   Plus,
   Search,
+  Tag,
   Video,
   X,
 } from "lucide-react";
@@ -29,6 +30,7 @@ import { useI18n } from "../../../../i18n";
 import PremiumHeader, { PremiumHeaderButton } from "../../../shared/PremiumHeader";
 import useBodyScrollLock from "../../../shared/useBodyScrollLock";
 import { haptics } from "../../../../Backend/services/feedbackService";
+import { requestMarketplaceScreen } from "../../../../Backend/services/notificationBannerService";
 import SearchOverlay from "./search/SearchOverlay";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../../../i18n/index.js";
 
@@ -199,6 +201,7 @@ export default function ExploreHeader({ currentProfile, onAlertsClick, onNavigat
                 onClick={toggleCreateMenu}
               />
               <PremiumHeaderButton
+                badgeMotion="ring"
                 badge={bellBadgeCount}
                 icon={Bell}
                 label={t("explore.notifications")}
@@ -260,6 +263,22 @@ export default function ExploreHeader({ currentProfile, onAlertsClick, onNavigat
                     <span className="min-w-0 flex-1">
                       <span className="block text-base font-black text-slate-950">{t("explore.advertisement")}</span>
                       <span className="mt-0.5 block text-xs font-bold leading-5 text-slate-500">{t("explore.advertisementDesc")}</span>
+                    </span>
+                  </button>
+                ) : null}
+                {/* Selling one item lives in UrMall; this only points there. */}
+                {isFeatureAvailable("urmall", currentProfile?.countryCode || currentProfile?.country || {}) ? (
+                  <button
+                    type="button"
+                    onClick={() => closeCreateMenu(() => requestMarketplaceScreen("sell-item"))}
+                    className="kt-pressable mt-2 flex w-full items-center gap-3 rounded-[22px] border-2 border-teal-200 bg-teal-50/70 p-4 text-left shadow-sm shadow-teal-900/[0.05] hover:border-teal-300 hover:bg-teal-50"
+                  >
+                    <span className="grid h-11 w-11 place-items-center rounded-2xl bg-white text-teal-700 ring-1 ring-teal-100">
+                      <Tag size={20} strokeWidth={2.3} absoluteStrokeWidth />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-base font-black text-slate-950">{t("urmallPeople.explore.sellTitle")}</span>
+                      <span className="mt-0.5 block text-xs font-bold leading-5 text-slate-500">{t("urmallPeople.explore.sellBody")}</span>
                     </span>
                   </button>
                 ) : null}

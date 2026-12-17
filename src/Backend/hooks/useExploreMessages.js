@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAppReturn } from "./useAppReturn";
 import {
   clearPendingConversationOpen,
@@ -10,7 +10,7 @@ import {
   EXPLORE_OPEN_CONVERSATION_EVENT,
   EXPLORE_OPEN_SPACE_INBOX_EVENT,
   fetchExploreConversations,
-  findConversationSpaceId,
+  fetchNotificationConversation,
   fetchExploreMessagePage,
   markExploreMessagesDelivered,
   fetchExploreSpaceConversations,
@@ -38,9 +38,12 @@ import {
   acceptsInstantDelivery,
   filterBlockedMessages,
   isBlockedMessageError,
+  isConversationBlocked,
   mergeMessagePages,
   messageActionFields,
   oldestMessageCursor,
+  reconcileLatestMessagePage,
+  openingConversationMessages,
 } from "../services/explore/messageInboxModels.js";
 import { haptics, sounds } from "../services/feedbackService";
 import { showToast } from "../services/toastService";
@@ -57,7 +60,6 @@ async function loadBlockedKeys() {
 }
 
 const MESSAGES_MEMORY = new Map();
-const MESSAGES_MEMORY_TTL = 120_000;
 const MESSAGE_TYPES = ["text", "image", "audio", "video", "location_request", "location_share", "system"];
 
 function normalizeOutgoingMessage(input) {
@@ -237,16 +239,22 @@ export function useExploreMessages(currentProfile, initialRecipient) {
   const loadConversations = () => (spaceId
     ? fetchExploreSpaceConversations(spaceId, currentUserId)
     : fetchExploreConversations(currentUserId));
-  const readCachedConversations = () => (spaceId
-    ? readCachedExploreSpaceConversations(currentUserId, spaceId)
-    : readCachedExploreConversations(currentUserId));
+  const markReadRef = useRef(null);
   const markRead = (conversation) => markExploreConversationRead(conversation.id, currentUserId, conversation.spaceInbox
     ? { cacheKey, fromSenderId: conversation.customerId }
     : {});
-  const memory = MESSAGES_MEMORY.get(cacheKey) || {};
-  const initialConversations = memory.conversations?.length
-    ? memory.conversations
-    : readCachedConversations();
+  markReadRef.current = markRead;
+  const initialConversations = useMemo(() => {
+    const stored = spaceId
+      ? readCachedExploreSpaceConversations(currentUserId, spaceId)
+      : readCachedExploreConversations(currentUserId);
+    const memory = MESSAGES_MEMORY.get(cacheKey)?.conversations || [];
+    // The app-wide badge refreshes the stored inbox even with Messages
+    // unmounted. An older in-memory copy must not hide a newly arrived row.
+    if (!stored.length) return memory;
+    const ids = new Set(stored.map((item) => item.id));
+    return dedupeExploreConversations([...memory.filter((item) => ids.has(item.id)), ...stored]);
+  }, [cacheKey, currentUserId, spaceId]);
   const [activeConversation, setActiveConversation] = useState(null);
   const [conversations, setConversationState] = useState(() => dedupeExploreConversations(initialConversations));
   const [loading, setLoading] = useState(() => Boolean(currentUserId && !initialConversations.length));
@@ -276,8 +284,9 @@ export function useExploreMessages(currentProfile, initialRecipient) {
   const syncTimerRef = useRef(0);
   const conversationsRef = useRef(conversations);
   const activeConversationRef = useRef(activeConversation);
-  const spaceLookupRef = useRef("");
-  const persistentHydrationRef = useRef(Boolean(!memory.conversations?.length && initialConversations.length));
+  const lookupRef = useRef(null);
+  const threadReadRef = useRef(0);
+  const inboxReadRef = useRef(0);
 
   function setConversationList(nextValue) {
     setConversationState((current) => {
@@ -293,11 +302,7 @@ export function useExploreMessages(currentProfile, initialRecipient) {
   // they settle instead of once per event.
   function scheduleConversationSync(delay = CONVERSATION_SYNC_DELAY_MS) {
     window.clearTimeout(syncTimerRef.current);
-    syncTimerRef.current = window.setTimeout(() => {
-      loadConversations()
-        .then(setConversationList)
-        .catch((err) => setError(friendlyMessageError(err)));
-    }, delay);
+    syncTimerRef.current = window.setTimeout(refreshInbox, delay);
   }
 
   function patchConversation(conversationId, patch) {
@@ -308,7 +313,12 @@ export function useExploreMessages(currentProfile, initialRecipient) {
     )));
   }
 
-  useEffect(() => () => window.clearTimeout(syncTimerRef.current), []);
+  useEffect(() => () => {
+    window.clearTimeout(syncTimerRef.current);
+    threadReadRef.current += 1;
+    inboxReadRef.current += 1;
+    lookupRef.current = null;
+  }, [cacheKey]);
 
   // The block list hides blocked people's conversations and messages.
   useEffect(() => {
@@ -335,45 +345,45 @@ export function useExploreMessages(currentProfile, initialRecipient) {
     return () => setBannerContext(`conversation:${conversationId}`, false);
   }, [activeConversation?.id]);
 
-  // Banner taps request a conversation by id; open it as soon as it appears
-  // in the loaded conversation list.
-  useEffect(() => {
-    function tryOpenPendingConversation() {
-      const pendingId = peekPendingConversationOpen();
-      if (!pendingId) return;
-      const found = conversationsRef.current.find((conversation) => conversation.id === pendingId);
-      if (!found) {
-        // Not in the personal inbox once it has loaded: it may be a thread in
-        // a Space this person answers for. Ask once which Space, then let
-        // Explore switch to it (the Space inbox opens the pending id).
-        if (!spaceId && !loading && spaceLookupRef.current !== pendingId) {
-          spaceLookupRef.current = pendingId;
-          findConversationSpaceId(pendingId).then((ownerSpaceId) => {
-            if (ownerSpaceId && peekPendingConversationOpen() === pendingId) {
-              window.dispatchEvent(new CustomEvent(EXPLORE_OPEN_SPACE_INBOX_EVENT, { detail: { spaceId: ownerSpaceId, conversationId: pendingId } }));
-            }
-          }).catch(() => {});
+  // A new thread may not be in this device's inbox yet. Resolve just the
+  // tapped thread while the inbox loads, including the identity it belongs to.
+  useLayoutEffect(() => {
+    function show(conversation) {
+      if (!conversation || conversation.id !== peekPendingConversationOpen()) return;
+      if (!isConversationBlocked(conversation, blockedKeysRef.current, currentUserId)) {
+        const targetSpaceId = conversation.spaceInbox ? conversation.spaceId : "";
+        if (targetSpaceId !== spaceId) {
+          window.dispatchEvent(new CustomEvent(EXPLORE_OPEN_SPACE_INBOX_EVENT, { detail: { spaceId: targetSpaceId, conversationId: conversation.id } }));
+          return;
         }
-        return;
+        openConversation(conversation);
       }
       clearPendingConversationOpen();
-      openConversation(found);
+      lookupRef.current = null;
+    }
+    function tryOpenPendingConversation() {
+      const pendingId = peekPendingConversationOpen();
+      if (!currentUserId || !pendingId) return;
+      const found = conversationsRef.current.find((conversation) => conversation.id === pendingId);
+      if (found) return show(found);
+      if (lookupRef.current?.id === pendingId) return;
+      const lookup = { id: pendingId };
+      lookupRef.current = lookup;
+      fetchNotificationConversation(pendingId, currentUserId, spaceId).then((conversation) => {
+        if (lookupRef.current === lookup) show(conversation);
+      }).catch(() => {});
     }
 
     tryOpenPendingConversation();
     window.addEventListener(EXPLORE_OPEN_CONVERSATION_EVENT, tryOpenPendingConversation);
     return () => window.removeEventListener(EXPLORE_OPEN_CONVERSATION_EVENT, tryOpenPendingConversation);
-    // openConversation reads only refs and setters; conversations retriggers the pending check as the list loads.
+    // Recheck a missing target when the inbox read supplies it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [conversations, loading]);
+  }, [cacheKey, conversations, currentUserId, spaceId]);
 
   useEffect(() => {
-    const cached = MESSAGES_MEMORY.get(cacheKey) || {};
-    const persistedConversations = cached.conversations?.length ? [] : readCachedConversations();
-    const nextConversations = dedupeExploreConversations(cached.conversations?.length ? cached.conversations : persistedConversations);
-    persistentHydrationRef.current = Boolean(!cached.conversations?.length && persistedConversations.length);
-    conversationsRef.current = nextConversations;
-    setConversationState(nextConversations);
+    conversationsRef.current = initialConversations;
+    setConversationState(initialConversations);
     // Only a switch of account or Space closes the open chat. On the first
     // run nothing is open yet, except a chat a notification tap (or Message
     // on a profile) has just opened: closing it here sent a tap that had to
@@ -386,13 +396,14 @@ export function useExploreMessages(currentProfile, initialRecipient) {
     resetCacheKeyRef.current = cacheKey;
     setPendingMessageKeys(new Set());
     setError("");
-    setLoading(Boolean(currentUserId && !nextConversations.length));
-    // readCachedConversations is derived from cacheKey.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cacheKey]);
+    setLoading(Boolean(currentUserId && !initialConversations.length));
+  }, [cacheKey, currentUserId, initialConversations]);
 
   useEffect(() => {
     function clearMessageMemory() {
+      threadReadRef.current += 1;
+      inboxReadRef.current += 1;
+      lookupRef.current = null;
       MESSAGES_MEMORY.clear();
       conversationsRef.current = [];
       setConversationState([]);
@@ -419,7 +430,6 @@ export function useExploreMessages(currentProfile, initialRecipient) {
       ...currentMemory,
       conversations: dedupeExploreConversations(conversations),
       messagesByConversation,
-      savedAt: Date.now(),
     });
   }, [activeConversation?.id, cacheKey, conversations, currentUserId, messages]);
 
@@ -432,7 +442,6 @@ export function useExploreMessages(currentProfile, initialRecipient) {
         ...(currentMemory.messagesByConversation || {}),
         [conversationId]: nextMessages,
       },
-      savedAt: Date.now(),
     });
   }
 
@@ -444,57 +453,25 @@ export function useExploreMessages(currentProfile, initialRecipient) {
       return;
     }
 
+    // On resume, catch the open chat up in parallel with the inbox. The
+    // message request must never wait on every other conversation's profile.
+    if (activeConversation?.id && !activeConversation.opening) {
+      refreshThread(activeConversation, messagesRef.current, true);
+    }
+    setLoading(!conversationsRef.current.length);
+    setError("");
+    return refreshInbox();
+  }
+
+  async function refreshInbox() {
+    const request = ++inboxReadRef.current;
     try {
-      const cached = MESSAGES_MEMORY.get(cacheKey);
-      const hasCachedConversations = Boolean(cached?.conversations?.length || conversationsRef.current.length);
-      const fresh = !persistentHydrationRef.current
-        && cached?.conversations?.length
-        && Date.now() - cached.savedAt < MESSAGES_MEMORY_TTL;
-
-      if (cached?.conversations) {
-        setConversationList(cached.conversations);
-        if (activeConversation?.id && cached.messagesByConversation?.[activeConversation.id]) {
-          setMessages(cached.messagesByConversation[activeConversation.id]);
-        }
-        setLoading(false);
-      }
-
-      if (fresh) {
-        if (activeConversation?.id && !cached.messagesByConversation?.[activeConversation.id]) {
-          const page = await fetchExploreMessagePage(activeConversation.id, cacheKey);
-          setMessages(page.messages);
-          setHasOlderMessages(page.hasMore);
-          cacheConversationMessages(activeConversation.id, page.messages);
-        }
-        return;
-      }
-
-      if (!hasCachedConversations) {
-        setLoading(true);
-      }
-      setError("");
-      const nextConversations = await loadConversations();
-      setConversationList(nextConversations);
-      persistentHydrationRef.current = false;
-      if (activeConversation?.id) {
-        const cachedMessages = cached?.messagesByConversation?.[activeConversation.id]
-          || readCachedExploreMessages(activeConversation.id, cacheKey);
-        if (!cachedMessages.length) setConversationLoading(true);
-        const page = await fetchExploreMessagePage(activeConversation.id, cacheKey);
-        // Keep older pages the person already scrolled back to.
-        setMessages((current) => {
-          // An instant copy whose saved row never came (the send failed) goes.
-          const nextMessages = mergeMessagePages(current.filter((message) => !message.pending && !message.instant), page.messages);
-          cacheConversationMessages(activeConversation.id, nextMessages);
-          return nextMessages;
-        });
-        setConversationLoading(false);
-      }
+      const next = await loadConversations();
+      if (request === inboxReadRef.current) setConversationList(next);
     } catch (err) {
-      setError(friendlyMessageError(err));
+      if (request === inboxReadRef.current) setError(friendlyMessageError(err));
     } finally {
-      setLoading(false);
-      if (activeConversation?.id) setConversationLoading(false);
+      if (request === inboxReadRef.current) setLoading(false);
     }
   }
 
@@ -523,9 +500,7 @@ export function useExploreMessages(currentProfile, initialRecipient) {
           && (conversation.participantIds || []).includes(initialRecipient.userId)
           && (conversation.participantIds || []).includes(currentUserId))
         : null;
-      const knownMessages = known
-        ? MESSAGES_MEMORY.get(cacheKey)?.messagesByConversation?.[known.id] || readCachedExploreMessages(known.id, cacheKey)
-        : [];
+      const knownMessages = known ? getOpeningMessages(known) : [];
       setActiveConversation(known
         ? { ...known, viewKey }
         : {
@@ -625,6 +600,13 @@ export function useExploreMessages(currentProfile, initialRecipient) {
           cacheConversationMessages(incomingMessage.conversationId, nextMessages);
           return nextMessages;
         });
+        // The chat is open, so the message is read now. The instant copy
+        // gets here before the row is saved, when there is nothing yet to
+        // mark; without this the saved row then stayed "Delivered" on the
+        // sender's side until another message came.
+        if (!incomingMessage.instant && isIncomingMessage(activeConversationRef.current, incomingMessage, currentUserId)) {
+          markReadRef.current?.(activeConversationRef.current)?.catch?.(() => {});
+        }
       }
 
       if (!conversationKnown) syncConversationsQuietly();
@@ -715,8 +697,6 @@ export function useExploreMessages(currentProfile, initialRecipient) {
   useAppReturn(() => {
     if (!currentUserId) return;
     setRealtimeEpoch((current) => current + 1);
-    // Past the in-memory copy: read the server.
-    persistentHydrationRef.current = true;
     reloadRef.current?.();
   });
 
@@ -741,23 +721,47 @@ export function useExploreMessages(currentProfile, initialRecipient) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeConversation?.id, cacheKey, currentUserId, lastIncomingUnreadId]);
 
-  async function openConversation(conversation) {
-    const cachedMessages = MESSAGES_MEMORY.get(cacheKey)?.messagesByConversation?.[conversation.id]
-      || readCachedExploreMessages(conversation.id, cacheKey);
-    setMessages(cachedMessages);
-    setHasOlderMessages(false);
-    setConversationLoading(!cachedMessages.length);
+  function getOpeningMessages(conversation) {
+    const memoryPage = MESSAGES_MEMORY.get(cacheKey)?.messagesByConversation?.[conversation.id];
+    return openingConversationMessages(conversation, memoryPage ?? readCachedExploreMessages(conversation.id, cacheKey));
+  }
+
+  function openConversation(conversation) {
+    // A local navigation supersedes any slow lookup for the previous tap.
+    clearPendingConversationOpen();
+    lookupRef.current = null;
+    const cached = getOpeningMessages(conversation);
+    activeConversationRef.current = conversation;
     setActiveConversation(conversation);
+    setMessages(cached);
+    setHasOlderMessages(false);
+    setConversationLoading(!cached.length);
+    setError("");
+    return refreshThread(conversation, cached);
+  }
+
+  async function refreshThread(conversation, snapshot, keepOlder = false) {
+    const request = ++threadReadRef.current;
+    const isCurrent = () => request === threadReadRef.current && activeConversationRef.current?.id === conversation.id;
     try {
-      setError("");
-      const page = (await takePrefetchedMessagePage(conversation.id)) || await fetchExploreMessagePage(conversation.id, cacheKey);
-      setMessages(page.messages);
-      setHasOlderMessages(page.hasMore);
-      cacheConversationMessages(conversation.id, page.messages);
+      const prefetched = takePrefetchedMessagePage(conversation.id, currentUserId, cacheKey);
+      const readyPage = prefetched && await prefetched;
+      if (!isCurrent()) return;
+      const page = readyPage || await fetchExploreMessagePage(conversation.id, cacheKey);
+      if (!isCurrent()) return;
+      // Keep changes received while the request was running (a new message,
+      // edit or local send), even if the server snapshot predates them.
+      setMessages((current) => {
+        if (!isCurrent()) return current;
+        const next = reconcileLatestMessagePage(snapshot, current, page, keepOlder);
+        cacheConversationMessages(conversation.id, next);
+        return next;
+      });
+      if (!keepOlder) setHasOlderMessages(page.hasMore);
     } catch (err) {
-      setError(friendlyMessageError(err));
+      if (isCurrent()) setError(friendlyMessageError(err));
     } finally {
-      setConversationLoading(false);
+      if (isCurrent()) setConversationLoading(false);
     }
   }
 
@@ -817,6 +821,10 @@ export function useExploreMessages(currentProfile, initialRecipient) {
 
   function closeConversation() {
     setActivity("active");
+    clearPendingConversationOpen();
+    lookupRef.current = null;
+    threadReadRef.current += 1;
+    activeConversationRef.current = null;
     setActiveConversation(null);
     setMessages([]);
     setHasOlderMessages(false);

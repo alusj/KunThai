@@ -154,7 +154,7 @@ export default function MessageComposer({ context = null, focused = false, onAct
     try {
       // Downscale + re-encode before attaching so the photo uploads quickly
       // even on a slow connection.
-      const mediaUrl = await readFileAsDataUrl(await optimizeImageFile(file));
+      const mediaUrl = await readFileAsDataUrl(await optimizeImageFile(file, "message"));
       setAttachment({ type: "image", mediaUrl, label: file.name || "Selected photo" });
       setNotice("");
       onActivity?.("active");

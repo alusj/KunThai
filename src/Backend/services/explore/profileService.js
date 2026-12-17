@@ -6,7 +6,7 @@ import {
   sameUsername,
   validateUsername,
 } from "./profilePostsModel";
-import { uploadMediaDataUrl } from "./mediaService";
+import { uploadProfileImage } from "./mediaService";
 import { buildExploreProfileFromUser, getMetadataAvatar, getMetadataCover, writeStoredProfile } from "./profileStorage";
 import { normalizeSocialLinks } from "./socialLinks";
 
@@ -54,7 +54,7 @@ async function getAuthUser() {
   return user;
 }
 
-async function upsertExploreProfile(userId, profile) {
+async function upsertExploreProfile(userId, profile, { ignoreDuplicates = false } = {}) {
   const payload = {
     user_id: userId,
     display_name: profile.displayName,
@@ -74,7 +74,7 @@ async function upsertExploreProfile(userId, profile) {
   let error = null;
 
   for (let attempt = 0; attempt < 5; attempt += 1) {
-    const result = await supabase.from("explore_profiles").upsert(nextPayload, { onConflict: "user_id" }).select().maybeSingle();
+    const result = await supabase.from("explore_profiles").upsert(nextPayload, { onConflict: "user_id", ignoreDuplicates }).select().maybeSingle();
     data = result.data;
     error = result.error;
 
@@ -136,8 +136,7 @@ export async function fetchExploreProfile(userId) {
   if (!data) return null;
 
   const profile = toAppProfile(data);
-  writeStoredProfile(profile.userId, profile);
-  return profile;
+  return writeStoredProfile(profile.userId, profile);
 }
 
 export async function ensureExploreProfile(user) {
@@ -151,7 +150,14 @@ export async function ensureExploreProfile(user) {
     return null;
   }
 
-  const existing = await fetchExploreProfile(user.id).catch(() => null);
+  let existing;
+  try {
+    existing = await fetchExploreProfile(user.id);
+  } catch {
+    // A failed read does not mean the row is missing. Never write a default
+    // profile back over a saved photo while reconnecting.
+    return buildExploreProfileFromUser(user);
+  }
   if (existing) {
     return existing;
   }
@@ -162,10 +168,10 @@ export async function ensureExploreProfile(user) {
   };
 
   // Usernames may repeat between people (the KunThai ID tells them apart).
-  const row = await upsertExploreProfile(user.id, fallback).catch(() => null);
-  const profile = row ? toAppProfile(row, fallback) : fallback;
-  writeStoredProfile(user.id, profile);
-  return profile;
+  const row = await upsertExploreProfile(user.id, fallback, { ignoreDuplicates: true }).catch(() => null);
+  if (!row) return (await fetchExploreProfile(user.id).catch(() => null)) || fallback;
+  const profile = toAppProfile(row, fallback);
+  return writeStoredProfile(user.id, profile);
 }
 
 export async function getCurrentUserProfile() {
@@ -198,12 +204,12 @@ export class ProfileSaveError extends Error {
 // Uploads a newly chosen image. A failed upload never stores the inline data:
 // URL: the previous image is kept and the failure is reported to the caller.
 async function resolveProfileImage(nextValue, previousValue, type, userId) {
-  if (!isInlineImageUrl(nextValue)) {
+  if (!(nextValue instanceof Blob) && !isInlineImageUrl(nextValue)) {
     return { url: nextValue, failed: false };
   }
 
   try {
-    const url = await uploadMediaDataUrl(nextValue, type, userId);
+    const url = await uploadProfileImage(nextValue, type, userId);
     if (!url || isInlineImageUrl(url)) throw new Error("Upload returned no address.");
     return { url, failed: false };
   } catch {
@@ -231,14 +237,18 @@ export async function updateExploreProfile(patch) {
     throw new Error("No active session.");
   }
 
+  if (patch.userId && patch.userId !== user.id) throw new Error("The active account has changed.");
+
   const current = user.user_metadata || {};
   const currentProfile = buildExploreProfileFromUser(user);
   const storedRow = await readStoredProfileRow(user.id);
 
   const previousAvatar = storedRow.avatar_url || getMetadataAvatar(current) || "";
   const previousCover = storedRow.cover_url || getMetadataCover(current) || "preset:gradient";
-  const avatar = await resolveProfileImage(patch.avatarUrl ?? previousAvatar, previousAvatar, "profile", user.id);
-  const cover = await resolveProfileImage(patch.coverUrl ?? previousCover, previousCover, "profile-cover", user.id);
+  const [avatar, cover] = await Promise.all([
+    resolveProfileImage(patch.avatarUrl ?? previousAvatar, previousAvatar, "profile", user.id),
+    resolveProfileImage(patch.coverUrl ?? previousCover, previousCover, "profile-cover", user.id),
+  ]);
   const avatarUrl = avatar.url || "";
   const coverUrl = cover.url || "preset:gradient";
 

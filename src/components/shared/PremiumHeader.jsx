@@ -1,5 +1,36 @@
-import { createElement } from "react";
+import { createElement, useEffect, useRef, useState } from "react";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../i18n/index.js";
+import "./feedbackMotion.css";
+
+// Counts that rise in the first moments after a header is drawn are the
+// screen catching up (cached counts, then the network), not something new
+// arriving while the person watches, so they show without moving.
+const BADGE_SETTLE_MS = 2500;
+const BADGE_MOTION_MS = 950;
+
+// The time a badge's count last went up while the header was on screen, for
+// as long as its motion plays; otherwise 0.
+function useBadgeArrival(count) {
+  const shownAt = useRef(0);
+  const previous = useRef(count);
+  const [arrival, setArrival] = useState(0);
+
+  useEffect(() => {
+    shownAt.current = Date.now();
+  }, []);
+
+  useEffect(() => {
+    const before = previous.current;
+    previous.current = count;
+    if (count <= before || Date.now() - shownAt.current < BADGE_SETTLE_MS) return undefined;
+    const at = Date.now();
+    setArrival(at);
+    const timer = window.setTimeout(() => setArrival((current) => (current === at ? 0 : current)), BADGE_MOTION_MS);
+    return () => window.clearTimeout(timer);
+  }, [count]);
+
+  return arrival;
+}
 
 const ACCENT = {
   sky: {
@@ -27,6 +58,9 @@ export function PremiumHeaderButton({
   active = false,
   accent = "slate",
   badge = 0,
+  // How the icon moves when its badge count goes up: "ring" swings a bell,
+  // "nudge" gives any other icon one small hop.
+  badgeMotion = "nudge",
   children,
   className = "",
   direction,
@@ -42,6 +76,7 @@ export function PremiumHeaderButton({
   const Icon = icon;
   const tone = getAccent(accent);
   const badgeValue = Number(badge || 0);
+  const arrival = useBadgeArrival(badgeValue);
 
   return (
     <button
@@ -55,10 +90,17 @@ export function PremiumHeaderButton({
         active ? tone.solid : "border-slate-200 bg-white/90 text-slate-700 hover:border-slate-300 hover:bg-white hover:text-slate-950"
       } ${className}`}
     >
-      {Icon ? createElement(Icon, { size: iconSize, strokeWidth: 2.25, absoluteStrokeWidth: true, "aria-hidden": true }) : null}
+      {Icon ? (
+        <span key={`icon-${arrival}`} className={`kt-header-icon${arrival ? ` kt-header-icon--${badgeMotion}` : ""}`}>
+          {createElement(Icon, { size: iconSize, strokeWidth: 2.25, absoluteStrokeWidth: true, "aria-hidden": true })}
+        </span>
+      ) : null}
       {children ? <span className="kt-premium-button-label truncate text-sm font-black">{children}</span> : null}
       {badgeValue > 0 ? (
-        <span className="kt-premium-badge absolute grid place-items-center rounded-full bg-rose-600 font-black leading-none text-white ring-2 ring-white">
+        <span
+          key={`badge-${arrival}`}
+          className={`kt-premium-badge absolute grid place-items-center rounded-full bg-rose-600 font-black leading-none text-white ring-2 ring-white${arrival ? " kt-badge-pop" : ""}`}
+        >
           {badgeValue > 99 ? "99+" : badgeValue > 9 ? "9+" : badgeValue}
         </span>
       ) : null}

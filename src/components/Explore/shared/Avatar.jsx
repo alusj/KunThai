@@ -4,7 +4,9 @@ import { useI18n as useUiLocale } from "../../../i18n/index.js";
 
 export default function Avatar({ name = "KunThai", src = "", size = "md" }) {
   useUiLocale();
-  const [failed, setFailed] = useState(false);
+  const [failedUrl, setFailedUrl] = useState("");
+  const thumbnail = resizedImageUrl(src, { width: size === "xl" ? 256 : 128, quality: 70 });
+  const imageUrl = failedUrl === thumbnail ? src : thumbnail;
   const sizes = {
     xs: "h-6 w-6 text-[11px]",
     sm: "h-9 w-9 text-sm",
@@ -13,12 +15,12 @@ export default function Avatar({ name = "KunThai", src = "", size = "md" }) {
     xl: "h-[72px] w-[72px] text-2xl",
   };
 
-  if (src && !failed) {
+  if (src && failedUrl !== src) {
     return (
       <img
-        src={resizedImageUrl(src, { width: size === "xl" ? 256 : 128, quality: 70 })}
+        src={imageUrl}
         alt={name}
-        onError={() => setFailed(true)}
+        onError={() => setFailedUrl(imageUrl)}
         className={`flex-none rounded-full object-cover ring-2 ring-white ${sizes[size] ?? sizes.md}`}
       />
     );

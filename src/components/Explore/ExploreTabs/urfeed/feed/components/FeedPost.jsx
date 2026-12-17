@@ -13,7 +13,10 @@ import CommentsDrawer from "../comments/CommentsDrawer";
 import PostActions from "../post/PostActions";
 import PostHeader from "../post/PostHeader";
 import PostMedia from "../post/PostMedia";
+import { LikeBurst } from "../../../../shared/LikeMotion";
+import { isGuestMode } from "../../../../../../Backend/services/guestModeService";
 import PostOptionsMenu from "../post/PostOptionsMenu";
+import UrMallChatCard from "../../../../../Marketplace/people/UrMallChatCard";
 import { copyPostLink, sharePost } from "../post/postUtils";
 import AdvertMetaActions from "../../../../shared/AdvertMetaActions";
 import { openMentionContent } from "../../../../../../Backend/services/explore/linkTokenService";
@@ -84,6 +87,8 @@ export default function FeedPost({
   const [repostOpen, setRepostOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [commentsOpen, setCommentsOpen] = useState(false);
+  // Double tap on the photo: the time it happened, while its thumb shows.
+  const [likeBurst, setLikeBurst] = useState(0);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
@@ -133,6 +138,22 @@ export default function FeedPost({
   useBrowserBack(optionsOpen, () => closeOptions(), `post-options-${post.id}`);
 
   useEffect(() => () => window.clearTimeout(optionsTimerRef.current), []);
+  const likeBurstTimerRef = useRef(null);
+  useEffect(() => () => window.clearTimeout(likeBurstTimerRef.current), []);
+
+  // Double tap on the photo likes the post (never unlikes it) and shows the
+  // thumb over the photo. A guest is asked to join instead.
+  function likeFromPhoto() {
+    if (isGuestMode()) {
+      onLike?.();
+      return;
+    }
+    const at = Date.now();
+    setLikeBurst(at);
+    window.clearTimeout(likeBurstTimerRef.current);
+    likeBurstTimerRef.current = window.setTimeout(() => setLikeBurst((current) => (current === at ? 0 : current)), 780);
+    if (!liked) onLike?.();
+  }
 
   useEffect(() => {
     const refreshPrivacy = () => setPrivacyRevision((value) => value + 1);
@@ -367,6 +388,13 @@ export default function FeedPost({
         )
       ) : null}
 
+      {/* A "From people" item or a Service profile shared from UrMall. */}
+      {!contentGated && !advertPost && (post.media_meta?.urmallCard || post.mediaMeta?.urmallCard) ? (
+        <div className="px-4 pb-4">
+          <UrMallChatCard card={post.media_meta?.urmallCard || post.mediaMeta?.urmallCard} variant="post" />
+        </div>
+      ) : null}
+
       {!contentGated && !advertPost && (hashtags.length || mentions.length || postLocation) ? (
         <div className="flex flex-wrap gap-2 px-4 pb-4">
           {hashtags.map((tag) => (
@@ -406,7 +434,15 @@ export default function FeedPost({
 
       {!contentGated ? <RepostPreview post={post} /> : null}
 
-      {!contentGated ? <PostMedia post={post} imageOnly={advertPost} allowSave={interactionRules.canDownload} /> : null}
+      {!contentGated ? (
+        <PostMedia
+          post={post}
+          imageOnly={advertPost}
+          allowSave={interactionRules.canDownload}
+          onPhotoDoubleTap={interactionRules.canLike ? likeFromPhoto : undefined}
+          photoOverlay={likeBurst ? <LikeBurst key={likeBurst} /> : null}
+        />
+      ) : null}
 
       <PostActions
         post={post}

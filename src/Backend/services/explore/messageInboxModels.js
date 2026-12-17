@@ -182,6 +182,26 @@ export function mergeMessagePages(current = [], incoming = []) {
   return Array.from(byId.values()).sort((a, b) => new Date(a.createdAt || 0) - new Date(b.createdAt || 0));
 }
 
+// The inbox already contains the full last visible message. It can be newer
+// than the thread page saved before the app went into the background.
+export function openingConversationMessages(conversation, cached = []) {
+  const last = conversation?.lastMessage;
+  if (!last?.id || last.conversationId !== conversation.id) return cached;
+  const existing = cached.find((item) => item.id === last.id);
+  if (existing?.deletedAt || (!last.deletedAt && Date.parse(existing?.editedAt) > new Date(last.editedAt || 0).getTime())) return cached;
+  return mergeMessagePages([last], cached);
+}
+
+export function reconcileLatestMessagePage(snapshot, current, page, keepOlder = false) {
+  const before = new Map(snapshot.map((item) => [item.id, item]));
+  const visible = new Set(current.map((item) => item.id));
+  const rows = page.messages.filter((item) => !before.has(item.id) || visible.has(item.id));
+  const oldest = page.hasMore && keepOlder ? new Date(page.messages[0]?.createdAt).getTime() : 0;
+  const retain = current.filter((item) => before.get(item.id) !== item || item.pending
+    || (oldest && new Date(item.createdAt).getTime() < oldest));
+  return mergeMessagePages(retain, rows);
+}
+
 export function oldestMessageCursor(messages = []) {
   const persisted = messages.filter((message) => !message.pending && isUuidValue(message.id));
   if (!persisted.length) return "";

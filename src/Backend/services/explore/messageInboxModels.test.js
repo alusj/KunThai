@@ -12,6 +12,8 @@ import {
   mergeMessagePages,
   messagePreviewParts,
   normalizeInboxRow,
+  openingConversationMessages,
+  reconcileLatestMessagePage,
   oldestMessageCursor,
   privateMediaPath,
   signedUrlIsFresh,
@@ -90,6 +92,29 @@ test("older pages merge in order without duplicates", () => {
   const uuidA = "20000000-0000-4000-8000-000000000001";
   assert.equal(oldestMessageCursor([{ id: "pending-1", pending: true, createdAt: "2025-01-01" }, { id: uuidA, createdAt: "2026-01-02" }]), "2026-01-02");
   assert.equal(oldestMessageCursor([]), "");
+});
+
+test("open immediately includes the inbox's latest message, even without a thread page", () => {
+  const lastMessage = { id: "b", conversationId: CONVERSATION, body: "received while away", createdAt: "2026-10-09" };
+  const conversation = { id: CONVERSATION, lastMessage };
+  const earlier = { ...lastMessage, id: "a", createdAt: "2026-10-08" };
+  assert.deepEqual(openingConversationMessages(conversation, []), [lastMessage]);
+  assert.deepEqual(openingConversationMessages(conversation, [earlier, lastMessage]), [earlier, lastMessage]);
+  assert.deepEqual(openingConversationMessages({ ...conversation, id: "another" }, []), []);
+  const deleted = { ...lastMessage, deletedAt: "2026-10-10", body: "" };
+  assert.deepEqual(openingConversationMessages(conversation, [deleted]), [deleted]);
+});
+
+test("a thread read keeps newer arrivals, hides, edits and loaded history while applying server changes", () => {
+  const row = (id, day) => ({ id, createdAt: `2026-01-0${day}` });
+  const [older, deleted, changed, unchanged, incoming] = ["a","b","c","d","e"].map((id, i) => row(id, i + 1));
+  const edited = { ...changed, body: "live edit" };
+  const read = { ...unchanged, read: true };
+  const snapshot = [older, deleted, changed, unchanged];
+  const current = [older, edited, unchanged, incoming];
+  assert.deepEqual(reconcileLatestMessagePage(snapshot, current, { messages: [deleted, changed, read], hasMore: true }, true),
+    [older, edited, read, incoming]);
+  assert.deepEqual(reconcileLatestMessagePage(snapshot, current, { messages: [read], hasMore: false }), [edited, read, incoming]);
 });
 
 test("previews and location messages are rendered from keys", () => {

@@ -1,5 +1,6 @@
 import supabase from "../../lib/supabaseClient";
 import { isMissingTable } from "./errors";
+import { prepareMedia } from "../media/prepareMedia";
 
 const USER_CARE_TABLE = "user_care_feedback";
 const VOICE_BUCKET = "user-care-voice-notes";
@@ -115,7 +116,8 @@ export async function createUserCareFeedback(input = {}) {
   const user = await currentUser();
   const title = String(input.title || "").trim().slice(0, 120);
   const message = String(input.message || "").trim().slice(0, 2000);
-  const screenshot = input.screenshot || null;
+  // Resized and without its location before it is checked and sent.
+  const screenshot = input.screenshot ? await prepareMedia(input.screenshot, "care") : null;
   const voiceNote = input.voiceNote || null;
 
   if (!title) throw new Error("Add a title for your feedback.");
