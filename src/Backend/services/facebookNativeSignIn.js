@@ -20,6 +20,7 @@ import { Capacitor, registerPlugin } from "@capacitor/core";
 import supabase from "../lib/supabaseClient";
 import { emitOAuthReturning } from "./oauthProgress";
 import { sha256Hex } from "./appleNativeSignIn";
+import { saveFacebookProfilePhoto } from "./facebookProfilePhoto";
 
 const KunThaiFacebookLogin = registerPlugin("KunThaiFacebookLogin");
 
@@ -106,6 +107,14 @@ async function forgetFacebookApproval(accessToken) {
   }
 }
 
+// Once signed in: keep a copy of the Facebook profile photo (Facebook's photo
+// addresses expire), then hand the approval back. The photo comes first
+// because it still needs the access token, which the hand-back ends. Neither
+// holds up the sign-in.
+function afterFacebookSignIn(accessToken) {
+  void saveFacebookProfilePhoto({ accessToken }).finally(() => forgetFacebookApproval(accessToken));
+}
+
 // Resolves { status: "success" } or { status: "cancelled" }; throws on failure
 // (error.fallBackToWeb marks the ones the browser flow should retry).
 export async function signInWithNativeFacebook() {
@@ -133,7 +142,7 @@ export async function signInWithNativeFacebook() {
   if (authenticationToken) {
     try {
       await signInWithAuthenticationToken(authenticationToken, rawNonce);
-      void forgetFacebookApproval(accessToken);
+      afterFacebookSignIn(accessToken);
       return { status: "success" };
     } catch (error) {
       // Supabase only accepts some Facebook OIDC tokens (iOS Limited Login);
@@ -144,7 +153,7 @@ export async function signInWithNativeFacebook() {
 
   if (accessToken) {
     await signInWithAccessToken(accessToken);
-    void forgetFacebookApproval(accessToken);
+    afterFacebookSignIn(accessToken);
     return { status: "success" };
   }
 

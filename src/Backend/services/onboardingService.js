@@ -7,6 +7,7 @@ import { getActiveCountryProfile, restoreAccountCountryContext, storeCountryCont
 import { consumeOAuthFlow } from "./sessionService";
 import { hasUsableReturningProfile } from "./returningProfileRules";
 import { NAME_PREFILL_PROVIDERS, providerNameParts } from "./providerNames";
+import { isFacebookPhotoUrl } from "./facebookPhotoUrl";
 import { getStoredVisibilityInviteCode } from "./visibilityCreditService";
 import {
   checkKunThaiIdentityAvailability,
@@ -424,6 +425,16 @@ export async function getOnboardingProfile(sessionUser = null) {
   return authProfile;
 }
 
+// Onboarding opens with the photo Facebook's sign-in handed over, an address
+// that expires. Meanwhile KunThai may have saved its own copy of that photo
+// (facebookProfilePhoto.js); saving the form keeps the copy rather than
+// putting the expiring address back.
+function keepSavedFacebookPhoto(nextAvatar, currentAvatar) {
+  const next = nextAvatar ?? currentAvatar;
+  if (isFacebookPhotoUrl(next) && currentAvatar && !isFacebookPhotoUrl(currentAvatar)) return currentAvatar;
+  return next;
+}
+
 export async function updateOnboardingProfile(patch) {
  const {
   data: { user },
@@ -476,7 +487,7 @@ export async function updateOnboardingProfile(patch) {
     address: patch.address ?? current.address,
     contact_email: requestedEmail,
     phone_number: requestedPhone,
-    avatar_url: patch.avatarUrl ?? current.avatarUrl,
+    avatar_url: keepSavedFacebookPhoto(patch.avatarUrl, current.avatarUrl),
     bio: patch.bio ?? current.bio,
     social_links: normalizeSocialLinks(patch.socialLinks ?? current.socialLinks),
     account_type: patch.accountType ?? current.accountType,

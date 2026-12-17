@@ -29,6 +29,7 @@ import { installNativeBackButton, resetBrowserBackState } from "./Backend/hooks/
 import { installMediaReleaseOnHide } from "./components/Explore/shared/singleMediaPlayback";
 import { installButtonFeedback } from "./Backend/services/buttonFeedback";
 import { installSmallCopyFallback } from "./Backend/lib/smallImageCopy";
+import { installFacebookProfilePhotoSync } from "./Backend/services/facebookProfilePhoto";
 
 // Before anything reads sessionStorage: a fresh start after a long time away
 // (quietReload.js) forgets the old session's screens.
@@ -65,6 +66,9 @@ installNativeShare();
 installButtonFeedback();
 // A photo's small copy that cannot be loaded falls back to the original.
 installSmallCopyFallback();
+// After "Continue with Facebook", the Facebook profile photo is copied into
+// KunThai's storage, since Facebook's own photo addresses expire.
+installFacebookProfilePhotoSync();
 // Swip's first page downloads while the splash is still up, so Swip has its
 // list at once (not on the admin or public pages).
 if (!/^\/(admin|policy-center|privacy|terms|support|track)(\/|$)/.test(window.location.pathname)) {
