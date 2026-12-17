@@ -29,6 +29,8 @@ import { installNativeBackButton, resetBrowserBackState } from "./Backend/hooks/
 import { installMediaReleaseOnHide } from "./components/Explore/shared/singleMediaPlayback";
 import { installButtonFeedback } from "./Backend/services/buttonFeedback";
 import { installSmallCopyFallback } from "./Backend/lib/smallImageCopy";
+import { installNativeVideoPicker } from "./Backend/services/media/nativeVideoPicker";
+import { releaseBootIntro } from "./components/welcome/welcomeIntroBoot";
 
 // Before anything reads sessionStorage: a fresh start after a long time away
 // (quietReload.js) forgets the old session's screens.
@@ -65,6 +67,7 @@ installNativeShare();
 installButtonFeedback();
 // A photo's small copy that cannot be loaded falls back to the original.
 installSmallCopyFallback();
+installNativeVideoPicker();
 // Swip's first page downloads while the splash is still up, so Swip has its
 // list at once (not on the admin or public pages).
 if (!/^\/(admin|policy-center|privacy|terms|support|track)(\/|$)/.test(window.location.pathname)) {
@@ -137,6 +140,8 @@ class AppErrorBoundary extends Component {
 
   componentDidCatch(error) {
     console.error("[KunThai] App render failed", error);
+    // Never hidden behind the welcome opening the start page drew.
+    releaseBootIntro(window);
   }
 
   componentDidMount() {

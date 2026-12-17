@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 
-import { LOCALE_OPTIONS, TRANSLATIONS } from "./translations";
+import { LOCALE_OPTIONS, TRANSLATIONS, loadLocaleBundle } from "./loadedTranslations";
 
 // KunThai i18n. The app follows the device language automatically; a user can
 // override it from Settings. Brand vocabulary (KunThai, Explore, UrFeed, Swip,
@@ -47,6 +47,7 @@ export function detectDeviceLocale() {
 
 let activeLocale = readOverride() || detectDeviceLocale();
 const listeners = new Set();
+let localeRequest = 0;
 
 function applyDocumentLocale() {
   if (typeof document !== "undefined") {
@@ -80,9 +81,23 @@ export function setLocaleOverride(code) {
     // Private-mode storage failures fall back to device language.
   }
 
-  activeLocale = readOverride() || detectDeviceLocale();
-  applyDocumentLocale();
-  listeners.forEach((listener) => listener());
+  const next = readOverride() || detectDeviceLocale();
+  const request = ++localeRequest;
+  const apply = () => {
+    // Only the latest choice, should an earlier one still be loading.
+    if (request !== localeRequest) return;
+    activeLocale = next;
+    applyDocumentLocale();
+    listeners.forEach((listener) => listener());
+  };
+  // A language the app has not loaded yet (loadedTranslations.js) switches
+  // once its words are here, so the screen never shows English meanwhile.
+  // Should it fail to load, the app stays in its current language.
+  if (TRANSLATIONS[next]) {
+    apply();
+    return Promise.resolve();
+  }
+  return loadLocaleBundle(next).then(apply, () => {});
 }
 
 function lookup(locale, key) {
@@ -158,6 +173,11 @@ export function uiText(source, vars = null) {
 function subscribe(listener) {
   listeners.add(listener);
   return () => listeners.delete(listener);
+}
+
+// Runs after the app's language changes (e.g. to hand native code its words).
+export function onLocaleChange(listener) {
+  return subscribe(listener);
 }
 
 export function useI18n() {

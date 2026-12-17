@@ -2,7 +2,7 @@ import { Suspense, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import { HiOutlineCamera, HiOutlineLightBulb, HiOutlineXMark } from "react-icons/hi2";
 
 import { useAuth } from "./Backend/hooks/useAuth";
-import { notifyNativeAppReady, setNativeSignedIn } from "./Backend/services/nativeLaunch";
+import { notifyNativeAppReady, setNativeReturning, setNativeSignedIn } from "./Backend/services/nativeLaunch";
 import { MAIN_SCREEN_MOUNTED_EVENT, screenHasMounted } from "./Backend/services/lifecycleAudit";
 import { installProfileAppLinks, openSharedProfile, parseProfileLinkHash, PROFILE_LINK_EVENT, takePendingProfileLink } from "./Backend/services/profileShareService";
 import { NAV_TRANSITION_MS } from "./components/shared/navigationMotion";
@@ -15,6 +15,7 @@ import BottomTabs from "./components/BottomTabs";
 import OnboardingFlow from "./components/onboarding/OnboardingFlow";
 import Login from "./Login";
 import WelcomeSlides from "./components/welcome/WelcomeSlides";
+import { releaseBootIntro } from "./components/welcome/welcomeIntroBoot";
 import { PageTransition } from "./components/shared/motion";
 import { stopAllExploreMedia } from "./components/Explore/shared/singleMediaPlayback";
 import { clearExploreScreenStack } from "./Backend/services/explore/navigationService";
@@ -37,6 +38,7 @@ import OperatorPresenceHost from "./components/transport/OperatorPresenceHost";
 import RecoveryPasswordSheet from "./components/auth/RecoveryPasswordSheet";
 import CampaignPresentationHost from "./components/shared/CampaignPresentationHost";
 import CrossServiceActivityHost from "./components/shared/CrossServiceActivityHost";
+import ListingUploadPill from "./components/Marketplace/shared/ListingUploadPill";
 import ScreenshotVoiceCard from "./components/shared/ScreenshotVoiceCard";
 import AiAssistantHost from "./components/ai/AiAssistantHost";
 import AiFloatingButton from "./components/ai/AiFloatingButton";
@@ -267,6 +269,9 @@ export default function App() {
     storage: window.localStorage,
     location: window.location,
   }));
+  // From "Get started" or Skip: the welcome screen moves off while sign-in
+  // slides in beneath it, both at once.
+  const [welcomeLeaving, setWelcomeLeaving] = useState(false);
   const {
     profile: onboardingProfile,
     loading: onboardingLoading,
@@ -444,12 +449,25 @@ export default function App() {
   const guestSession = Boolean(user?.is_anonymous);
   setNotificationSeenUser(userId);
 
-  // The native app shows the KunThai splash at its next fresh start only for
-  // a signed-in member (not a guest); signed out, it opens straight to Login.
+  // Native uses this flag when the app resumes after a long absence.
   useEffect(() => {
     if (loading) return;
     setNativeSignedIn(Boolean(user && !guestSession));
   }, [loading, user, guestSession]);
+
+  // Returning installs can hand off directly from the native logo to the app.
+  // While the welcome is on screen this is a new user's phone: no logo at the
+  // next start (the app's storage can be cleared without the native side's).
+  useEffect(() => {
+    setNativeReturning(!welcomeOpen || Boolean(user));
+  }, [welcomeOpen, user]);
+
+  // The start page may have drawn the welcome screen's opening already
+  // (welcomeIntroBoot.js). With no welcome screen to take it over, it fades
+  // away rather than cover the app.
+  useEffect(() => {
+    if (!welcomeOpen || user) releaseBootIntro(window);
+  }, [welcomeOpen, user]);
 
   // Any sign-in on this device (a guest visit too) means the welcome slides
   // are never needed again.
@@ -459,10 +477,8 @@ export default function App() {
     setWelcomeOpen(false);
   }, [user]);
 
-  // First screen painted: the native splash may leave now, so reopening never
-  // shows a blank screen. Signed in, that is the main screen itself (with its
-  // saved content), not the loading cards shown while its code starts up:
-  // the splash waits for it, at most 3 s.
+  // Explore and UrMall already paint their layout during auth restoration.
+  // UrRide's startup fallback is empty, so wait for its screen to mount.
   useEffect(() => {
     const frames = [];
     let timer = 0;
@@ -476,7 +492,7 @@ export default function App() {
         frames.push(window.requestAnimationFrame(() => notifyNativeAppReady()));
       }));
     };
-    if (!startupLikelySignedIn || screenHasMounted()) {
+    if (page !== "transport" || !startupLikelySignedIn || screenHasMounted()) {
       notifyAfterPaint();
     } else {
       window.addEventListener(MAIN_SCREEN_MOUNTED_EVENT, notifyAfterPaint);
@@ -1114,13 +1130,17 @@ export default function App() {
     return (
       <>
         {content}
-        {welcomeOpen && !user ? <WelcomeSlides onDone={() => setWelcomeOpen(false)} /> : null}
+        {welcomeOpen && !user ? (
+          <WelcomeSlides onLeave={() => setWelcomeLeaving(true)} onDone={() => setWelcomeOpen(false)} />
+        ) : null}
       </>
     );
   }
 
-  // React owns the only startup loader. This appears immediately while auth is
-  // restored, without a temporary HTML skeleton or a boot/login logo first.
+  // Sign-in waits under the welcome screen until that starts to leave.
+  const loginCovered = welcomeOpen && !welcomeLeaving && !user;
+
+  // Replace the initial HTML launch mark while auth restores.
   if (loading) {
     // No saved sign-in on this device: show Login straight away instead of
     // flashing the signed-in Explore skeleton for a frame first. Same element
@@ -1128,7 +1148,7 @@ export default function App() {
     // finishes.
     if (!startupLikelySignedIn) {
       loginShownRef.current = true;
-      return withStartupIntro(<Login />);
+      return withStartupIntro(<Login covered={loginCovered} />);
     }
     if (authReturnPendingRef.current) return <SigningInScreen />;
     return withStartupIntro(<AppLoading page={page} marketplaceSub={marketplaceNav.sub || ""} />);
@@ -1139,7 +1159,7 @@ export default function App() {
     // state survives) while the account check runs. A new account then slides
     // straight into onboarding instead of flashing the Explore skeleton.
     if (loginShownRef.current) {
-      return withStartupIntro(<Login finishingSignIn />);
+      return withStartupIntro(<Login finishingSignIn covered={loginCovered} />);
     }
     if (authReturnPendingRef.current) return <SigningInScreen />;
     // Keep a useful shell visible even when the profile check is offline. If
@@ -1149,7 +1169,7 @@ export default function App() {
   }
   if (!user) {
     loginShownRef.current = true;
-    return withStartupIntro(<Login />);
+    return withStartupIntro(<Login covered={loginCovered} />);
   }
   loginShownRef.current = false;
   authReturnPendingRef.current = false;
@@ -1460,6 +1480,7 @@ export default function App() {
             onTransportCountChange={updateTransportBadge}
             userId={userId}
           />
+          <ListingUploadPill />
         </>
       ) : null}
       {!guestSession ? <CampaignPresentationHost bottomTabsHidden={bottomTabsHidden} currentPage={page} userId={userId} /> : null}

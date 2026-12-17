@@ -9,6 +9,8 @@ import { URRIDE_DELETE_COMPANY } from "./urrideDeleteCompany";
 import { PHONE_OWNERSHIP } from "./phoneOwnership";
 import { KAI_LISTING_FIX } from "./kaiListingFix";
 import { ORDER_CAUTION } from "./orderCaution";
+import { LISTING_CAUTION } from "./listingCaution";
+import { KAI_LABEL } from "./kaiLabel";
 import { REGISTRATION_SAVING } from "./registrationSaving";
 import { NATIVE_PUSH_FIX } from "./nativePushFix";
 import { APPLE_IAP } from "./appleIap";
@@ -26,13 +28,17 @@ import { LOCATION_REQUEST_REPLY } from "./locationRequestReply";
 import { POST_AUDIENCE_AGE } from "./postAudienceAge";
 import { URRIDE_SEATS_TRIP } from "./urrideSeatsTrip";
 import { URRIDE_COMPANY_ALERTS } from "./urrideCompanyAlerts";
+import { GROWTH_TIPS } from "./growthTips";
+import { TRIP_REMINDERS } from "./tripReminders";
 import { URRIDE_DOCS_ON_FILE } from "./urrideDocsOnFile";
 import { AUTH_TERMS } from "./authTerms";
 import { VOICE_NOTES } from "./voiceNotes";
 import { APP_LOADING } from "./appLoading";
 import { WELCOME_SLIDES } from "./welcomeSlides";
+import { AUTH_SCREEN } from "./authScreen";
 import { VOICE_POST_PHOTOS } from "./voicePostPhotos";
 import { VIDEO_SCREENING } from "./videoScreening";
+import { LISTING_UPLOAD } from "./listingUpload";
 import { ADMIN_YOUR_VOICE } from "./adminYourVoice";
 import { ADMIN_CHURN } from "./adminChurn";
 import { URMALL_SETTINGS } from "./urmallSettings";
@@ -41,6 +47,7 @@ import { URRIDE_OPERATOR_PROFILE } from "./urrideOperatorProfile";
 import { URMALL_PLANS_2026 } from "./urmallPlans2026";
 import { KAI_REGISTRATION_FIX } from "./kaiRegistrationFix";
 import { URMALL_VENDOR_GUIDE } from "./urmallVendorGuide";
+import { URMALL_PEOPLE } from "./urmallPeople";
 import { URRIDE_AREA_FIX } from "./urrideAreaFix";
 import { URRIDE_LIVE_DISCOVERY } from "./urrideLiveDiscovery";
 import { URRIDE_TRIP_CARD } from "./urrideTripCard";
@@ -55,6 +62,11 @@ import { ACCOUNT_DELETION } from "./accountDeletion";
 import { PROFILE_SHARE } from "./profileShare";
 import { URRIDE_LOCATION_TRUST } from "./urrideLocationTrust";
 import { LIVE_SHARING } from "./liveSharing";
+import { ACTIVITY_BANNERS } from "./activityBanners";
+import { PUSH_ACTIONS } from "./pushActions";
+import { INVITE_LIST_END } from "./inviteListEnd";
+import { ONBOARDING_FINISH } from "./onboardingFinish";
+import { URRIDE_SEARCH_MORE } from "./urrideSearchMore";
 import { OPERATOR_WORK_MODE } from "./operatorWorkMode";
 import { OPERATOR_DASHBOARDS } from "./operatorDashboards";
 import { MESSAGE_RECEIPTS } from "./messageReceipts";
@@ -184,7 +196,7 @@ export const TRANSLATIONS = {
       or: "OR",
       password: "Password",
       enterPassword: "Enter password",
-      confirmPassword: "Confirm Password",
+      confirmPassword: "Confirm password",
       confirmPasswordPlaceholder: "Confirm password",
       showPassword: "Show password",
       hidePassword: "Hide password",
@@ -266,7 +278,7 @@ export const TRANSLATIONS = {
       otpCode: "OTP Code",
       enterOtp: "Enter OTP",
       verifying: "Verifying...",
-      verifyPhone: "Verify Phone",
+      verifyPhone: "Verify phone",
       resendOtp: "Resend OTP",
       smsFallback: "Didn't get it? Send by SMS",
       smsFallbackIn: "Send by SMS in {seconds}s",
@@ -3728,6 +3740,24 @@ export const TRANSLATIONS = {
       chat: {
         title: "KAI",
         newChat: "New chat",
+        where: "On {section}",
+        whereRole: "{role} on {section}",
+        resize: "Resize KAI",
+        sizeValue: "{percent}% of the screen",
+        greetMorning: "Good morning",
+        greetAfternoon: "Good afternoon",
+        greetEvening: "Good evening",
+        greetName: "{greeting}, {name}.",
+        greetPlain: "{greeting}.",
+        sessionTrip: "Ride booking",
+        sessionDelivery: "Delivery booking",
+        sessionOrder: "Order",
+        sessionQuote: "Quote request",
+        sessionGuide: "Form filling",
+        sessionPost: "Writing a post",
+        progressDetails: "{done} of {total} details",
+        progressParts: "Part {done} of {total}",
+        progressReady: "Ready to check",
         minimize: "Make KAI smaller ({percent}% of the screen)",
         maximize: "Make KAI bigger ({percent}% of the screen)",
         placeholder: "Ask KAI…",
@@ -3873,6 +3903,7 @@ export const TRANSLATIONS = {
       },
       fab: {
         label: "Open KAI ({section})",
+        resume: "Open KAI ({section}) and carry on where you left off",
       },
       admin: {
         caseSummary: "Summarise case",
@@ -7641,6 +7672,24 @@ export const TRANSLATIONS = {
           "urride": "UrRide"
         },
         "newChat": "Nouvelle conversation",
+        "where": "Dans {section}",
+        "whereRole": "{role} dans {section}",
+        "resize": "Redimensionner KAI",
+        "sizeValue": "{percent} % de l’écran",
+        "greetMorning": "Bonjour",
+        "greetAfternoon": "Bon après-midi",
+        "greetEvening": "Bonsoir",
+        "greetName": "{greeting}, {name}.",
+        "greetPlain": "{greeting}.",
+        "sessionTrip": "Réservation de trajet",
+        "sessionDelivery": "Réservation de livraison",
+        "sessionOrder": "Commande",
+        "sessionQuote": "Demande de devis",
+        "sessionGuide": "Remplissage du formulaire",
+        "sessionPost": "Rédaction d’une publication",
+        "progressDetails": "{done} détails sur {total}",
+        "progressParts": "Partie {done} sur {total}",
+        "progressReady": "Prêt à vérifier",
         "minimize": "Réduire KAI ({percent}% de l’écran)",
         "maximize": "Agrandir KAI ({percent}% de l’écran)",
         "placeholder": "Demandez à KAI…",
@@ -7825,7 +7874,8 @@ export const TRANSLATIONS = {
         "promoteTitle": "Idées de promotion KAI"
       },
       "fab": {
-        "label": "Ouvrir KAI ({section})"
+        "label": "Ouvrir KAI ({section})",
+        "resume": "Ouvrir KAI ({section}) et reprendre là où vous vous êtes arrêté"
       },
       "admin": {
         "caseSummary": "Résumer le dossier",
@@ -11609,6 +11659,24 @@ export const TRANSLATIONS = {
           "urride": "UrRide"
         },
         "newChat": "Nueva conversación",
+        "where": "En {section}",
+        "whereRole": "{role} en {section}",
+        "resize": "Cambiar el tamaño de KAI",
+        "sizeValue": "{percent} % de la pantalla",
+        "greetMorning": "Buenos días",
+        "greetAfternoon": "Buenas tardes",
+        "greetEvening": "Buenas noches",
+        "greetName": "{greeting}, {name}.",
+        "greetPlain": "{greeting}.",
+        "sessionTrip": "Reserva de viaje",
+        "sessionDelivery": "Reserva de envío",
+        "sessionOrder": "Pedido",
+        "sessionQuote": "Solicitud de presupuesto",
+        "sessionGuide": "Rellenar el formulario",
+        "sessionPost": "Escribir una publicación",
+        "progressDetails": "{done} de {total} datos",
+        "progressParts": "Parte {done} de {total}",
+        "progressReady": "Listo para revisar",
         "minimize": "Reducir KAI ({percent}% de la pantalla)",
         "maximize": "Ampliar KAI ({percent}% de la pantalla)",
         "placeholder": "Pregunta a KAI…",
@@ -11793,7 +11861,8 @@ export const TRANSLATIONS = {
         "promoteTitle": "Ideas de promoción de KAI"
       },
       "fab": {
-        "label": "Abrir KAI ({section})"
+        "label": "Abrir KAI ({section})",
+        "resume": "Abrir KAI ({section}) y seguir donde lo dejaste"
       },
       "admin": {
         "caseSummary": "Resumir caso",
@@ -15577,6 +15646,24 @@ export const TRANSLATIONS = {
           "urride": "UrRide"
         },
         "newChat": "新建对话",
+        "where": "在 {section}",
+        "whereRole": "{section}：{role}",
+        "resize": "调整 KAI 大小",
+        "sizeValue": "屏幕的 {percent}%",
+        "greetMorning": "早上好",
+        "greetAfternoon": "下午好",
+        "greetEvening": "晚上好",
+        "greetName": "{greeting}，{name}。",
+        "greetPlain": "{greeting}。",
+        "sessionTrip": "预订行程",
+        "sessionDelivery": "预订配送",
+        "sessionOrder": "订单",
+        "sessionQuote": "报价请求",
+        "sessionGuide": "填写表单",
+        "sessionPost": "撰写帖子",
+        "progressDetails": "已完成 {done}/{total} 项",
+        "progressParts": "第 {done} 部分，共 {total} 部分",
+        "progressReady": "可以核对了",
         "minimize": "缩小 KAI（屏幕的 {percent}%）",
         "maximize": "放大 KAI（屏幕的 {percent}%）",
         "placeholder": "向 KAI 提问…",
@@ -15761,7 +15848,8 @@ export const TRANSLATIONS = {
         "promoteTitle": "KAI 推广创意"
       },
       "fab": {
-        "label": "打开 KAI（{section}）"
+        "label": "打开 KAI（{section}）",
+        "resume": "打开 KAI（{section}），从上次停下的地方继续"
       },
       "admin": {
         "caseSummary": "总结案例",
@@ -19514,6 +19602,24 @@ export const TRANSLATIONS = {
           "urride": "UrRide"
         },
         "newChat": "محادثة جديدة",
+        "where": "في {section}",
+        "whereRole": "{role} في {section}",
+        "resize": "تغيير حجم KAI",
+        "sizeValue": "{percent}% من الشاشة",
+        "greetMorning": "صباح الخير",
+        "greetAfternoon": "مساء الخير",
+        "greetEvening": "مساء الخير",
+        "greetName": "{greeting}، {name}.",
+        "greetPlain": "{greeting}.",
+        "sessionTrip": "حجز رحلة",
+        "sessionDelivery": "حجز توصيل",
+        "sessionOrder": "طلب",
+        "sessionQuote": "طلب عرض سعر",
+        "sessionGuide": "تعبئة النموذج",
+        "sessionPost": "كتابة منشور",
+        "progressDetails": "{done} من {total} تفاصيل",
+        "progressParts": "الجزء {done} من {total}",
+        "progressReady": "جاهز للمراجعة",
         "minimize": "تصغير KAI ({percent}% من الشاشة)",
         "maximize": "تكبير KAI ({percent}% من الشاشة)",
         "placeholder": "اسأل KAI…",
@@ -19698,7 +19804,8 @@ export const TRANSLATIONS = {
         "promoteTitle": "أفكار ترويجية من KAI"
       },
       "fab": {
-        "label": "فتح KAI ({section})"
+        "label": "فتح KAI ({section})",
+        "resume": "افتح KAI ({section}) وتابع من حيث توقفت"
       },
       "admin": {
         "caseSummary": "تلخيص الحالة",
@@ -23574,6 +23681,24 @@ export const TRANSLATIONS = {
       "chat": {
         "title": "KAI",
         "newChat": "Novo bate-papo",
+        "where": "Em {section}",
+        "whereRole": "{role} em {section}",
+        "resize": "Redimensionar o KAI",
+        "sizeValue": "{percent}% da tela",
+        "greetMorning": "Bom dia",
+        "greetAfternoon": "Boa tarde",
+        "greetEvening": "Boa noite",
+        "greetName": "{greeting}, {name}.",
+        "greetPlain": "{greeting}.",
+        "sessionTrip": "Reserva de corrida",
+        "sessionDelivery": "Reserva de entrega",
+        "sessionOrder": "Pedido",
+        "sessionQuote": "Pedido de orçamento",
+        "sessionGuide": "Preenchimento do formulário",
+        "sessionPost": "Escrevendo uma publicação",
+        "progressDetails": "{done} de {total} detalhes",
+        "progressParts": "Parte {done} de {total}",
+        "progressReady": "Pronto para conferir",
         "minimize": "Torne KAI menor ({percent}% da tela)",
         "maximize": "Aumentar KAI ({percent}% da tela)",
         "placeholder": "Pergunte a KAI…",
@@ -23725,7 +23850,8 @@ export const TRANSLATIONS = {
         "promoteTitle": "KAI ideias de promoção"
       },
       "fab": {
-        "label": "Abra KAI ({section})"
+        "label": "Abra KAI ({section})",
+        "resume": "Abrir o KAI ({section}) e continuar de onde parou"
       },
       "admin": {
         "caseSummary": "Resumir o caso",
@@ -27538,6 +27664,24 @@ export const TRANSLATIONS = {
       "chat": {
         "title": "KAI",
         "newChat": "नई चैट",
+        "where": "{section} में",
+        "whereRole": "{section} में {role}",
+        "resize": "KAI का आकार बदलें",
+        "sizeValue": "स्क्रीन का {percent}%",
+        "greetMorning": "सुप्रभात",
+        "greetAfternoon": "शुभ दोपहर",
+        "greetEvening": "शुभ संध्या",
+        "greetName": "{greeting}, {name}।",
+        "greetPlain": "{greeting}।",
+        "sessionTrip": "सवारी बुकिंग",
+        "sessionDelivery": "डिलीवरी बुकिंग",
+        "sessionOrder": "ऑर्डर",
+        "sessionQuote": "कोटेशन अनुरोध",
+        "sessionGuide": "फ़ॉर्म भरना",
+        "sessionPost": "पोस्ट लिखना",
+        "progressDetails": "{total} में से {done} जानकारी",
+        "progressParts": "{total} में से भाग {done}",
+        "progressReady": "जाँचने के लिए तैयार",
         "minimize": "KAI को छोटा करें (स्क्रीन का {percent}%)",
         "maximize": "KAI को बड़ा बनाएं (स्क्रीन का {percent}%)",
         "placeholder": "KAI से पूछें...",
@@ -27689,7 +27833,8 @@ export const TRANSLATIONS = {
         "promoteTitle": "KAI प्रचार विचार"
       },
       "fab": {
-        "label": "KAI खोलें ({section})"
+        "label": "KAI खोलें ({section})",
+        "resume": "KAI ({section}) खोलें और जहाँ छोड़ा था वहीं से जारी रखें"
       },
       "admin": {
         "caseSummary": "मामले का सारांश प्रस्तुत करें",
@@ -31502,6 +31647,24 @@ export const TRANSLATIONS = {
       "chat": {
         "title": "KAI",
         "newChat": "নতুন আড্ডা",
+        "where": "{section}-এ",
+        "whereRole": "{section}-এ {role}",
+        "resize": "KAI-এর আকার বদলান",
+        "sizeValue": "স্ক্রিনের {percent}%",
+        "greetMorning": "সুপ্রভাত",
+        "greetAfternoon": "শুভ অপরাহ্ন",
+        "greetEvening": "শুভ সন্ধ্যা",
+        "greetName": "{greeting}, {name}।",
+        "greetPlain": "{greeting}।",
+        "sessionTrip": "রাইড বুকিং",
+        "sessionDelivery": "ডেলিভারি বুকিং",
+        "sessionOrder": "অর্ডার",
+        "sessionQuote": "কোটেশনের অনুরোধ",
+        "sessionGuide": "ফর্ম পূরণ",
+        "sessionPost": "পোস্ট লেখা",
+        "progressDetails": "{total}টির মধ্যে {done}টি তথ্য",
+        "progressParts": "{total}টির মধ্যে অংশ {done}",
+        "progressReady": "যাচাইয়ের জন্য প্রস্তুত",
         "minimize": "KAI ছোট করুন (স্ক্রীনের {percent}%)",
         "maximize": "KAI কে বড় করুন (স্ক্রীনের {percent}%)",
         "placeholder": "জিজ্ঞাসা করুন KAI…",
@@ -31653,7 +31816,8 @@ export const TRANSLATIONS = {
         "promoteTitle": "KAI প্রচারের ধারণা"
       },
       "fab": {
-        "label": "খুলুন KAI ({section})"
+        "label": "খুলুন KAI ({section})",
+        "resume": "KAI ({section}) খুলুন এবং যেখানে থেমেছিলেন সেখান থেকে চালিয়ে যান"
       },
       "admin": {
         "caseSummary": "কেস সারসংক্ষেপ",
@@ -35466,6 +35630,24 @@ export const TRANSLATIONS = {
       "chat": {
         "title": "KAI",
         "newChat": "Obrolan baru",
+        "where": "Di {section}",
+        "whereRole": "{role} di {section}",
+        "resize": "Ubah ukuran KAI",
+        "sizeValue": "{percent}% dari layar",
+        "greetMorning": "Selamat pagi",
+        "greetAfternoon": "Selamat siang",
+        "greetEvening": "Selamat malam",
+        "greetName": "{greeting}, {name}.",
+        "greetPlain": "{greeting}.",
+        "sessionTrip": "Pesan perjalanan",
+        "sessionDelivery": "Pesan pengiriman",
+        "sessionOrder": "Pesanan",
+        "sessionQuote": "Permintaan penawaran",
+        "sessionGuide": "Mengisi formulir",
+        "sessionPost": "Menulis postingan",
+        "progressDetails": "{done} dari {total} detail",
+        "progressParts": "Bagian {done} dari {total}",
+        "progressReady": "Siap diperiksa",
         "minimize": "Buat KAI lebih kecil ({percent}% layar)",
         "maximize": "Jadikan KAI lebih besar ({percent}% layar)",
         "placeholder": "Tanya KAI…",
@@ -35617,7 +35799,8 @@ export const TRANSLATIONS = {
         "promoteTitle": "KAI ide promosi"
       },
       "fab": {
-        "label": "Buka KAI ({section})"
+        "label": "Buka KAI ({section})",
+        "resume": "Buka KAI ({section}) dan lanjutkan dari bagian terakhir"
       },
       "admin": {
         "caseSummary": "Ringkas kasusnya",
@@ -39430,6 +39613,24 @@ export const TRANSLATIONS = {
       "chat": {
         "title": "KAI",
         "newChat": "نئی چیٹ",
+        "where": "{section} میں",
+        "whereRole": "{section} میں {role}",
+        "resize": "KAI کا سائز بدلیں",
+        "sizeValue": "اسکرین کا {percent}%",
+        "greetMorning": "صبح بخیر",
+        "greetAfternoon": "سہ پہر بخیر",
+        "greetEvening": "شام بخیر",
+        "greetName": "{greeting}، {name}۔",
+        "greetPlain": "{greeting}۔",
+        "sessionTrip": "سواری کی بکنگ",
+        "sessionDelivery": "ڈیلیوری کی بکنگ",
+        "sessionOrder": "آرڈر",
+        "sessionQuote": "قیمت کی درخواست",
+        "sessionGuide": "فارم بھرنا",
+        "sessionPost": "پوسٹ لکھنا",
+        "progressDetails": "{total} میں سے {done} تفصیلات",
+        "progressParts": "{total} میں سے حصہ {done}",
+        "progressReady": "جانچ کے لیے تیار",
         "minimize": "KAI کو چھوٹا بنائیں (اسکرین کا {percent}%)",
         "maximize": "KAI کو بڑا بنائیں (اسکرین کا {percent}%)",
         "placeholder": "پوچھیں KAI…",
@@ -39581,7 +39782,8 @@ export const TRANSLATIONS = {
         "promoteTitle": "KAI پروموشن آئیڈیاز"
       },
       "fab": {
-        "label": "کھولیں KAI ({section})"
+        "label": "کھولیں KAI ({section})",
+        "resume": "KAI ({section}) کھولیں اور جہاں چھوڑا تھا وہیں سے جاری رکھیں"
       },
       "admin": {
         "caseSummary": "کیس کا خلاصہ کریں۔",
@@ -43394,6 +43596,24 @@ export const TRANSLATIONS = {
       "chat": {
         "title": "KAI",
         "newChat": "Новый чат",
+        "where": "В разделе {section}",
+        "whereRole": "{role} в разделе {section}",
+        "resize": "Изменить размер KAI",
+        "sizeValue": "{percent}% экрана",
+        "greetMorning": "Доброе утро",
+        "greetAfternoon": "Добрый день",
+        "greetEvening": "Добрый вечер",
+        "greetName": "{greeting}, {name}.",
+        "greetPlain": "{greeting}.",
+        "sessionTrip": "Бронирование поездки",
+        "sessionDelivery": "Бронирование доставки",
+        "sessionOrder": "Заказ",
+        "sessionQuote": "Запрос цены",
+        "sessionGuide": "Заполнение формы",
+        "sessionPost": "Пишем публикацию",
+        "progressDetails": "{done} из {total} пунктов",
+        "progressParts": "Часть {done} из {total}",
+        "progressReady": "Готово к проверке",
         "minimize": "Уменьшите KAI ({percent}% экрана)",
         "maximize": "Увеличьте KAI ({percent}% экрана)",
         "placeholder": "Спросите KAI…",
@@ -43545,7 +43765,8 @@ export const TRANSLATIONS = {
         "promoteTitle": "KAI идеи продвижения"
       },
       "fab": {
-        "label": "Открыть KAI ({section})"
+        "label": "Открыть KAI ({section})",
+        "resume": "Открыть KAI ({section}) и продолжить с того места, где вы остановились"
       },
       "admin": {
         "caseSummary": "Обобщить дело",
@@ -47359,6 +47580,24 @@ export const TRANSLATIONS = {
       "chat": {
         "title": "KAI",
         "newChat": "新しいチャット",
+        "where": "{section}で",
+        "whereRole": "{section}で{role}",
+        "resize": "KAIのサイズを変更",
+        "sizeValue": "画面の{percent}%",
+        "greetMorning": "おはようございます",
+        "greetAfternoon": "こんにちは",
+        "greetEvening": "こんばんは",
+        "greetName": "{name}さん、{greeting}。",
+        "greetPlain": "{greeting}。",
+        "sessionTrip": "乗車の予約",
+        "sessionDelivery": "配送の予約",
+        "sessionOrder": "注文",
+        "sessionQuote": "見積もりの依頼",
+        "sessionGuide": "フォームの入力",
+        "sessionPost": "投稿の作成",
+        "progressDetails": "{total}項目中{done}項目",
+        "progressParts": "{total}部中{done}部",
+        "progressReady": "確認の準備ができました",
         "minimize": "KAI を小さくします (画面の {percent}%)",
         "maximize": "KAI を大きくします (画面の {percent}%)",
         "placeholder": "KAI に質問してください…",
@@ -47510,7 +47749,8 @@ export const TRANSLATIONS = {
         "promoteTitle": "KAI プロモーションのアイデア"
       },
       "fab": {
-        "label": "KAI ({section}) を開く"
+        "label": "KAI ({section}) を開く",
+        "resume": "KAI（{section}）を開いて、中断したところから続ける"
       },
       "admin": {
         "caseSummary": "ケースを要約する",
@@ -51323,6 +51563,24 @@ export const TRANSLATIONS = {
       "chat": {
         "title": "KAI",
         "newChat": "नवीन गप्पा",
+        "where": "{section} मध्ये",
+        "whereRole": "{section} मध्ये {role}",
+        "resize": "KAI चा आकार बदला",
+        "sizeValue": "स्क्रीनच्या {percent}%",
+        "greetMorning": "सुप्रभात",
+        "greetAfternoon": "शुभ दुपार",
+        "greetEvening": "शुभ संध्याकाळ",
+        "greetName": "{greeting}, {name}.",
+        "greetPlain": "{greeting}.",
+        "sessionTrip": "राइड बुकिंग",
+        "sessionDelivery": "डिलिव्हरी बुकिंग",
+        "sessionOrder": "ऑर्डर",
+        "sessionQuote": "कोटेशन विनंती",
+        "sessionGuide": "फॉर्म भरणे",
+        "sessionPost": "पोस्ट लिहिणे",
+        "progressDetails": "{total} पैकी {done} तपशील",
+        "progressParts": "{total} पैकी भाग {done}",
+        "progressReady": "तपासण्यासाठी तयार",
         "minimize": "KAI लहान करा (स्क्रीनचा {percent}%)",
         "maximize": "KAI मोठा करा (स्क्रीनचा {percent}%)",
         "placeholder": "विचारा KAI…",
@@ -51474,7 +51732,8 @@ export const TRANSLATIONS = {
         "promoteTitle": "KAI जाहिरात कल्पना"
       },
       "fab": {
-        "label": "उघडा KAI ({section})"
+        "label": "उघडा KAI ({section})",
+        "resume": "KAI ({section}) उघडा आणि जिथे थांबलात तिथून पुढे सुरू ठेवा"
       },
       "admin": {
         "caseSummary": "प्रकरणाचा सारांश द्या",
@@ -55287,6 +55546,24 @@ export const TRANSLATIONS = {
       "chat": {
         "title": "KAI",
         "newChat": "Trò chuyện mới",
+        "where": "Trong {section}",
+        "whereRole": "{role} trong {section}",
+        "resize": "Đổi kích thước KAI",
+        "sizeValue": "{percent}% màn hình",
+        "greetMorning": "Chào buổi sáng",
+        "greetAfternoon": "Chào buổi chiều",
+        "greetEvening": "Chào buổi tối",
+        "greetName": "{greeting}, {name}.",
+        "greetPlain": "{greeting}.",
+        "sessionTrip": "Đặt chuyến đi",
+        "sessionDelivery": "Đặt giao hàng",
+        "sessionOrder": "Đơn hàng",
+        "sessionQuote": "Yêu cầu báo giá",
+        "sessionGuide": "Điền biểu mẫu",
+        "sessionPost": "Viết bài đăng",
+        "progressDetails": "{done}/{total} chi tiết",
+        "progressParts": "Phần {done}/{total}",
+        "progressReady": "Sẵn sàng kiểm tra",
         "minimize": "Làm cho KAI nhỏ hơn ({percent}% màn hình)",
         "maximize": "Làm cho KAI lớn hơn ({percent}% màn hình)",
         "placeholder": "Hãy hỏi KAI…",
@@ -55438,7 +55715,8 @@ export const TRANSLATIONS = {
         "promoteTitle": "KAI ý tưởng khuyến mãi"
       },
       "fab": {
-        "label": "Mở KAI ({section})"
+        "label": "Mở KAI ({section})",
+        "resume": "Mở KAI ({section}) và tiếp tục từ chỗ bạn dừng lại"
       },
       "admin": {
         "caseSummary": "Tóm tắt trường hợp",
@@ -59251,6 +59529,24 @@ export const TRANSLATIONS = {
       "chat": {
         "title": "KAI",
         "newChat": "Neuer Chat",
+        "where": "In {section}",
+        "whereRole": "{role} in {section}",
+        "resize": "KAI-Größe ändern",
+        "sizeValue": "{percent} % des Bildschirms",
+        "greetMorning": "Guten Morgen",
+        "greetAfternoon": "Guten Tag",
+        "greetEvening": "Guten Abend",
+        "greetName": "{greeting}, {name}.",
+        "greetPlain": "{greeting}.",
+        "sessionTrip": "Fahrt buchen",
+        "sessionDelivery": "Lieferung buchen",
+        "sessionOrder": "Bestellung",
+        "sessionQuote": "Angebotsanfrage",
+        "sessionGuide": "Formular ausfüllen",
+        "sessionPost": "Beitrag schreiben",
+        "progressDetails": "{done} von {total} Angaben",
+        "progressParts": "Teil {done} von {total}",
+        "progressReady": "Bereit zur Prüfung",
         "minimize": "KAI verkleinern ({percent} % des Bildschirms)",
         "maximize": "KAI vergrößern ({percent} % des Bildschirms)",
         "placeholder": "Fragen Sie KAI…",
@@ -59402,7 +59698,8 @@ export const TRANSLATIONS = {
         "promoteTitle": "KAI Werbeideen"
       },
       "fab": {
-        "label": "Öffnen Sie KAI ({section})"
+        "label": "Öffnen Sie KAI ({section})",
+        "resume": "Öffnen Sie KAI ({section}) und machen Sie dort weiter, wo Sie aufgehört haben"
       },
       "admin": {
         "caseSummary": "Fall zusammenfassen",
@@ -59570,6 +59867,12 @@ for (const [locale, section] of Object.entries(URMALL_VENDOR_GUIDE)) {
   }
 }
 
+for (const [locale, section] of Object.entries(URMALL_PEOPLE)) {
+  if (TRANSLATIONS[locale]) {
+    TRANSLATIONS[locale].urmallPeople = section;
+  }
+}
+
 for (const [locale, section] of Object.entries(URRIDE_AREA_FIX)) {
   if (TRANSLATIONS[locale]) {
     TRANSLATIONS[locale].urrideAreaFix = section;
@@ -59654,6 +59957,36 @@ for (const [locale, section] of Object.entries(LIVE_SHARING)) {
   }
 }
 
+for (const [locale, section] of Object.entries(ACTIVITY_BANNERS)) {
+  if (TRANSLATIONS[locale]) {
+    TRANSLATIONS[locale].activityBanners = section;
+  }
+}
+
+for (const [locale, section] of Object.entries(PUSH_ACTIONS)) {
+  if (TRANSLATIONS[locale]) {
+    TRANSLATIONS[locale].pushActions = section;
+  }
+}
+
+for (const [locale, section] of Object.entries(INVITE_LIST_END)) {
+  if (TRANSLATIONS[locale]) {
+    TRANSLATIONS[locale].inviteListEnd = section;
+  }
+}
+
+for (const [locale, section] of Object.entries(ONBOARDING_FINISH)) {
+  if (TRANSLATIONS[locale]) {
+    TRANSLATIONS[locale].onboardingFinish = section;
+  }
+}
+
+for (const [locale, section] of Object.entries(URRIDE_SEARCH_MORE)) {
+  if (TRANSLATIONS[locale]) {
+    TRANSLATIONS[locale].urrideSearchMore = section;
+  }
+}
+
 for (const [locale, section] of Object.entries(OPERATOR_WORK_MODE)) {
   if (TRANSLATIONS[locale]) {
     TRANSLATIONS[locale].operatorWorkMode = section;
@@ -59705,6 +60038,18 @@ for (const [locale, section] of Object.entries(KAI_LISTING_FIX)) {
 for (const [locale, section] of Object.entries(ORDER_CAUTION)) {
   if (TRANSLATIONS[locale]) {
     TRANSLATIONS[locale].orderCaution = section;
+  }
+}
+
+for (const [locale, section] of Object.entries(LISTING_CAUTION)) {
+  if (TRANSLATIONS[locale]) {
+    TRANSLATIONS[locale].listingCaution = section;
+  }
+}
+
+for (const [locale, section] of Object.entries(KAI_LABEL)) {
+  if (TRANSLATIONS[locale]) {
+    TRANSLATIONS[locale].kaiLabel = section;
   }
 }
 
@@ -59810,6 +60155,18 @@ for (const [locale, section] of Object.entries(URRIDE_COMPANY_ALERTS)) {
   }
 }
 
+for (const [locale, section] of Object.entries(GROWTH_TIPS)) {
+  if (TRANSLATIONS[locale]) {
+    TRANSLATIONS[locale].growthTips = section;
+  }
+}
+
+for (const [locale, section] of Object.entries(TRIP_REMINDERS)) {
+  if (TRANSLATIONS[locale]) {
+    TRANSLATIONS[locale].tripReminders = section;
+  }
+}
+
 for (const [locale, section] of Object.entries(URRIDE_DOCS_ON_FILE)) {
   if (TRANSLATIONS[locale]) {
     TRANSLATIONS[locale].urrideDocsOnFile = section;
@@ -59840,6 +60197,12 @@ for (const [locale, section] of Object.entries(WELCOME_SLIDES)) {
   }
 }
 
+for (const [locale, section] of Object.entries(AUTH_SCREEN)) {
+  if (TRANSLATIONS[locale]) {
+    TRANSLATIONS[locale].authScreen = section;
+  }
+}
+
 for (const [locale, section] of Object.entries(VOICE_POST_PHOTOS)) {
   if (TRANSLATIONS[locale]) {
     TRANSLATIONS[locale].voicePostPhotos = section;
@@ -59849,6 +60212,12 @@ for (const [locale, section] of Object.entries(VOICE_POST_PHOTOS)) {
 for (const [locale, section] of Object.entries(VIDEO_SCREENING)) {
   if (TRANSLATIONS[locale]) {
     TRANSLATIONS[locale].videoScreening = section;
+  }
+}
+
+for (const [locale, section] of Object.entries(LISTING_UPLOAD)) {
+  if (TRANSLATIONS[locale]) {
+    TRANSLATIONS[locale].listingUpload = section;
   }
 }
 
