@@ -1,0 +1,33 @@
+package app.kunthai.mobile;
+
+import com.getcapacitor.JSArray;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+
+/**
+ * The web app's side of the answer buttons on UrRide pushes
+ * (src/Backend/services/pushAnswerButtons.js): features() tells it this build
+ * draws them, so its push token is saved with 'trip_actions'; setLabels()
+ * hands over the button and note words in KunThai's language.
+ */
+@CapacitorPlugin(name = "KunThaiPush")
+public class KunThaiPushPlugin extends Plugin {
+    @PluginMethod
+    public void features(PluginCall call) {
+        JSArray features = new JSArray();
+        features.put("trip_actions");
+        JSObject result = new JSObject();
+        result.put("features", features);
+        call.resolve(result);
+    }
+
+    @PluginMethod
+    public void setLabels(PluginCall call) {
+        JSObject labels = call.getObject("labels", new JSObject());
+        KunThaiPushActions.saveLabels(getContext(), labels == null ? "" : labels.toString());
+        call.resolve();
+    }
+}

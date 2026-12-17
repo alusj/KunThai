@@ -8,6 +8,10 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     private var screenshotObserver: NSObjectProtocol?
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+        // Answer buttons on UrRide pushes: their categories, and the
+        // notification delegate in place before launch ends, so Decline
+        // works even when it is what started KunThai (KunThaiPushActions).
+        KunThaiPushActions.shared.install()
         screenshotObserver = NotificationCenter.default.addObserver(
             forName: UIApplication.userDidTakeScreenshotNotification,
             object: nil,

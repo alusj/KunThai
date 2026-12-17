@@ -20,22 +20,91 @@ import java.util.List;
  * The web app calls ready() once it has drawn its first screen
  * (src/Backend/services/nativeLaunch.js). MainActivity keeps the system splash
  * up until then, so a fresh start never shows a blank screen while the web
- * content loads.
+ * content loads. On a first visit the start page draws the welcome screen's
+ * opening itself, before the app has loaded, and calls welcomeShown()
+ * (src/components/welcome/welcomeIntroBoot.js): a new user's splash leaves
+ * then, and the call returns once it is leaving (MainActivity), so the
+ * welcome screen starts its opening in view.
  */
 @CapacitorPlugin(name = "KunThaiLaunch")
 public class KunThaiLaunchPlugin extends Plugin {
     private static volatile boolean webReady = false;
+    private static volatile boolean welcomeShown = false;
+    // The system splash has started leaving; until then a welcomeShown call waits.
+    private static boolean coverLeaving = false;
+    private static PluginCall waitingForCover;
     private volatile boolean chatKeyboardActive = false;
     private boolean chatKeyboardListener = false;
     private static final String PREFS = "kunthai_launch";
     private static final String SIGNED_IN = "signedIn";
+    private static final String RETURNING = "returning";
+    // The launch screen Android was told to use for the next start (Android
+    // 13 and later): true for the returning user's logo with "FROM KAFT".
+    private static final String RETURNING_LAUNCH_THEME = "returningLaunchTheme";
     // KunThai's own Appearance choice ("dark" / "light"); unset: follow the phone.
     private static final String APPEARANCE = "appearance";
     static final int DARK_BACKGROUND = 0xFF020617;
     static final int LIGHT_BACKGROUND = 0xFFF1F5F9;
+    // The launch screen's and welcome screen's plain dark green (splash_colors.xml).
+    static final int WELCOME_BACKGROUND = 0xFF08342B;
 
-    // Read at the next fresh start: a signed-in member gets the KunThai splash,
-    // anyone else a plain start straight into the app.
+    // Used KunThai before on this phone (welcome screen seen, or signed in):
+    // only then does a fresh start show the KunThai logo splash. A new user
+    // goes from the plain launch screen straight into the welcome screen.
+    static boolean isReturningUser(Context context) {
+        return wasSignedIn(context)
+            || context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(RETURNING, false);
+    }
+
+    // This start's launch screen was the returning user's logo with "FROM
+    // KAFT" (styles.xml AppTheme.NoActionBarLaunch.Returning), as far as this
+    // app last told Android. Read before applyLaunchTheme changes it for the
+    // next start. Android keeps that choice even when the app's storage is
+    // cleared, so splashShowedLogo reads it off the launch screen itself.
+    static boolean launchedWithReturningTheme(Context context) {
+        return android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU
+            && context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(RETURNING_LAUNCH_THEME, false);
+    }
+
+    // The returning user's launch screen colour (splash_colors.xml).
+    private static final int RETURNING_SPLASH_BACKGROUND = 0xFF08342C;
+
+    // Whether the launch screen Android drew this start had the logo, read
+    // off the screen itself; null when it cannot be told.
+    static Boolean splashShowedLogo(android.view.View splash) {
+        if (splash == null) return null;
+        android.graphics.drawable.Drawable background = splash.getBackground();
+        if (!(background instanceof android.graphics.drawable.ColorDrawable)) return null;
+        return ((android.graphics.drawable.ColorDrawable) background).getColor() == RETURNING_SPLASH_BACKGROUND;
+    }
+
+    // Android draws its launch screen before KunThai runs, from a theme it
+    // was told about earlier. A new user's has no logo (straight into the
+    // welcome screen); once KunThai has been used on this phone, the next
+    // start shows the logo with "FROM KAFT" until the app has drawn. Told
+    // at every start: Android keeps the last one even after "Clear storage",
+    // which makes the user new again.
+    static void applyLaunchTheme(android.app.Activity activity) {
+        if (activity == null || android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) return;
+        boolean returning = isReturningUser(activity);
+        android.content.SharedPreferences prefs = activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        try {
+            activity.getSplashScreen().setSplashScreenTheme(returning
+                ? R.style.AppTheme_NoActionBarLaunch_Returning
+                : android.content.res.Resources.ID_NULL);
+            prefs.edit().putBoolean(RETURNING_LAUNCH_THEME, returning).apply();
+        } catch (RuntimeException ignored) {
+            // Tried again at the next start.
+        }
+    }
+
+    private void applyLaunchThemeSoon() {
+        final android.app.Activity activity = getActivity();
+        if (activity != null) activity.runOnUiThread(() -> applyLaunchTheme(activity));
+    }
+
+    // A signed-in member: the logo splash at a fresh start and after an
+    // extended absence.
     static boolean wasSignedIn(Context context) {
         return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(SIGNED_IN, false);
     }
@@ -56,8 +125,28 @@ public class KunThaiLaunchPlugin extends Plugin {
         return webReady;
     }
 
+    static boolean isWelcomeShown() {
+        return welcomeShown;
+    }
+
     static void reset() {
         webReady = false;
+        welcomeShown = false;
+        synchronized (KunThaiLaunchPlugin.class) {
+            coverLeaving = false;
+            waitingForCover = null;
+        }
+    }
+
+    // The system splash is fading out (MainActivity): what the page shows is in view.
+    static void launchCoverLeaving() {
+        PluginCall waiting;
+        synchronized (KunThaiLaunchPlugin.class) {
+            coverLeaving = true;
+            waiting = waitingForCover;
+            waitingForCover = null;
+        }
+        if (waiting != null) waiting.resolve();
     }
 
     // While a chat is open the page keeps its full height and the web app
@@ -136,12 +225,24 @@ public class KunThaiLaunchPlugin extends Plugin {
         );
     }
 
+    // Read at the next fresh start: only a returning user gets the logo splash.
+    @PluginMethod
+    public void setReturning(PluginCall call) {
+        getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(RETURNING, Boolean.TRUE.equals(call.getBoolean("returning", false)))
+            .apply();
+        applyLaunchThemeSoon();
+        call.resolve();
+    }
+
     @PluginMethod
     public void setSignedIn(PluginCall call) {
         getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
             .putBoolean(SIGNED_IN, Boolean.TRUE.equals(call.getBoolean("signedIn", false)))
             .apply();
+        applyLaunchThemeSoon();
         call.resolve();
     }
 
@@ -170,5 +271,22 @@ public class KunThaiLaunchPlugin extends Plugin {
     public void ready(PluginCall call) {
         webReady = true;
         call.resolve();
+    }
+
+    // Answers once the splash is leaving: on a Galaxy A06's first start that
+    // was over a second later, while Android set the web view up.
+    @PluginMethod
+    public void welcomeShown(PluginCall call) {
+        welcomeShown = true;
+        PluginCall replaced = null;
+        synchronized (KunThaiLaunchPlugin.class) {
+            if (!coverLeaving) {
+                replaced = waitingForCover;
+                waitingForCover = call;
+                call = null;
+            }
+        }
+        if (replaced != null) replaced.resolve();
+        if (call != null) call.resolve();
     }
 }

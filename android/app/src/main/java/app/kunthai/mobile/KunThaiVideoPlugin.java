@@ -13,8 +13,11 @@ import android.util.Base64;
 import androidx.annotation.NonNull;
 import androidx.media3.common.Effect;
 import androidx.media3.common.MediaItem;
+import androidx.media3.common.Metadata;
 import androidx.media3.common.MimeTypes;
 import androidx.media3.common.audio.AudioProcessor;
+import androidx.media3.container.MdtaMetadataEntry;
+import androidx.media3.container.Mp4LocationData;
 import androidx.media3.effect.Presentation;
 import androidx.media3.transformer.Composition;
 import androidx.media3.transformer.DefaultEncoderFactory;
@@ -39,6 +42,7 @@ import java.io.FileOutputStream;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -195,6 +199,13 @@ public class KunThaiVideoPlugin extends Plugin {
         return Math.max(2, (int) Math.round(value / 2.0) * 2);
     }
 
+    // Where the video was filmed: the MP4 location box, or Apple's location key.
+    static boolean isLocation(Metadata.Entry entry) {
+        if (entry instanceof Mp4LocationData) return true;
+        return entry instanceof MdtaMetadataEntry
+            && ((MdtaMetadataEntry) entry).key.toLowerCase(Locale.ROOT).contains("location");
+    }
+
     private static long readLong(MediaMetadataRetriever retriever, int key) {
         try {
             String value = retriever.extractMetadata(key);
@@ -346,8 +357,11 @@ public class KunThaiVideoPlugin extends Plugin {
             Transformer transformer = new Transformer.Builder(getContext())
                 .setVideoMimeType(MimeTypes.VIDEO_H264)
                 .setAudioMimeType(MimeTypes.AUDIO_AAC)
-                // Media3's own MP4 writer puts the index at the front (faststart).
-                .setMuxerFactory(new InAppMuxer.Factory.Builder().build())
+                // Media3's own MP4 writer puts the index at the front (faststart),
+                // and leaves out where the video was filmed.
+                .setMuxerFactory(new InAppMuxer.Factory.Builder()
+                    .setMetadataProvider(entries -> entries.removeIf(KunThaiVideoPlugin::isLocation))
+                    .build())
                 .setEncoderFactory(encoders.build())
                 .addListener(new Transformer.Listener() {
                     @Override

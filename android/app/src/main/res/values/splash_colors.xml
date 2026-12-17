@@ -1,5 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Launch screen background: the web app's light background (index.html #f1f5f9). -->
-    <color name="splash_background">#F1F5F9</color>
+    <!-- Launch screen background, light and dark mode alike: the welcome
+         screen's dark green (WelcomeSlides.css .kt-intro). Android's splash
+         takes one colour; a returning user's logo splash (MainActivity) draws
+         the full gradient (drawable-nodpi/welcome_gradient.png). -->
+    <color name="splash_background">#08342B</color>
+    <!-- The returning user's launch screen (styles.xml), one shade off so
+         MainActivity can tell which one Android drew. -->
+    <color name="splash_background_returning">#08342C</color>
 </resources>
