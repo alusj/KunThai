@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 
 import supabase from "../../Backend/lib/supabaseClient";
+import { markMarketplaceMessagesDelivered } from "../../Backend/services/marketplace/marketplaceMessageActionsService";
 import {
   UNIFIED_NOTIFICATIONS_UPDATED_EVENT,
   fetchUnifiedNotificationPreferences,
@@ -180,17 +181,30 @@ export default function UnifiedNotificationCenter({ onCountChange, onOpenChange,
     ];
     events.forEach((eventName) => window.addEventListener(eventName, refreshQuietly));
     const interval = window.setInterval(refreshQuietly, REFRESH_MS);
+    // Whatever arrived while KunThai was closed or in the background is on
+    // this phone now.
+    const stampDelivered = () => {
+      if (document.visibilityState === "visible") markMarketplaceMessagesDelivered();
+    };
+    stampDelivered();
+    document.addEventListener("visibilitychange", stampDelivered);
     const channel = supabase
       .channel(`unified-notification-center-${userId}-${crypto.randomUUID()}`)
       .on("postgres_changes", { event: "*", schema: "public", table: "platform_notifications", filter: `user_id=eq.${userId}` }, refreshQuietly)
       .on("postgres_changes", { event: "*", schema: "public", table: "explore_notifications", filter: `user_id=eq.${userId}` }, refreshQuietly)
-      .on("postgres_changes", { event: "*", schema: "public", table: "marketplace_customer_messages" }, refreshQuietly)
+      .on("postgres_changes", { event: "*", schema: "public", table: "marketplace_customer_messages" }, (payload) => {
+        // On every screen: an UrMall message is stamped Delivered the moment
+        // it reaches this phone, not only once its chat is opened.
+        if (String(payload?.eventType || "").toUpperCase() === "INSERT") markMarketplaceMessagesDelivered();
+        refreshQuietly();
+      })
       .on("postgres_changes", { event: "*", schema: "public", table: "marketplace_orders" }, refreshQuietly)
       .on("postgres_changes", { event: "*", schema: "public", table: "transport_passenger_notifications", filter: `passenger_id=eq.${userId}` }, refreshQuietly)
       .on("postgres_changes", { event: "*", schema: "public", table: "transport_operator_alerts" }, refreshQuietly)
       .subscribe();
     return () => {
       window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", stampDelivered);
       events.forEach((eventName) => window.removeEventListener(eventName, refreshQuietly));
       supabase.removeChannel(channel);
     };

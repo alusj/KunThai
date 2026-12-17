@@ -28,9 +28,23 @@
 // and leaves the queue untouched.
 
 import { createClient } from "npm:@supabase/supabase-js@2.57.4";
+import { pushActionSecret, signPushActionToken } from "../_shared/pushActionToken.ts";
 
 type Platform = "ios" | "android";
-type Device = { token: string; platform: Platform };
+// features: what this phone's KunThai build can do (push_device_tokens.features,
+// looked up only for pushes with answer buttons).
+type Device = { token: string; platform: Platform; features?: string[] };
+// Answer buttons on a UrRide push (see tripActionFor).
+type TripAction = {
+  set: "request" | "arrival";
+  tripId: string;
+  token: string;
+  url: string;
+  // Epoch ms when an open request stops taking answers; 0 when unknown.
+  expiresAt: number;
+  title?: string;
+  body?: string;
+};
 type OutboxRow = {
   id: string;
   user_id: string;
@@ -42,6 +56,8 @@ type OutboxRow = {
   devices: Device[] | null;
   // iPhone app-icon number (set before sending; see badgeFor).
   badge?: number;
+  // Answer buttons, when the push has them (set before sending).
+  action?: TripAction | null;
 };
 type SendResult = { ok: boolean; invalidToken?: boolean; skipped?: boolean; retryable?: boolean; error?: string };
 type RowOutcome = { delivered: boolean; invalidTokens: string[]; error: string | null; retry: boolean };
@@ -203,7 +219,7 @@ async function postApns(config: ApnsConfig, host: string, device: Device, row: O
     },
     body: JSON.stringify({
       aps: {
-        alert: { title: row.title, body: row.body },
+        alert: { title: row.action?.title || row.title, body: row.action?.body || row.body },
         sound: tone.sound,
         "thread-id": row.kind || "kunthai",
         // The red number on the app icon: iPhone's counterpart of Android's
@@ -213,9 +229,13 @@ async function postApns(config: ApnsConfig, host: string, device: Device, row: O
         // Sensitive Notifications capability; without it iOS treats this as
         // "active" (normal), so it is safe to send either way.
         ...(tone.timeSensitive ? { "interruption-level": "time-sensitive" } : {}),
+        // Accept / Decline, I'm coming / OK: categories the app registers
+        // (KunThaiPushActions.swift). An older build shows no buttons.
+        ...(row.action ? { category: APNS_CATEGORY[row.action.set] } : {}),
       },
       route: row.route || "",
       kind: row.kind || "",
+      ...(row.action ? actionData(row.action) : {}),
     }),
   });
   if (response.ok) return { status: response.status, reason: "" };
@@ -307,27 +327,51 @@ type FcmErrorBody = {
   };
 };
 
+// The FCM message for one Android phone. A push with answer buttons goes as a
+// data message to builds that draw them (KunThaiMessagingService: same channel,
+// sound and text, plus the buttons); every other push, and every older build,
+// gets the notification Android shows by itself.
+function fcmMessage(device: Device, row: OutboxRow) {
+  const tone = pushSound(row.kind);
+  const title = row.action?.title || row.title;
+  const body = row.action?.body || row.body;
+  if (row.action && (device.features || []).includes("trip_actions")) {
+    return {
+      token: device.token,
+      data: {
+        route: row.route || "",
+        kind: row.kind || "",
+        title,
+        body,
+        kt_channel: tone.channel,
+        kt_tag: `${row.kind || "kunthai"}:${row.action.tripId}`,
+        ...actionData(row.action),
+      },
+      android: { priority: "HIGH", ttl: "86400s" },
+    };
+  }
+  return {
+    token: device.token,
+    notification: { title, body },
+    data: { route: row.route || "", kind: row.kind || "" },
+    android: {
+      priority: "HIGH",
+      notification: {
+        sound: tone.androidSound,
+        channel_id: tone.channel,
+        tag: row.kind || "kunthai",
+      },
+    },
+  };
+}
+
 async function sendFcm(config: FcmConfig, device: Device, row: OutboxRow): Promise<SendResult> {
   const accessToken = await fcmAccessToken(config);
   const response = await fetch(`https://fcm.googleapis.com/v1/projects/${encodeURIComponent(config.projectId)}/messages:send`, {
     method: "POST",
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
-    body: JSON.stringify({
-      message: {
-        token: device.token,
-        notification: { title: row.title, body: row.body },
-        data: { route: row.route || "", kind: row.kind || "" },
-        android: {
-          priority: "HIGH",
-          notification: {
-            sound: pushSound(row.kind).androidSound,
-            channel_id: pushSound(row.kind).channel,
-            tag: row.kind || "kunthai",
-          },
-        },
-      },
-    }),
+    body: JSON.stringify({ message: fcmMessage(device, row) }),
   });
   if (response.ok) return { ok: true };
   let errorCode = "";
@@ -354,6 +398,118 @@ async function sendFcm(config: FcmConfig, device: Device, row: OutboxRow): Promi
   const retryable = isRetryableStatus(response.status) || response.status === 401
     || ["UNAVAILABLE", "INTERNAL", "QUOTA_EXCEEDED"].includes(code);
   return { ok: false, retryable, error: `FCM ${response.status}${code ? ` ${code}` : ""}` };
+}
+
+// --- Answer buttons -----------------------------------------------------------
+// A new ride or delivery request (kind urride_request, for the operator) gets
+// Accept and Decline; "operator arrived" (urride_arrival, for the passenger)
+// gets I'm coming and OK. Only while the trip is still in that state: a
+// reminder for a trip already accepted, a request someone else took or one
+// that has expired goes out without buttons. Decline and I'm coming carry a
+// signed token for push-action; Accept opens the app (no token needed).
+
+const APNS_CATEGORY = { request: "KT_RIDE_REQUEST", arrival: "KT_OPERATOR_ARRIVED" } as const;
+const WAITING_STATUSES = ["requested", "waiting_operator", "pending_confirmation"];
+const TRIP_ROUTE = /^urride:trip:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+// The new-request alert's own title (transport_notify_trip_changes). Only that
+// push is reworded; reminders keep theirs ("Answer this booking: ...").
+const NEW_REQUEST_TITLES = new Set(["New booking request"]);
+const ACTION_TOKEN_SECONDS = 24 * 60 * 60;
+
+type TripRow = {
+  id: string;
+  status: string;
+  passenger_id: string | null;
+  passenger_name: string | null;
+  pickup_label: string | null;
+  destination_label: string | null;
+  trip_type: string | null;
+  trip_mode: string | null;
+  fare_amount: number | string | null;
+  fare_currency: string | null;
+  broadcast_expires_at: string | null;
+};
+
+function actionData(action: TripAction): Record<string, string> {
+  return {
+    kt_actions: action.set,
+    kt_trip: action.tripId,
+    kt_action_token: action.token,
+    kt_action_url: action.url,
+    kt_expires_at: action.expiresAt ? String(action.expiresAt) : "",
+  };
+}
+
+function cleanText(value: unknown, max = 80) {
+  const text = String(value ?? "").replace(/\s+/g, " ").trim();
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+}
+
+// "Aminata wants to book you" / "From Lumley to Congo Town · SLE 45".
+function requestText(trip: TripRow) {
+  const name = cleanText(trip.passenger_name, 40);
+  const delivery = (trip.trip_type || trip.trip_mode) === "delivery";
+  const title = name
+    ? (delivery ? `${name} wants a delivery` : `${name} wants to book you`)
+    : (delivery ? "New delivery request" : "New ride request");
+  const pickup = cleanText(trip.pickup_label);
+  const dropoff = cleanText(trip.destination_label);
+  if (!pickup || !dropoff) return { title };
+  const fare = Number(trip.fare_amount);
+  const currency = cleanText(trip.fare_currency, 6);
+  const fareText = Number.isFinite(fare) && fare > 0 ? ` · ${currency ? `${currency} ` : ""}${fare.toLocaleString("en-US")}` : "";
+  return { title, body: `From ${pickup} to ${dropoff}${fareText}` };
+}
+
+// deno-lint-ignore no-explicit-any
+async function tripActionFor(admin: any, row: OutboxRow, functionsUrl: string, secret: string): Promise<TripAction | null> {
+  if (row.kind !== "urride_request" && row.kind !== "urride_arrival") return null;
+  const match = TRIP_ROUTE.exec(String(row.route || ""));
+  if (!match || !secret || !functionsUrl) return null;
+  try {
+    const { data, error } = await admin
+      .from("transport_trips")
+      .select("id,status,passenger_id,passenger_name,pickup_label,destination_label,trip_type,trip_mode,fare_amount,fare_currency,broadcast_expires_at")
+      .eq("id", match[1])
+      .maybeSingle();
+    const trip = data as TripRow | null;
+    if (error || !trip) return null;
+    const now = Date.now();
+    const expires = Math.floor(now / 1000) + ACTION_TOKEN_SECONDS;
+    const url = `${functionsUrl}/push-action`;
+    if (row.kind === "urride_request") {
+      if (!WAITING_STATUSES.includes(trip.status) || trip.passenger_id === row.user_id) return null;
+      const closesAt = trip.broadcast_expires_at ? Date.parse(trip.broadcast_expires_at) : 0;
+      if (closesAt && closesAt <= now) return null;
+      const token = await signPushActionToken({ a: "decline", t: trip.id, u: row.user_id, e: expires }, secret);
+      const text = NEW_REQUEST_TITLES.has(String(row.title || "").trim()) ? requestText(trip) : {};
+      return { set: "request", tripId: trip.id, token, url, expiresAt: Number.isFinite(closesAt) ? closesAt : 0, ...text };
+    }
+    if (trip.status !== "arrived" || trip.passenger_id !== row.user_id) return null;
+    const token = await signPushActionToken({ a: "coming", t: trip.id, u: row.user_id, e: expires }, secret);
+    return { set: "arrival", tripId: trip.id, token, url, expiresAt: 0 };
+  } catch {
+    // Never hold a push back: it goes out without buttons.
+    return null;
+  }
+}
+
+// Which of this person's phones run a build with the buttons. Missing column
+// (migration not applied yet) or any error: none do.
+// deno-lint-ignore no-explicit-any
+async function attachDeviceFeatures(admin: any, row: OutboxRow) {
+  const devices = Array.isArray(row.devices) ? row.devices : [];
+  if (!devices.some((device) => device.platform === "android")) return;
+  try {
+    const { data, error } = await admin.from("push_device_tokens").select("token,features").eq("user_id", row.user_id);
+    if (error || !Array.isArray(data)) return;
+    const byToken = new Map<string, string[]>(data.map((entry: { token: string; features: string[] | null }) => [entry.token, entry.features || []]));
+    devices.forEach((device) => {
+      device.features = byToken.get(device.token) || [];
+    });
+  } catch {
+    // Plain notifications for every phone.
+  }
 }
 
 // --- Drain ----------------------------------------------------------------------
@@ -448,6 +604,9 @@ Deno.serve(async (request) => {
   }
 
   const admin = createClient(supabaseUrl, serviceRoleKey, { auth: { persistSession: false } });
+  // Answer buttons post to this project's push-action function.
+  const functionsUrl = `${supabaseUrl.replace(/\/+$/, "")}/functions/v1`;
+  const actionSecret = pushActionSecret();
   const rpc: RpcCall = (fn, args) => admin.rpc(fn, args);
   const startedAt = Date.now();
   let claimed = 0;
@@ -473,6 +632,8 @@ Deno.serve(async (request) => {
         if (apns && (row.devices || []).some((device) => device.platform === "ios")) {
           row.badge = await badgeFor(admin, row.user_id);
         }
+        row.action = await tripActionFor(admin, row, functionsUrl, actionSecret);
+        if (row.action && fcm) await attachDeviceFeatures(admin, row);
         const outcome = await deliver(row, apns, fcm);
         outcome.invalidTokens.forEach((token) => invalidTokens.add(token));
         if (outcome.delivered) delivered += 1;

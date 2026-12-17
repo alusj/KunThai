@@ -23,8 +23,11 @@ import { getUrMallBuyerSettings } from "../../Backend/services/marketplace/marke
 import supabase from "../../Backend/lib/supabaseClient";
 import { t as i18nText } from "../../i18n/index";
 import {
+  COMPANY_NOTIFICATION_WORKSPACE,
+  isDashboardWorkspaceNotification,
   isLegacyMisroutedExploreNotification,
   mapSurfacePlatformNotification,
+  notificationWorkspace,
 } from "../../Backend/services/surfaceNotificationModels";
 import { openUnifiedNotification } from "../../Backend/services/unifiedNotificationService";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../i18n/index.js";
@@ -223,7 +226,17 @@ export default function NotificationBannerHost({ userId = "" }) {
       if (String(row.sector || "") === "marketplace" && /order|booking/i.test(String(row.notification_type || ""))
         && getUrMallBuyerSettings().orderAlerts === false && !["urgent", "critical"].includes(row.priority)) return;
       if (!platformFloatingEnabledRef.current && !["urgent", "critical"].includes(row.priority)) return;
-      if (!referralNotification && !["floating", "urgent"].includes(row.presentation) && !["urgent", "critical"].includes(row.priority)) return;
+      // UrRide / UrMall notices (verification results, rental reviews, support
+      // replies...) show as a banner with their own text wherever you are in
+      // KunThai, even when stored as "inbox" only, so they are not hidden
+      // behind the notification tab. Fleet HQ, operator and seller dashboard
+      // notices are announced by CrossServiceActivityHost; growth tips stay
+      // quiet in the inbox.
+      const serviceNotice = ["transport", "marketplace"].includes(String(row.sector || ""))
+        && notificationWorkspace(row) !== COMPANY_NOTIFICATION_WORKSPACE
+        && !isDashboardWorkspaceNotification(row)
+        && !/growth_tip/i.test(String(row.notification_type || ""));
+      if (!referralNotification && !serviceNotice && !["floating", "urgent"].includes(row.presentation) && !["urgent", "critical"].includes(row.priority)) return;
       if (underCooldown(`platform:${row.notification_type}:${row.id}`)) return;
 
       haptics.light(row.sector || "explore");

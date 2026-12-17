@@ -167,6 +167,7 @@ export default function BuyerNotifications({ onOpenChange, onUnreadCountChange, 
       <PremiumHeaderButton
         active={open}
         accent="emerald"
+        badgeMotion="ring"
         badge={unreadCount}
         direction="urmall-notifications"
         icon={Bell}

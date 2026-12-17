@@ -72,7 +72,7 @@ test("a realtime reward refreshes the inviter wallet even when no floating banne
 
 test("both referral outcomes remain visible across dashboards and in the notification panel", () => {
   assert.match(notificationHostSource, /REFERRAL_NOTIFICATION_TYPES = new Set\(\["visibility_credit_reward", "visibility_invite_success"\]\)/);
-  assert.match(notificationHostSource, /!referralNotification && !\["floating", "urgent"\]\.includes\(row\.presentation\)/);
+  assert.match(notificationHostSource, /!referralNotification && (!serviceNotice && )?!\["floating", "urgent"\]\.includes\(row\.presentation\)/);
   assert.match(exploreNotificationsSource, /\["visibility_credit_reward", "visibility_invite_success"\]\.includes\(item\.type\)\) return true/);
 });
 

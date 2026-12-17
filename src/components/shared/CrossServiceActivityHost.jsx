@@ -15,6 +15,7 @@ import { fetchSurfacePlatformNotifications } from "../../Backend/services/surfac
 import { PLATFORM_NOTIFICATIONS_CHANGED_EVENT } from "../../Backend/services/surfaceNotificationModels";
 import { App as CapacitorApp } from "@capacitor/app";
 import { getUrMallBuyerSettings } from "../../Backend/services/marketplace/marketplaceBuyerSettings";
+import { describeActivity } from "../../Backend/services/activityBannerText";
 
 const ACTIVITY_REFRESH_MS = 20_000;
 const EMPTY_ACTIVITY = {
@@ -116,11 +117,30 @@ function readPassengerTripAlertsOff() {
   }
 }
 
-function announceActivity({ body, item, page, source, title, feedback, onOpened }) {
-  if (!body || !item) return;
+// Notification settings > in-app banners (user_notification_preferences
+// .floating_enabled), loaded when the host starts. A ride request for an
+// online operator and "operator arrived" still show: they are the trip itself.
+let floatingBannersEnabled = true;
+
+function isTripCritical(page, source, item) {
+  if (page !== "transport") return false;
+  if (source === "bookings") return true;
+  return item?.type === "operator_arrived";
+}
+
+function announceActivity({ body: genericBody, item, page, source, title: genericTitle, feedback, onOpened }) {
+  if (!genericBody || !item) return;
+  if (!floatingBannersEnabled && !isTripCritical(page, source, item)) return;
   // UrMall Settings > Seller message alerts: a store's reply to this buyer.
   if (page === "marketplace" && String(item.id || "").startsWith("buyer-message:")
     && getUrMallBuyerSettings().messageAlerts === false) return;
+  // UrMall Settings > Order & booking alerts.
+  if (page === "marketplace" && source === "orders" && getUrMallBuyerSettings().orderAlerts === false) return;
+  // Say what actually happened ("Aminata wants a ride", the message itself),
+  // not just "You have a new booking"; the generic line is only a fallback.
+  const described = describeActivity({ page, source, item }, i18nText);
+  const title = described?.title || genericTitle;
+  const body = described ? described.body : genericBody;
   // UrRide Settings > Trip alerts: passenger trip updates.
   if (page === "transport" && source === "notifications" && !item.activityScope
     && readPassengerTripAlertsOff()) return;
@@ -235,6 +255,17 @@ export default function CrossServiceActivityHost({
 
     marketplaceRef.current = EMPTY_ACTIVITY;
     transportRef.current = EMPTY_ACTIVITY;
+
+    floatingBannersEnabled = true;
+    supabase
+      .from("user_notification_preferences")
+      .select("floating_enabled")
+      .eq("user_id", userId)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (active) floatingBannersEnabled = data?.floating_enabled !== false;
+      })
+      .catch(() => {});
 
     async function refreshMarketplace() {
       if (!active) return;
