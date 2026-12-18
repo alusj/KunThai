@@ -9,7 +9,7 @@
 // still surface.
 
 import { t } from "../../i18n/index";
-import { TRANSLATIONS } from "../../i18n/translations";
+import { TRANSLATIONS } from "../../i18n/loadedTranslations";
 import { announceConnectionTrouble, isOnline } from "./networkService";
 
 // Strings that browsers / fetch / supabase-js emit when a request never reached
@@ -79,20 +79,19 @@ export function isNetworkError(error) {
     || TECHNICAL_NOISE_PATTERNS.some((pattern) => lower.includes(pattern));
 }
 
-// The friendly "lost your connection" line in every language. Services often
+// The friendly "lost your connection" line in every language the app has
+// loaded (English and the one it shows: loadedTranslations.js). Services often
 // rethrow `new Error(friendlyErrorMessage(error))`, which drops the original
 // error, so this is how a caught error is still recognised as the connection.
-const NETWORK_LOST_TEXTS = new Set(
-  Object.values(TRANSLATIONS)
-    .map((bundle) => bundle?.common?.networkLost)
-    .filter(Boolean),
-);
+function isNetworkLostText(message) {
+  return Object.values(TRANSLATIONS).some((bundle) => bundle?.common?.networkLost === message);
+}
 
 // A lost connection, from the raw error or from a message already made friendly.
 export function isConnectionFailure(errorOrMessage) {
   if (!errorOrMessage) return false;
   const message = typeof errorOrMessage === "string" ? errorOrMessage : String(errorOrMessage.message || "");
-  if (NETWORK_LOST_TEXTS.has(message.trim())) return true;
+  if (isNetworkLostText(message.trim())) return true;
   return isNetworkError(errorOrMessage);
 }
 

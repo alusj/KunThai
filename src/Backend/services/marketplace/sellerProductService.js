@@ -21,6 +21,7 @@ import { uiText } from "../../../i18n/index.js";
 import { getBusinessPermissions } from "./businessPermissions";
 import { isPromotionLive, liveProductPromotionMap, productHasLivePromotion } from "./productPromotionState";
 import { alreadyBoostedError } from "./promotionAlreadyActive";
+import { kaiTextStillUsed } from "../ai/kaiLabel.js";
 
 function withTimeout(promise, message, timeoutMs = 60000) {
   return Promise.race([
@@ -291,7 +292,7 @@ async function uploadProductFile(userId, file, folder) {
     );
   }
 
-  const uploadFile = await optimizeImageFile(file);
+  const uploadFile = await optimizeImageFile(file, "product");
   const extension = uploadFile.name.split(".").pop() || "bin";
   const path = `${userId}/products/${folder}/${Date.now()}-${crypto.randomUUID()}.${extension}`;
   const { error } = await withTimeout(
@@ -335,8 +336,22 @@ function normalizeProductAttributes(details = {}) {
   };
 }
 
-async function insertProductPayload(payload) {
+// The KAI label column (ai_assisted) arrived later than the rest: where it is
+// not installed yet, only that column is dropped and the save is retried.
+function withoutKaiLabel(error, payload) {
+  if (!error || !("ai_assisted" in payload) || !isMissingColumn(error, "ai_assisted")) return null;
+  const { ai_assisted: _kai, ...rest } = payload;
+  return rest;
+}
+
+async function insertProductPayload(initialPayload) {
+  let payload = initialPayload;
   let { data, error } = await supabase.from("marketplace_products").insert(payload).select().maybeSingle();
+  const withoutKai = withoutKaiLabel(error, payload);
+  if (withoutKai) {
+    payload = withoutKai;
+    ({ data, error } = await supabase.from("marketplace_products").insert(payload).select().maybeSingle());
+  }
 
   if (error && ["user_id", "product_attributes", "tier_pricing", "country", "country_iso", "currency", "promoted", "promoted_at"].some((column) => isMissingColumn(error, column))) {
     const {
@@ -381,8 +396,14 @@ async function findRecentProductId(businessId, name) {
   }
 }
 
-async function updateProductPayload(productId, businessId, payload) {
+async function updateProductPayload(productId, businessId, initialPayload) {
+  let payload = initialPayload;
   let { data, error } = await supabase.from("marketplace_products").update(payload).eq("id", productId).eq("business_id", businessId).select().maybeSingle();
+  const withoutKai = withoutKaiLabel(error, payload);
+  if (withoutKai) {
+    payload = withoutKai;
+    ({ data, error } = await supabase.from("marketplace_products").update(payload).eq("id", productId).eq("business_id", businessId).select().maybeSingle());
+  }
 
   if (error && ["user_id", "product_attributes", "tier_pricing", "country", "country_iso", "currency", "promoted", "promoted_at"].some((column) => isMissingColumn(error, column))) {
     const {
@@ -486,11 +507,12 @@ export async function submitSellerProduct(form, onProgress) {
   if (form.media.videoFile) {
     try {
       // In the app the video is compressed on the phone first (just the
-      // trimmed part, up to 1080p, ~5 Mbps); otherwise the original plus the
-      // chosen window, as on Explore.
+      // trimmed part, 720p at ~1.2 Mbps: mediaProfiles.js "product");
+      // otherwise the original plus the chosen window, as on Explore.
       const prepared = await prepareVideoForUpload(form.media.videoFile, {
         trimStart: form.media.videoTrimStart,
         trimEnd: form.media.videoTrimEnd,
+        profile: "product",
       });
       videoUrl = withClipFragment(
         await uploadProductFile(userId, prepared.file, "videos"),
@@ -510,6 +532,9 @@ export async function submitSellerProduct(form, onProgress) {
     user_id: userId,
     name: form.basics.name.trim(),
     description: form.basics.description.trim(),
+    // KAI helped write the name or description (see kaiLabel.js). Sent only
+    // when true, so a product without KAI text never touches the column.
+    ...(kaiTextStillUsed({ name: form.basics.name, description: form.basics.description }, form.basics.kaiInserts) ? { ai_assisted: true } : {}),
     category: form.basics.category,
     condition: form.basics.condition,
     brand: form.basics.brand.trim(),
@@ -675,11 +700,12 @@ export async function updateSellerProductListing(product, form, onProgress) {
     onProgress?.("video");
     try {
       // In the app the video is compressed on the phone first (just the
-      // trimmed part, up to 1080p, ~5 Mbps); otherwise the original plus the
-      // chosen window, as on Explore.
+      // trimmed part, 720p at ~1.2 Mbps: mediaProfiles.js "product");
+      // otherwise the original plus the chosen window, as on Explore.
       const prepared = await prepareVideoForUpload(form.media.videoFile, {
         trimStart: form.media.videoTrimStart,
         trimEnd: form.media.videoTrimEnd,
+        profile: "product",
       });
       videoUrl = withClipFragment(
         await uploadProductFile(userId, prepared.file, "videos"),
@@ -698,6 +724,8 @@ export async function updateSellerProductListing(product, form, onProgress) {
     user_id: userId,
     name: form.basics.name.trim(),
     description: form.basics.description.trim(),
+    // Only ever turns the KAI label on: the database keeps it once set.
+    ...(kaiTextStillUsed({ name: form.basics.name, description: form.basics.description }, form.basics.kaiInserts) ? { ai_assisted: true } : {}),
     category: form.basics.category,
     condition: form.basics.condition,
     brand: form.basics.brand.trim(),

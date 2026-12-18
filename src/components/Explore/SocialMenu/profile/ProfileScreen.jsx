@@ -30,20 +30,13 @@ import SavedPostsScreen from "../savedPosts/SavedPostsScreen";
 import SocialScreenHeader from "../shared/SocialScreenHeader";
 import ProfileEditForm from "./ProfileEditForm";
 import ProfileHeaderCard from "./ProfileHeaderCard";
+import { useProfilePhotoPreview } from "./useProfilePhotoPreview";
 import ProfileTabs from "./ProfileTabs";
 import { uiText as translateUi } from "../../../../i18n/index.js";
 import SpaceActivityBadge from "../../shared/SpaceActivityBadge";
+import OfferServiceRow from "../../../Marketplace/people/OfferServiceRow";
 
 const PROFILE_TAB_ORDER = ["feed", "swip", "saved", "activity"];
-
-function fileToDataUrl(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ""));
-    reader.onerror = () => reject(new Error("Unable to read image."));
-    reader.readAsDataURL(file);
-  });
-}
 
 // Shown while a Space's balance loads, so the card never blinks out.
 const SPACE_WALLET_PLACEHOLDER = { balance: 0, canSpend: false, inviteCode: "", inviteUrl: "" };
@@ -85,7 +78,8 @@ export default function ProfileScreen({
   const feed = useExploreFeed("feed");
   const profileIdentity = getProfileIdentity(values);
   const isSpace = profileIdentity.type === SPACE_IDENTITY_TYPE;
-  const shareTarget = profileShareTarget(values);
+  const displayedValues = useProfilePhotoPreview(values);
+  const shareTarget = profileShareTarget(displayedValues);
   const followStats = useExploreFollowStats(profileIdentity);
   const { followedUsers, toggleFollow } = useExploreFollows(currentUserId);
   const feedList = useIdentityPosts(profileIdentity, "feed");
@@ -161,38 +155,12 @@ export default function ProfileScreen({
   const accountUnavailable = Boolean(values?.deactivatedAt) && !editable;
 
   useEffect(() => {
-    setValues(profile || {});
-  }, [profile]);
+    if (!editing) setValues(profile || {});
+  }, [editing, profile]);
 
   function updateField(field, value) {
     setValues((current) => ({ ...current, [field]: value }));
     setFeedback("");
-  }
-
-  async function handleAvatarChange(event) {
-    const file = event.target.files?.[0];
-    if (!file) return;
-
-    try {
-      updateField("avatarUrl", await fileToDataUrl(file));
-    } catch {
-      setFeedback(t("profile.unableLoadImage"));
-    } finally {
-      event.target.value = "";
-    }
-  }
-
-  async function handleCoverChange(event) {
-    const file = event.target.files?.[0];
-    if (!file) return;
-
-    try {
-      updateField("coverUrl", await fileToDataUrl(file));
-    } catch {
-      setFeedback(t("profile.unableLoadCover"));
-    } finally {
-      event.target.value = "";
-    }
   }
 
   async function saveProfile() {
@@ -498,9 +466,9 @@ export default function ProfileScreen({
           feedback={feedback}
           fileInputRef={fileInputRef}
           followed={followed}
-          onAvatarChange={handleAvatarChange}
+          onAvatarChange={(file) => updateField("avatarUrl", file)}
           onBlock={blockProfile}
-          onCoverChange={handleCoverChange}
+          onCoverChange={(file) => updateField("coverUrl", file)}
           onCoverPreset={(preset) => updateField("coverUrl", `preset:${preset}`)}
           onCreateSpace={editable && !isSpace ? onCreateSpace : undefined}
           onOpenDashboard={editable && isSpace ? onOpenSpaceDashboard : undefined}
@@ -534,10 +502,12 @@ export default function ProfileScreen({
           creditSpaceId={isSpace ? profileIdentity.id : ""}
           loadingStats={followStats.loading && !followStats.stats}
           stats={displayedStats}
-          values={values}
+          values={displayedValues}
         />
 
         {editing ? <ProfileEditForm values={values} onChange={updateField} /> : null}
+
+        {editable && !isSpace && !editing ? <OfferServiceRow /> : null}
 
         <ProfileTabs active={postTab} editable={editable} onChange={changeProfileTab} />
 

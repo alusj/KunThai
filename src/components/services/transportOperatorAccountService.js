@@ -757,6 +757,7 @@ export async function getOperatorAccount() {
       companyFleetId: assignment.id,
       fleetName: assignment.fleet_name || assignment.fleet_type || "",
       fleetType: runtimeFleet?.fleet_type || assignment.fleet_type || "",
+      serviceCategory: runtimeFleet?.service_category || "",
       // The vehicle this company dashboard runs on (its trips).
       fleetId: runtimeFleet?.id || assignment.transport_fleet_id || "",
       active: resolveFleetAvailability(runtimeFleet),
@@ -814,6 +815,7 @@ export async function getOperatorAccount() {
   // Online with a company vehicle (whichever dashboard is showing).
   account.companyActive = Boolean(onlineCompany);
   account.companyFleetType = (onlineCompany || chosenCompany)?.fleetType || "";
+  account.companyServiceCategory = (onlineCompany || chosenCompany)?.serviceCategory || "";
   account.assignedCompanyId = availableAssignment?.company_id || "";
   // Every company this operator drives for, for the dashboard switcher.
   account.operatorCompanies = [

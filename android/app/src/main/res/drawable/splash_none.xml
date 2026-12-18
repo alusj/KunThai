@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- No logo on Android's launch screen: a new user goes from the welcome
+     screen's plain background straight into the welcome screen. A returning
+     user's logo splash is MainActivity's cover. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="@android:color/transparent" />
+    <size android:width="288dp" android:height="288dp" />
+</shape>

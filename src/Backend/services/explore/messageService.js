@@ -33,24 +33,42 @@ let pendingOpenConversationId = "";
 // while Explore is still opening, so they are there when the chat appears.
 let prefetchedPage = null;
 const PREFETCH_FRESH_MS = 15000;
+let messageCacheEpoch = 0;
 
-export function takePrefetchedMessagePage(conversationId) {
+export function prefetchConversationMessages(conversationId) {
+  if (!isUuid(conversationId)) return null;
+  const epoch = messageCacheEpoch;
+  return {
+    conversationId,
+    startedAt: Date.now(),
+    promise: supabase.auth.getSession().then(async ({ data }) => {
+      const userId = data?.session?.user?.id;
+      if (!userId || epoch !== messageCacheEpoch) return null;
+      // The destination may be a Space inbox. Only persist once the screen
+      // confirms both the account and its inbox cache key.
+      const page = await fetchExploreMessagePage(conversationId, "", { prefetch: true });
+      return { page, userId };
+    }).catch(() => null),
+    epoch,
+  };
+}
+
+export function takePrefetchedMessagePage(conversationId, currentUserId, cacheKey) {
   const prefetched = prefetchedPage;
   if (!prefetched || prefetched.conversationId !== conversationId) return null;
   prefetchedPage = null;
-  return Date.now() - prefetched.startedAt < PREFETCH_FRESH_MS ? prefetched.promise : null;
+  if (!currentUserId || !cacheKey || Date.now() - prefetched.startedAt >= PREFETCH_FRESH_MS) return null;
+  return prefetched.promise.then((result) => {
+    if (prefetched.epoch !== messageCacheEpoch || result?.userId !== currentUserId || !result.page) return null;
+    cacheLatestMessagePage(conversationId, cacheKey, result.page.messages);
+    return result.page;
+  });
 }
 
-export function requestConversationOpen(conversationId) {
+export function requestConversationOpen(conversationId, prefetch = null) {
   pendingOpenConversationId = String(conversationId || "");
   if (!pendingOpenConversationId) return;
-  if (isUuid(pendingOpenConversationId)) {
-    prefetchedPage = {
-      conversationId: pendingOpenConversationId,
-      startedAt: Date.now(),
-      promise: fetchExploreMessagePage(pendingOpenConversationId).catch(() => null),
-    };
-  }
+  prefetchedPage = prefetch || prefetchConversationMessages(pendingOpenConversationId);
   window.dispatchEvent(new CustomEvent(EXPLORE_OPEN_CONVERSATION_EVENT, { detail: { conversationId: pendingOpenConversationId } }));
 }
 
@@ -62,20 +80,33 @@ export function clearPendingConversationOpen() {
   pendingOpenConversationId = "";
 }
 
-// A push/banner for a Space inbox thread names only the conversation. When it
-// is not in the personal inbox, find which Space owns it so Explore can switch
-// to that Space and open its inbox (the pending id is then picked up there).
+// A tapped push names only the conversation. Its RLS-filtered row identifies
+// the personal or Space inbox, even when missing from the cached inbox list.
 export const EXPLORE_OPEN_SPACE_INBOX_EVENT = "explore-open-space-inbox";
 
-export async function findConversationSpaceId(conversationId) {
-  if (!isUuid(conversationId)) return "";
+export async function fetchNotificationConversation(conversationId, currentUserId, activeSpaceId = "") {
+  if (!isUuid(conversationId) || !currentUserId) return null;
   const { data, error } = await supabase
     .from("explore_conversations")
-    .select("id, space_id")
+    .select("*")
     .eq("id", conversationId)
     .maybeSingle();
-  if (error || !data) return "";
-  return data.space_id || "";
+  if (error || !data) return null;
+  const conversation = normalizeConversation(data);
+  if (!conversation.participantIds.length) {
+    const members = await fetchConversationMemberRows([conversationId]);
+    conversation.participantIds = members.map((member) => member.user_id);
+  }
+  if (conversation.spaceId && (activeSpaceId === conversation.spaceId || !conversation.participantIds.includes(currentUserId))) {
+    const profiles = await fetchProfilesByIds(conversation.participantIds);
+    return toSpaceInboxConversation(conversation, profiles);
+  }
+  if (!conversation.spaceId && !conversation.participantIds.includes(currentUserId)) return null;
+  const [profiles, spaces] = await Promise.all([
+    fetchProfilesByIds(conversation.participantIds),
+    fetchSpacesByIds([conversation.spaceId]),
+  ]);
+  return attachSpaceCounterparts(hydrateConversations([conversation], [], profiles), spaces)[0];
 }
 
 function safeParse(value, fallback = null) {
@@ -158,6 +189,9 @@ function replaceConversationForParticipantPair(conversations, incomingConversati
 }
 
 export function clearExploreMessageCache() {
+  messageCacheEpoch += 1;
+  prefetchedPage = null;
+  clearPendingConversationOpen();
   if (typeof localStorage !== "undefined") {
     const prefixes = [`${CONVERSATIONS_KEY}-`, `${MESSAGES_KEY}-`];
     const keys = Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index));
@@ -611,7 +645,7 @@ export function markExploreMessagesDelivered(conversationId = null) {
     const scope = deliveredScope;
     deliveredScope = undefined;
     supabase.rpc("mark_explore_messages_delivered", { p_conversation_id: scope }).then(() => {}, () => {});
-  }, 600);
+  }, 120);
 }
 
 export async function fetchExploreConversations(currentUserId) {
@@ -860,10 +894,14 @@ export async function startExploreSpaceConversation(currentProfile, space, optio
 // or those older than options.before. Messages this account hid are left out
 // by the server. Only the latest page is cached on the device.
 export async function fetchExploreMessagePage(conversationId, currentUserId = "", options = {}) {
+  const epoch = messageCacheEpoch;
   markExploreMessagesDelivered(conversationId);
-  const cachedMessages = () => readArray(MESSAGES_KEY, currentUserId).filter((message) => message.conversationId === conversationId);
+  const cachedPage = () => options.prefetch ? null : {
+    messages: options.before ? [] : readCachedExploreMessages(conversationId, currentUserId),
+    hasMore: false,
+  };
   if (!conversationId) return { messages: [], hasMore: false };
-  if (isLocalConversationId(conversationId)) return { messages: cachedMessages(), hasMore: false };
+  if (isLocalConversationId(conversationId)) return cachedPage();
 
   const limit = Number(options.limit) > 0 ? Number(options.limit) : MESSAGE_PAGE_SIZE;
   const before = options.before || null;
@@ -886,22 +924,24 @@ export async function fetchExploreMessagePage(conversationId, currentUserId = ""
     if (before) query = query.lt("created_at", before);
     const fallback = await query;
     if (fallback.error) {
-      if (isMissingMessageStore(fallback.error)) return { messages: before ? [] : cachedMessages(), hasMore: false };
+      if (isMissingMessageStore(fallback.error)) return cachedPage();
       throw fallback.error;
     }
     rows = fallback.data || [];
   } else if (isMissingMessageStore(error)) {
-    return { messages: before ? [] : cachedMessages(), hasMore: false };
+    return cachedPage();
   } else {
     throw error;
   }
 
   const page = rows.map(normalizeMessage).sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
-  if (!before) {
-    const otherMessages = readArray(MESSAGES_KEY, currentUserId).filter((message) => message.conversationId !== conversationId);
-    writeArray(MESSAGES_KEY, [...otherMessages, ...page], currentUserId);
-  }
+  if (!before && currentUserId && epoch === messageCacheEpoch) cacheLatestMessagePage(conversationId, currentUserId, page);
   return { messages: page, hasMore: rows.length >= limit };
+}
+
+function cacheLatestMessagePage(conversationId, cacheKey, page) {
+  const otherMessages = readArray(MESSAGES_KEY, cacheKey).filter((message) => message.conversationId !== conversationId);
+  writeArray(MESSAGES_KEY, [...otherMessages, ...page], cacheKey);
 }
 
 export async function fetchExploreMessages(conversationId, currentUserId = "") {

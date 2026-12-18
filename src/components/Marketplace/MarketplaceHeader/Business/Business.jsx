@@ -24,6 +24,7 @@ import CustomerCare from "./CustomerCare/CustomerCare";
 import MyBizDashboardHeader from "./MyBizDashboardHeader/MyBizDashboardHeader";
 import TodaySummaryCard from "./MyBizDashboardHeader/TodaySummaryCard";
 import SellerIntelligence from "./SellerIntelligence/SellerIntelligence";
+import SellerGrowthTips from "./SellerGrowthTips";
 import BusinessStats from "./BusinessStats/BusinessStats";
 import AddProductForm from "./ProductForm/AddProductForm";
 import SellerWorkspaceTabs from "./SellerWorkspaceTabs";
@@ -36,7 +37,7 @@ import SubscriptionPlans from "./BusinessHeader/MyBizMenu/MyBizPages/Subscriptio
 import PlanFeatureGate from "../../../shared/PlanFeatureGate";
 import BusinessPlanScreen from "../../../shared/BusinessPlanScreen";
 import useBusinessTypeCapacity from "../../../../Backend/hooks/useBusinessTypeCapacity";
-import { resolveSellerActivityProduct } from "../../../../Backend/services/marketplace/sellerProductService";
+import { fetchSellerProductById, resolveSellerActivityProduct } from "../../../../Backend/services/marketplace/sellerProductService";
 import { BUSINESS_PLAN_UPDATED_EVENT, fetchBusinessSubscription, planTierMeets } from "../../../../Backend/services/businessSubscriptionService";
 import { useSellerBusinessStatus } from "../../../../Backend/hooks/useSellerBusinessStatus";
 import { useAccountType } from "../../../../Backend/services/accountTypeService";
@@ -432,6 +433,52 @@ export default function Business({ initialScreen = "", initialChat = null, onBac
     openSellerProductDetail(product);
   }
 
+  // "Get more buyers" fix buttons (SellerGrowthTips).
+  async function openGrowthTipProduct(productId, open) {
+    let product = null;
+    try {
+      product = productId ? await fetchSellerProductById(productId) : null;
+    } catch (error) {
+      showToast(shortErrorToast(error, t("sellerFix.productOpenFailed")), "danger");
+      return;
+    }
+    if (!product) {
+      showToast(t("sellerFix.productGone"), "info");
+      return;
+    }
+    open(product);
+  }
+
+  function openStoreEditorForTips() {
+    if (!permissions.canEditBusiness) {
+      showToast("No edit permission", "info");
+      return;
+    }
+    if (permissions.isAdmin) openDelegatedProfileEditor();
+    else openProfileEditor();
+  }
+
+  const growthTipActions = {
+    verify: openStoreEditorForTips,
+    completeSetup: openStoreEditorForTips,
+    editProduct: (productId) => {
+      if (!permissions.canAddProducts) {
+        showToast("No listing permission", "info");
+        return;
+      }
+      openGrowthTipProduct(productId, (product) => {
+        setEditingProduct(product);
+        openSellerScreen("addProduct");
+      });
+    },
+    openMessages: () => openSellerScreen("messages"),
+    readReviews: () => openSellerScreen("sellerIntelligence"),
+    promote: (productId) => {
+      if (productId) openGrowthTipProduct(productId, openProductPromotion);
+      else openSellerScreen("promotions");
+    },
+  };
+
   // The header "+" and the "Add your first listing" alert open the same
   // editor: retail/vendor products, or the restaurant/hotel/property editor.
   function startAddListing() {
@@ -654,6 +701,9 @@ export default function Business({ initialScreen = "", initialChat = null, onBac
           open={screenPanelOpen}
         >
           <div className="kt-seller-screen-content mx-auto w-full max-w-5xl">
+            {permissions.canAccessDashboard ? (
+              <SellerGrowthTips overview={sellerOverview} actions={growthTipActions} defaultOpen className="mb-4" />
+            ) : null}
             {activeBusinessPlansEnabled ? (
               <PlanFeatureGate
                 surface="urmall"
@@ -968,6 +1018,10 @@ export default function Business({ initialScreen = "", initialChat = null, onBac
                 planCode={sellerPlan.planCode}
                 planAvailable={sellerPlan.available}
               />
+            ) : null}
+
+            {permissions.canAccessDashboard ? (
+              <SellerGrowthTips overview={sellerOverview} actions={growthTipActions} />
             ) : null}
 
             {sellerOverview.business?.id ? (

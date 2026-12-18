@@ -12,7 +12,18 @@ import {
   normalizeBusinessKind,
   sanitizeRegistrationValues,
 } from "./businessKindPolicy.js";
-import { cancelFormGuide, chooseFormGuideOption, getFormGuideFlow, startFormGuide, submitFormGuideText } from "./formGuideFlow.js";
+import { cancelFormGuide, chooseFormGuideOption, getFormGuideFlow, setFormGuideTiming, startFormGuide, submitFormGuideText } from "./formGuideFlow.js";
+
+// The fake screens below have no React render to wait for: KAI's short wait
+// for the screen to show an applied answer ends at once.
+setFormGuideTiming({ renderWait: 1 });
+// Wait until KAI has finished what an answer or insert started.
+const settle = async () => {
+  for (let tries = 0; tries < 100; tries += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    if (!getFormGuideFlow().busy) return;
+  }
+};
 
 test("plain phrasing maps to the right business kind", () => {
   const cases = [
@@ -144,7 +155,7 @@ function fakeRegistration({ kind = "retail", confirmed = false } = {}) {
   return { state, applied, unregister };
 }
 
-test("the guided questions ask the kind first and never ask a restaurant for categories", () => {
+test("the guided questions ask the kind first and never ask a restaurant for categories", async () => {
   const { state, applied, unregister } = fakeRegistration();
   try {
     startFormGuide();
@@ -152,12 +163,14 @@ test("the guided questions ask the kind first and never ask a restaurant for cat
     submitFormGuideText("I sell food");
     assert.equal(state.kind, "restaurant", "plain phrasing understood and applied at once");
     assert.deepEqual(applied[0], { "identity.businessKind": "restaurant" });
+    await settle();
     const asked = [];
     for (let guard = 0; guard < 10 && getFormGuideFlow().question; guard += 1) {
       const question = getFormGuideFlow().question;
       asked.push(question.key);
       if (question.key === "__section") chooseFormGuideOption("skip");
       else chooseFormGuideOption("__skip");
+      await settle();
     }
     assert.ok(!asked.includes("identity.categories"), asked.join(","));
     assert.ok(asked.includes("operations.deliveryEnabled"), "restaurants are asked about delivery");
@@ -167,7 +180,7 @@ test("the guided questions ask the kind first and never ask a restaurant for cat
   }
 });
 
-test("a shop is asked for categories once it is a shop; an unclear kind is asked again", () => {
+test("a shop is asked for categories once it is a shop; an unclear kind is asked again", async () => {
   const { state, unregister } = fakeRegistration();
   try {
     startFormGuide();
@@ -176,6 +189,7 @@ test("a shop is asked for categories once it is a shop; an unclear kind is asked
     assert.equal(state.confirmed, false);
     submitFormGuideText("I have a shop");
     assert.equal(state.kind, "retail");
+    await settle();
     assert.equal(getFormGuideFlow().question.key, "identity.businessName");
     chooseFormGuideOption("__skip");
     assert.equal(getFormGuideFlow().question.key, "identity.categories");

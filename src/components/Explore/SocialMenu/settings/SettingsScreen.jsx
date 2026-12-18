@@ -330,18 +330,6 @@ export default function SettingsScreen({ hideHeader = false, onOpenDataMobile, o
                 ]}
               />
             </SettingRow>
-            <SettingRow icon={HiOutlineLanguage} title={i18n.t("settings.contentLanguageTitle")} description={i18n.t("settings.contentLanguageDesc")}>
-              <SelectControl
-                value={feed.language}
-                onChange={(value) => updateSection("feed", { language: value })}
-                options={[
-                  { value: "auto", label: i18n.t("settings.langAuto") },
-                  { value: "english", label: i18n.t("settings.langEnglish") },
-                  { value: "krio", label: i18n.t("settings.langKrio") },
-                  { value: "french", label: i18n.t("settings.langFrench") },
-                ]}
-              />
-            </SettingRow>
             <SettingRow icon={HiOutlineSignal} title={i18n.t("settings.discoveryTitle")} description={i18n.t("settings.discoveryDesc")}>
               <Toggle active={feed.showSuggestedAccounts} label={i18n.t("settings.suggestions")} onChange={(value) => updateSection("feed", { showSuggestedAccounts: value })} />
               <Toggle active={feed.showSensitiveWarnings} label={i18n.t("settings.warnings")} onChange={(value) => updateSection("feed", { showSensitiveWarnings: value })} />

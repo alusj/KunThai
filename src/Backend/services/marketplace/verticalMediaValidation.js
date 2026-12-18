@@ -1,3 +1,5 @@
+import { canCompressVideosNatively } from "../media/nativeVideoCompression";
+
 export const MAX_VERTICAL_VIDEO_BYTES = 50 * 1024 * 1024;
 export const MAX_VERTICAL_VIDEO_SECONDS = 10;
 export const REQUIRED_EXTRA_IMAGE_COUNT = 5;
@@ -37,7 +39,10 @@ export function readVideoDuration(file) {
 // that window is what must fit, not the whole original.
 export async function validateVerticalVideo(file, range = null) {
   if (!file) throw new Error("Add one video before publishing.");
-  if (file.size >= MAX_VERTICAL_VIDEO_BYTES) {
+  // In the app, a chosen part of a heavy original is cut and shrunk by the
+  // phone before upload; what it makes is checked then (the upload).
+  const phoneCutsIt = Number(range?.trimEnd) > 0 && canCompressVideosNatively();
+  if (!phoneCutsIt && file.size >= MAX_VERTICAL_VIDEO_BYTES) {
     const error = new Error(`Your video is ${formatFileSize(file.size)}. We can only accept videos less than 50 MB. Please compress it and try again.`);
     error.code = "VIDEO_TOO_LARGE";
     error.fileSize = file.size;

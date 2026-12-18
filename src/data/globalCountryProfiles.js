@@ -1023,6 +1023,18 @@ export function validateCountryPhone(phone = "", country = "", { required = true
   };
 }
 
+// For a field with a country code picker: the number is checked against the
+// country of its own code ("+44 …" is checked as a UK number), and against
+// `fallback` (the field's starting country) when it carries no code yet.
+export function validateInternationalPhone(phone = "", fallback = "", options = {}) {
+  const fallbackProfile = getActiveCountryProfile(fallback);
+  const text = String(phone || "").trim();
+  const profile = text.startsWith("+")
+    ? getCountryFromInternationalPhone(text, fallbackProfile) || fallbackProfile
+    : fallbackProfile;
+  return validateCountryPhone(phone, profile, options);
+}
+
 // Groups national digits the same way the country placeholder does, e.g.
 // Sierra Leone "99727209" -> "99 727 209" to mirror "00 000 000".
 export function formatCountryPhoneDigits(digits = "", country = "") {

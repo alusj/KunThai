@@ -13,6 +13,15 @@ const ENCODE_STEPS = [
   { dimension: PHOTO_SEARCH_MAX_DIMENSION, quality: 0.66 },
   { dimension: 512, quality: 0.66 },
 ];
+// A registration document (ID card, licence) is read for its small print, so
+// it is sent larger; same server limit.
+export const DOCUMENT_PHOTO_MAX_BYTES = 400_000;
+const DOCUMENT_ENCODE_STEPS = [
+  { dimension: 1600, quality: 0.85 },
+  { dimension: 1600, quality: 0.72 },
+  { dimension: 1280, quality: 0.72 },
+  { dimension: 1024, quality: 0.66 },
+];
 
 /** Decoded size of a base64 data URL, in bytes. */
 export function dataUrlBytes(dataUrl) {
@@ -79,7 +88,16 @@ function encode(source, width, height, dimension, quality) {
  * { error: "unreadable" } when this browser cannot open the format (e.g.
  * HEIC outside Safari) and { error: "failed" } for anything else.
  */
-export async function preparePhotoForSearch(file) {
+export function preparePhotoForSearch(file) {
+  return preparePhoto(file, ENCODE_STEPS, PHOTO_SEARCH_MAX_BYTES);
+}
+
+/** The same for a photo of a document KAI reads in a registration. */
+export function prepareDocumentPhoto(file) {
+  return preparePhoto(file, DOCUMENT_ENCODE_STEPS, DOCUMENT_PHOTO_MAX_BYTES);
+}
+
+async function preparePhoto(file, steps, maxBytes) {
   if (!file || typeof document === "undefined") return { error: "failed" };
   let source;
   try {
@@ -92,9 +110,9 @@ export async function preparePhotoForSearch(file) {
     const width = source.naturalWidth || source.width;
     const height = source.naturalHeight || source.height;
     if (!width || !height) return { error: "unreadable" };
-    for (const step of ENCODE_STEPS) {
+    for (const step of steps) {
       const image = encode(source, width, height, step.dimension, step.quality);
-      if (image && image.startsWith("data:image/jpeg") && dataUrlBytes(image) <= PHOTO_SEARCH_MAX_BYTES) return { image };
+      if (image && image.startsWith("data:image/jpeg") && dataUrlBytes(image) <= maxBytes) return { image };
     }
     return { error: "failed" };
   } catch {

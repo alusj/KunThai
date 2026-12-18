@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { inlineErrorMessage, shortErrorToast } from "../services/friendlyErrorService";
+import { beginListingUpload } from "../services/marketplace/listingUploadActivity";
 
 import {
   INITIAL_PRODUCT_FORM,
@@ -103,7 +104,9 @@ function buildProductForm(product, options) {
   };
 }
 
-export function useSellerProductForm({ onComplete, mode = "create", product = null } = {}) {
+// confirmPublish (optional): asked after the checks pass and before a new
+// product is saved (the UrMall caution card); a false answer keeps the form open.
+export function useSellerProductForm({ onComplete, mode = "create", product = null, uploadTitle = "", confirmPublish = null } = {}) {
   const [step, setStep] = useState(0);
   const [form, setForm] = useState(INITIAL_PRODUCT_FORM);
   const [options, setOptions] = useState({ categories: [], defaultLocation: "", businessKind: "retail", vendorDefaults: null, vendorQuotationEnabled: false });
@@ -250,15 +253,23 @@ export function useSellerProductForm({ onComplete, mode = "create", product = nu
 
   async function submit() {
     if (!validateStep(0) || !validateStep(1) || !validateStep(2) || !validateStep(3) || !validateStep(4)) return;
+    if (mode !== "edit" && confirmPublish && !(await confirmPublish())) return;
     setErrors((current) => ({ ...current, submit: "" }));
     setWarnings({});
     setSaveStatus("prepare");
     setSubmitting(true);
+    // Reports the adding steps outside this screen too, so "Hide progress"
+    // can close the form while the product finishes (listingUploadActivity).
+    const tracker = beginListingUpload(uploadTitle);
+    const reportStage = (stage) => {
+      setSaveStatus(stage);
+      tracker.stage(stage);
+    };
     try {
       const savedProduct =
         mode === "edit"
-          ? await updateSellerProductListing(product, form, setSaveStatus)
-          : await submitSellerProduct(form, setSaveStatus);
+          ? await updateSellerProductListing(product, form, reportStage)
+          : await submitSellerProduct(form, reportStage);
       if (savedProduct.videoWarning) {
         setWarnings({ video: savedProduct.videoWarning });
       }
@@ -277,8 +288,13 @@ export function useSellerProductForm({ onComplete, mode = "create", product = nu
       showToast(product ? "Product updated." : "Product has been added", "success");
       haptics.success("marketplace");
       sounds.success("marketplace");
-      onComplete?.(savedProduct);
+      // Hidden: the seller has moved on, so the form's "back to the store"
+      // step is skipped and the pill says it was added.
+      const hidden = tracker.isHidden();
+      tracker.done();
+      if (!hidden) onComplete?.(savedProduct);
     } catch (error) {
+      tracker.fail(inlineErrorMessage(error, ""));
       setErrors((current) => ({
         ...current,
         submit: inlineErrorMessage(error, "Unable to save product. Please try again."),

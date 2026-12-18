@@ -278,6 +278,11 @@ export default function ProductMediaStep({ productForm }) {
                 {formatClipClock(form.media.videoTrimStart)} → {formatClipClock(form.media.videoTrimEnd)}
               </span>
             ) : null}
+            {/* The clip as it will be uploaded: its real length and size. */}
+            <span className="text-xs font-black text-emerald-700">
+              {form.media.videoTrimEnd == null && form.media.videoClipSeconds ? `${formatClipClock(form.media.videoClipSeconds)} · ` : ""}
+              {formatVideoMb(form.media.videoFile.size)} MB
+            </span>
           </div>
         ) : null}
       </ProductFormField>
@@ -286,7 +291,7 @@ export default function ProductMediaStep({ productForm }) {
         <ProductVideoTrimmer
           file={videoTrimCandidate}
           onCancel={() => setTrimmerOpen(false)}
-          onComplete={(trimmedFile, { strategy, trimStart, trimEnd } = {}) => {
+          onComplete={(trimmedFile, { strategy, trimStart, trimEnd, durationSeconds } = {}) => {
             const source = videoTrimCandidate;
             setTrimmerOpen(false);
             setVideoTrimCandidate(null);
@@ -298,8 +303,12 @@ export default function ProductMediaStep({ productForm }) {
             updateSection("media", {
               videoFile: trimmedFile,
               videoName: trimmedFile.name,
-              videoTrimStart: instant ? trimStart : null,
-              videoTrimEnd: instant ? trimEnd : null,
+              videoClipSeconds: strategy === "phone" ? durationSeconds || 0 : 0,
+              // A re-recorded clip can run a little over what was chosen:
+              // only the chosen length of it is the clip.
+              // ("phone": the phone already cut it exactly, so it is the whole file.)
+              videoTrimStart: instant ? trimStart : durationSeconds && strategy !== "phone" ? 0 : null,
+              videoTrimEnd: instant ? trimEnd : strategy !== "phone" ? durationSeconds || null : null,
             });
           }}
         />

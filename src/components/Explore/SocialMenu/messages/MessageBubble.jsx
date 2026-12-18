@@ -16,6 +16,7 @@ import LiveLocationMessage from "../../../shared/liveLocation/LiveLocationMessag
 import { useMessageLongPress } from "../../../shared/messageActions/useMessageLongPress";
 import { DeletedMessageBody, MessageReplyQuote } from "../../../shared/messageActions/MessageActionParts";
 import MessageStatus from "../../../shared/messageActions/MessageStatus";
+import UrMallChatCard from "../../../Marketplace/people/UrMallChatCard";
 
 // Location messages carry a text key so they read in the viewer's language.
 function locationText(message) {
@@ -224,6 +225,7 @@ export default function MessageBubble({
     <div className={`flex min-w-0 ${mine ? "justify-end" : "justify-start"}`}>
       <div className={`${bubbleClass} kt-message-pressable relative`} {...pressProps}>
         {quote}
+        {metadata.urmallCard ? <UrMallChatCard card={metadata.urmallCard} mine={mine} /> : null}
         {mediaType === "image" && mediaUrl ? (
           <MessageImage mediaUrl={mediaUrl} alt={t("messages.photo")} pending={message.pending} className="mb-2" />
         ) : null}

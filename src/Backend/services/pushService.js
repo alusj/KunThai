@@ -32,7 +32,7 @@ import {
   showNotificationBanner,
   wasBannerShownRecently,
 } from "./notificationBannerService";
-import { requestConversationOpen } from "./explore/messageService";
+import { prefetchConversationMessages, requestConversationOpen } from "./explore/messageService";
 import {
   ANDROID_PUSH_CHANNELS,
   NATIVE_PUSH_DIAGNOSTIC_KEY,
@@ -52,6 +52,8 @@ import {
   shouldSaveRefreshedToken,
   tokenSummary,
 } from "./nativePushLogic";
+import { pushAnswerTarget, withPushText } from "./pushAnswerLogic";
+import { savePushAnswerFeatures, startPushAnswerLabels } from "./pushAnswerButtons";
 
 const VAPID_PUBLIC_KEY = import.meta.env.VITE_VAPID_PUBLIC_KEY || "";
 
@@ -82,11 +84,11 @@ function isPushSupported() {
 
 // Opens the screen for a push route. Never reloads the page except for a web
 // push that carries only a URL.
-function navigateToTarget(target = "", url = "") {
+function navigateToTarget(target = "", url = "", messagePage = null) {
   {
     const [kind, id, chatStore = "", chatBuyer = ""] = normalizePushRoute(target).split(":");
     if (kind === "conversation" && id) {
-      requestConversationOpen(id);
+      requestConversationOpen(id, messagePage);
       requestExploreScreen("Messages");
       return;
     }
@@ -111,6 +113,12 @@ function navigateToTarget(target = "", url = "") {
       }
       if (screen === "business-messages" && chatStore && chatBuyer) {
         requestMarketplaceScreen("business-messages", { chat: { businessId: chatStore, buyerId: chatBuyer } });
+        return;
+      }
+      // "From people" / Services: "urmall:my-listings:<listing>",
+      // "urmall:service-jobs:<job>", "urmall:service-profile".
+      if (id === "my-listings" || id === "service-jobs" || id === "service-profile") {
+        requestMarketplaceScreen(id, id === "my-listings" ? { listingId: chatStore } : id === "service-jobs" ? { jobId: chatStore } : {});
         return;
       }
       requestMarketplaceScreen(screen);
@@ -152,7 +160,8 @@ function queueNotificationTap({ route = "", url = "", key = "", source = "native
   }
   const parsed = pushTapRoute(route);
   pushLog(`tap received (${source}): route=${parsed.kind}${parsed.fallback ? ` -> fallback (${parsed.reason})` : ""}`);
-  pendingTap = { route: parsed.route, kind: parsed.kind, url: route ? "" : url, receivedAt: Date.now() };
+  const messagePage = parsed.kind === "conversation" ? prefetchConversationMessages(parsed.route.split(":")[1]) : null;
+  pendingTap = { route: parsed.route, kind: parsed.kind, url: route ? "" : url, receivedAt: Date.now(), messagePage };
   if (!navigationReady) {
     pushLog("tap waiting until KunThai is signed in and ready");
     return;
@@ -165,7 +174,7 @@ function flushNotificationTap() {
   const tap = pendingTap;
   pendingTap = null;
   try {
-    navigateToTarget(tap.route, tap.url);
+    navigateToTarget(tap.route, tap.url, tap.messagePage);
     pushLog(`tap opened ${tap.kind} after ${Date.now() - tap.receivedAt} ms`);
   } catch (error) {
     pushLog(`tap navigation failed for ${tap.kind}: ${error?.name || "error"}`);
@@ -440,6 +449,8 @@ function obtainNativeToken() {
 async function saveNativeToken(token, platform) {
   const { error } = await supabase.rpc("register_push_device_token", { p_token: token, p_platform: platform });
   if (error) throw error;
+  // This build draws answer buttons on UrRide pushes (pushAnswerButtons.js).
+  savePushAnswerFeatures(token);
 }
 
 let registrationInFlight = null;
@@ -567,7 +578,9 @@ async function syncNativePush(trigger) {
 
 // A push that arrives while KunThai is open: refresh what is on screen and
 // show the in-app banner (unless the realtime banner already showed it).
-function handleForegroundPush(notification) {
+function handleForegroundPush(pushed) {
+  // Pushes with answer buttons come to Android as data messages.
+  const notification = withPushText(pushed);
   const banner = foregroundPushBanner(notification);
   const route = banner?.route || normalizePushRoute(notification?.data?.route);
   refreshEventsForRoute(route).forEach((name) => {
@@ -575,6 +588,8 @@ function handleForegroundPush(notification) {
   });
   window.dispatchEvent(new CustomEvent(NATIVE_PUSH_RECEIVED_EVENT, { detail: { route, kind: banner?.kind || "" } }));
   if (!banner) return;
+  // An operator's trip push opens their request card (pushAnswerLogic.js).
+  const openRoute = pushAnswerTarget({ data: { ...(notification?.data || {}), route: banner.route } })?.route || banner.route;
   setTimeout(() => {
     if (wasBannerShownRecently(bannerContextsForRoute(banner.route))) return;
     showNotificationBanner({
@@ -583,7 +598,7 @@ function handleForegroundPush(notification) {
       tone: banner.tone,
       contextKey: banner.contextKey,
       openLabel: i18nText("nativePushFix.open"),
-      onOpen: banner.route ? () => handleNotificationTarget(banner.route) : null,
+      onOpen: openRoute ? () => handleNotificationTarget(openRoute) : null,
     });
   }, FOREGROUND_BANNER_DELAY_MS);
 }
@@ -648,10 +663,15 @@ export function initNativePushNotifications() {
 
   // Added first, before any network work: a cold-start tap is delivered as
   // soon as this listener exists and is queued until the app is ready.
+  // An operator's trip push (and its Accept button) opens their request card;
+  // Decline / I'm coming / OK are answered by the phone and open nothing.
   Promise.resolve(PushNotifications.addListener("pushNotificationActionPerformed", (action) => {
     const data = action?.notification?.data || {};
-    queueNotificationTap({ route: typeof data.route === "string" ? data.route : "", key: pushTapKey(action), source: "native" });
+    const target = pushAnswerTarget({ actionId: action?.actionId || "", data });
+    if (!target) return;
+    queueNotificationTap({ route: target.route, key: pushTapKey(action), source: "native" });
   })).catch(() => {});
+  startPushAnswerLabels();
 
   ensureAndroidPushChannel();
 

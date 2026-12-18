@@ -33,10 +33,31 @@ public class KunThaiVideoPlugin: CAPPlugin, CAPBridgedPlugin {
         FileManager.default.temporaryDirectory.appendingPathComponent("kt-video", isDirectory: true)
     }
 
-    // Android reads a picked video in place; WKWebView never exposes where its
-    // picked files are, so iOS always copies (beginFile / appendFile).
+    // A video picked through KunThai's own picker (KunThaiVideoPickCoordinator)
+    // is a file the app already holds: it is used where it is (an instant
+    // copy on the phone's disk, so compress() may delete its input as usual).
+    // Any other video is copied through the page (beginFile / appendFile).
     @objc func usePicked(_ call: CAPPluginCall) {
-        call.resolve([:])
+        let name = call.getString("name") ?? ""
+        let size = Int64(call.getDouble("size") ?? -1)
+        queue.async {
+            guard !name.isEmpty, size > 0, let picked = KunThaiPickedVideos.shared.find(name: name, size: size) else {
+                call.resolve([:])
+                return
+            }
+            do {
+                try FileManager.default.createDirectory(at: self.workDirectory, withIntermediateDirectories: true)
+                let ext = picked.pathExtension.lowercased()
+                let safeExt = ["mp4", "mov", "m4v", "3gp"].contains(ext) ? ext : "mov"
+                let id = UUID().uuidString
+                let url = self.workDirectory.appendingPathComponent("in-\(id).\(safeExt)")
+                try FileManager.default.copyItem(at: picked, to: url)
+                self.inputs[id] = url
+                call.resolve(["id": id])
+            } catch {
+                call.resolve([:])
+            }
+        }
     }
 
     @objc func beginFile(_ call: CAPPluginCall) {
@@ -115,10 +136,71 @@ public class KunThaiVideoPlugin: CAPPlugin, CAPBridgedPlugin {
                 )
                 call.resolve(result)
             } catch {
-                try? FileManager.default.removeItem(at: input)
-                call.reject("Video could not be prepared: \(error.localizedDescription)")
+                // The exact conversion failed on this video: let iOS's own
+                // exporter cut and shrink it instead, so the clip (never the
+                // whole picked video) is still what gets uploaded.
+                let firstError = error.localizedDescription
+                do {
+                    var result = try self.exportFallback(id: id, input: input, maxShortSide: maxShortSide, requestedStart: requestedStart, requestedEnd: requestedEnd)
+                    result["fallback"] = true
+                    result["firstError"] = firstError
+                    try? FileManager.default.removeItem(at: input)
+                    call.resolve(result)
+                } catch let secondError {
+                    try? FileManager.default.removeItem(at: input)
+                    call.reject("Video could not be prepared: \(firstError) / \(secondError.localizedDescription)")
+                }
             }
         }
+    }
+
+    /// Cuts start..end and re-encodes with iOS's built-in exporter (H.264
+    /// MP4, index first). Less exact than transcode() (no chosen bitrate),
+    /// but it copes with videos the reader/writer path cannot handle.
+    private func exportFallback(id: String, input: URL, maxShortSide: CGFloat, requestedStart: Double, requestedEnd: Double?) throws -> [String: Any] {
+        let asset = AVURLAsset(url: input, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+        let duration = CMTimeGetSeconds(asset.duration)
+        guard duration.isFinite, duration > 0 else {
+            throw NSError(domain: "KunThaiVideo", code: 7, userInfo: [NSLocalizedDescriptionKey: "Video length could not be read"])
+        }
+        let start = max(0, min(requestedStart, max(0, duration - 0.1)))
+        let end = min(duration, max(start + 0.5, requestedEnd ?? duration))
+        var lastError: Error = NSError(domain: "KunThaiVideo", code: 8, userInfo: [NSLocalizedDescriptionKey: "No export preset fits this video"])
+        // No bigger than the upload place allows (720p for posts and UrMall).
+        let presets = maxShortSide <= 720
+            ? [AVAssetExportPreset1280x720, AVAssetExportPresetMediumQuality]
+            : [AVAssetExportPreset1920x1080, AVAssetExportPreset1280x720, AVAssetExportPresetMediumQuality]
+        for preset in presets {
+            guard let session = AVAssetExportSession(asset: asset, presetName: preset) else { continue }
+            let output = workDirectory.appendingPathComponent("out-\(id).mp4")
+            try? FileManager.default.removeItem(at: output)
+            session.outputURL = output
+            session.outputFileType = .mp4
+            session.shouldOptimizeForNetworkUse = true
+            // Leaves out where it was filmed and other personal details.
+            session.metadataItemFilter = AVMetadataItemFilter.forSharing()
+            session.timeRange = CMTimeRange(
+                start: CMTime(seconds: start, preferredTimescale: 600),
+                end: CMTime(seconds: end, preferredTimescale: 600)
+            )
+            let done = DispatchSemaphore(value: 0)
+            session.exportAsynchronously { done.signal() }
+            done.wait()
+            if session.status == .completed {
+                let bytes = (try? FileManager.default.attributesOfItem(atPath: output.path)[.size] as? NSNumber)?.int64Value ?? 0
+                notifyListeners("progress", data: ["id": id, "progress": 1.0])
+                return [
+                    "skipped": false,
+                    "path": output.path,
+                    "bytes": bytes,
+                    "durationSeconds": end - start,
+                    "trimmed": start > 0.05 || end < duration - 0.05,
+                ]
+            }
+            if let error = session.error { lastError = error }
+            try? FileManager.default.removeItem(at: output)
+        }
+        throw lastError
     }
 
     private func even(_ value: CGFloat) -> Int {
@@ -146,6 +228,8 @@ public class KunThaiVideoPlugin: CAPPlugin, CAPBridgedPlugin {
         session.outputURL = output
         session.outputFileType = .mp4
         session.shouldOptimizeForNetworkUse = true
+        // Leaves out where it was filmed and other personal details.
+        session.metadataItemFilter = AVMetadataItemFilter.forSharing()
         let done = DispatchSemaphore(value: 0)
         session.exportAsynchronously { done.signal() }
         done.wait()

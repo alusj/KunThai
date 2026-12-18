@@ -292,6 +292,14 @@ export async function cancelTransportTrip(tripId) {
   return updateTransportTripStatus(tripId, "cancelled", { endedBy: "passenger" });
 }
 
+// Operator: leaving now for a trip booked for later. The passenger is told
+// and the remaining reminders stop (mark_transport_trip_on_the_way).
+export async function markTransportTripOnTheWay(tripId) {
+  const { data, error } = await supabase.rpc("mark_transport_trip_on_the_way", { p_trip_id: tripId });
+  if (error) throw error;
+  return data;
+}
+
 export async function requestTransportTripStart(tripId) {
   return updateTransportTripStatus(tripId, "start_requested", {
     startRequestedAt: new Date().toISOString(),

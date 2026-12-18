@@ -214,3 +214,25 @@ export function cleanImageDataUrl(value, { maxBytes = LIMITS.maxImageBytes } = {
 
   return { mimeType: actual, data };
 }
+
+/**
+ * A registration document: a photo (as cleanImageDataUrl) or a PDF. A PDF is
+ * checked by its "%PDF-" header, not only its declared type, and capped like
+ * a photo so one request stays inside maxBodyBytes.
+ */
+export function cleanDocumentDataUrl(value, { maxBytes = LIMITS.maxImageBytes } = {}) {
+  const text = String(value || "");
+  if (!text.startsWith("data:application/pdf;")) return cleanImageDataUrl(text, { maxBytes });
+  const match = text.match(/^data:application\/pdf;base64,([A-Za-z0-9+/=]+)$/);
+  if (!match) return null;
+  const bytes = Buffer.from(match[1], "base64");
+  if (!bytes.length) return null;
+  if (bytes.length > maxBytes) {
+    throw aiError(AI_ERROR_CODES.payloadTooLarge, {
+      message: "That file is too large for KAI to read.",
+      details: `pdf-${bytes.length}`,
+    });
+  }
+  if (bytes.subarray(0, 5).toString("latin1") !== "%PDF-") return null;
+  return { mimeType: "application/pdf", data: match[1] };
+}

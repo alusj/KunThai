@@ -118,6 +118,10 @@ export default function UrFeed({ activeStore = ALWAYS_ON_SHOW, focusRequest = nu
     [feed.posts, circleFeed.posts, profile?.userId, memoLocale],
   );
 
+  // Either timeline can continue while the other is loading, offline, or exhausted.
+  const readyFeeds = [feed, circleFeed].filter((source) =>
+    source.hasMore && !source.loading && !source.refreshing && !source.loadingMore
+  );
   return (
     <PullToRefresh onRefresh={() => Promise.all([feed.reload(), circleFeed.reload()])}>
       <FeedFocusRequest activeStore={activeStore} focusRequest={focusRequest} posts={posts} />
@@ -134,7 +138,13 @@ export default function UrFeed({ activeStore = ALWAYS_ON_SHOW, focusRequest = nu
         progressive={!focusRequest}
         loading={(feed.loading || circleFeed.loading) && posts.length === 0}
         error={feed.error || circleFeed.error}
-        onLoadMore={() => Promise.all([feed.loadMore(), circleFeed.loadMore()])}
+        onRetry={() => Promise.all([feed.reload(), circleFeed.reload()])}
+        activeStore={activeStore}
+        onLoadMore={() => Promise.race(readyFeeds.map((source) => source.loadMore()))}
+        paginationReady={feed.nextPage !== undefined && circleFeed.nextPage !== undefined}
+        paginationBusy={readyFeeds.length === 0}
+        feedCursor={feed.nextPage}
+        circleCursor={circleFeed.nextPage}
         hasMore={feed.hasMore || circleFeed.hasMore}
         loadingMore={feed.loadingMore || circleFeed.loadingMore}
         currentUserId={profile?.userId}

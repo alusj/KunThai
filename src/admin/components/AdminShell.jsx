@@ -40,6 +40,7 @@ import {
   MessageSquareHeart,
   Users,
   X,
+  Wrench,
 } from "lucide-react";
 import supabase from "../../Backend/lib/supabaseClient";
 import { ADMIN_NAV_GROUPS, canAccess, formatRelativeTime } from "../adminConfig";
@@ -81,6 +82,7 @@ const ICONS = {
   UserRoundX,
   MessageSquareHeart,
   Users,
+  Wrench,
 };
 
 const ACTIVITY_STATUS_META = {

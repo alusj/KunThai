@@ -31,14 +31,16 @@ import LiveTripMetric from "./LiveTripMetric";
 import SaveOperatorButton from "../SaveOperatorButton";
 import { isParcelPickupPhase, useParcelTracking } from "./useParcelTracking";
 import { useTransportPassengerSetting } from "../shared/useTransportPassengerSetting";
+import useNowTick from "../shared/useNowTick";
 import { useI18n, t } from "../../../i18n";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../../i18n/index.js";
 import { shortErrorToast } from "../../../Backend/services/friendlyErrorService";
 import { useDashboardResumeHold } from "../../../Backend/hooks/useDashboardResumeHold";
 
-function isHeaderTrip(trip) {
-  // A delivery shows from acceptance: the rider is on the way to pick up.
-  return ["start_requested", "in_progress", "paused"].includes(trip.rawStatus) || isParcelPickupPhase(trip);
+function isHeaderTrip(trip, now) {
+  // A delivery shows from acceptance (for one booked for later, once the
+  // rider is working on it): the rider is on the way to pick up.
+  return ["start_requested", "in_progress", "paused"].includes(trip.rawStatus) || isParcelPickupPhase(trip, now);
 }
 
 export default function PassengerLiveTripHeaderCard({ onOpenTrips }) {
@@ -104,11 +106,12 @@ export default function PassengerLiveTripHeaderCard({ onOpenTrips }) {
     return subscribePassengerTrips(refresh);
   }, [refresh]);
 
+  const now = useNowTick();
   const trip = useMemo(
-    () => trips.find(isHeaderTrip) || trips.find((item) => item.tripType === "delivery" && item.rawStatus === "completed") || null,
-    [trips],
+    () => trips.find((item) => isHeaderTrip(item, now)) || trips.find((item) => item.tripType === "delivery" && item.rawStatus === "completed") || null,
+    [trips, now],
   );
-  const { tracking } = useParcelTracking(isParcelPickupPhase(trip) ? trip : null);
+  const { tracking } = useParcelTracking(isParcelPickupPhase(trip, now) ? trip : null);
   // A passenger on a live trip is never sent back to a dashboard on return.
   useDashboardResumeHold(Boolean(trip) && trip.rawStatus !== "completed", "passenger-live-trip");
 
@@ -191,7 +194,7 @@ export default function PassengerLiveTripHeaderCard({ onOpenTrips }) {
     );
   }
 
-  if (isParcelPickupPhase(trip)) {
+  if (isParcelPickupPhase(trip, now)) {
     return (
       <section className="relative mx-3 mt-3 rounded-[28px] border border-emerald-100 bg-white p-4 shadow-[0_18px_48px_rgba(15,23,42,0.08)] sm:mx-5" data-testid="header-parcel-pickup">
         <p className="flex items-center gap-2 text-xs font-black uppercase tracking-[0.18em] text-emerald-700"><FiPackage size={14} />{t("urrideParcel.riderOnTheWay")}</p>

@@ -2,9 +2,13 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { resolve } from 'node:path'
 
+import { build as bundle } from 'esbuild'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { qrcode } from 'vite-plugin-qrcode'
+
+import { splitTranslations } from './scripts/splitTranslations.mjs'
+import { WELCOME_SLIDES } from './src/i18n/welcomeSlides.js'
 
 // Production resolves the flat /api/* URLs through vercel.json, but vite dev
 // never reads that file. Mirror its literal /api/ rewrites so a local call
@@ -153,9 +157,38 @@ function kunthaiDevApi() {
   }
 }
 
+// The operating system can hand off to a complete, localized welcome page even
+// while the browser is waiting for its first external script.
+function inlineWelcome() {
+  return {
+    name: 'kunthai-inline-welcome',
+    transformIndexHtml: {
+      order: 'pre',
+      async handler(html) {
+        const introWords = Object.fromEntries(Object.entries(WELCOME_SLIDES).map(
+          ([locale, { introWelcome, introAi, introGlobal }]) => [locale, { introWelcome, introAi, introGlobal }],
+        ))
+        const entry = await bundle({
+          entryPoints: ['src/components/welcome/welcomeBoot.js'],
+          bundle: true,
+          format: 'iife',
+          charset: 'utf8',
+          define: { __KT_WELCOME_WORDS__: JSON.stringify(introWords) },
+          loader: { '.css': 'text' },
+          minify: true,
+          target: 'es2020',
+          write: false,
+        })
+        return html.replace('<!-- kunthai-welcome -->', () => `<script>${entry.outputFiles[0].text}</script>`)
+      },
+    },
+  }
+}
+
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react(), qrcode(), kunthaiDevApi()],
+  // splitTranslations: the production build's words, one file per language.
+  plugins: [react(), qrcode(), kunthaiDevApi(), splitTranslations(), inlineWelcome()],
   build: {
     chunkSizeWarningLimit: 1100,
     rollupOptions: {

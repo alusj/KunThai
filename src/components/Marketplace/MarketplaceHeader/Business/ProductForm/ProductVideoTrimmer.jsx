@@ -1,4 +1,5 @@
 import VideoTrimmerScreen from "../../../../shared/VideoTrimmerScreen";
+import { canCompressVideosNatively } from "../../../../../Backend/services/media/nativeVideoCompression";
 import { MAX_PRODUCT_VIDEO_MB, MAX_PRODUCT_VIDEO_SECONDS } from "./productVideoLimits";
 import { useI18n, t } from "../../../../../i18n";
 
@@ -16,6 +17,10 @@ export default function ProductVideoTrimmer({ file, onCancel, onComplete }) {
       maxMb={MAX_PRODUCT_VIDEO_MB}
       eyebrow={t("urmall.biz.pform.trimVideo")}
       instantRange
+      mediaProfile="product"
+      // In the app the phone cuts and shrinks the chosen part as the product
+      // uploads, whatever the original weighs (see VerticalMediaFields).
+      instantRangeAnySize={canCompressVideosNatively()}
     />
   );
 }

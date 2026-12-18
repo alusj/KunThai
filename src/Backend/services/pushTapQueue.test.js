@@ -12,7 +12,9 @@ import { build } from "esbuild";
 const WEB = fileURLToPath(new URL("../../../", import.meta.url));
 
 const STUBS = {
-  "@capacitor/core": `export const Capacitor = { isNativePlatform: () => true, getPlatform: () => "ios" };`,
+  "@capacitor/core": `
+    export const Capacitor = { isNativePlatform: () => true, getPlatform: () => "ios" };
+    export const registerPlugin = () => ({});`,
   "@capacitor/push-notifications": `
     export const PushNotifications = {
       addListener: (name, fn) => { (globalThis.__push.listeners[name] ||= []).push(fn); return Promise.resolve({ remove() {} }); },
@@ -22,7 +24,7 @@ const STUBS = {
     };`,
   "@capacitor/app": `export const App = { addListener: () => Promise.resolve({ remove() {} }) };`,
   supabaseClient: `export default { auth: { onAuthStateChange() {}, getSession: async () => ({ data: {} }) }, rpc: async () => ({}), from() { return {}; } };`,
-  "i18n/index": `export const t = (key) => key;`,
+  "i18n/index": `export const t = (key) => key; export const onLocaleChange = () => () => {};`,
   notificationBannerService: `
     const log = (...entry) => globalThis.__push.opened.push(entry.join(" "));
     export const requestExploreScreen = (screen) => log("explore", screen);
@@ -30,7 +32,15 @@ const STUBS = {
     export const runNotificationAction = (action) => action();
     export const showNotificationBanner = () => true;
     export const wasBannerShownRecently = () => false;`,
-  messageService: `export const requestConversationOpen = (id) => globalThis.__push.opened.push("conversation " + id);`,
+  messageService: `
+    export const prefetchConversationMessages = (id) => {
+      globalThis.__push.fetched.push(id);
+      return { conversationId: id };
+    };
+    export const requestConversationOpen = (id, page) => {
+      globalThis.__push.deliveredPage = page;
+      globalThis.__push.opened.push("conversation " + id);
+    };`,
 };
 
 async function loadPushService() {
@@ -58,7 +68,7 @@ async function loadPushService() {
 
 function setupWindow() {
   const events = [];
-  globalThis.__push = { listeners: {}, opened: [] };
+  globalThis.__push = { listeners: {}, opened: [], fetched: [] };
   globalThis.window = {
     location: { href: "capacitor://localhost/", assign: (url) => events.push(`reload ${url}`) },
     addEventListener() {},
@@ -126,6 +136,16 @@ test("running / backgrounded: every route opens its screen right away", () => {
   });
   tap("conversation:c1", "run-conv");
   assert.deepEqual(opened(), ["conversation c1", "explore Messages"]);
+});
+
+test("a cold message tap starts its read while navigation is waiting, and reuses it on open", () => {
+  push.setNotificationNavigationReady(false);
+  tap("conversation:new-chat", "cold-message");
+  assert.equal(globalThis.__push.fetched.at(-1), "new-chat");
+  assert.deepEqual(opened(), []);
+  push.setNotificationNavigationReady(true);
+  assert.deepEqual(opened(), ["conversation new-chat", "explore Messages"]);
+  assert.equal(globalThis.__push.deliveredPage?.conversationId, "new-chat");
 });
 
 test("the same tap delivered twice navigates once", () => {

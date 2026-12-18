@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from "react";
-import { motion } from "framer-motion";
+import { motion, useReducedMotion } from "framer-motion";
 import { Sparkles } from "lucide-react";
 
 import { useI18n } from "../../i18n";
 import { useAiAvailability } from "../../Backend/hooks/useAiTask";
 import { aiSurfaceLabel, openAiChat, useAiSurface } from "../../Backend/services/ai/aiSurfaceService";
 import { useAiAssistantHidden } from "../../Backend/services/ai/aiScreenContext";
+import { useKaiWaiting } from "../../Backend/services/ai/kaiWaitingSignal";
 import { t as i18nText } from "../../i18n/index";
+import "./kaiTheme.css";
 
 // KAI — the one floating entry point to the assistant, on every screen.
 //
@@ -18,9 +20,15 @@ import { t as i18nText } from "../../i18n/index";
 // It can be dragged anywhere along either side, snaps to the nearest edge and
 // remembers where it was left, so it never permanently covers a map control or
 // a form button.
+//
+// A forest coin with a thin gold ring, carrying KAI's sparkle and "KAI" tag.
+// When a guided booking, order, quote, post or form filling is left open, a
+// gold arc draws around it: what the person started is waiting where they
+// left it.
 
 const STORAGE_KEY = "kunthai.kaiButtonPosition";
-const SIZE = 52;
+const SIZE = 56;
+const RING = 6; // the waiting arc sits this far outside the coin
 const EDGE = 12;
 const MIN_BOTTOM = 16;
 const TAP_SLOP = 6;
@@ -54,6 +62,8 @@ export default function AiFloatingButton() {
   const { available, checked } = useAiAvailability();
   const hidden = useAiAssistantHidden();
   const context = useAiSurface();
+  const waiting = useKaiWaiting();
+  const reduceMotion = useReducedMotion();
   const [position, setPosition] = useState(() => (typeof window === "undefined" ? DEFAULT_POSITION : readPosition()));
   const [drag, setDrag] = useState(null); // { x, y } while dragging
   const dragRef = useRef(null);
@@ -118,6 +128,9 @@ export default function AiFloatingButton() {
     savePosition(next);
   }
 
+  const section = aiSurfaceLabel(context.surface);
+  const label = t(waiting ? "ai.fab.resume" : "ai.fab.label", { section });
+
   const style = drag
     ? { left: drag.x, top: drag.y, width: SIZE, height: SIZE }
     : {
@@ -148,15 +161,47 @@ export default function AiFloatingButton() {
       }}
       data-gesture-lock="true"
       data-direction="kai-assistant"
-      aria-label={t("ai.fab.label", { section: aiSurfaceLabel(context.surface) })}
-      title={t("ai.fab.label", { section: aiSurfaceLabel(context.surface) })}
-      className={`fixed z-[1420] grid touch-none select-none place-items-center rounded-2xl bg-gradient-to-br from-slate-900 via-slate-800 to-sky-800 text-white shadow-lg shadow-slate-950/30 ring-1 ring-white/15 ${
+      aria-label={label}
+      title={label}
+      data-kai-waiting={waiting ? "true" : undefined}
+      className={`kai-coin fixed z-[1420] grid touch-none select-none place-items-center rounded-full text-white ${
         drag ? "cursor-grabbing" : "cursor-pointer transition-[left,right,bottom] duration-200"
       }`}
       style={style}
     >
-      <Sparkles size={21} />
-      <span className="pointer-events-none absolute -bottom-1 rounded-full bg-white px-1.5 text-[9px] font-black leading-4 text-slate-900 shadow">
+      {waiting ? (
+        <svg
+          aria-hidden="true"
+          className="pointer-events-none absolute -rotate-90"
+          style={{ inset: -RING, width: SIZE + RING * 2, height: SIZE + RING * 2 }}
+          viewBox="0 0 68 68"
+          overflow="visible"
+        >
+          <motion.circle
+            cx="34"
+            cy="34"
+            r="32"
+            fill="none"
+            stroke="var(--kai-gold)"
+            strokeWidth="2.5"
+            strokeLinecap="round"
+            initial={{ pathLength: reduceMotion ? 0.75 : 0 }}
+            animate={{ pathLength: 0.75 }}
+            transition={{ duration: 0.7, ease: [0.32, 0.72, 0, 1] }}
+          />
+          <motion.circle
+            cx="34"
+            cy="2"
+            r="3.5"
+            fill="var(--kai-gold)"
+            initial={{ opacity: reduceMotion ? 1 : 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ delay: reduceMotion ? 0 : 0.6, duration: 0.2 }}
+          />
+        </svg>
+      ) : null}
+      <Sparkles size={22} />
+      <span className="pointer-events-none absolute -bottom-1 rounded-full bg-[#fff] px-1.5 text-[9px] font-black leading-4 text-[#0b3b31] shadow">
         {i18nText("ui.literals.keb25056a8f48")}
       </span>
     </motion.button>

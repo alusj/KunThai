@@ -1,10 +1,14 @@
 // These values must be reviewed and completed by a qualified lawyer before public launch.
 //
-// The registered address, governing law and dispute jurisdiction are NOT
-// guessed here: the owner sets them through build-time environment values
-// (VITE_LEGAL_REGISTERED_ADDRESS, VITE_LEGAL_GOVERNING_LAW,
-// VITE_LEGAL_DISPUTE_JURISDICTION). While a value is empty, every screen
-// hides the line that would show it.
+// KunThai is one brand of KAFT Limited, the registered company (Sierra Leone,
+// company no. SL-2026-127026). KAFT Limited is the party to the Terms and is
+// responsible for personal data; "KunThai" stays the product name everywhere.
+//
+// The registered address comes from the Certificate of Registration and can
+// be overridden with VITE_LEGAL_REGISTERED_ADDRESS. Governing law and dispute
+// jurisdiction are NOT guessed here: the owner sets them through build-time
+// environment values (VITE_LEGAL_GOVERNING_LAW, VITE_LEGAL_DISPUTE_JURISDICTION).
+// While a value is empty, every screen hides the line that would show it.
 const env = (typeof import.meta !== "undefined" && import.meta.env) || {};
 
 function configured(name) {
@@ -13,12 +17,13 @@ function configured(name) {
 
 export const legalConfig = {
   platformName: "KunThai",
-  legalBusinessName: "KunThai",
+  legalBusinessName: "KAFT Limited",
+  companyNumber: "SL-2026-127026",
   supportEmail: "support@kunthai.app",
   privacyEmail: "privacy@kunthai.app",
   copyrightEmail: "copyright@kunthai.app",
   lawEnforcementEmail: "legal@kunthai.app",
-  registeredAddress: configured("VITE_LEGAL_REGISTERED_ADDRESS"),
+  registeredAddress: configured("VITE_LEGAL_REGISTERED_ADDRESS") || "KAFT Limited, 26A Grassfield, Lumley, Freetown, Sierra Leone",
   governingLaw: configured("VITE_LEGAL_GOVERNING_LAW"),
   disputeJurisdiction: configured("VITE_LEGAL_DISPUTE_JURISDICTION"),
   websiteUrl: "https://kunthai.app",

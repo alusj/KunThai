@@ -171,6 +171,10 @@ test("every route a push carries opens a known screen; malformed ones fall back"
   // A message notification names its chat (store; store and buyer).
   assert.equal(opens("urmall:messages:store-1"), "urmall:messages:store-1");
   assert.equal(opens("urmall:business-messages:store-1:buyer-1"), "urmall:business-messages:store-1:buyer-1");
+  // "From people" listings and service jobs name the item.
+  assert.equal(opens("urmall:my-listings:listing-1"), "urmall:my-listings:listing-1");
+  assert.equal(opens("urmall:service-jobs:job-1"), "urmall:service-jobs:job-1");
+  assert.equal(opens("urmall:service-profile"), "urmall:service-profile");
   assert.equal(opens("urride"), "urride");
   assert.equal(opens("urride:trip:123"), "urride:trip:123");
   assert.deepEqual(pushTapRoute("urmall:nowhere"), { route: "urmall", kind: "urmall", fallback: true, reason: "unknown UrMall screen" });

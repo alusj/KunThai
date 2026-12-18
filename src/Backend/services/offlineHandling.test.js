@@ -210,3 +210,49 @@ test("a MoMo status check that loses the connection keeps waiting instead of sen
   const card = read("../../components/Explore/SocialMenu/profile/ProfileHeaderCard.jsx");
   assert.match(card, /if \(!error\.pending && isConnectionFailure\(error\)\) \{[\s\S]*?whenOnline\(\(\) => \{[\s\S]*?pollMomoStatus\(purchaseId, attempt\);[\s\S]*?return;\s*\}/);
 });
+
+test("a read that never answers is given up after its time limit and tried again", async () => {
+  let calls = 0;
+  const waits = [];
+  const fetchWithRetry = createReadRetryingFetch((input, init) => {
+    calls += 1;
+    if (calls === 1) {
+      // The first request hangs until it is aborted.
+      return new Promise((resolve, reject) => {
+        init.signal.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+      });
+    }
+    return Promise.resolve({ ok: true, status: 200 });
+  }, {
+    isRead: () => true,
+    onHold: () => {},
+    wait: async ({ attempt }) => { waits.push(attempt); },
+    readTimeoutMs: 20,
+  });
+  const response = await fetchWithRetry(`${REST}/explore_posts?select=*`, { method: "GET" });
+  assert.equal(response.status, 200);
+  assert.equal(calls, 2);
+  assert.deepEqual(waits, [0]);
+});
+
+test("a write has no time limit, so it is never sent twice", async () => {
+  let aborted = false;
+  const fetchWithRetry = createReadRetryingFetch(async (input, init) => {
+    init?.signal?.addEventListener?.("abort", () => { aborted = true; });
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    return { ok: true, status: 201 };
+  }, { isRead: () => false, wait: async () => {}, readTimeoutMs: 10 });
+  const response = await fetchWithRetry(`${REST}/explore_posts`, { method: "POST", body: "{}" });
+  assert.equal(response.status, 201);
+  assert.equal(aborted, false);
+});
+
+test("a caller's own abort during a timed read still ends with the caller's AbortError", async () => {
+  const controller = new AbortController();
+  const fetchWithRetry = createReadRetryingFetch((input, init) => new Promise((resolve, reject) => {
+    init.signal.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+  }), { isRead: () => true, wait: async () => {}, readTimeoutMs: 1000 });
+  const pending = fetchWithRetry(`${REST}/explore_posts?select=*`, { method: "GET", signal: controller.signal });
+  controller.abort();
+  await assert.rejects(pending, { name: "AbortError" });
+});

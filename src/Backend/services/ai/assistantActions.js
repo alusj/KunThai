@@ -22,9 +22,9 @@ const HANDLERS = {
   open_area_view: {
     label: (action) => t("ai.chat.actions.planTrip", { place: action.name || "" }),
     keepOpen: true,
-    run: (action) => {
+    run: (action, { request = "" } = {}) => {
       const place = getRecentAssistantPlace(action.placeId);
-      if (place && areaViewDestinationFromPlace(place)) startTripBooking(place);
+      if (place && areaViewDestinationFromPlace(place)) startTripBooking(place, { request });
     },
   },
 };
@@ -42,10 +42,13 @@ export function isKnownAssistantAction(action) {
   return Boolean(HANDLERS[action?.type]);
 }
 
-/** Runs only from a button press. */
-export function runAssistantAction(action, { onDone } = {}) {
+/**
+ * Runs only from a button press. `request` is the person's message the reply
+ * answered, for actions that start a guided flow.
+ */
+export function runAssistantAction(action, { onDone, request = "" } = {}) {
   const handler = HANDLERS[action?.type];
   if (!handler) return;
-  handler.run(action);
+  handler.run(action, { request });
   if (!handler.keepOpen) onDone?.();
 }

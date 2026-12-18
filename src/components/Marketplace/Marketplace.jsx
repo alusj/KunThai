@@ -8,6 +8,11 @@ import Orders from "./Orders";
 import ParentTabs from "./ParentTabs";
 import MarketplaceParentNav from "./MarketplaceParentNav";
 import VerticalMarketplace from "./VerticalMarketplace";
+import PeopleHub from "./people/PeopleHub";
+import PeopleMarketplace from "./people/PeopleMarketplace";
+import ServicesMarketplace from "./people/ServicesMarketplace";
+import { PEOPLE_DEEP_LINK_SCREENS, openPeopleScreen, peopleScreenFromDeepLink } from "./people/peopleEvents";
+import { usePeopleParentAvailability } from "./people/peopleHooks";
 import AppBackTab from "../shared/AppBackTab";
 import AppPortal from "../shared/AppPortal";
 import useBodyScrollLock from "../shared/useBodyScrollLock";
@@ -26,6 +31,7 @@ import { uiText as translateUi } from "../../i18n/index.js";
 import { NAV_TRANSITION_MS } from "../shared/navigationMotion";
 
 import { useLifecycleAudit } from "../../Backend/services/lifecycleAudit";
+import { KAI_ORDER_EVENT } from "../../Backend/services/ai/aiEntityNavigation";
 const MARKETPLACE_TAB_ORDER = ["new", "discounted", "high-demand", "top-rated"];
 
 // Auto-hide the header cluster on downward scroll (revealing more products) and
@@ -93,6 +99,14 @@ export default function Marketplace({ active = true, nav, setNav, onActivityChan
         setActiveUtility(screen);
         return;
       }
+      if (PEOPLE_DEEP_LINK_SCREENS.has(screen)) {
+        // "From people" and Services screens open over UrMall's feed.
+        setActiveUtility(null);
+        setNav({ root: "marketplace", sub: null });
+        const people = peopleScreenFromDeepLink(detail);
+        window.setTimeout(() => openPeopleScreen(people.screen, people), 60);
+        return;
+      }
       if (screen === "admin-roles") {
         setActiveUtility(null);
         setRequestedMenuScreen("adminRoles");
@@ -144,10 +158,17 @@ export default function Marketplace({ active = true, nav, setNav, onActivityChan
   // A vertical earns its own tab at MARKETPLACE_PARENT_TAB_MIN_ITEMS live items;
   // the whole row stays hidden (everything mixed under "All") until at least
   // two verticals qualify.
-  const qualifiedParents = Object.entries(parentAvailability || {})
+  // "From people" follows the same item rule; Services follows its own area
+  // rule (enough providers nearby, see peopleMarketRules.servicesTabVisible).
+  const peopleAvailability = usePeopleParentAvailability();
+  const qualifiedParents = Object.entries({ ...(parentAvailability || {}), people: peopleAvailability.people })
     .filter(([, count]) => Number(count || 0) >= MARKETPLACE_PARENT_TAB_MIN_ITEMS)
-    .map(([id]) => id);
-  const parentNavVisible = qualifiedParents.length >= 2;
+    .map(([id]) => id)
+    .concat(peopleAvailability.services ? ["services"] : []);
+  // Services alone is enough to show the row: its tab only exists once the
+  // area has enough providers.
+  const parentNavVisible = qualifiedParents.length >= 2 || qualifiedParents.includes("services");
+  const servicesTabShown = parentNavVisible && qualifiedParents.includes("services");
 
   // Coming back from an order-address Area View: Marketplace remounts when
   // the page returns from transport, so a mount-time check reopens the
@@ -219,6 +240,21 @@ export default function Marketplace({ active = true, nav, setNav, onActivityChan
     }
     window.addEventListener("marketplace-open-shared-seller", handleSharedSeller);
     return () => window.removeEventListener("marketplace-open-shared-seller", handleSharedSeller);
+  }, [setNav]);
+
+  // KAI's filled order opens on the product screen, which Browse shows (a
+  // restaurant meal: the meals view). When nothing took it (another tab, a
+  // utility or the seller workspace is showing), go to the shop or the Food
+  // tab; KAI sends it again until the order is taken.
+  useEffect(() => {
+    function handleKaiOrder(event) {
+      if (event.detail?.handled) return;
+      setActiveUtility(null);
+      setNav({ root: "marketplace", sub: null });
+      setActiveParent(event.detail?.product?.isVertical ? "food" : "all");
+    }
+    window.addEventListener(KAI_ORDER_EVENT, handleKaiOrder);
+    return () => window.removeEventListener(KAI_ORDER_EVENT, handleKaiOrder);
   }, [setNav]);
 
   const setMarketplaceScreenMode = useCallback((enabled) => {
@@ -370,6 +406,7 @@ export default function Marketplace({ active = true, nav, setNav, onActivityChan
             onMessagesClick={() => setActiveUtility((current) => (current === "messages" ? null : "messages"))}
             onOrdersClick={() => setActiveUtility("orders")}
             onMyBizClick={openMyBiz}
+            onSellChoiceClick={() => openPeopleScreen("choice")}
             onNotificationStateChange={setBuyerNotificationState}
             sellerNotificationCount={sellerNotificationCount}
             requestedMenuScreen={requestedMenuScreen}
@@ -422,13 +459,21 @@ export default function Marketplace({ active = true, nav, setNav, onActivityChan
             onProductModeChange={setMarketplaceScreenMode}
             priorityCategory={dashboardPriority}
             onClearPriority={() => setDashboardPriority(null)}
-            supplementalContent={<VerticalMarketplace mode="mixed" priorityType={dashboardPriority} onDetailChange={setVerticalDetailOpen} />}
+            supplementalContent={(
+              <>
+                <VerticalMarketplace mode="mixed" priorityType={dashboardPriority} onDetailChange={setVerticalDetailOpen} />
+                {servicesTabShown ? null : <ServicesMarketplace mode="row" />}
+                <PeopleMarketplace mode="mixed" />
+              </>
+            )}
           />
         ) : null}
         {activeParent === "shop" ? <Browse activeTab={activeTab} searchOpen={false} onProductModeChange={setMarketplaceScreenMode} /> : null}
         {activeParent === "food" ? <VerticalMarketplace mode="food" onDetailChange={setVerticalDetailOpen} /> : null}
         {activeParent === "hotels" ? <VerticalMarketplace mode="hotels" onDetailChange={setVerticalDetailOpen} /> : null}
         {activeParent === "property" ? <VerticalMarketplace mode="property" onDetailChange={setVerticalDetailOpen} /> : null}
+        {activeParent === "people" ? <PeopleMarketplace mode="people" /> : null}
+        {activeParent === "services" ? <ServicesMarketplace mode="tab" /> : null}
       </div>
 
       <UtilityScreen
@@ -455,6 +500,8 @@ export default function Marketplace({ active = true, nav, setNav, onActivityChan
       >
         <Orders onBack={() => setActiveUtility(null)} onProductOpen={openProductFromUtility} />
       </UtilityScreen>
+
+      <PeopleHub onRegisterBusiness={openMyBiz} />
     </div>
   );
 }

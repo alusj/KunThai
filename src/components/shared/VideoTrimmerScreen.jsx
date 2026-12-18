@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { Pause, Play, Scissors, X } from "lucide-react";
 import { t as i18nText } from "../../i18n/index";
 import { canTrimVideos, formatVideoMb, shouldTrimInstantly, trimVideoFile } from "../../Backend/services/media/videoTrimService";
+import { canCompressVideosNatively, compressVideoForUpload } from "../../Backend/services/media/nativeVideoCompression";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../i18n/index.js";
 import { inlineErrorMessage } from "../../Backend/services/friendlyErrorService";
 
@@ -38,6 +39,8 @@ export default function VideoTrimmerScreen({
   // compressor cuts and shrinks the range before upload (a faststart MP4).
   // The in-browser re-encode writes fragmented MP4 that starts slowly.
   instantRangeAnySize = false,
+  // Upload place, for the phone's compression settings (mediaProfiles.js).
+  mediaProfile = "default",
 }) {
   useUiLocale();
   // Whether this engine can trim at all, checked once so the screen can say so
@@ -207,6 +210,46 @@ export default function VideoTrimmerScreen({
     if (clipTooLong) {
       setError(i18nText("ui.literals.k95b847aafc04", { value0: maxSeconds }));
       return;
+    }
+
+    // In the app the phone cuts the chosen part and shrinks it right here,
+    // with its progress on screen: what comes back is the real clip, so the
+    // form shows its exact length and size (not the original's). Should the
+    // phone not manage it, trimming carries on as before, below.
+    if (canCompressVideosNatively()) {
+      const { start, end } = rangeRefValue();
+      const session = { cancelled: false };
+      trimSessionRef.current = session;
+      setError("");
+      setTrimming(true);
+      setTrimProgress(0);
+      stopPreview();
+      let prepared = null;
+      try {
+        prepared = await compressVideoForUpload(file, {
+          trimStart: start,
+          trimEnd: end,
+          maxBytes: maxMb * 1024 * 1024,
+          profile: mediaProfile,
+          onProgress: (fraction) => {
+            if (!session.cancelled) setTrimProgress(Math.max(0, Math.min(1, Number(fraction) || 0)));
+          },
+        });
+      } finally {
+        if (trimSessionRef.current === session) trimSessionRef.current = null;
+        if (!session.cancelled) {
+          setTrimming(false);
+          setTrimProgress(0);
+        }
+      }
+      if (session.cancelled) return;
+      if (prepared?.compressed) {
+        onComplete?.(prepared.file, {
+          durationSeconds: prepared.durationSeconds || Math.max(0.5, end - start),
+          strategy: "phone",
+        });
+        return;
+      }
     }
 
     if (instantTrim) {

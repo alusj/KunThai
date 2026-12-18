@@ -1,4 +1,4 @@
-import { Fragment, startTransition, useEffect, useRef, useState } from "react";
+import { Fragment, startTransition, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Share2, UserRoundPlus } from "lucide-react";
 
 import { useExploreFollows } from "../../../../../Backend/hooks/useExploreFollows";
@@ -45,10 +45,16 @@ export default function FeedList({
   emptyTitle = null,
   emptyMessage = null,
   showEmpty = false,
+  activeStore,
   onLoadMore,
+  paginationReady,
+  paginationBusy,
+  feedCursor,
+  circleCursor,
   hasMore = false,
   loadingMore = false,
   progressive = false,
+  onRetry = null,
 }) {
   const { t } = useI18n();
   const { followedUsers, toggleFollow } = useExploreFollows(currentUserId);
@@ -74,8 +80,16 @@ export default function FeedList({
     return () => observer.disconnect();
   }, [partialEnd]);
   const shownPosts = partial ? posts.slice(0, mountLimit) : posts;
-  // No "load more" while part of the saved list is still to be drawn.
-  const autoLoad = useAutoLoadMore({ hasMore: hasMore && !partial, loadingMore, onLoadMore, itemCount: posts?.length || 0 });
+  const pager = hasMore ? (
+    <FeedPageLoader
+      activeStore={activeStore}
+      onLoadMore={onLoadMore}
+      busy={paginationBusy}
+      feedCursor={feedCursor}
+      circleCursor={circleCursor}
+      loadingMore={loadingMore}
+    />
+  ) : null;
 
   async function handleFollow(post) {
     const identity = getPostIdentity(post);
@@ -88,13 +102,31 @@ export default function FeedList({
     return active === false ? "Connection removed" : "";
   }
 
-  if ((loading || error) && !posts?.length) {
+  if ((loading || error) && !hasMore && !posts?.length) {
+    // The feed could not load and is not trying right now: the loading cards
+    // stay, with a way to try again at once (it also retries by itself).
+    if (error && !loading && onRetry) {
+      return (
+        <>
+          <div className="mt-4 flex justify-center px-4">
+            <button
+              type="button"
+              onClick={() => onRetry()}
+              className="h-10 rounded-full bg-slate-950 px-5 text-sm font-black text-white shadow-sm active:scale-[0.98]"
+            >
+              {i18nText("ui.literals.k042c862e4467")}
+            </button>
+          </div>
+          <FeedListSkeleton />
+        </>
+      );
+    }
     return <FeedListSkeleton />;
   }
 
   if (!posts?.length) {
-    if (!showEmpty) {
-      return null;
+    if (pager || !showEmpty) {
+      return pager;
     }
 
     return (
@@ -160,27 +192,7 @@ export default function FeedList({
         ))}
       </div>
 
-      {partial ? <div ref={partialEndRef} aria-hidden="true" className="h-px" /> : hasMore ? (
-        // More posts load by themselves as the end comes into view; the
-        // button only appears when loading keeps failing (e.g. offline).
-        <div ref={autoLoad.sentinelRef} className="mx-auto mt-5 flex min-h-12 items-center justify-center">
-          {autoLoad.stalled && !loadingMore ? (
-            <button
-              type="button"
-              onClick={autoLoad.retry}
-              className="rounded-full border border-slate-200 bg-white px-5 py-2.5 text-sm font-black text-sky-700 shadow-sm"
-            >
-              {t("feed.showMore")}
-            </button>
-          ) : (
-            <span
-              role="status"
-              aria-label={t("feed.loadingMore")}
-              className={`h-7 w-7 rounded-full border-2 border-slate-200 border-t-sky-600 ${loadingMore ? "animate-spin" : "opacity-0"}`}
-            />
-          )}
-        </div>
-      ) : (
+      {partial ? <div ref={partialEndRef} aria-hidden="true" className="h-px" /> : hasMore || !paginationReady ? pager : (
         <div className="mx-auto mt-5 max-w-xl rounded-[24px] border border-slate-200 bg-white px-4 py-4 text-center shadow-sm">
           <p className="text-sm font-black text-slate-950">{t("feed.caughtUp")}</p>
           <p className="mt-1 text-sm font-semibold leading-6 text-slate-500">{t("feed.caughtUpShare")}</p>
@@ -198,52 +210,61 @@ export default function FeedList({
   );
 }
 
-// Loads the next page when the end of the list is about one screen away and
-// keeps going until there is nothing more. Three loads in a row that bring no
-// new posts (offline, a failing request) pause it until the person retries.
-function useAutoLoadMore({ hasMore, loadingMore, onLoadMore, itemCount }) {
-  // A callback ref: the end marker only exists once posts have rendered.
-  const [sentinel, sentinelRef] = useState(null);
+// Only the footer follows tab visibility, so switching tabs never redraws all the cards.
+function FeedPageLoader({ activeStore, onLoadMore, busy, loadingMore, feedCursor, circleCursor }) {
+  const { t } = useI18n();
+  const active = useSyncExternalStore(activeStore.subscribe, activeStore.get);
+  const sentinel = useRef(null);
   const [nearEnd, setNearEnd] = useState(false);
-  const [stalls, setStalls] = useState(0);
-  const countAtRequestRef = useRef(-1);
+  const [failures, setFailures] = useState(0);
+  const loadRef = useRef(onLoadMore);
+  const inFlight = useRef(false);
+  loadRef.current = onLoadMore;
 
   useEffect(() => {
-    if (!sentinel || typeof IntersectionObserver === "undefined") {
-      setNearEnd(false);
-      return undefined;
-    }
-    const observer = new IntersectionObserver(([entry]) => setNearEnd(Boolean(entry?.isIntersecting)), {
-      rootMargin: "0px 0px 900px 0px",
+    if (!active || !sentinel.current) return undefined;
+    const node = sentinel.current;
+    // A few viewports of runway let readers continue through already loaded posts.
+    const distance = Math.max(1800, window.innerHeight * 4);
+    const observer = new IntersectionObserver(([entry]) => setNearEnd(entry.isIntersecting), {
+      rootMargin: `0px 0px ${distance}px 0px`,
     });
-    observer.observe(sentinel);
-    return () => observer.disconnect();
-  }, [sentinel]);
+    observer.observe(node);
+    return () => {
+      observer.disconnect();
+      setNearEnd(false);
+    };
+  }, [active]);
 
-  // A load that finished: did it bring anything?
-  useEffect(() => {
-    if (loadingMore || countAtRequestRef.current < 0) return;
-    setStalls((current) => (itemCount > countAtRequestRef.current ? 0 : current + 1));
-    countAtRequestRef.current = -1;
-  }, [itemCount, loadingMore]);
-
-  const stalled = stalls >= 3;
+  useEffect(() => setFailures(0), [feedCursor, circleCursor]);
 
   useEffect(() => {
-    if (!nearEnd || !hasMore || loadingMore || stalled || typeof onLoadMore !== "function") return;
-    countAtRequestRef.current = itemCount;
-    Promise.resolve(onLoadMore()).catch(() => {});
-  }, [hasMore, itemCount, loadingMore, nearEnd, onLoadMore, stalled]);
+    if (!active || !nearEnd || busy || inFlight.current || failures >= 3) return undefined;
+    const timer = window.setTimeout(async () => {
+      inFlight.current = true;
+      try {
+        const progress = await loadRef.current();
+        setFailures((current) => progress ? 0 : current + 1);
+      } finally {
+        inFlight.current = false;
+      }
+    }, failures ? 1000 * failures : 0);
+    return () => window.clearTimeout(timer);
+  }, [active, nearEnd, busy, failures, feedCursor, circleCursor]);
 
-  return {
-    sentinelRef,
-    stalled,
-    retry: () => {
-      setStalls(0);
-      countAtRequestRef.current = itemCount;
-      Promise.resolve(onLoadMore?.()).catch(() => {});
-    },
-  };
+  return (
+    <div ref={sentinel} className="mx-auto mt-5 flex min-h-12 items-center justify-center">
+      {failures >= 3 && !loadingMore ? (
+        <button type="button" onClick={() => setFailures(0)}
+          className="rounded-full border border-slate-200 bg-white px-5 py-2.5 text-sm font-black text-sky-700 shadow-sm">
+          {t("feed.showMore")}
+        </button>
+      ) : (
+        <span role="status" aria-label={t("feed.loadingMore")}
+          className={`h-7 w-7 rounded-full border-2 border-slate-200 border-t-sky-600 ${loadingMore ? "animate-spin" : "opacity-0"}`} />
+      )}
+    </div>
+  );
 }
 
 const SUGGESTIONS_PER_PAGE = 5;

@@ -31,8 +31,13 @@ import useBodyScrollLock from "../../../../../shared/useBodyScrollLock";
 import { postInteractionRules } from "../../../../../../Backend/services/explore/postControls";
 import { checkOwnAccountDeactivated } from "../../../../../../Backend/services/accountLifecycleService";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../../../../../i18n/index.js";
+import useCommentSheet, { SHEET_CLOSE_MS } from "./useCommentSheet";
+import "./CommentsSheet.css";
 
-const EXIT_MS = 260;
+const EXIT_MS = SHEET_CLOSE_MS;
+// How much of the screen the sheet takes when it opens: Swip leaves the top
+// of the video playing above it; UrFeed opens taller. Both pull up to full.
+const PART_STOP = { swip: 0.6, feed: 0.82 };
 // Whether the signed-in account is deactivated (shared, briefly cached).
 const checkOwnDeactivation = checkOwnAccountDeactivated;
 const SORT_LABEL_KEYS = { newest: "post.sortNewest", top: "post.sortTop", oldest: "post.sortOldest" };
@@ -110,6 +115,15 @@ export default function CommentsDrawer({ currentUserId, onClose, onCountChange, 
     node.scrollTo({ top: sortMode === "oldest" ? node.scrollHeight : 0, behavior: "smooth" });
   }, [comments.comments.length, rendered, closing, sortMode]);
 
+  const sheet = useCommentSheet({
+    visible: rendered,
+    closing,
+    partFraction: isSwip ? PART_STOP.swip : PART_STOP.feed,
+    sideways: isSwip,
+    listRef,
+    onRequestClose: () => onClose?.(),
+  });
+
   if (!rendered) {
     return null;
   }
@@ -173,112 +187,113 @@ export default function CommentsDrawer({ currentUserId, onClose, onCountChange, 
   }
 
   const responseCount = post?.comments_count || comments.comments.length || 0;
-  const shellClass = isSwip
-    ? "fixed inset-0 z-[1000] flex h-dvh w-full min-w-0 items-end justify-end overflow-hidden overscroll-none [contain:strict] sm:items-stretch"
-    : "fixed inset-0 z-[1000] flex h-dvh w-full min-w-0 items-end justify-center overflow-hidden overscroll-none [contain:strict]";
-  const panelMotionClass = isSwip
-    ? closing ? "kt-comments-swip-exit" : "kt-comments-swip-enter"
-    : closing ? "kt-comments-feed-exit" : "kt-comments-feed-enter";
-  const panelSizeClass = isSwip
-    ? "h-[84dvh] max-h-[760px] min-h-[420px] w-full rounded-t-[28px] sm:h-full sm:max-h-none sm:max-w-md sm:rounded-l-[28px] sm:rounded-r-none sm:rounded-t-none"
-    : "h-[84dvh] max-h-[760px] min-h-[420px] w-full rounded-t-[28px] sm:h-[78dvh] sm:max-w-2xl";
-  const backdropClass = closing ? "kt-comments-backdrop-exit" : "kt-comments-backdrop-enter";
 
   return createPortal(
-    <div className={shellClass}>
+    <div
+      className={`kt-csheet-shell fixed inset-0 z-[1000] flex h-dvh w-full min-w-0 items-end overscroll-none [contain:strict] ${
+        isSwip ? "justify-end sm:items-stretch" : "justify-center"
+      }`}
+      // The lowered sheet reaches below the screen; focusing the comment box
+      // must not scroll the screen up to show it (overflow: clip prevents it
+      // where supported, this undoes it elsewhere).
+      onScroll={(event) => {
+        if (event.currentTarget.scrollTop) event.currentTarget.scrollTop = 0;
+      }}
+    >
       <button
         type="button"
         /* Clear backdrop: no blur and no dim, so the post or video stays fully
            visible behind the comments. It still closes the sheet on tap. */
-        className={`absolute inset-0 touch-none cursor-default bg-transparent ${backdropClass}`}
+        className="absolute inset-0 touch-none cursor-default bg-transparent"
         onClick={requestClose}
         aria-label={t("post.closeComments")}
       />
-      <section className={`relative z-10 flex ${panelSizeClass} min-w-0 transform-gpu flex-col overflow-hidden bg-white shadow-2xl [backface-visibility:hidden] ${panelMotionClass}`}>
-        <div className="flex min-w-0 items-center justify-between gap-3 border-b border-slate-200 px-4 py-4">
-          <div className="min-w-0">
-            <p className="text-xs font-black uppercase tracking-[0.18em] text-sky-700">{isSwip ? t("post.swipComments") : t("post.comments")}</p>
-            <h3 className="truncate text-lg font-black text-slate-950">{t(responseCount === 1 ? "post.responseOne" : "post.responses", { count: responseCount })}</h3>
-          </div>
-          <div className="flex flex-none items-center gap-2">
-            {comments.thread.length ? (
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => setSortMenuOpen((current) => !current)}
-                  className="kt-pressable inline-flex h-10 items-center gap-1.5 rounded-2xl bg-slate-100 px-3 text-xs font-black text-slate-700 hover:bg-slate-200"
-                  aria-haspopup="menu"
-                  aria-expanded={sortMenuOpen}
-                  aria-label={t("post.sortComments")}
-                >
-                  <HiOutlineArrowsUpDown className="text-base" />
-                  {t(SORT_LABEL_KEYS[sortMode])}
-                </button>
-                {sortMenuOpen ? (
-                  <>
-                    <button
-                      type="button"
-                      className="fixed inset-0 z-20 cursor-default"
-                      onClick={() => setSortMenuOpen(false)}
-                      aria-label={t("post.sortComments")}
-                      tabIndex={-1}
-                    />
-                    <div
-                      role="menu"
-                      className="kt-toast-expand-in absolute right-0 top-12 z-30 w-64 overflow-hidden rounded-[20px] border border-slate-200 bg-white p-1.5 shadow-2xl"
-                    >
-                      {COMMENT_SORTS.map((mode) => (
-                        <button
-                          key={mode}
-                          type="button"
-                          role="menuitemradio"
-                          aria-checked={sortMode === mode}
-                          onClick={() => chooseSort(mode)}
-                          className={`flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left hover:bg-slate-100 ${sortMode === mode ? "bg-slate-100" : ""}`}
-                        >
-                          <span className="min-w-0 flex-1">
-                            <span className="block text-sm font-black text-slate-950">{t(SORT_LABEL_KEYS[mode])}</span>
-                            <span className="block text-xs font-semibold text-slate-500">{t(SORT_HINT_KEYS[mode])}</span>
-                          </span>
-                          {sortMode === mode ? <HiCheck className="flex-none text-base text-sky-700" /> : null}
-                        </button>
-                      ))}
-                    </div>
-                  </>
-                ) : null}
-              </div>
-            ) : null}
-            {canSummarize ? (
+      <section
+        ref={sheet.sheetRef}
+        onFocusCapture={sheet.onFocusCapture}
+        style={{ "--kt-sheet-rest": `${sheet.restOffset}px` }}
+        className={`kt-csheet ${isSwip ? "kt-csheet--swip" : "kt-csheet--feed"} relative z-10 flex w-full min-w-0 flex-col overflow-hidden bg-white`}
+      >
+        <div className="kt-csheet__head border-b border-slate-100" {...sheet.headProps}>
+          <span className="kt-csheet__grabber" aria-hidden="true" />
+          <div className="flex min-w-0 items-center justify-between gap-3 px-4 pb-3 pt-1">
+            <h3 className="min-w-0 truncate text-[17px] font-extrabold tracking-[-0.01em] text-slate-950">
+              {t(responseCount === 1 ? "post.responseOne" : "post.responses", { count: responseCount })}
+            </h3>
+            <div className="flex flex-none items-center gap-1.5">
+              {comments.thread.length ? (
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setSortMenuOpen((current) => !current)}
+                    className="kt-pressable kt-csheet__chip bg-slate-100 text-slate-700 hover:bg-slate-200"
+                    aria-haspopup="menu"
+                    aria-expanded={sortMenuOpen}
+                    aria-label={t("post.sortComments")}
+                  >
+                    <HiOutlineArrowsUpDown className="text-sm" />
+                    {t(SORT_LABEL_KEYS[sortMode])}
+                  </button>
+                  {sortMenuOpen ? (
+                    <>
+                      <button
+                        type="button"
+                        className="fixed inset-0 z-20 cursor-default"
+                        onClick={() => setSortMenuOpen(false)}
+                        aria-label={t("post.sortComments")}
+                        tabIndex={-1}
+                      />
+                      <div
+                        role="menu"
+                        className="kt-toast-expand-in absolute right-0 top-10 z-30 w-64 overflow-hidden rounded-[20px] border border-slate-200 bg-white p-1.5 shadow-2xl"
+                      >
+                        {COMMENT_SORTS.map((mode) => (
+                          <button
+                            key={mode}
+                            type="button"
+                            role="menuitemradio"
+                            aria-checked={sortMode === mode}
+                            onClick={() => chooseSort(mode)}
+                            className={`flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left hover:bg-slate-100 ${sortMode === mode ? "bg-slate-100" : ""}`}
+                          >
+                            <span className="min-w-0 flex-1">
+                              <span className="block text-sm font-black text-slate-950">{t(SORT_LABEL_KEYS[mode])}</span>
+                              <span className="block text-xs font-semibold text-slate-500">{t(SORT_HINT_KEYS[mode])}</span>
+                            </span>
+                            {sortMode === mode ? <HiCheck className="flex-none text-base text-sky-700" /> : null}
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  ) : null}
+                </div>
+              ) : null}
               <button
                 type="button"
-                onClick={summarizeDiscussion}
-                disabled={summary.loading}
-                className="kt-pressable inline-flex h-10 items-center gap-1.5 rounded-2xl bg-indigo-50 px-3 text-xs font-black text-indigo-700 hover:bg-indigo-100 disabled:opacity-60"
+                onClick={requestClose}
+                className="kt-pressable kt-csheet__close bg-slate-100 text-slate-700 hover:bg-slate-200"
+                aria-label={t("post.closeComments")}
               >
-                <HiOutlineSparkles className="text-base" />
-                {t("ai.explore.summarize")}
+                <HiOutlineXMark />
               </button>
-            ) : null}
-            <button
-              type="button"
-              onClick={requestClose}
-              className="kt-pressable flex h-10 w-10 items-center justify-center rounded-2xl bg-slate-100 text-xl text-slate-700 hover:bg-slate-200"
-              aria-label={t("post.closeComments")}
-            >
-              <HiOutlineXMark />
-            </button>
+            </div>
           </div>
         </div>
 
-        {sendPreview ? (
-          <div key={sendPreview.id} className="kt-comment-send-flight pointer-events-none absolute bottom-[5.4rem] left-4 right-4 z-20 flex justify-center">
-            <span className="max-w-[82%] truncate rounded-2xl bg-slate-950 px-4 py-2 text-sm font-black text-white shadow-xl shadow-slate-950/20">
-              {sendPreview.text}
-            </span>
-          </div>
-        ) : null}
+        <div ref={listRef} className="kt-csheet__list flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 pt-4 kuntai-scrollbar-none">
+          {/* The AI summary is offered at the top of the discussion it sums up. */}
+          {canSummarize && !summaryOpen ? (
+            <button
+              type="button"
+              onClick={summarizeDiscussion}
+              disabled={summary.loading}
+              className="kt-pressable flex w-full items-center gap-2 rounded-2xl bg-indigo-50 px-3.5 py-2.5 text-left text-sm font-bold text-indigo-700 hover:bg-indigo-100 disabled:opacity-60"
+            >
+              <HiOutlineSparkles className="flex-none text-base" />
+              <span className="min-w-0 truncate">{t("ai.explore.summarize")}</span>
+            </button>
+          ) : null}
 
-        <div ref={listRef} className="flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-4 kuntai-scrollbar-none">
           {summaryOpen ? <DiscussionSummary summary={summary} onClose={closeSummary} /> : null}
 
           {comments.error ? <ErrorState message={translateUi(comments.error)} onRetry={comments.reload} /> : null}
@@ -311,58 +326,69 @@ export default function CommentsDrawer({ currentUserId, onClose, onCountChange, 
           ))}
         </div>
 
-        {commentRules.commentsHiddenNotice ? (
-          <p className="border-t border-slate-100 px-4 pt-3 text-center text-xs font-bold text-slate-500">
-            {t(isPostOwner ? "postControls.hiddenCommentsOwnerNotice" : "postControls.hiddenCommentsViewerNotice")}
-          </p>
-        ) : null}
-        {commentRules.commentBlock === "disabled" && !isGuestMode() ? (
-          // The owner turned comments off (Advanced Post Controls); the
-          // database refuses new ones anyway.
-          <div className="border-t border-slate-100 px-4 py-4">
-            <p className="rounded-[22px] border border-slate-200 bg-slate-50 p-4 text-center text-sm font-black text-slate-700">
-              {t("postControls.commentsOffNotice")}
-            </p>
-          </div>
-        ) : ownAccountDeactivated && !isGuestMode() ? (
-          // Deactivated accounts keep their old comments but cannot add new ones.
-          <div className="border-t border-slate-100 px-4 py-4">
-            <div className="rounded-[22px] border border-amber-200 bg-amber-50 p-4 text-center">
-              <p className="text-sm font-black text-slate-950">{t("post.deactivatedNoComment")}</p>
-              <p className="mt-1 text-sm font-semibold leading-6 text-slate-600">{t("post.deactivatedNoCommentDesc")}</p>
+        {/* The comment box stays on the screen's bottom edge at either stop. */}
+        <div ref={sheet.dockRef} className="kt-csheet__dock bg-white">
+          {sendPreview ? (
+            <div key={sendPreview.id} className="kt-comment-send-flight pointer-events-none absolute bottom-[calc(100%+0.75rem)] left-4 right-4 z-20 flex justify-center">
+              <span className="max-w-[82%] truncate rounded-2xl bg-slate-950 px-4 py-2 text-sm font-black text-white shadow-xl shadow-slate-950/20">
+                {sendPreview.text}
+              </span>
             </div>
-          </div>
-        ) : isGuestMode() ? (
-          <div className="border-t border-slate-100 px-4 py-4">
-            <div className="rounded-[22px] border border-sky-200 bg-sky-50 p-4 text-center">
-              <p className="text-sm font-black text-slate-950">{t("post.guestNoComment")}</p>
-              <p className="mt-1 text-sm font-semibold leading-6 text-slate-600">
-                {t("post.guestNoCommentDesc")}
-              </p>
-              <button
-                type="button"
-                onClick={() => endGuestVisit()}
-                className="mt-3 h-11 w-full rounded-2xl bg-sky-700 text-sm font-black text-white transition hover:bg-sky-800"
-              >
-                {t("post.createAccount")}
-              </button>
-            </div>
-          </div>
-        ) : (
-          <>
-          {commentRules.controls.commentsFollowersOnly && !isPostOwner ? (
-            <p className="border-t border-slate-100 px-4 pt-3 text-center text-xs font-bold text-slate-500">{t("postControls.followersOnlyNotice")}</p>
           ) : null}
-          <CommentDrawerComposer
-            currentUserId={currentUserId}
-            post={post}
-            replyingTo={replyingTo}
-            onCancelReply={() => setReplyingTo(null)}
-            onSendPreview={previewSend}
-            onSubmit={addComment}
-          />
-          </>
-        )}
+
+          {commentRules.commentsHiddenNotice ? (
+            <p className="border-t border-slate-100 px-4 pt-3 text-center text-xs font-bold text-slate-500">
+              {t(isPostOwner ? "postControls.hiddenCommentsOwnerNotice" : "postControls.hiddenCommentsViewerNotice")}
+            </p>
+          ) : null}
+          {commentRules.commentBlock === "disabled" && !isGuestMode() ? (
+            // The owner turned comments off (Advanced Post Controls); the
+            // database refuses new ones anyway.
+            <div className="border-t border-slate-100 px-4 py-4">
+              <p className="rounded-[22px] border border-slate-200 bg-slate-50 p-4 text-center text-sm font-black text-slate-700">
+                {t("postControls.commentsOffNotice")}
+              </p>
+            </div>
+          ) : ownAccountDeactivated && !isGuestMode() ? (
+            // Deactivated accounts keep their old comments but cannot add new ones.
+            <div className="border-t border-slate-100 px-4 py-4">
+              <div className="rounded-[22px] border border-amber-200 bg-amber-50 p-4 text-center">
+                <p className="text-sm font-black text-slate-950">{t("post.deactivatedNoComment")}</p>
+                <p className="mt-1 text-sm font-semibold leading-6 text-slate-600">{t("post.deactivatedNoCommentDesc")}</p>
+              </div>
+            </div>
+          ) : isGuestMode() ? (
+            <div className="border-t border-slate-100 px-4 py-4">
+              <div className="rounded-[22px] border border-sky-200 bg-sky-50 p-4 text-center">
+                <p className="text-sm font-black text-slate-950">{t("post.guestNoComment")}</p>
+                <p className="mt-1 text-sm font-semibold leading-6 text-slate-600">
+                  {t("post.guestNoCommentDesc")}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => endGuestVisit()}
+                  className="mt-3 h-11 w-full rounded-2xl bg-sky-700 text-sm font-black text-white transition hover:bg-sky-800"
+                >
+                  {t("post.createAccount")}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <>
+            {commentRules.controls.commentsFollowersOnly && !isPostOwner ? (
+              <p className="border-t border-slate-100 px-4 pt-3 text-center text-xs font-bold text-slate-500">{t("postControls.followersOnlyNotice")}</p>
+            ) : null}
+            <CommentDrawerComposer
+              currentUserId={currentUserId}
+              post={post}
+              replyingTo={replyingTo}
+              onCancelReply={() => setReplyingTo(null)}
+              onSendPreview={previewSend}
+              onSubmit={addComment}
+            />
+            </>
+          )}
+        </div>
       </section>
     </div>,
     document.body,

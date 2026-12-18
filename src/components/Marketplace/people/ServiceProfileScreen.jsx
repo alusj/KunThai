@@ -1,0 +1,515 @@
+// "Offer a service": a Service profile on the person's own account. No business
+// needed; an admin checks the ID document before the profile goes live.
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  BadgeCheck,
+  Camera,
+  Clock3,
+  FileCheck2,
+  ImagePlus,
+  MapPin,
+  PauseCircle,
+  PlayCircle,
+  Share2,
+  ShieldCheck,
+  Trash2,
+  Upload,
+  X,
+} from "lucide-react";
+
+import {
+  activeCurrencyCode,
+  deleteMyServiceProfile,
+  fetchMyServiceProfile,
+  fetchServiceCategories,
+  fetchServicesAreaSummary,
+  removePeopleMarketPhotos,
+  removeServiceDocument,
+  saveMyServiceProfile,
+  setMyServiceProfilePaused,
+  uploadPeopleMarketPhoto,
+  uploadServiceDocument,
+} from "../../../Backend/services/marketplace/peopleMarketService";
+import { PRICING_TYPES, WEEK_DAYS, isEarlyProviderArea, validateServiceDraft } from "../../../Backend/services/marketplace/peopleMarketRules.js";
+import { ensureBuyerLocation, readCachedBuyerLocation } from "../../../Backend/utils/buyerLocationContext";
+import { showToast } from "../../../Backend/services/toastService";
+import { inlineErrorMessage, shortErrorToast } from "../../../Backend/services/friendlyErrorService";
+import { useI18n } from "../../../i18n";
+import { t } from "../../../i18n/index.js";
+import {
+  ChoiceChips,
+  FieldLabel,
+  InlineError,
+  LoadRetry,
+  PeoplePanel,
+  PeopleSheet,
+  inputClass,
+  primaryButtonClass,
+  secondaryButtonClass,
+  textareaClass,
+} from "./peopleUi";
+import { shareCardToExplore } from "./shareToExplore";
+import { serviceCategoryIcon } from "./serviceIcons";
+import { useListingCautionGate } from "../shared/useListingCautionGate";
+import { serviceProfileNeedsCaution } from "../shared/listingCaution";
+
+const MAX_PORTFOLIO = 8;
+
+function emptyDraft() {
+  const cached = readCachedBuyerLocation();
+  return {
+    categories: [],
+    bio: "",
+    pricingType: "quote",
+    rate: "",
+    availableDays: ["mon", "tue", "wed", "thu", "fri", "sat"],
+    languages: "",
+    portfolio: [],
+    areaLabel: cached?.city || cached?.region || "",
+    latitude: cached?.latitude ?? null,
+    longitude: cached?.longitude ?? null,
+    radiusKm: 15,
+    teachesChildren: false,
+  };
+}
+
+function draftFromProfile(profile) {
+  if (!profile) return emptyDraft();
+  return {
+    categories: profile.categories,
+    bio: profile.bio,
+    pricingType: profile.pricingType,
+    rate: profile.rate == null ? "" : String(profile.rate),
+    availableDays: profile.availableDays,
+    languages: profile.languages.join(", "),
+    portfolio: profile.portfolioUrls.map((url) => ({ url, key: url })),
+    areaLabel: profile.areaLabel,
+    latitude: profile.latitude,
+    longitude: profile.longitude,
+    radiusKm: profile.radiusKm,
+    teachesChildren: profile.teachesChildren,
+  };
+}
+
+export default function ServiceProfileScreen({ open, onClose, onOpenJobs }) {
+  useI18n();
+  const [loading, setLoading] = useState(true);
+  const [profile, setProfile] = useState(null);
+  const [documents, setDocuments] = useState([]);
+  const [categories, setCategories] = useState([]);
+  const [draft, setDraft] = useState(emptyDraft);
+  const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [confirmListing, listingCaution] = useListingCautionGate();
+  const [error, setError] = useState("");
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [problems, setProblems] = useState([]);
+  const [area, setArea] = useState(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const portfolioRef = useRef(null);
+  const idRef = useRef(null);
+  const certRef = useRef(null);
+  const [certCategory, setCertCategory] = useState("");
+
+  async function load() {
+    setLoading(true);
+    try {
+      const [mine, cats] = await Promise.all([fetchMyServiceProfile(), fetchServiceCategories()]);
+      setProfile(mine.profile);
+      setDocuments(mine.documents);
+      setCategories(cats);
+      setDraft(draftFromProfile(mine.profile));
+      setEditing(!mine.profile || ["draft", "rejected"].includes(mine.profile.status));
+      setError("");
+      setLoadFailed(false);
+    } catch (err) {
+      setError(inlineErrorMessage(err, t("urmallPeople.errors.load")));
+      setLoadFailed(true);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!open) return;
+    load();
+  }, [open]);
+
+  useEffect(() => {
+    if (!open || draft.latitude == null) return;
+    let alive = true;
+    fetchServicesAreaSummary({ latitude: draft.latitude, longitude: draft.longitude }).then((summary) => {
+      if (alive) setArea(summary);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [draft.latitude, draft.longitude, open]);
+
+  const categoryOptions = useMemo(
+    () => categories.map((cat) => ({ value: cat.key, label: t(`urmallPeople.serviceCategories.${cat.key}`), icon: serviceCategoryIcon(cat.key) })),
+    [categories],
+  );
+  const childCategories = new Set(categories.filter((cat) => cat.involves_children).map((cat) => cat.key));
+  const certCategories = categories.filter((cat) => draft.categories.includes(cat.key));
+  const idDocument = documents.find((doc) => doc.kind === "id" && doc.status !== "rejected");
+  const status = profile?.status || "new";
+
+  function patch(next) {
+    setDraft((current) => ({ ...current, ...next }));
+  }
+
+  async function useMyLocation() {
+    await ensureBuyerLocation({ askPermission: true }).catch(() => {});
+    const cached = readCachedBuyerLocation();
+    if (!cached?.latitude) {
+      showToast(t("urmallPeople.toast.noLocation"), "info");
+      return;
+    }
+    patch({ areaLabel: cached.city || cached.region || draft.areaLabel, latitude: cached.latitude, longitude: cached.longitude });
+  }
+
+  function addPortfolio(fileList) {
+    const files = Array.from(fileList || []).filter((file) => String(file.type || "").startsWith("image/"));
+    setDraft((current) => {
+      const room = MAX_PORTFOLIO - current.portfolio.length;
+      const added = files.slice(0, Math.max(0, room)).map((file) => ({ file, url: URL.createObjectURL(file), key: `${file.name}-${file.size}-${Math.random()}` }));
+      return { ...current, portfolio: [...current.portfolio, ...added] };
+    });
+  }
+
+  async function addDocument(file, kind) {
+    if (!file) return;
+    try {
+      const doc = await uploadServiceDocument(file, { kind, categoryKey: kind === "certificate" ? certCategory : null });
+      setDocuments((current) => [doc, ...current]);
+      showToast(t("urmallPeople.service.docAdded"), "success");
+    } catch (err) {
+      showToast(shortErrorToast(err, t("urmallPeople.toast.uploadFailed")), "danger");
+    }
+  }
+
+  async function save(submit) {
+    const payload = {
+      ...draft,
+      languages: draft.languages.split(",").map((item) => item.trim()).filter(Boolean),
+      currency: profile?.currency || activeCurrencyCode(),
+    };
+    const found = validateServiceDraft(payload);
+    setProblems(found);
+    if (found.length) {
+      setError(t(`urmallPeople.service.problem.${found[0]}`));
+      return;
+    }
+    if (submit && !idDocument) {
+      setError(t("urmallPeople.errors.idRequired"));
+      return;
+    }
+    // Sending the profile for its ID check: the UrMall caution card first.
+    if (serviceProfileNeedsCaution(submit, profile?.status) && !(await confirmListing("service"))) return;
+    setSaving(true);
+    setError("");
+    const uploaded = [];
+    try {
+      const portfolioUrls = [];
+      for (const photo of draft.portfolio) {
+        if (photo.file) {
+          const url = await uploadPeopleMarketPhoto(photo.file, "services");
+          uploaded.push(url);
+          portfolioUrls.push(url);
+        } else {
+          portfolioUrls.push(photo.url);
+        }
+      }
+      const saved = await saveMyServiceProfile({ ...payload, portfolioUrls }, { submit, existingStatus: profile?.status || "" });
+      if (profile) {
+        const kept = new Set(portfolioUrls);
+        await removePeopleMarketPhotos(profile.portfolioUrls.filter((url) => !kept.has(url)));
+      }
+      setProfile(saved);
+      setDraft(draftFromProfile(saved));
+      setEditing(false);
+      showToast(submit ? t("urmallPeople.toast.submitted") : t("urmallPeople.toast.saved"), "success");
+    } catch (err) {
+      await removePeopleMarketPhotos(uploaded);
+      setError(inlineErrorMessage(err, t("urmallPeople.errors.save")));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function togglePause() {
+    try {
+      await setMyServiceProfilePaused(status === "live");
+      await load();
+    } catch (err) {
+      showToast(shortErrorToast(err, t("urmallPeople.toast.notSaved")), "danger");
+    }
+  }
+
+  async function removeProfile() {
+    setConfirmDelete(false);
+    try {
+      await deleteMyServiceProfile();
+      await removePeopleMarketPhotos(profile?.portfolioUrls || []);
+      showToast(t("urmallPeople.service.deleted"), "success");
+      onClose?.();
+    } catch (err) {
+      showToast(shortErrorToast(err, t("urmallPeople.toast.notDeleted")), "danger");
+    }
+  }
+
+  async function share() {
+    try {
+      await shareCardToExplore({
+        kind: "service",
+        id: profile.userId,
+        title: profile.categories.map((key) => t(`urmallPeople.serviceCategories.${key}`)).join(", "),
+        imageUrl: profile.portfolioUrls[0] || "",
+        text: t("urmallPeople.share.serviceText", {
+          trade: profile.categories.map((key) => t(`urmallPeople.serviceCategories.${key}`)).join(", "),
+          area: profile.areaLabel || t("urmallPeople.service.yourArea"),
+        }),
+      });
+      showToast(t("urmallPeople.share.done"), "success");
+    } catch (err) {
+      showToast(shortErrorToast(err, t("urmallPeople.toast.shareFailed")), "danger");
+    }
+  }
+
+  const invalid = (key) => problems.includes(key);
+
+  return (
+    <PeoplePanel
+      open={open}
+      onClose={onClose}
+      title={profile ? t("urmallPeople.service.myTitle") : t("urmallPeople.service.title")}
+      subtitle={t("urmallPeople.service.subtitle")}
+      historyKey="urmall-service-profile"
+      zClass="z-[1250]"
+    >
+      <div className="mx-auto max-w-xl space-y-5 p-4 pb-10 sm:p-6">
+        {loading ? (
+          <div className="space-y-3">{[1, 2, 3].map((key) => <div key={key} className="h-24 animate-pulse rounded-2xl bg-gray-200" />)}</div>
+        ) : (
+          <>
+            {profile ? <StatusCard profile={profile} onPause={togglePause} onShare={share} onJobs={onOpenJobs} onEdit={() => setEditing(true)} editing={editing} /> : (
+              <p className="rounded-2xl border border-emerald-100 bg-white p-3 text-sm font-semibold leading-6 text-gray-600">{t("urmallPeople.service.intro")}</p>
+            )}
+
+            {area && isEarlyProviderArea(area) && (!profile || editing) ? (
+              <p className="rounded-2xl border border-teal-200 bg-teal-50 px-4 py-3 text-sm font-semibold leading-6 text-teal-950">
+                {t("urmallPeople.service.earlyArea", { area: draft.areaLabel || t("urmallPeople.service.yourArea") })}
+              </p>
+            ) : null}
+
+            {editing ? (
+              <form onSubmit={(event) => { event.preventDefault(); save(!profile || ["draft", "rejected"].includes(status)); }} className="space-y-5">
+                <section>
+                  <FieldLabel hint={t("urmallPeople.service.tradesHint")}>{t("urmallPeople.service.trades")}</FieldLabel>
+                  <div className={invalid("categories") ? "rounded-2xl ring-2 ring-red-300 ring-offset-2" : ""}>
+                    <ChoiceChips options={categoryOptions} value={draft.categories} multiple max={3} onChange={(value) => patch({ categories: value })} />
+                  </div>
+                </section>
+
+                <section>
+                  <FieldLabel>{t("urmallPeople.service.pricing")}</FieldLabel>
+                  <ChoiceChips options={PRICING_TYPES.map((value) => ({ value, label: t(`urmallPeople.pricing.${value}`) }))} value={draft.pricingType} onChange={(value) => patch({ pricingType: value })} />
+                  {draft.pricingType !== "quote" ? (
+                    <label className="mt-3 block">
+                      <FieldLabel hint={activeCurrencyCode()}>{draft.pricingType === "hourly" ? t("urmallPeople.service.ratePerHour") : t("urmallPeople.service.rateFrom")}</FieldLabel>
+                      <input value={draft.rate} inputMode="decimal" onChange={(event) => patch({ rate: event.target.value.replace(/[^\d.]/g, "") })} className={`${inputClass} ${invalid("rate") ? "border-red-300" : ""}`} />
+                    </label>
+                  ) : null}
+                </section>
+
+                <section>
+                  <FieldLabel>{t("urmallPeople.service.area")}</FieldLabel>
+                  <div className="flex gap-2">
+                    <input value={draft.areaLabel} maxLength={120} onChange={(event) => patch({ areaLabel: event.target.value })} placeholder={t("urmallPeople.sell.areaPlaceholder")} className={`${inputClass} ${invalid("area") ? "border-red-300" : ""}`} />
+                    <button type="button" onClick={useMyLocation} className="kt-pressable inline-flex h-11 shrink-0 items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 text-xs font-black text-emerald-700">
+                      <MapPin size={15} /> {t("urmallPeople.sell.useMyArea")}
+                    </button>
+                  </div>
+                  <p className="mt-1.5 text-xs font-semibold text-gray-500">{draft.latitude == null ? t("urmallPeople.service.areaNeeded") : t("urmallPeople.service.areaSet")}</p>
+                  <label className="mt-3 block">
+                    <FieldLabel>{t("urmallPeople.service.radius", { km: draft.radiusKm })}</FieldLabel>
+                    <input type="range" min={1} max={100} step={1} value={draft.radiusKm} onChange={(event) => patch({ radiusKm: Number(event.target.value) })} className="w-full accent-emerald-600" />
+                  </label>
+                </section>
+
+                <section>
+                  <FieldLabel>{t("urmallPeople.service.days")}</FieldLabel>
+                  <ChoiceChips options={WEEK_DAYS.map((value) => ({ value, label: t(`urmallPeople.days.${value}`) }))} value={draft.availableDays} multiple onChange={(value) => patch({ availableDays: value })} />
+                </section>
+
+                <label className="block">
+                  <FieldLabel hint={t("urmallPeople.sell.optional")}>{t("urmallPeople.service.bio")}</FieldLabel>
+                  <textarea rows={4} maxLength={600} value={draft.bio} onChange={(event) => patch({ bio: event.target.value })} placeholder={t("urmallPeople.service.bioPlaceholder")} className={textareaClass} />
+                </label>
+
+                <label className="block">
+                  <FieldLabel hint={t("urmallPeople.sell.optional")}>{t("urmallPeople.service.languages")}</FieldLabel>
+                  <input value={draft.languages} onChange={(event) => patch({ languages: event.target.value })} placeholder={t("urmallPeople.service.languagesPlaceholder")} className={inputClass} />
+                </label>
+
+                <section>
+                  <FieldLabel hint={t("urmallPeople.service.portfolioHint", { count: MAX_PORTFOLIO })}>{t("urmallPeople.service.portfolio")}</FieldLabel>
+                  <div className="grid grid-cols-4 gap-2">
+                    {draft.portfolio.map((photo) => (
+                      <div key={photo.key} className="relative aspect-square overflow-hidden rounded-xl border border-gray-200 bg-gray-100">
+                        <img src={photo.url} alt="" className="h-full w-full object-cover" />
+                        <button type="button" onClick={() => patch({ portfolio: draft.portfolio.filter((item) => item.key !== photo.key) })} className="absolute right-1 top-1 inline-flex h-6 w-6 items-center justify-center rounded-lg bg-white/90 text-gray-700" aria-label={t("urmallPeople.sell.removePhoto")}>
+                          <X size={12} />
+                        </button>
+                      </div>
+                    ))}
+                    {draft.portfolio.length < MAX_PORTFOLIO ? (
+                      <button type="button" onClick={() => portfolioRef.current?.click()} className="kt-pressable flex aspect-square flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-emerald-300 bg-emerald-50/60 text-emerald-700">
+                        {draft.portfolio.length ? <ImagePlus size={20} /> : <Camera size={20} />}
+                      </button>
+                    ) : null}
+                  </div>
+                  <input ref={portfolioRef} type="file" accept="image/*" multiple className="hidden" onChange={(event) => { addPortfolio(event.target.files); event.target.value = ""; }} />
+                </section>
+
+                <section className="rounded-2xl border border-gray-200 bg-white p-3">
+                  <p className="flex items-center gap-2 text-sm font-black text-gray-950"><ShieldCheck size={16} className="text-emerald-700" /> {t("urmallPeople.service.idTitle")}</p>
+                  <p className="mt-1 text-xs font-semibold leading-5 text-gray-500">{t("urmallPeople.service.idBody")}</p>
+                  <DocumentList documents={documents.filter((doc) => doc.kind === "id")} onRemove={async (doc) => { await removeServiceDocument(doc.id).catch(() => {}); setDocuments((current) => current.filter((item) => item.id !== doc.id)); }} />
+                  {!idDocument ? (
+                    <button type="button" onClick={() => idRef.current?.click()} className={`${secondaryButtonClass} mt-3 w-full`}>
+                      <Upload size={16} /> {t("urmallPeople.service.uploadId")}
+                    </button>
+                  ) : null}
+                  <input ref={idRef} type="file" accept="image/*,application/pdf" className="hidden" onChange={(event) => { addDocument(event.target.files?.[0], "id"); event.target.value = ""; }} />
+                </section>
+
+                {certCategories.length ? (
+                  <section className="rounded-2xl border border-gray-200 bg-white p-3">
+                    <p className="flex items-center gap-2 text-sm font-black text-gray-950"><BadgeCheck size={16} className="text-emerald-700" /> {t("urmallPeople.service.certTitle")}</p>
+                    <p className="mt-1 text-xs font-semibold leading-5 text-gray-500">{t("urmallPeople.service.certBody")}</p>
+                    <DocumentList documents={documents.filter((doc) => doc.kind === "certificate")} onRemove={async (doc) => { await removeServiceDocument(doc.id).catch(() => {}); setDocuments((current) => current.filter((item) => item.id !== doc.id)); }} />
+                    <div className="mt-3 flex gap-2">
+                      <select value={certCategory} onChange={(event) => setCertCategory(event.target.value)} className={inputClass}>
+                        <option value="">{t("urmallPeople.service.certFor")}</option>
+                        {certCategories.map((cat) => <option key={cat.key} value={cat.key}>{t(`urmallPeople.serviceCategories.${cat.key}`)}</option>)}
+                      </select>
+                      <button type="button" disabled={!certCategory} onClick={() => certRef.current?.click()} className="kt-pressable inline-flex h-11 shrink-0 items-center gap-1.5 rounded-lg bg-gray-950 px-3 text-xs font-black text-white disabled:opacity-40">
+                        <Upload size={14} /> {t("urmallPeople.service.uploadCert")}
+                      </button>
+                    </div>
+                    <input ref={certRef} type="file" accept="image/*,application/pdf" className="hidden" onChange={(event) => { addDocument(event.target.files?.[0], "certificate"); event.target.value = ""; }} />
+                    {draft.categories.some((key) => childCategories.has(key)) ? (
+                      <label className="mt-3 flex items-start gap-2 text-xs font-semibold leading-5 text-gray-600">
+                        <input type="checkbox" checked={draft.teachesChildren} onChange={(event) => patch({ teachesChildren: event.target.checked })} className="mt-0.5 h-4 w-4 accent-emerald-600" />
+                        <span>{t("urmallPeople.service.teachesChildren")}</span>
+                      </label>
+                    ) : null}
+                  </section>
+                ) : null}
+
+                <InlineError message={error} />
+
+                <div className="grid gap-2">
+                  <button type="submit" disabled={saving} className={`${primaryButtonClass} w-full`}>
+                    {saving ? t("urmallPeople.sell.publishing") : !profile || ["draft", "rejected"].includes(status) ? t("urmallPeople.service.submit") : t("urmallPeople.sell.save")}
+                  </button>
+                  {!profile || ["draft", "rejected"].includes(status) ? (
+                    <button type="button" disabled={saving} onClick={() => save(false)} className={`${secondaryButtonClass} w-full`}>{t("urmallPeople.service.saveDraft")}</button>
+                  ) : (
+                    <button type="button" onClick={() => { setEditing(false); setDraft(draftFromProfile(profile)); setError(""); }} className={`${secondaryButtonClass} w-full`}>{t("urmallPeople.common.cancel")}</button>
+                  )}
+                </div>
+              </form>
+            ) : (
+              <>
+                <InlineError message={error} />
+                {loadFailed && !profile ? <LoadRetry onRetry={load} /> : null}
+                {profile ? (
+                  <button type="button" onClick={() => setConfirmDelete(true)} className="inline-flex items-center gap-1.5 text-xs font-black text-red-600">
+                    <Trash2 size={14} /> {t("urmallPeople.service.delete")}
+                  </button>
+                ) : null}
+              </>
+            )}
+          </>
+        )}
+      </div>
+
+      <PeopleSheet open={confirmDelete} onClose={() => setConfirmDelete(false)} labelledBy="service-delete-title" eyebrow={t("urmallPeople.mine.deleteEyebrow")} title={t("urmallPeople.service.deleteTitle")}>
+        <p className="mt-2 text-sm font-semibold leading-6 text-gray-600">{t("urmallPeople.service.deleteBody")}</p>
+        <div className="mt-4 grid grid-cols-2 gap-2">
+          <button type="button" onClick={() => setConfirmDelete(false)} className={secondaryButtonClass}>{t("urmallPeople.common.cancel")}</button>
+          <button type="button" onClick={removeProfile} className="kt-pressable inline-flex h-12 items-center justify-center gap-2 rounded-2xl bg-red-600 px-4 text-sm font-black text-white">
+            <Trash2 size={16} /> {t("urmallPeople.mine.delete")}
+          </button>
+        </div>
+      </PeopleSheet>
+      {listingCaution}
+    </PeoplePanel>
+  );
+}
+
+function StatusCard({ profile, onPause, onShare, onJobs, onEdit, editing }) {
+  const tone = {
+    live: "border-emerald-200 bg-emerald-50 text-emerald-950",
+    pending_review: "border-amber-200 bg-amber-50 text-amber-950",
+    rejected: "border-red-200 bg-red-50 text-red-950",
+    paused: "border-gray-200 bg-white text-gray-900",
+    draft: "border-gray-200 bg-white text-gray-900",
+  }[profile.status] || "border-gray-200 bg-white text-gray-900";
+  return (
+    <section className={`rounded-2xl border p-4 ${tone}`}>
+      <p className="flex items-center gap-2 text-sm font-black">
+        {profile.status === "pending_review" ? <Clock3 size={16} /> : <ShieldCheck size={16} />}
+        {t(`urmallPeople.service.status.${profile.status}`)}
+      </p>
+      <p className="mt-1 text-xs font-semibold leading-5 opacity-90">
+        {profile.status === "rejected" && profile.reviewNote ? profile.reviewNote : t(`urmallPeople.service.statusBody.${profile.status}`)}
+      </p>
+      {profile.status === "live" ? (
+        <p className="mt-2 text-xs font-black">{t("urmallPeople.service.stats", { jobs: profile.completedJobs, rating: profile.ratingAvg.toFixed(1), count: profile.ratingCount })}</p>
+      ) : null}
+      {!editing ? (
+        <div className="mt-3 grid grid-cols-2 gap-2">
+          <button type="button" onClick={onEdit} className="kt-pressable inline-flex h-10 items-center justify-center rounded-xl border border-gray-200 bg-white px-3 text-xs font-black text-gray-900">{t("urmallPeople.mine.edit")}</button>
+          <button type="button" onClick={onJobs} className="kt-pressable inline-flex h-10 items-center justify-center rounded-xl bg-gray-950 px-3 text-xs font-black text-white">{t("urmallPeople.jobs.title")}</button>
+          {["live", "paused"].includes(profile.status) ? (
+            <button type="button" onClick={onPause} className="kt-pressable inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 text-xs font-black text-gray-900">
+              {profile.status === "live" ? <PauseCircle size={14} /> : <PlayCircle size={14} />}
+              {profile.status === "live" ? t("urmallPeople.service.pause") : t("urmallPeople.service.resume")}
+            </button>
+          ) : null}
+          {profile.status === "live" ? (
+            <button type="button" onClick={onShare} className="kt-pressable inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 text-xs font-black text-white">
+              <Share2 size={14} /> {t("urmallPeople.share.toExploreShort")}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+function DocumentList({ documents, onRemove }) {
+  if (!documents.length) return null;
+  return (
+    <ul className="mt-2 space-y-1.5">
+      {documents.map((doc) => (
+        <li key={doc.id} className="flex items-center gap-2 rounded-lg bg-gray-50 px-2.5 py-2 text-xs font-bold text-gray-700">
+          <FileCheck2 size={14} className="shrink-0 text-emerald-700" />
+          <span className="min-w-0 flex-1 truncate">
+            {doc.category_key ? `${t(`urmallPeople.serviceCategories.${doc.category_key}`)} · ` : ""}
+            {t(`urmallPeople.service.docStatus.${doc.status}`)}
+          </span>
+          {doc.status !== "approved" ? (
+            <button type="button" onClick={() => onRemove(doc)} className="text-gray-400 hover:text-red-600" aria-label={t("urmallPeople.mine.delete")}>
+              <X size={14} />
+            </button>
+          ) : null}
+        </li>
+      ))}
+    </ul>
+  );
+}

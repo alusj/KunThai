@@ -19,10 +19,9 @@ import AppBackTab from "../../shared/AppBackTab";
 import { ScreenSlideTransition } from "../../shared/motion";
 import { saveOperatorAccount } from "../../services/transportOperatorAccountService";
 import {
-  constrainCountryPhoneInput,
   formatCountryMoney,
   getCountryPhoneHint,
-  validateCountryPhone,
+  validateInternationalPhone,
 } from "../../../data/globalCountryProfiles";
 import {
   formatDocumentRequirementLabel,
@@ -171,7 +170,7 @@ export default function FleetEditDrawer({ account, onBack, onSaved }) {
 
   async function handleSave(index) {
     setError("");
-    const phoneValidation = validateCountryPhone(form.phone, form.countryCode || form.country);
+    const phoneValidation = validateInternationalPhone(form.phone, form.countryCode || form.country);
     if (!String(form.phone || "").trim() || !phoneValidation.valid) {
       setError(phoneValidation.message || t("urride.fleetReg.req.phone"));
       setOpenIndex(0);
@@ -234,9 +233,9 @@ export default function FleetEditDrawer({ account, onBack, onSaved }) {
       body: (
         <div className="grid gap-4 md:grid-cols-2">
           <FormInput label={t("urride.fleetEdit.nameLabel")} value={form.name} onChange={(value) => update("name", value)} placeholder={t("registrationExamples.urride.operatorName")} helper={t("urride.fleetEdit.nameHelper")} />
-          <FormInput label={t("urride.fleetEdit.phoneLabel")} type="tel" dialCountry={form.countryCode || form.country || ""} value={form.phone} onChange={(value) => update("phone", constrainCountryPhoneInput(value, form.countryCode || form.country, { international: true }))} placeholder={getCountryPhoneHint(form.countryCode || form.country)} helper={t("urride.fleetEdit.phoneHelper")} error={phoneOwnership.taken ? phoneOwnership.message : undefined} />
+          <FormInput label={t("urride.fleetEdit.phoneLabel")} type="tel" dialCountry={form.countryCode || form.country || ""} value={form.phone} onChange={(value) => update("phone", value)} placeholder={getCountryPhoneHint(form.countryCode || form.country)} helper={t("urride.fleetEdit.phoneHelper")} error={phoneOwnership.taken ? phoneOwnership.message : undefined} />
           <FormInput label={t("urride.fleetEdit.cityLabel")} value={form.city} onChange={(value) => update("city", value)} placeholder={t("urride.fleetEdit.cityLabel")} />
-          <FormInput label={t("urride.fleetEdit.emergencyLabel")} type="tel" dialCountry={form.countryCode || form.country || ""} value={form.emergencyContact} onChange={(value) => update("emergencyContact", constrainCountryPhoneInput(value, form.countryCode || form.country, { international: true }))} placeholder={getCountryPhoneHint(form.countryCode || form.country)} helper={t("urride.fleetEdit.emergencyHelper")} />
+          <FormInput label={t("urride.fleetEdit.emergencyLabel")} type="tel" dialCountry={form.countryCode || form.country || ""} value={form.emergencyContact} onChange={(value) => update("emergencyContact", value)} placeholder={getCountryPhoneHint(form.countryCode || form.country)} helper={t("urride.fleetEdit.emergencyHelper")} />
         </div>
       ),
     },

@@ -40,6 +40,7 @@ import { inlineErrorMessage } from "../../../Backend/services/friendlyErrorServi
 import { useDashboardResumeHold } from "../../../Backend/hooks/useDashboardResumeHold";
 import { registerOfflineMapProtocol, saveAreaAround, toOfflineUrl } from "./mapOfflineCache";
 import { placeIconSvg, placeTypeForLocation } from "../../../Backend/services/nearbyPlaceTypes";
+import { mirrorForHeading, vehicleEmojiHtml, vehicleKindFor } from "../shared/vehiclePictures";
 
 // Map data is kept on the phone (mapOfflineCache.js): the map opens at once
 // after a restart and keeps working without a connection where it was used.
@@ -583,23 +584,6 @@ function createTrafficMarker(snapshot) {
   return wrapper;
 }
 
-function LegacyOperatorMarker(operator) {
-  const wrapper = document.createElement("div");
-  wrapper.style.width = "48px";
-  wrapper.style.height = "48px";
-  wrapper.style.borderRadius = "999px";
-  wrapper.style.display = "grid";
-  wrapper.style.placeItems = "center";
-  wrapper.style.background = operator?.available ? "#2563eb" : "#64748b";
-  wrapper.style.border = "3px solid white";
-  wrapper.style.boxShadow = "0 10px 24px rgba(0,0,0,0.35)";
-  wrapper.style.color = "white";
-  wrapper.style.fontSize = "20px";
-  wrapper.title = operator?.name || t("urride.areaMap.tOperator");
-  wrapper.textContent = operator?.type === "keke" ? "🛺" : operator?.type === "car" ? "🚗" : "🏍️";
-  return wrapper;
-}
-
 function createSmartReportMarker(report) {
   const wrapper = document.createElement("button");
   const isDanger = ["critical", "high"].includes(report?.severity);
@@ -632,89 +616,32 @@ function createSmartReportMarker(report) {
   return wrapper;
 }
 
-function SmartOperatorMarker(operator) {
-  const wrapper = document.createElement("div");
-  const icon = {
-    bike: "🏍️",
-    keke: "🛺",
-    car: "🚗",
-    van: "🚐",
-  }[operator?.type] || "🏍️";
-
-  wrapper.style.width = "48px";
-  wrapper.style.height = "48px";
-  wrapper.style.borderRadius = "999px";
-  wrapper.style.display = "grid";
-  wrapper.style.placeItems = "center";
-  wrapper.style.background = operator?.available ? "#2563eb" : "#64748b";
-  wrapper.style.border = "3px solid white";
-  wrapper.style.boxShadow = "0 10px 24px rgba(0,0,0,0.35)";
-  wrapper.style.color = "white";
-  wrapper.style.fontSize = "20px";
-  wrapper.title = operator?.name || t("urride.areaMap.tOperator");
-
-  const iconNode = document.createElement("span");
-  iconNode.dataset.operatorIcon = "true";
-  iconNode.textContent = icon;
-  iconNode.style.display = "inline-block";
-  iconNode.style.transformOrigin = "center";
-
-  wrapper.appendChild(iconNode);
-  updateOperatorMarkerElement(wrapper, operator);
-  return wrapper;
-}
-
-function updateOperatorMarkerElement(element, operator) {
-  if (!element) return;
-
-  const iconNode = element.querySelector("[data-operator-icon='true']");
-  const icon = {
-    bike: "🏍️",
-    keke: "🛺",
-    car: "🚗",
-    van: "🚐",
-  }[operator?.type] || "🏍️";
-
-  element.style.background = operator?.available ? "#2563eb" : "#64748b";
-  element.title = operator?.name || "Operator";
-
-  if (iconNode) {
-    iconNode.textContent = icon;
-    iconNode.style.transform = Number.isFinite(Number(operator?.heading))
-      ? `rotate(${Number(operator.heading)}deg)`
-      : "none";
-  }
-}
-
+// Each vehicle's ring colour and name; the picture is the shared vehicle
+// emoji (vehiclePictures.js), the same one the lists and Book a ride use.
 function getLiveFleetMarkerConfig(operator) {
   const booked = Boolean(operator?.booked || String(operator?.status || "").toLowerCase() === "busy");
   const type = String(operator?.type || "bike").toLowerCase();
   const fallback = {
     label: i18nText("ui.literals.ke1991511907c"),
     bg: booked ? "#f97316" : "#0f172a",
-    svg: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 16h14M6.5 16l1.4-5.2c.3-.9 1-1.5 2-1.5h4.2c1 0 1.8.6 2 1.5L17.5 16"/><circle cx="7.5" cy="19" r="1.5"/><circle cx="16.5" cy="19" r="1.5"/></svg>',
   };
 
   const byType = {
     bike: {
       label: i18nText("ui.literals.k3a12a2c6c506"),
       bg: booked ? "#f97316" : "#16a34a",
-      svg: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="17" r="2.6"/><circle cx="18" cy="17" r="2.6"/><path d="M7 17l3-7h3l2.5 4H18l-2-5h2.4l1.1 2.2M10 10H7.5M12.8 10l-2.4 7"/></svg>',
     },
     keke: {
       label: "Tricycle",
       bg: booked ? "#f97316" : "#2563eb",
-      svg: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13.5h10.5l2.2 3H20M5 13.5V9.2c0-1.1.8-2 1.9-2h5.2c1.2 0 2.1.9 2.1 2v4.3M7.3 9.3h4.9M5.5 16.5h1M12.3 16.5h1"/><circle cx="6.5" cy="17" r="2.2"/><circle cx="14" cy="17" r="2.2"/><circle cx="20" cy="17" r="2.2"/></svg>',
     },
     car: {
       label: "Taxi",
       bg: booked ? "#f97316" : "#0f172a",
-      svg: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 16h14M6.5 16l1.4-5.2c.3-.9 1-1.5 2-1.5h4.2c1 0 1.8.6 2 1.5L17.5 16M8 9.3V7h8v2.3M6 16v3M18 16v3"/><circle cx="7.5" cy="19" r="1.5"/><circle cx="16.5" cy="19" r="1.5"/></svg>',
     },
     van: {
       label: "Van",
       bg: booked ? "#f97316" : "#7c3aed",
-      svg: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h10v8H4zM14 12h3.8l2.2 3.2v2.3h-6M5.8 9.5V7h7v2.5M17.7 13.8h1.4"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="18" r="2"/></svg>',
     },
   };
 
@@ -741,16 +668,16 @@ function createLiveFleetOperatorMarker(operator) {
   shell.style.borderRadius = "999px";
   shell.style.display = "grid";
   shell.style.placeItems = "center";
+  shell.style.background = "white";
   shell.style.border = "3px solid white";
   shell.style.boxShadow = "0 12px 26px rgba(15,23,42,0.38)";
-  shell.style.color = "white";
 
   const icon = document.createElement("span");
   icon.dataset.liveFleetIcon = "true";
   icon.style.display = "grid";
   icon.style.placeItems = "center";
-  icon.style.width = "27px";
-  icon.style.height = "27px";
+  icon.style.width = "30px";
+  icon.style.height = "30px";
   icon.style.transformOrigin = "center";
 
   const liveDot = document.createElement("span");
@@ -807,26 +734,21 @@ function updateLiveFleetOperatorMarkerElement(element, operator) {
     ? Math.round(Number(operator.accuracyMeters) / 10) * 10
     : 0;
   if (shell) {
-    shell.style.background = config.bg;
-    shell.style.border = roughMeters ? "3px dashed white" : "3px solid white";
+    shell.style.border = `3px ${roughMeters ? "dashed" : "solid"} ${config.bg}`;
     shell.style.opacity = roughMeters ? "0.72" : "1";
   }
 
+  // The picture stays upright (a side view turned upside down reads as a
+  // crash) and is mirrored to face east or west the way the vehicle drives.
   if (icon) {
-    icon.innerHTML = config.svg;
-    const svg = icon.querySelector("svg");
-    if (svg) {
-      svg.style.width = "100%";
-      svg.style.height = "100%";
-      svg.style.fill = "none";
-      svg.style.stroke = "currentColor";
-      svg.style.strokeWidth = "2.2";
-      svg.style.strokeLinecap = "round";
-      svg.style.strokeLinejoin = "round";
+    const kind = vehicleKindFor({ type: operator?.type || "bike", serviceCategory: operator?.serviceCategory });
+    if (icon.dataset.vehicleKind !== kind) {
+      icon.innerHTML = vehicleEmojiHtml(kind, 28);
+      icon.dataset.vehicleKind = kind;
     }
-    icon.style.transform = Number.isFinite(Number(operator?.heading))
-      ? `rotate(${Number(operator.heading)}deg)`
-      : "none";
+    const mirrored = mirrorForHeading(operator?.heading, icon.dataset.mirrored === "true");
+    icon.dataset.mirrored = String(mirrored);
+    icon.style.transform = mirrored ? "scaleX(-1)" : "none";
   }
 
   if (liveDot) {

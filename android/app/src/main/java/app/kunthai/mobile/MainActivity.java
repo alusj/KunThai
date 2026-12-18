@@ -37,26 +37,59 @@ public class MainActivity extends BridgeActivity {
     private static final String LOCATION_SHARING_CHANNEL_ID = "com.capgo.capacitor_background_geolocation";
 
     private ScreenCaptureObserver screenCaptureObserver;
+    private boolean launchPageCommitted;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
-        // The system splash shows the KunThai logo the moment KunThai is tapped
-        // (styles.xml). It stays until the web app has drawn its first screen
-        // (it reports in through KunThaiLaunchPlugin), so no blank screen shows
-        // while it loads; never longer than 8 s. A returning signed-in member
-        // keeps the logo a little longer (showLogoSplash, same size and place).
+        // Android's launch screen is up from the tap. A new user's is the
+        // welcome screen's green with no logo, and gives way to the welcome
+        // opening. A returning user's (Android 13 and later) is the logo with
+        // "FROM KAFT", and it stays until the app has drawn, then slides away.
         SplashScreen splashScreen = SplashScreen.installSplashScreen(this);
         KunThaiLaunchPlugin.reset();
         // Only a fresh start: Android rebuilding the screen when someone comes
         // back (savedInstanceState) never shows the logo again.
-        final boolean logo = savedInstanceState == null && KunThaiLaunchPlugin.wasSignedIn(this);
+        final boolean logo = savedInstanceState == null && KunThaiLaunchPlugin.isReturningUser(this);
+        // Android drew the logo itself this time; otherwise (older Android, or
+        // the first start after becoming a returning user) KunThai's cover does.
+        final boolean systemLogo = logo && KunThaiLaunchPlugin.launchedWithReturningTheme(this);
+        KunThaiLaunchPlugin.applyLaunchTheme(this);
         final long splashStartedAt = android.os.SystemClock.uptimeMillis();
-        splashScreen.setKeepOnScreenCondition(() ->
-            !logo && !KunThaiLaunchPlugin.isWebReady() && android.os.SystemClock.uptimeMillis() - splashStartedAt < 8000);
         splashScreen.setOnExitAnimationListener(provider -> {
-            // A plain colour: a quick fade into the app.
-            View splash = provider.getView();
-            splash.animate().alpha(0f).setDuration(150).withEndAction(provider::remove).start();
+            // What Android actually drew (it can differ from what KunThai last
+            // asked for: after "Clear storage", or restored from a backup).
+            Boolean seen = KunThaiLaunchPlugin.splashShowedLogo(provider.getView());
+            boolean shownLogo = seen != null ? seen : systemLogo;
+            if (shownLogo && getBridge() != null && getBridge().getWebView() != null) {
+                // The one logo, from the tap until the app has drawn: it slides
+                // down into the app (same as the iPhone). A new user's welcome
+                // opening starts as it goes.
+                // The welcome showing instead (KunThai's storage cleared
+                // without Android's): it leaves at once, not after 8 s.
+                afterLaunchFrame(splashStartedAt, true, () -> {
+                    View splash = provider.getView();
+                    splash.animate()
+                        .translationY(splash.getHeight())
+                        .setDuration(420)
+                        .setInterpolator(new AccelerateInterpolator(1.6f))
+                        .withEndAction(provider::remove)
+                        .start();
+                    KunThaiLaunchPlugin.launchCoverLeaving();
+                });
+                return;
+            }
+            // A returning user's launch screen had no logo after all: KunThai's own.
+            if (logo && systemLogo && getBridge() != null && getBridge().getWebView() != null) {
+                showLogoSplash(splashStartedAt);
+            }
+            Runnable leave = () -> {
+                View splash = provider.getView();
+                splash.animate().alpha(0f).setDuration(150).withEndAction(provider::remove).start();
+                KunThaiLaunchPlugin.launchCoverLeaving();
+            };
+            // Keeping the exit view attached lets the WebView draw underneath it.
+            if (logo || getBridge() == null || getBridge().getWebView() == null) leave.run();
+            else afterLaunchFrame(splashStartedAt, true, leave);
         });
         createLocationSharingChannel();
         // Plugins inside this app module (Capacitor only auto-registers npm ones).
@@ -66,6 +99,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(KunThaiLocationAccuracyPlugin.class);
         registerPlugin(KunThaiFacebookLoginPlugin.class);
         registerPlugin(KunThaiPhotosPlugin.class);
+        registerPlugin(KunThaiPushPlugin.class);
         super.onCreate(savedInstanceState);
         // Same picker, but picked videos can be compressed in place.
         if (getBridge() != null && getBridge().getWebView() != null) {
@@ -73,14 +107,25 @@ public class MainActivity extends BridgeActivity {
             // The app's own background (not black) behind the splash as it
             // slides away, before the page has painted.
             // KunThai's own Appearance when it has been set (KunThaiLaunchPlugin).
-            int appBackground = KunThaiLaunchPlugin.appBackground(this);
+            // A new user's: the welcome screen's dark green, so the moment the
+            // system splash leaves for the welcome screen nothing else shows.
+            // The app sets its own as soon as it has loaded (setAppearance).
+            int appBackground = KunThaiLaunchPlugin.isReturningUser(this)
+                ? KunThaiLaunchPlugin.appBackground(this)
+                : KunThaiLaunchPlugin.WELCOME_BACKGROUND;
             getBridge().getWebView().setBackgroundColor(appBackground);
             getWindow().getDecorView().setBackgroundColor(appBackground);
-            if (logo) showLogoSplash(appBackground, splashStartedAt, 1750);
+            if (logo && !systemLogo) showLogoSplash(splashStartedAt);
+            fullScreenFromTheStart();
             // Android may end the WebView's page process to free memory (a
             // 4 GB Galaxy A06 under load). Unhandled, that takes the whole app
             // down; handled, the screen is built again and the app restarts.
             getBridge().addWebViewListener(new WebViewListener() {
+                @Override
+                public void onPageCommitVisible(WebView view, String url) {
+                    launchPageCommitted = url != null && !url.equals("about:blank");
+                }
+
                 @Override
                 public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
                     recreate();
@@ -90,51 +135,123 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
-    // The KunThai logo over the app until it has drawn its first screen and at
-    // least 1.75 s have passed (never more than 8 s), then it slides down and
-    // away. Same timing and animation as the iPhone (KunThaiBridgeViewController).
-    private void showLogoSplash(int background, long startedAt, long minimumMs) {
+    // The page covers the whole screen (viewport-fit=cover in index.html), but
+    // Capacitor's SystemBars only reads that once the page has loaded: until
+    // then it fits the web view between the status and navigation bars. The
+    // web view then grew to the full screen just as the welcome screen
+    // started (a Galaxy A06), so it was laid out and drawn twice right then.
+    // Told now, it is full screen from its first frame. Should Capacitor
+    // rename the field, it simply works as before.
+    private void fullScreenFromTheStart() {
+        try {
+            com.getcapacitor.PluginHandle systemBars = getBridge().getPlugin("SystemBars");
+            if (systemBars == null || systemBars.getInstance() == null) return;
+            java.lang.reflect.Field cover = systemBars.getInstance().getClass().getDeclaredField("hasViewportCover");
+            cover.setAccessible(true);
+            cover.setBoolean(systemBars.getInstance(), true);
+            getBridge().getWebView().requestApplyInsets();
+        } catch (Exception ignored) {
+            // Capacitor finds it out itself once the page has loaded.
+        }
+    }
+
+    // A returning user's KunThai splash over the app until it has drawn its
+    // first screen: the welcome screen's dark green
+    // gradient, the logo in the middle of the screen and "FROM KAFT" at the
+    // bottom. It slides down and away into the app (same as the iPhone,
+    // KunThaiBridgeViewController).
+    private void showLogoSplash(long startedAt) {
+        showLogoSplash(startedAt, true);
+    }
+
+    // allowWelcome: a first visit's welcome screen may also end it (not after
+    // a long time away, where only the fresh page's first screen does).
+    private void showLogoSplash(long startedAt, boolean allowWelcome) {
         if (logoCover != null) return;
+        final float density = getResources().getDisplayMetrics().density;
         final android.widget.FrameLayout cover = new android.widget.FrameLayout(this);
         logoCover = cover;
-        cover.setBackgroundColor(background);
+        cover.setBackgroundColor(0xFF021511);
         cover.setClickable(true);
+
+        android.widget.ImageView gradient = new android.widget.ImageView(this);
+        gradient.setImageResource(R.drawable.welcome_gradient);
+        gradient.setScaleType(android.widget.ImageView.ScaleType.FIT_XY);
+        cover.addView(gradient, new android.widget.FrameLayout.LayoutParams(
+            android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT));
+
         android.widget.ImageView icon = new android.widget.ImageView(this);
         icon.setImageResource(R.drawable.splash_icon);
-        // 288dp: the system splash's icon size, so the logo does not jump.
-        int size = Math.round(288 * getResources().getDisplayMetrics().density);
+        // 288dp canvas, the logo itself 136dp (as on the iPhone).
+        int size = Math.round(288 * density);
         cover.addView(icon, new android.widget.FrameLayout.LayoutParams(size, size, android.view.Gravity.CENTER));
-        addContentView(cover, new android.view.ViewGroup.LayoutParams(
-            android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT));
-        // Centre the logo on the whole screen, where the system splash put it,
-        // even when the cover starts below the status bar.
-        final android.widget.ImageView placedIcon = icon;
-        cover.post(() -> {
-            int[] at = new int[2];
-            cover.getLocationOnScreen(at);
-            int screenHeight = getWindow().getDecorView().getHeight();
-            if (screenHeight > 0) placedIcon.setTranslationY(screenHeight / 2f - (at[1] + cover.getHeight() / 2f));
+
+        final android.widget.TextView credit = new android.widget.TextView(this);
+        credit.setText("FROM KAFT");
+        credit.setTextColor(0xFFE8C46A);
+        credit.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 11);
+        credit.setLetterSpacing(0.16f);
+        credit.setIncludeFontPadding(false);
+        credit.setTypeface(Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+            ? android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, 600, false)
+            : android.graphics.Typeface.DEFAULT_BOLD);
+        final android.widget.FrameLayout.LayoutParams creditPlace = new android.widget.FrameLayout.LayoutParams(
+            android.view.ViewGroup.LayoutParams.WRAP_CONTENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+            android.view.Gravity.BOTTOM | android.view.Gravity.CENTER_HORIZONTAL);
+        creditPlace.bottomMargin = Math.round(16 * density);
+        cover.addView(credit, creditPlace);
+        // 16dp above the navigation bar, like the welcome intro's credit.
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(cover, (view, insets) -> {
+            int bottom = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars()).bottom;
+            creditPlace.bottomMargin = bottom + Math.round(16 * density);
+            credit.setLayoutParams(creditPlace);
+            return insets;
         });
-        final Handler handler = new Handler(Looper.getMainLooper());
-        handler.post(new Runnable() {
+
+        // Over the whole window (status and navigation bars included), so the
+        // logo sits in the middle of the screen whatever the app's own layout.
+        android.view.ViewGroup decor = (android.view.ViewGroup) getWindow().getDecorView();
+        decor.addView(cover, new android.view.ViewGroup.LayoutParams(
+            android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT));
+        androidx.core.view.ViewCompat.requestApplyInsets(cover);
+
+        afterLaunchFrame(startedAt, allowWelcome, () -> {
+            logoCover = null;
+            cover.setClickable(false);
+            cover.animate()
+                .translationY(getWindow().getDecorView().getHeight())
+                .setDuration(420)
+                .setInterpolator(new AccelerateInterpolator(1.6f))
+                .withEndAction(() -> {
+                    if (cover.getParent() instanceof android.view.ViewGroup) {
+                        ((android.view.ViewGroup) cover.getParent()).removeView(cover);
+                    }
+                })
+                .start();
+        });
+    }
+
+    private void afterLaunchFrame(long startedAt, boolean allowWelcome, Runnable reveal) {
+        WebView webView = getBridge().getWebView();
+        webView.post(new Runnable() {
             @Override
             public void run() {
+                if (isFinishing() || isDestroyed()) return;
                 long elapsed = android.os.SystemClock.uptimeMillis() - startedAt;
-                if ((KunThaiLaunchPlugin.isWebReady() && elapsed >= minimumMs) || elapsed >= 8000) {
-                    logoCover = null;
-                    cover.animate()
-                        .translationY(cover.getHeight())
-                        .setDuration(420)
-                        .setInterpolator(new AccelerateInterpolator(1.6f))
-                        .withEndAction(() -> {
-                            if (cover.getParent() instanceof android.view.ViewGroup) {
-                                ((android.view.ViewGroup) cover.getParent()).removeView(cover);
-                            }
-                        })
-                        .start();
+                boolean ready = KunThaiLaunchPlugin.isWebReady()
+                    || (allowWelcome && KunThaiLaunchPlugin.isWelcomeShown());
+                // A missing JS signal can fall back to the local document once
+                // committed. The timeout alone cannot expose an empty WebView.
+                if (!ready && !(elapsed >= 8000 && launchPageCommitted)) {
+                    webView.postDelayed(this, 50);
                     return;
                 }
-                handler.postDelayed(this, 50);
+                webView.postVisualStateCallback(0, new WebView.VisualStateCallback() {
+                    @Override
+                    public void onComplete(long requestId) {
+                        if (!isFinishing() && !isDestroyed()) reveal.run();
+                    }
+                });
             }
         });
     }
@@ -188,11 +305,13 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
-    // Back after 15 minutes or more in the background: the logo shows at once
-    // and slides away (TikTok / Facebook style); the page carries on where it
-    // was. Shorter breaks carry straight on.
-    private static final long RESUME_LOGO_AFTER_MS = 15L * 60L * 1000L;
-    private static final long RESUME_LOGO_MS = 1200L;
+    // Back after a long time in the background (the web app's one setting,
+    // LONG_AWAY_MINUTES in src/Backend/services/dashboardResume.js, saved by
+    // KunThaiLaunchPlugin.setLongAway; 30 minutes until it has been): the
+    // logo shows at once, KunThai starts fresh under it once, and the logo
+    // slides away when the fresh start has drawn (TikTok / Facebook style).
+    // Shorter breaks carry straight on with no logo. A live trip or Area View
+    // navigation holds it off.
     private long stoppedAt = 0L;
     private android.view.View logoCover;
 
@@ -200,9 +319,10 @@ public class MainActivity extends BridgeActivity {
     public void onStart() {
         super.onStart();
         long now = android.os.SystemClock.elapsedRealtime();
-        if (stoppedAt > 0L && now - stoppedAt >= RESUME_LOGO_AFTER_MS
-            && KunThaiLaunchPlugin.wasSignedIn(this) && getBridge() != null) {
-            showLogoSplash(KunThaiLaunchPlugin.appBackground(this), android.os.SystemClock.uptimeMillis(), RESUME_LOGO_MS);
+        if (stoppedAt > 0L && now - stoppedAt >= KunThaiLaunchPlugin.longAwayAfterMs(this)
+            && KunThaiLaunchPlugin.wasSignedIn(this) && !KunThaiLaunchPlugin.isLongAwayHeld(this)
+            && getBridge() != null && getBridge().getWebView() != null) {
+            restartAfterLongAway();
         }
         stoppedAt = 0L;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -220,6 +340,31 @@ public class MainActivity extends BridgeActivity {
             screenCaptureObserver.unregister();
         }
         super.onStop();
+    }
+
+    // The logo goes up and the page is started fresh under it
+    // (src/Backend/services/longAwayRestart.js); the logo stays until the
+    // fresh page reports its first screen. Before (2026-12-18) the logo went
+    // up over the old page, which was still "ready", so it left at once (a
+    // flash) and the old page's stuck requests could leave the feed loading.
+    private void restartAfterLongAway() {
+        final WebView webView = getBridge().getWebView();
+        KunThaiLaunchPlugin.reset();
+        launchPageCommitted = false;
+        showLogoSplash(android.os.SystemClock.uptimeMillis(), false);
+        webView.evaluateJavascript(
+            "window.__ktLongAwayRestart ? window.__ktLongAwayRestart() : 'missing'",
+            answer -> {
+                if (answer != null && answer.contains("restarting")) return;
+                if (answer != null && answer.contains("held")) {
+                    // A trip started just now: carry on where it was.
+                    KunThaiLaunchPlugin.markReady();
+                    launchPageCommitted = true;
+                    return;
+                }
+                // An older page: reload it under the logo.
+                webView.reload();
+            });
     }
 
     private void notifyWebAppOfScreenshot() {

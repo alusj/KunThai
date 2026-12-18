@@ -208,6 +208,9 @@ function normalizeOperator(row) {
 
   const type = normalizeTransportType(row.transport_type || row.fleet_type || row.type || row.vehicle_type);
   const booked = isOperatorBooked(row, status);
+  // Sent by the operator's app ("transport", "delivery" or "both"); picks
+  // the delivery picture on the map.
+  const service = String(getRowMetadata(row).service || "").toLowerCase();
 
   return {
     id: String(row.operator_id || row.id),
@@ -215,6 +218,7 @@ function normalizeOperator(row) {
     name: row.display_name || row.name || row.full_name || "Nearby operator",
     countryCode: normalizeCountryIso(row.country_iso || row.country || row.metadata?.country_iso || ""),
     type,
+    serviceCategory: service === "delivery" ? "Delivery" : service === "both" ? "Both" : service ? "Transport" : "",
     available,
     booked,
     status,

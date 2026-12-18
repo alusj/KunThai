@@ -136,7 +136,7 @@ export default function SpaceCreateScreen({ hideHeader = false, onCreated }) {
     try {
       // Phone photos are several MB: shrink before they become a data URL and
       // an upload, so a big photo never stalls or fails Space creation.
-      updateField(field, await fileToDataUrl(await optimizeImageFile(file)));
+      updateField(field, await fileToDataUrl(await optimizeImageFile(file, field === "coverUrl" ? "cover" : "avatar")));
     } catch (error) {
       setFeedback(inlineErrorMessage(error, i18nText("ui.literals.k46fb4c1c6a09")));
     } finally {

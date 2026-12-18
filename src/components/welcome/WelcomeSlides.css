@@ -5,19 +5,24 @@
  * restarted, elsewhere, so nothing snaps when a slide comes back).
  */
 
+/* The same deep green as the welcome opening before it and the sign-in
+   screens after it (AuthDoor.css), in light and dark mode alike. Gold is
+   kept for the button and the progress bars. */
 .kt-welcome {
-  --kt-w-bg: #f8fafc;
-  --kt-w-surface: #ffffff;
-  --kt-w-surface-soft: #f1f5f9;
-  --kt-w-text: #0f172a;
-  --kt-w-soft: #475569;
-  --kt-w-line: #e2e8f0;
-  --kt-w-dot: #cbd5e1;
-  --kt-w-border: rgb(15 23 42 / 0.04);
-  --kt-w-shadow: 0 0.9em 1.8em -0.9em rgb(15 23 42 / 0.32), 0 0.15em 0.45em rgb(15 23 42 / 0.06);
+  --kt-w-bg: #04211b;
+  --kt-w-surface: #0f463a;
+  --kt-w-surface-soft: #0b3d33;
+  --kt-w-text: #eaf2ef;
+  --kt-w-soft: #9fbdb3;
+  --kt-w-line: #2c6a5a;
+  --kt-w-gold: #e8c46a;
+  --kt-w-border: rgb(159 189 179 / 0.16);
+  --kt-w-shadow: 0 0.9em 1.8em -0.8em rgb(0 0 0 / 0.65), 0 0.15em 0.45em rgb(0 0 0 / 0.25);
   --kt-w-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --kt-w-slide-ease: var(--kt-nav-ease, cubic-bezier(0.32, 0.72, 0, 1));
   --kt-w-accent: #0ea5e9;
+  --kt-w-display: "Didot", "Bodoni 72", "Playfair Display", "Noto Serif", Georgia, "Times New Roman", serif;
+  --kt-w-side: 1;
 
   position: fixed;
   inset: 0;
@@ -29,30 +34,30 @@
   padding-right: var(--kt-safe-area-right, env(safe-area-inset-right, 0px));
   padding-bottom: var(--kt-safe-area-bottom, env(safe-area-inset-bottom, 0px));
   padding-left: var(--kt-safe-area-left, env(safe-area-inset-left, 0px));
-  background: var(--kt-w-bg);
+  background: radial-gradient(130% 55% at 50% 0%, #0e4c40 0%, #072e26 48%, var(--kt-w-bg) 100%);
   color: var(--kt-w-text);
   opacity: 1;
-  transition: opacity 320ms ease;
+  transition: opacity 220ms ease-in;
   -webkit-user-select: none;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
+  color-scheme: dark;
 }
 
+[dir="rtl"] .kt-welcome { --kt-w-side: -1; }
+
+/* "Get started" / Skip: the slides move off to the side and fade while the
+   sign-in screen comes in from the other side underneath. */
 .kt-welcome.is-leaving {
   opacity: 0;
   pointer-events: none;
 }
 
-html.dark .kt-welcome {
-  --kt-w-bg: #020617;
-  --kt-w-surface: #0f172a;
-  --kt-w-surface-soft: #162033;
-  --kt-w-text: #f8fafc;
-  --kt-w-soft: #94a3b8;
-  --kt-w-line: #1e293b;
-  --kt-w-dot: #334155;
-  --kt-w-border: rgb(148 163 184 / 0.14);
-  --kt-w-shadow: 0 0.9em 1.8em -0.8em rgb(0 0 0 / 0.7), 0 0.15em 0.45em rgb(0 0 0 / 0.3);
+.kt-welcome.is-leaving .kt-welcome__top,
+.kt-welcome.is-leaving .kt-welcome__viewport,
+.kt-welcome.is-leaving .kt-welcome__bottom {
+  transform: translate3d(calc(-4.5rem * var(--kt-w-side)), 0, 0);
+  transition: transform 380ms var(--kt-w-slide-ease);
 }
 
 .kt-w-explore { --kt-w-accent: #0ea5e9; }
@@ -75,33 +80,78 @@ html.dark .kt-welcome {
 
 .kt-welcome__wash span.is-active { opacity: 1; }
 
-.kt-welcome__wash-explore { background: radial-gradient(120% 70% at 50% 18%, rgb(14 165 233 / 0.16), transparent 62%); }
-.kt-welcome__wash-urmall { background: radial-gradient(120% 70% at 50% 18%, rgb(249 115 22 / 0.15), transparent 62%); }
-.kt-welcome__wash-urride { background: radial-gradient(120% 70% at 50% 18%, rgb(16 185 129 / 0.15), transparent 62%); }
+.kt-welcome__wash-explore { background: radial-gradient(90% 45% at 50% 34%, rgb(14 165 233 / 0.16), transparent 70%); }
+.kt-welcome__wash-urmall { background: radial-gradient(90% 45% at 50% 34%, rgb(249 115 22 / 0.13), transparent 70%); }
+.kt-welcome__wash-urride { background: radial-gradient(90% 45% at 50% 34%, rgb(16 185 129 / 0.16), transparent 70%); }
 
-html.dark .kt-welcome__wash-explore { background: radial-gradient(120% 70% at 50% 18%, rgb(14 165 233 / 0.2), transparent 62%); }
-html.dark .kt-welcome__wash-urmall { background: radial-gradient(120% 70% at 50% 18%, rgb(249 115 22 / 0.18), transparent 62%); }
-html.dark .kt-welcome__wash-urride { background: radial-gradient(120% 70% at 50% 18%, rgb(16 185 129 / 0.18), transparent 62%); }
-
+/* Progress bars along the top, one per slide, and Skip beside them. */
 .kt-welcome__top {
   position: relative;
   display: flex;
-  justify-content: flex-end;
+  align-items: center;
+  gap: 0.75rem;
   min-height: 3.25rem;
-  padding: 0.5rem 1rem 0;
+  padding: 0.5rem 0.75rem 0 1.25rem;
+}
+
+.kt-welcome__progress {
+  display: flex;
+  flex: 1 1 auto;
+  gap: 0.375rem;
+  direction: ltr;
+}
+
+.kt-welcome__seg {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  min-width: 0;
+  height: 2rem;
+}
+
+.kt-welcome__seg-track {
+  position: relative;
+  width: 100%;
+  height: 0.1875rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgb(159 189 179 / 0.28);
+}
+
+.kt-welcome__seg-track i {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--kt-w-gold);
+  transform: scaleX(0);
+  transform-origin: left center;
+}
+
+.kt-welcome__seg.is-filled .kt-welcome__seg-track i { transform: scaleX(1); }
+
+.kt-welcome__seg-track i.is-running {
+  animation-name: kt-welcome-fill;
+  animation-timing-function: linear;
+  animation-fill-mode: both;
+}
+
+@keyframes kt-welcome-fill {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
 }
 
 .kt-welcome__skip {
-  min-height: 2.5rem;
-  padding: 0 1rem;
+  min-height: 2.75rem;
+  padding: 0 0.625rem;
   border-radius: 999px;
-  background: rgb(148 163 184 / 0.16);
   color: var(--kt-w-soft);
-  font-size: 0.875rem;
+  font-size: 0.9375rem;
   font-weight: 600;
   opacity: 1;
-  transition: opacity 240ms ease;
+  transition: opacity 240ms ease, color 160ms ease;
 }
+
+.kt-welcome__skip:hover { color: var(--kt-w-text); }
 
 .kt-welcome__skip.is-hidden {
   opacity: 0;
@@ -127,20 +177,39 @@ html.dark .kt-welcome__wash-urride { background: radial-gradient(120% 70% at 50%
 
 .kt-welcome__track.is-dragging { transition: none; }
 
+/* The picture fills the space above; the words sit under it, starting from
+   the reading edge, just above the button. */
 .kt-welcome__slide {
   display: flex;
   flex: 0 0 100%;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: clamp(1rem, 4vh, 2.25rem);
+  justify-content: flex-end;
+  gap: clamp(1.25rem, 4vh, 2.5rem);
   min-width: 0;
-  padding: 0 1.5rem;
+  padding: 0 1.75rem 0.25rem;
+}
+
+/* The picture takes the middle of the space above the words, and shrinks
+   when longer words (a small phone, a long language) leave less of it. */
+.kt-welcome__art {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 0;
+  container-type: size;
+}
+
+@supports (width: 1cqh) {
+  .kt-welcome__art .kt-w-stage { --kt-w-size: min(76vw, 19rem, 38vh, 92cqh); }
 }
 
 .kt-welcome__copy {
-  max-width: 22rem;
-  text-align: center;
+  width: 100%;
+  max-width: 25rem;
+  text-align: start;
   opacity: 0.2;
   transform: translate3d(0, 0.5rem, 0);
   transition: opacity 420ms ease, transform 560ms var(--kt-w-ease);
@@ -155,78 +224,56 @@ html.dark .kt-welcome__wash-urride { background: radial-gradient(120% 70% at 50%
 [dir="rtl"] .kt-welcome__copy { direction: rtl; }
 
 .kt-welcome__title {
-  font-size: 1.625rem;
-  font-weight: 700;
-  line-height: 1.2;
-  letter-spacing: -0.01em;
   color: var(--kt-w-text);
+  font-family: var(--kt-w-display);
+  font-size: 2.125rem;
+  font-style: italic;
+  font-weight: 700;
+  line-height: 1.12;
+  letter-spacing: -0.005em;
+  text-wrap: balance;
+}
+
+/* No slanted serif for scripts it does not have (same as AuthDoor.css). */
+html:is(:lang(zh), :lang(ja), :lang(ar), :lang(ur), :lang(hi), :lang(mr), :lang(bn)) .kt-welcome__title {
+  font-family: inherit;
+  font-style: normal;
+  letter-spacing: 0;
 }
 
 .kt-welcome__body {
-  margin-top: 0.625rem;
-  font-size: 0.9375rem;
-  line-height: 1.5;
+  max-width: 36ch;
+  margin-top: 0.75rem;
   color: var(--kt-w-soft);
+  font-size: 1rem;
+  line-height: 1.55;
+  text-wrap: pretty;
 }
+
+/* A second paragraph (UrMall: registering a business). */
+.kt-welcome__body--more { margin-top: 0.5rem; }
 
 .kt-welcome__bottom {
   position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 1.25rem;
-  padding: 0.75rem 1.5rem 1.25rem;
+  padding: 1.25rem 1.75rem 1.25rem;
 }
-
-.kt-welcome__dots {
-  display: flex;
-  gap: 0.25rem;
-}
-
-.kt-welcome__dot {
-  display: grid;
-  place-items: center;
-  width: 1.5rem;
-  height: 1.5rem;
-}
-
-.kt-welcome__dot span {
-  position: relative;
-  width: 0.5rem;
-  height: 0.5rem;
-  border-radius: 999px;
-  background: var(--kt-w-dot);
-  transform: scale(1);
-  transition: transform 360ms var(--kt-w-ease);
-}
-
-.kt-welcome__dot span::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: var(--kt-w-accent);
-  opacity: 0;
-  transform: scale(0.4);
-  transition: opacity 360ms ease, transform 360ms var(--kt-w-ease);
-}
-
-.kt-welcome__dot.is-active span { transform: scale(1.3); }
-.kt-welcome__dot.is-active span::after { opacity: 1; transform: scale(1); }
 
 .kt-welcome__cta {
   display: grid;
   width: 100%;
-  max-width: 22rem;
-  min-height: 3.25rem;
+  max-width: 25rem;
+  min-height: 3.375rem;
   place-items: center;
-  border-radius: 0.875rem;
-  background: #2563eb;
-  color: #ffffff;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #f2d68e 0%, var(--kt-w-gold) 55%, #dab354 100%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.4), 0 0.85rem 1.6rem -1.1rem rgb(232 196 106 / 0.75);
+  color: #04211b;
   font-size: 1rem;
-  font-weight: 600;
-  box-shadow: 0 0.5rem 1.25rem -0.6rem rgb(37 99 235 / 0.65);
-  transition: transform 160ms ease;
+  font-weight: 700;
+  transition: transform 140ms ease;
 }
 
 .kt-welcome__cta:active { transform: scale(0.98); }
@@ -244,8 +291,13 @@ html.dark .kt-welcome__wash-urride { background: radial-gradient(120% 70% at 50%
 }
 
 .kt-welcome button:focus-visible {
-  outline: 2px solid var(--kt-w-accent);
+  outline: 2px solid var(--kt-w-gold);
   outline-offset: 2px;
+}
+
+@media (max-height: 40rem) {
+  .kt-welcome__title { font-size: 1.75rem; }
+  .kt-welcome__body { font-size: 0.9375rem; }
 }
 
 /* ---------- Illustration stage (1em = 1/19 of the stage) ---------- */
@@ -595,7 +647,7 @@ html.dark .kt-welcome__wash-urride { background: radial-gradient(120% 70% at 50%
   background: repeating-linear-gradient(90deg, #f97316 0 1.08em, #fed7aa 1.08em 2.16em);
 }
 
-html.dark .kt-w-shop__awning {
+.kt-welcome .kt-w-shop__awning {
   background: repeating-linear-gradient(90deg, #f97316 0 1.08em, #9a3412 1.08em 2.16em);
 }
 
@@ -681,7 +733,7 @@ html.dark .kt-w-shop__awning {
   background: #ecfdf5;
 }
 
-html.dark .kt-w-map { background: #0b231d; }
+.kt-welcome .kt-w-map { background: #0b231d; }
 
 .kt-w-map__block {
   position: absolute;
@@ -689,7 +741,7 @@ html.dark .kt-w-map { background: #0b231d; }
   background: #d1fae5;
 }
 
-html.dark .kt-w-map__block { background: #123a30; }
+.kt-welcome .kt-w-map__block { background: #123a30; }
 
 .kt-w-map__block--a { left: 0.8em; top: 0.8em; width: 4.2em; height: 2.4em; }
 .kt-w-map__block--b { left: 5.6em; top: 0.8em; width: 2.6em; height: 2.4em; }
@@ -705,7 +757,7 @@ html.dark .kt-w-map__block { background: #123a30; }
   background: #334155;
 }
 
-html.dark .kt-w-road { background: #1e293b; }
+.kt-welcome .kt-w-road { background: #1e293b; }
 
 .kt-w-road__dash {
   position: absolute;
@@ -908,10 +960,8 @@ html.dark .kt-w-road { background: #1e293b; }
 }
 
 /*
- * The opening logo (WelcomeIntro). It sits over the slides on the logo's own
- * deep green. "is-start" is the first paint, "is-in" zooms the logo in with a
- * soft gold glow, two ripples and one light sweep, "is-out" zooms it away
- * while the slides beneath grow into place. Transitions only, like the slides.
+ * While the opening logo is up (WelcomeIntro.css) the slides wait beneath it,
+ * small and clear; as it zooms away they grow into place.
  */
 
 .kt-welcome__top,
@@ -929,381 +979,11 @@ html.dark .kt-w-road { background: #1e293b; }
   transform: scale(0.92);
 }
 
-.kt-intro {
-  --kt-intro-ease: cubic-bezier(0.16, 1, 0.3, 1);
-  --kt-intro-gold: #e8c46a;
-
-  position: absolute;
-  inset: 0;
-  z-index: 5;
-  display: grid;
-  place-items: center;
-  overflow: hidden;
-  background: radial-gradient(90% 60% at 50% 42%, #0f5145 0%, #08342b 42%, #021511 100%);
-  opacity: 1;
-  transition: opacity 620ms ease;
-}
-
-.kt-intro.is-out {
-  opacity: 0;
-  pointer-events: none;
-}
-
-.kt-intro__glow {
-  position: absolute;
-  top: 42%;
-  left: 50%;
-  width: 26rem;
-  height: 26rem;
-  margin: -13rem 0 0 -13rem;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgb(232 196 106 / 0.32) 0%, rgb(232 196 106 / 0.08) 38%, transparent 66%);
-  opacity: 0;
-  transform: scale(0.5);
-  transition: opacity 1100ms ease 120ms, transform 1400ms var(--kt-intro-ease) 120ms;
-}
-
-.kt-intro.is-in .kt-intro__glow {
-  opacity: 1;
-  transform: scale(1);
-}
-
-.kt-intro.is-out .kt-intro__glow {
-  opacity: 0;
-  transform: scale(0.6);
-  transition: opacity 480ms ease, transform 640ms ease;
-}
-
-.kt-intro__center {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  margin-top: -6vh;
-  transform: none;
-  transition: transform 680ms cubic-bezier(0.55, 0, 0.75, 0.2);
-}
-
-/* Zoom out: the whole mark shrinks away as the slides arrive. */
-.kt-intro.is-out .kt-intro__center { transform: scale(0.72); }
-
-.kt-intro__mark {
-  position: relative;
-  width: 8.5rem;
-  height: 8.5rem;
-}
-
-.kt-intro__logo {
-  position: relative;
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
-  border-radius: 22%;
-  box-shadow: 0 1.5rem 3rem -1rem rgb(0 0 0 / 0.6), 0 0 0 1px rgb(232 196 106 / 0.18);
-  opacity: 0;
-  transform: scale(0.45);
-  transition: opacity 520ms ease, transform 1000ms var(--kt-intro-ease);
-}
-
-/* Zoom in: the logo grows from small to full size, overshooting nothing. */
-.kt-intro.is-in .kt-intro__logo,
-.kt-intro.is-out .kt-intro__logo {
-  opacity: 1;
-  transform: scale(1);
-}
-
-.kt-intro__logo img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  transform: scale(1.12);
-  -webkit-user-drag: none;
-}
-
-/* A diagonal light sweep across the logo once it has landed, again and
-   again (with a short rest between sweeps) until the intro moves on. */
-.kt-intro__sheen {
-  position: absolute;
-  inset: -20%;
-  background: linear-gradient(105deg, transparent 38%, rgb(255 255 255 / 0.42) 50%, transparent 62%);
-  transform: translate3d(-75%, 0, 0);
-}
-
-.kt-intro.is-in .kt-intro__sheen,
-.kt-intro.is-out .kt-intro__sheen {
-  animation: kt-intro-sheen 2400ms ease-in-out 780ms infinite;
-}
-
-@keyframes kt-intro-sheen {
-  0% { transform: translate3d(-75%, 0, 0); }
-  46%, 100% { transform: translate3d(75%, 0, 0); }
-}
-
-/* Two gold ripples leave the logo once it has landed; until then they sit
-   hidden behind it. */
-.kt-intro__ring {
-  position: absolute;
-  inset: 0;
-  border: 1.5px solid var(--kt-intro-gold);
-  border-radius: 22%;
-  opacity: 0;
-  transform: scale(1);
-}
-
-/* The two ripples keep pulsing out, half a beat apart, until the intro
-   moves on. */
-.kt-intro.is-in .kt-intro__ring,
-.kt-intro.is-out .kt-intro__ring {
-  animation: kt-intro-ripple 1800ms var(--kt-intro-ease) 620ms infinite backwards;
-}
-
-.kt-intro.is-in .kt-intro__ring--late,
-.kt-intro.is-out .kt-intro__ring--late { animation-delay: 1520ms; }
-
-@keyframes kt-intro-ripple {
-  0% { opacity: 0.7; transform: scale(1); }
-  100% { opacity: 0; transform: scale(1.9); }
-}
-
-.kt-intro__word {
-  /* Under "Welcome to", above the box the gold ripples sweep out to. */
-  margin-bottom: 4.3rem;
-  background: linear-gradient(180deg, #f6e2a6 0%, #e0b85a 55%, #b8893a 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  font-size: 2rem;
-  font-weight: 700;
-  letter-spacing: 0.32em;
-  text-indent: 0.32em;
-  opacity: 0;
-  transform: translate3d(0, 0.75rem, 0);
-  transition: opacity 700ms ease 420ms, transform 900ms var(--kt-intro-ease) 420ms, letter-spacing 1200ms var(--kt-intro-ease) 420ms, text-indent 1200ms var(--kt-intro-ease) 420ms;
-}
-
-.kt-intro.is-in .kt-intro__word,
-.kt-intro.is-out .kt-intro__word {
-  opacity: 1;
-  transform: none;
-  letter-spacing: 0.06em;
-  text-indent: 0.06em;
-}
-
-/* Display serif for the intro's two lines: Didot on iPhone, Noto Serif /
-   the system serif on Android. */
-.kt-intro {
-  --kt-intro-display: "Didot", "Bodoni 72", "Playfair Display", "Noto Serif", Georgia, "Times New Roman", serif;
-}
-
-/* "Welcome to", shaped like the top of the logo's outline, in the same
-   slanted gold serif as "Get assisted with AI" and a little larger. The gold
-   ripples reach 1.9x the logo (about 3.8rem past its edge), so it stays
-   above that. Its size per language is set on it (--kt-intro-welcome-size),
-   so long greetings still fit the arc. */
-.kt-intro__welcome {
-  width: 21rem;
-  max-width: calc(100vw - 1.5rem);
-  height: auto;
-  /* Moved down by the same amount it is pulled closer to KunThai, so
-     everything below stays where it was. */
-  margin-top: 1.75rem;
-  margin-bottom: -2.15rem;
-  overflow: visible;
-  fill: #f1d48c;
-  font-family: var(--kt-intro-display);
-  font-size: var(--kt-intro-welcome-size, 42px);
-  font-style: italic;
-  font-weight: 700;
-  letter-spacing: 0.01em;
-  filter: drop-shadow(0 0.12rem 0.9rem rgb(232 196 106 / 0.35));
-  opacity: 0;
-  transform: translate3d(0, -60vh, 0);
-}
-
-/* It drops from the top of the screen and settles on its spot with a small
-   bounce. */
-.kt-intro.is-in .kt-intro__welcome,
-.kt-intro.is-out .kt-intro__welcome {
-  animation: kt-intro-drop 1250ms 200ms both;
-}
-
-@keyframes kt-intro-drop {
-  0% { opacity: 0; transform: translate3d(0, -60vh, 0); animation-timing-function: cubic-bezier(0.5, 0, 0.9, 0.5); }
-  12% { opacity: 1; }
-  58% { transform: translate3d(0, 0, 0); animation-timing-function: cubic-bezier(0.2, 0.6, 0.4, 1); }
-  74% { transform: translate3d(0, -1.1rem, 0); animation-timing-function: cubic-bezier(0.6, 0, 0.8, 0.4); }
-  86% { transform: translate3d(0, 0, 0); animation-timing-function: cubic-bezier(0.2, 0.6, 0.4, 1); }
-  93% { transform: translate3d(0, -0.25rem, 0); }
-  100% { opacity: 1; transform: none; }
-}
-
-.kt-intro__tagline {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  /* Below the box the gold ripples sweep out to. */
-  margin-top: 4.2rem;
-  color: rgb(236 242 240 / 0.86);
-  font-size: 1.0625rem;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-}
-
-.kt-intro__tagline i {
-  width: 0.3rem;
-  height: 0.3rem;
-  border-radius: 50%;
-  background: var(--kt-intro-gold);
-}
-
-/* Word by word, each from its own side, one second apart so each one is
-   seen arriving. */
-.kt-intro__tag,
-.kt-intro__dot {
-  display: inline-block;
-  opacity: 0;
-  transition: opacity 600ms ease, transform 850ms var(--kt-intro-ease);
-}
-
-.kt-intro__tag--up { transform: translate3d(0, 1.4rem, 0); transition-delay: 1200ms; }
-.kt-intro__tag--left { transform: translate3d(3rem, 0, 0); transition-delay: 2200ms; }
-.kt-intro__tag--down { transform: translate3d(0, -1.4rem, 0); transition-delay: 3200ms; }
-.kt-intro__dot { transform: scale(0.2); }
-.kt-intro__dot--first { transition-delay: 1900ms; }
-.kt-intro__dot--second { transition-delay: 2900ms; }
-
-.kt-intro.is-in .kt-intro__tag,
-.kt-intro.is-out .kt-intro__tag,
-.kt-intro.is-in .kt-intro__dot,
-.kt-intro.is-out .kt-intro__dot {
-  opacity: 1;
-  transform: none;
-}
-
-/* "Get assisted with AI": letters arrive one by one in a random order (each
-   letter's delay is set on it). */
-/* A slanted display face, larger and wider than the Explore / UrMall /
-   UrRide row above it. */
-.kt-intro__ai {
-  margin-top: 1rem;
-  padding: 0 1.25rem;
-  color: #f1d48c;
-  text-shadow: 0 0.12rem 0.9rem rgb(232 196 106 / 0.35);
-  font-family: var(--kt-intro-display);
-  font-size: 1.85rem;
-  font-style: italic;
-  font-weight: 700;
-  line-height: 1.25;
-  letter-spacing: 0.01em;
-  white-space: pre-wrap;
-  text-align: center;
-}
-
-.kt-intro__ai-piece {
-  display: inline-block;
-  opacity: 0;
-  transform: translate3d(0, 0.35rem, 0) scale(0.6);
-  transition: opacity 380ms ease, transform 520ms var(--kt-intro-ease);
-}
-
-.kt-intro.is-in .kt-intro__ai-piece,
-.kt-intro.is-out .kt-intro__ai-piece {
-  opacity: 1;
-  transform: none;
-}
-
-/* "Goes with you anywhere in the world": the last line. Once "Get assisted with
-   AI" has fully landed it rises in out of a soft blur while its letters
-   close up, then a gold shimmer keeps sweeping across it and the small
-   globe before it glows gently. */
-.kt-intro__global {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.55rem;
-  margin-top: 0.9rem;
-  padding: 0 1rem;
-  text-align: center;
-  opacity: 0;
-  filter: blur(6px);
-  letter-spacing: 0.3em;
-  transform: translate3d(0, 1rem, 0);
-  transition: opacity 800ms ease 6300ms, filter 900ms ease 6300ms, letter-spacing 1100ms var(--kt-intro-ease) 6300ms, transform 1000ms var(--kt-intro-ease) 6300ms;
-}
-
-.kt-intro.is-in .kt-intro__global,
-.kt-intro.is-out .kt-intro__global {
-  opacity: 1;
-  filter: none;
-  letter-spacing: 0.04em;
-  transform: none;
-}
-
-.kt-intro__global-text {
-  background: linear-gradient(100deg, #c99a45 0%, #f1d48c 30%, #fff6dc 45%, #f1d48c 60%, #c99a45 100%);
-  background-size: 250% 100%;
-  background-position: 100% 0;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  font-family: var(--kt-intro-display);
-  font-size: 1.0625rem;
-  font-style: italic;
-  font-weight: 700;
-  line-height: 1.3;
-  text-wrap: balance;
-}
-
-.kt-intro.is-in .kt-intro__global-text,
-.kt-intro.is-out .kt-intro__global-text {
-  animation: kt-intro-shimmer 2800ms ease-in-out 7000ms infinite;
-}
-
-@keyframes kt-intro-shimmer {
-  0% { background-position: 100% 0; }
-  60%, 100% { background-position: 0% 0; }
-}
-
-.kt-intro.is-in .kt-intro__globe,
-.kt-intro.is-out .kt-intro__globe {
-  animation: kt-intro-globe 2800ms ease-in-out 7000ms infinite;
-}
-
-@keyframes kt-intro-globe {
-  0%, 100% { transform: scale(1); filter: drop-shadow(0 0 0 rgb(232 196 106 / 0)); }
-  50% { transform: scale(1.15); filter: drop-shadow(0 0 0.35rem rgb(232 196 106 / 0.8)); }
-}
-
-.kt-intro__globe {
-  flex: none;
-  width: 1.05rem;
-  height: 1.05rem;
-  background: var(--kt-intro-gold);
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M2 12h20'/%3E%3Cpath d='M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z'/%3E%3C/svg%3E") center / contain no-repeat;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M2 12h20'/%3E%3Cpath d='M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z'/%3E%3C/svg%3E") center / contain no-repeat;
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .kt-intro *,
-  .kt-intro__center,
   .kt-welcome__top,
   .kt-welcome__viewport,
   .kt-welcome__bottom {
     transition: none !important;
     transform: none !important;
-  }
-
-  .kt-intro__ring,
-  .kt-intro__sheen { display: none; }
-
-  .kt-intro .kt-intro__global-text,
-  .kt-intro .kt-intro__globe { animation: none !important; }
-
-  .kt-intro .kt-intro__global { filter: none; }
-
-  .kt-intro .kt-intro__welcome {
-    animation: none !important;
-    opacity: 1;
   }
 }

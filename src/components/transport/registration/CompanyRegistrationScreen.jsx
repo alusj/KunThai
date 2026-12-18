@@ -42,11 +42,10 @@ import { useDirectionalStep } from "../../shared/motionHooks";
 import { scrollToFirstBlockingFieldSoon } from "../../shared/formValidationNavigation";
 import NearbyAreaScreen from "../NearbyAreaScreen";
 import {
-  constrainCountryPhoneInput,
   getActiveCountryProfile,
   getCountryPhoneHint,
   storeCountryContext,
-  validateCountryPhone,
+  validateInternationalPhone,
   GLOBAL_COUNTRY_PROFILES,
 } from "../../../data/globalCountryProfiles";
 import {
@@ -541,7 +540,9 @@ export default function CompanyRegistrationScreen({ existingCompany = null, focu
     ].filter(Boolean).length;
   }, [companyDocumentRequirements, fleets, form]);
 
-  // KAI can see this registration and fill it (never documents, photos or the map pin).
+  // KAI can see this registration and fill it one screen at a time; documents,
+  // photos and the map pin only from the person's own pick in KAI's guided
+  // questions.
   useAiScreen(() => buildCompanyRegistrationAiContext({
     step,
     form,
@@ -552,6 +553,23 @@ export default function CompanyRegistrationScreen({ existingCompany = null, focu
     updateForm,
     updateFleet,
     setAreaText,
+    companyDocuments: companyDocumentRequirements.map((requirement) => ({
+      key: documentStorageKey(requirement),
+      label: formatDocumentRequirementLabel(requirement),
+    })),
+    fleetImages: (fleet) => getFleetImageRequirements(form, fleet).map((requirement) => ({
+      key: fleetImageDocumentKey(documentStorageKey(requirement)),
+      label: formatDocumentRequirementLabel(requirement),
+    })),
+    fleetDocuments: (fleet) => getFleetDocumentRequirements(form, fleet).map((requirement) => ({
+      key: documentStorageKey(requirement),
+      label: formatDocumentRequirementLabel(requirement),
+    })),
+    markCompanyDocument,
+    markFleetDocument,
+    acceptLocation,
+    // Read when KAI moves to the next screen, after this render.
+    wizard: { checkStep: () => getStepErrors(), nextStep: () => nextStep(), checking: () => phoneOwnership.checking },
   }), { enabled: !initializing && !finishing });
 
   function updateForm(field, value) {
@@ -721,7 +739,7 @@ export default function CompanyRegistrationScreen({ existingCompany = null, focu
     if (targetStep === 0) {
       if (!form.companyName.trim()) nextErrors.companyName = t("urride.companyReg.reqCompanyName");
       if (!form.ownerName.trim()) nextErrors.ownerName = t("urride.companyReg.reqOwnerName");
-      const phoneValidation = validateCountryPhone(form.phone, form.country);
+      const phoneValidation = validateInternationalPhone(form.phone, form.country);
       if (!form.phone.trim()) nextErrors.phone = t("urride.companyReg.reqPhone");
       else if (!phoneValidation.valid) nextErrors.phone = phoneValidation.message;
       else if (phoneOwnership.blockingMessage) nextErrors.phone = phoneOwnership.blockingMessage;
@@ -1558,7 +1576,7 @@ function CompanyEditSections({ sections = [], openSection, onToggle, onSave, sav
 function CompanyIdentityStep({ documentRequirements = [], errors = {}, form, onChange, onDocument, phoneInUseMessage = "" }) {
   useUiLocale();
   const countryProfile = getActiveCountryProfile(form.country);
-  const phoneValidation = validateCountryPhone(form.phone, countryProfile);
+  const phoneValidation = validateInternationalPhone(form.phone, countryProfile);
   return (
     <div className="space-y-5">
       <div>
@@ -1576,7 +1594,7 @@ function CompanyIdentityStep({ documentRequirements = [], errors = {}, form, onC
           type="tel"
           dialCountry={countryProfile?.iso2 || ""}
           value={form.phone}
-          onChange={(value) => onChange("phone", constrainCountryPhoneInput(value, countryProfile, { international: true }))}
+          onChange={(value) => onChange("phone", value)}
           placeholder={getCountryPhoneHint(countryProfile)}
           helper={phoneValidation.valid ? undefined : phoneValidation.message}
           error={phoneInUseMessage ?? errors.phone}

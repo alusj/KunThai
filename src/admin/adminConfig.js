@@ -71,6 +71,7 @@ export const ADMIN_NAV_GROUPS = [
       { id: "reports", label: "Reports and safety", icon: "ShieldAlert", permission: "reports.view" },
       { id: "support", label: "Support and disputes", icon: "LifeBuoy", permission: "support.view" },
       { id: "message-supervision", label: "UrMall message review", icon: "MessagesSquare", permission: "marketplace.messages.review", sector: "marketplace" },
+      { id: "urmall-people", label: "People & services", labelKey: "urmallPeople.admin.navLabel", icon: "Wrench", permission: "marketplace.view", sector: "marketplace" },
       { id: "join-kunthai", label: "Join KunThai", icon: "UserRoundPlus", permission: "join.view" },
       { id: "your-voice", label: "Your Voice", icon: "MessageSquareHeart", permission: "support.view", sector: "explore" },
       { id: "deleted-accounts", label: "Deleted accounts", icon: "UserRoundX", permission: "support.view" },

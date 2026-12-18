@@ -192,6 +192,7 @@ export default function NotificationButton({ companyAccount, openRequest = 0, op
     <>
       <div className="relative">
         <PremiumHeaderButton
+          badgeMotion="ring"
           badge={unreadCount}
           icon={Bell}
           label={t("urride.notifications.button")}

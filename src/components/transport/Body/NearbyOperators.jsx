@@ -37,6 +37,7 @@ import GrowLocalShareCard from "../../shared/GrowLocalShareCard";
 import LocationAccuracyNote from "../shared/LocationAccuracyNote";
 import FleetTypeIcon from "../shared/FleetTypeIcon";
 import { liveDistanceLine, liveDistanceText } from "../shared/liveDistanceText";
+import { useFleetSeen } from "../shared/useFleetSeen";
 
 function matchesQuery(operator, query) {
   const term = String(query || "").trim().toLowerCase();
@@ -461,6 +462,9 @@ export default function NearbyOperators({
 // Road · 1.4 km away · 12 min ago". The place line only ever shows that
 // last-seen place, never the fleet's registered city.
 function OperatorCard({ operator, pickup, destination, onViewFleet, onViewCompany, onOpenBooking, onShowVerification }) {
+  // Passengers see the fare on this card, so being shown counts for the
+  // operator's "Get more passengers" figures.
+  const seenRef = useFleetSeen(operator.id);
   const status = verificationStatuses[operator.verificationStatus] || verificationStatuses.notVerified;
   const isActive = operator.activeStatus === "active";
   const moneyScope = operator.currency || operator.countryCode || operator.country;
@@ -526,6 +530,7 @@ function OperatorCard({ operator, pickup, destination, onViewFleet, onViewCompan
 
   return (
     <article
+      ref={seenRef}
       data-live-availability={liveState || undefined}
       className={`rounded-2xl border bg-white p-4 shadow-sm ${cardTone}`}
     >
@@ -557,6 +562,10 @@ function OperatorCard({ operator, pickup, destination, onViewFleet, onViewCompan
       ) : null}
       {distanceLine ? (
         <p className="mt-1 text-xs font-bold text-emerald-700">{distanceLine}</p>
+      ) : null}
+      {liveState === "busy" ? (
+        // On a trip right now: they can still be booked for later.
+        <p className="mt-1 text-xs font-black text-amber-800" data-testid="operator-busy-book-later">{t("tripReminders.pa.busyBookLater")}</p>
       ) : null}
       <p className="mt-2 text-xs font-black text-slate-800">
         {operator.pricePerKm ? t("urride.operators.rateKm", { price: formatCountryMoney(operator.pricePerKm, moneyScope, { maximumFractionDigits: 0 }) }) : t("urride.operators.ratePending")}
@@ -650,6 +659,9 @@ function LiveOperatorGroups({ available, recent, radiusKm, passengerAccuracy, on
             ) : null}
           </div>
         )}
+        {/* Nobody available and nobody recently online: invite people to
+            join as operators (+5 credits per verified join). */}
+        {!available.length && !recent.length ? <GrowLocalShareCard service="urride" className="mt-3" /> : null}
       </div>
 
       {recent.length ? (

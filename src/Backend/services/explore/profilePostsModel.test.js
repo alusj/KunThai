@@ -88,3 +88,11 @@ test("the edit form keeps edits unless the profile changed", () => {
   assert.equal(shouldReplaceEditedProfile({ userId: "u1", updatedAt: "1" }, { userId: "u1", updatedAt: "2" }), true);
   assert.equal(shouldReplaceEditedProfile({}, { userId: "u1" }), true);
 });
+
+test("a delayed read cannot roll a saved profile back to an earlier photo", () => {
+  const current = { userId: "u1", updatedAt: "2026-12-03T10:05:00Z", avatarUrl: "/new.jpg" };
+  const old = { ...current, updatedAt: "2026-12-03T10:04:59Z", avatarUrl: "/old.jpg" };
+  assert.equal(shouldReplaceEditedProfile(current, old), false);
+  assert.equal(shouldReplaceEditedProfile(current, { ...old, userId: "u2" }), true);
+  assert.equal(shouldReplaceEditedProfile(current, { ...old, updatedAt: "2026-12-03T11:05:00+01:00" }), false);
+});

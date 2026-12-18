@@ -28,13 +28,12 @@ import {
 } from "../../services/transportOperatorAccountService";
 import { getOnboardingProfile } from "../../../Backend/services/onboardingService";
 import {
-  constrainCountryPhoneInput,
   formatCountryMoney,
   getActiveCountryProfile,
   getCountryCurrencyCode,
   getCountryPhoneHint,
   normalizeCountryIso,
-  validateCountryPhone,
+  validateInternationalPhone,
 } from "../../../data/globalCountryProfiles";
 import {
   formatDocumentRequirementLabel,
@@ -364,7 +363,8 @@ export default function FleetRegistrationDrawer({ onClose, onCancelRegistration,
     setStepError("");
   };
 
-  // KAI can see this registration and fill it (never photos or documents).
+  // KAI can see this registration and fill it one screen at a time; photos and
+  // documents only from the person's own pick in KAI's guided questions.
   useAiScreen(() => buildFleetRegistrationAiContext({
     step,
     form,
@@ -373,11 +373,25 @@ export default function FleetRegistrationDrawer({ onClose, onCancelRegistration,
     categoryOptions,
     fleetTypeOptions,
     documents,
+    imageRequirements: fleetImageRequirements,
+    getUpload: (prefix, requirement) => getRequirementUpload(uploads, prefix, requirement),
+    uploadKey: requirementUploadKey,
+    documentsOnFile: documentsOnFile.byRequirement,
     fieldErrors,
     stepError,
     update,
     updateCategory,
     updateAnswer,
+    markUpload,
+    // Read when KAI moves to the next screen, after this render.
+    wizard: {
+      checkStep: () => requireCurrentStep(),
+      nextStep: () => proceedToNextStep(),
+      checking: () => phoneOwnership.checking,
+      confirmSafety: () => confirmSafetyAndContinue(),
+      safetyText: () => `${t("urride.fleetReg.safetyTitle")} ${t("urride.fleetReg.safetyBody")}`,
+      safetyLabel: () => t("urride.fleetReg.yesContinue"),
+    },
   }), { enabled: !finishing });
 
   const markUpload = (field, file) => {
@@ -395,12 +409,12 @@ export default function FleetRegistrationDrawer({ onClose, onCancelRegistration,
 
     if (targetStep === 0) {
       if (!form.name.trim()) nextErrors.name = t("urride.fleetReg.req.name");
-      const phoneValidation = validateCountryPhone(form.phone, form.countryCode || form.country);
+      const phoneValidation = validateInternationalPhone(form.phone, form.countryCode || form.country);
       if (!form.phone.trim()) nextErrors.phone = t("urride.fleetReg.req.phone");
       else if (!phoneValidation.valid) nextErrors.phone = phoneValidation.message;
       else if (phoneOwnership.blockingMessage) nextErrors.phone = phoneOwnership.blockingMessage;
       if (!form.city.trim()) nextErrors.city = t("urride.fleetReg.req.city");
-      const emergencyValidation = validateCountryPhone(form.emergencyContact, form.countryCode || form.country);
+      const emergencyValidation = validateInternationalPhone(form.emergencyContact, form.countryCode || form.country);
       if (!form.emergencyContact.trim()) nextErrors.emergencyContact = t("urride.fleetReg.req.emergency");
       else if (!emergencyValidation.valid) nextErrors.emergencyContact = emergencyValidation.message;
       return nextErrors;
@@ -758,7 +772,7 @@ export default function FleetRegistrationDrawer({ onClose, onCancelRegistration,
                 type="tel"
                 dialCountry={form.countryCode || form.country || ""}
                 value={form.phone}
-                onChange={(value) => update("phone", constrainCountryPhoneInput(value, form.countryCode || form.country, { international: true }))}
+                onChange={(value) => update("phone", value)}
                 placeholder={getCountryPhoneHint(form.countryCode || form.country)}
                 autoComplete="tel"
                 helper={t("urride.fleetEdit.phoneHelper")}
@@ -776,7 +790,7 @@ export default function FleetRegistrationDrawer({ onClose, onCancelRegistration,
                 type="tel"
                 dialCountry={form.countryCode || form.country || ""}
                 value={form.emergencyContact}
-                onChange={(value) => update("emergencyContact", constrainCountryPhoneInput(value, form.countryCode || form.country, { international: true }))}
+                onChange={(value) => update("emergencyContact", value)}
                 placeholder={getCountryPhoneHint(form.countryCode || form.country)}
                 autoComplete="tel"
                 helper={t("urride.fleetEdit.emergencyHelper")}

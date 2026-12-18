@@ -247,7 +247,7 @@ export function normalizePushRoute(route = "") {
 // --- Notification taps ----------------------------------------------------------
 // Every route a push (native or web) can carry, and what a tap opens. Unknown or
 // incomplete routes fall back to a safe screen instead of doing nothing.
-const URMALL_SCREENS = new Set(["messages", "orders", "business-messages", "business", "admin-roles"]);
+const URMALL_SCREENS = new Set(["messages", "orders", "business-messages", "business", "admin-roles", "my-listings", "service-jobs", "service-profile"]);
 const DUPLICATE_TAP_MS = 30_000;
 
 // -> { route, kind, fallback, reason }. `kind` is safe to log (no ids).

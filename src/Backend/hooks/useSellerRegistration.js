@@ -23,7 +23,7 @@ import { isPhoneInUseError } from "../services/phoneOwnershipService";
 import {
   getActiveCountryProfile,
   storeCountryContext,
-  validateCountryPhone,
+  validateInternationalPhone,
 } from "../../data/globalCountryProfiles";
 import { scrollToFirstBlockingFieldSoon } from "../../components/shared/formValidationNavigation";
 import { normalizeGeocodeAddress } from "../utils/geoAddress";
@@ -514,7 +514,7 @@ export function useSellerRegistration({ mode = "create", onComplete } = {}) {
     if (nextStep === 1) {
       if (!form.location.country.trim()) nextErrors.country = "Country is required.";
       if (!form.location.city.trim()) nextErrors.city = "City is required.";
-      const phoneValidation = validateCountryPhone(form.location.phone, form.location.country);
+      const phoneValidation = validateInternationalPhone(form.location.phone, form.location.country);
       if (!phoneValidation.valid) nextErrors.phone = phoneValidation.message;
       else if (phoneOwnership.blockingMessage) nextErrors.phone = phoneOwnership.blockingMessage;
       // Business email and website are optional; only check an email that was typed.

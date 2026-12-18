@@ -11,17 +11,33 @@ import { t as i18nText } from "../../../../../../i18n/index";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../../../../../i18n/index.js";
 import { useExploreSettingsSnapshot } from "../../../../../../Backend/hooks/useExplorePreferences";
 
-export default function PostMedia({ post, imageOnly = false, allowSave = true }) {
+export default function PostMedia({ post, imageOnly = false, allowSave = true, onPhotoDoubleTap, photoOverlay = null }) {
   const { t } = useI18n();
   const [videoStatus, setVideoStatus] = useState(post.video_url ? "loading" : "idle");
   const [videoRetryKey, setVideoRetryKey] = useState(0);
   const videoRef = useRef(null);
+  const videoBoxRef = useRef(null);
+  // A video player exists only while its post is on screen or about one
+  // screen away. Every video post in UrFeed used to hold a player from the
+  // moment it was drawn; on the iPhone each one is a full system player, and
+  // a feed's worth of them (on top of Swip's, just left) ran the page out of
+  // memory, so iOS ended it and KunThai reloaded.
+  const [videoNear, setVideoNear] = useState(typeof IntersectionObserver === "undefined");
+  useEffect(() => {
+    const box = videoBoxRef.current;
+    if (!box || typeof IntersectionObserver === "undefined") return undefined;
+    const observer = new IntersectionObserver(([entry]) => setVideoNear(Boolean(entry?.isIntersecting)), {
+      rootMargin: "100% 0px 100% 0px",
+    });
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [post.video_url, imageOnly]);
   // The post scrolling off UrFeed or a tab switch: the video lets go of its
   // decoder at once (see releaseVideoElement).
   useEffect(() => {
     const video = videoRef.current;
     return () => releaseVideoElement(video);
-  }, [post.video_url, videoRetryKey]);
+  }, [post.video_url, videoRetryKey, videoNear]);
   const advertPost = isAdvertPost(post);
   const clipRange = postClipRange(post);
   // Settings > Video: autoplay, default sound and data saver.
@@ -51,7 +67,7 @@ export default function PostMedia({ post, imageOnly = false, allowSave = true })
     }, { threshold: [0, 0.6] });
     observer.observe(element);
     return () => observer.disconnect();
-  }, [autoplay, imageOnly, post.video_url, videoRetryKey]);
+  }, [autoplay, imageOnly, post.video_url, videoRetryKey, videoNear]);
 
   useEffect(() => {
     setVideoStatus(post.video_url ? "loading" : "idle");
@@ -61,7 +77,14 @@ export default function PostMedia({ post, imageOnly = false, allowSave = true })
   return (
     <>
       {post.image_url ? (
-        <ZoomableImage src={post.image_url} eager={advertPost} idKey={post.id} allowSave={allowSave} />
+        <ZoomableImage
+          src={post.image_url}
+          eager={advertPost}
+          idKey={post.id}
+          allowSave={allowSave}
+          onDoubleTap={onPhotoDoubleTap}
+          overlay={photoOverlay}
+        />
       ) : null}
 
       {post.video_url && !imageOnly ? (
@@ -75,9 +98,9 @@ export default function PostMedia({ post, imageOnly = false, allowSave = true })
               }}
             />
           ) : (
-            <div className="relative aspect-video overflow-hidden rounded-[20px] bg-slate-950">
-              {videoStatus !== "loaded" && !reduceData ? <MediaSkeleton dark /> : null}
-              <video
+            <div ref={videoBoxRef} className="relative aspect-video overflow-hidden rounded-[20px] bg-slate-950">
+              {(videoStatus !== "loaded" || !videoNear) && !reduceData ? <MediaSkeleton dark /> : null}
+              {videoNear ? <video
                 key={`${post.video_url}-${videoRetryKey}`}
                 ref={videoRef}
                 controls
@@ -99,7 +122,7 @@ export default function PostMedia({ post, imageOnly = false, allowSave = true })
                 className={`h-full max-h-[520px] w-full max-w-full object-cover transition-opacity duration-200 ${
                   videoStatus === "loaded" || reduceData ? "opacity-100" : "opacity-0"
                 }`}
-              />
+              /> : null}
             </div>
           )}
         </div>

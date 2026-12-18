@@ -1,6 +1,7 @@
 import supabase from "../../lib/supabaseClient";
 import { fetchRecommendedExploreAds, hydrateOwnedExploreAdverts } from "./advertService";
-import { fetchExplorePosts } from "./postService";
+import { feedPage } from "./feedPagination.js";
+import { fetchExplorePostPage } from "./postService";
 import { hydrateLiveReposts } from "./postControlsService";
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -64,10 +65,10 @@ async function attachPostActors(posts = []) {
 
 async function attachDedicatedAdvertisements(posts, scope, userId) {
   try {
-    const hydratedPosts = await hydrateOwnedExploreAdverts(posts, userId);
-    const adverts = await fetchRecommendedExploreAds(scope === "swip" ? "swip" : "urfeed", {
-      limit: scope === "swip" ? 5 : 6,
-    });
+    const [hydratedPosts, adverts] = await Promise.all([
+      hydrateOwnedExploreAdverts(posts, userId),
+      fetchRecommendedExploreAds(scope === "swip" ? "swip" : "urfeed", { limit: scope === "swip" ? 5 : 6 }),
+    ]);
     // A null result means the advertising migration is not installed yet.
     // Keep legacy adverts visible rather than breaking an older deployment.
     if (adverts === null) return hydratedPosts;
@@ -90,15 +91,19 @@ async function attachDedicatedAdvertisements(posts, scope, userId) {
  * whether a deployment has received the recommendation migration yet.
  */
 export async function fetchRecommendedExplorePosts(scope = "feed", options = {}) {
+  return (await fetchRecommendedExplorePage(scope, options)).posts;
+}
+
+export async function fetchRecommendedExplorePage(scope = "feed", options = {}) {
   const { limit, offset } = normalizePageOptions(options, scope === "swip" ? 18 : 24);
 
   if (!RECOMMENDED_SCOPES.has(scope)) {
-    return fetchExplorePosts(scope, { limit, offset });
+    return fetchExplorePostPage(scope, { limit, offset });
   }
 
   const userId = await getCurrentUserId();
   if (!userId) {
-    return fetchExplorePosts(scope, { limit, offset });
+    return fetchExplorePostPage(scope, { limit, offset: options.fallbackOffset ?? offset });
   }
 
   const functionNames = scope === "swip"
@@ -120,7 +125,7 @@ export async function fetchRecommendedExplorePosts(scope = "feed", options = {})
 
   if (!error) {
     const recommended = await hydrateLiveReposts(await attachPostActors((data || []).map((post) => markRecommendedPost(post, scope))));
-    return attachDedicatedAdvertisements(recommended, scope, userId);
+    return feedPage(await attachDedicatedAdvertisements(recommended, scope, userId), "ranked", offset, data?.length || 0, limit);
   }
 
   if (import.meta.env.DEV) {
@@ -131,8 +136,8 @@ export async function fetchRecommendedExplorePosts(scope = "feed", options = {})
     });
   }
 
-  const recent = await fetchExplorePosts(scope, { limit, offset });
-  return attachDedicatedAdvertisements(recent, scope, userId);
+  const recent = await fetchExplorePostPage(scope, { limit, offset: options.fallbackOffset ?? offset });
+  return { ...recent, posts: await attachDedicatedAdvertisements(recent.posts, scope, userId) };
 }
 
 export async function fetchRecommendedPeople(userId, limit = 20) {

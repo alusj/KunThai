@@ -17,6 +17,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   ShoppingBag,
+  Tag,
 } from "lucide-react";
 import AppPortal from "../../../shared/AppPortal";
 import CountryRegionSettings from "../../../shared/regions/CountryRegionSettings";
@@ -55,6 +56,7 @@ import {
 import { uiText as translateUi, useI18n as useUiLocale } from "../../../../i18n/index.js";
 import { inlineErrorMessage } from "../../../../Backend/services/friendlyErrorService";
 import { haptics } from "../../../../Backend/services/feedbackService";
+import { openPeopleScreen } from "../../people/peopleEvents";
 
 const BUYER_PAYMENT_KEY = "marketplace-buyer-payment";
 const RECENT_PRODUCTS_KEY = "marketplace-recent-products";
@@ -63,6 +65,8 @@ const addressTypes = ["Resident", "Office", "Market", "School", "Other"];
 const menuItems = [
   { id: "caution", labelKey: "urmall.menu.itemCaution", icon: ShoppingBag },
   { id: "orders", labelKey: "urmall.menu.itemOrders", icon: PackageCheck },
+  // Opens the "From people" / Services choice over UrMall, not a menu page.
+  { id: "people", labelKey: "urmallPeople.menu.title", descKey: "urmallPeople.menu.body", icon: Tag, peopleScreen: "choice" },
   { id: "saved", labelKey: "urmall.menu.itemSaved", icon: Heart },
   { id: "recent", labelKey: "urmall.menu.itemRecent", icon: History },
   { id: "address", labelKey: "urmall.menu.itemAddress", icon: MapPin },
@@ -578,6 +582,11 @@ export default function MenuDrawer({ open, onClose, onRequestedScreenHandled, re
                       key={item.id}
                       type="button"
                       onClick={() => {
+                        if (item.peopleScreen) {
+                          onClose?.();
+                          window.setTimeout(() => openPeopleScreen(item.peopleScreen), 0);
+                          return;
+                        }
                         setActive(item.id);
                         setMessage("");
                       }}
@@ -589,7 +598,7 @@ export default function MenuDrawer({ open, onClose, onRequestedScreenHandled, re
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm font-black text-gray-950">{t(item.labelKey)}</span>
                         <span className="mt-1 block line-clamp-2 text-xs font-semibold leading-5 text-gray-500">
-                          {t("urmall.menu.manageYour", { label: t(item.labelKey) })}
+                          {item.descKey ? t(item.descKey) : t("urmall.menu.manageYour", { label: t(item.labelKey) })}
                         </span>
                       </span>
                     </button>

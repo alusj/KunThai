@@ -151,7 +151,8 @@ function RentalEditor({ company, fleet, existing, onSaved }) {
       const failed = [];
       for (const file of Array.from(files || []).slice(0, remaining)) {
         try {
-          if (file.size > 10 * 1024 * 1024) throw new Error("Each rental photo must be 10 MB or smaller.");
+          // Photos are shrunk before upload; one still over UrRide's 10 MB
+          // limit is refused there with a clear message.
           urls.push(await uploadTransportPublicImage({ file, ownerUserId: user.id, scope: "rentals", label: fleet.fleetCode }));
         } catch (err) {
           failed.push({ name: file.name, reason: inlineErrorMessage(err) });

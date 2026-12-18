@@ -39,6 +39,7 @@ import { uiText as translateUi, useI18n as useUiLocale } from "../../i18n/index.
 import { inlineErrorMessage } from "../../Backend/services/friendlyErrorService";
 import { defaultFleetService } from "../services/fleetServiceOffer";
 import FleetTypeIcon from "./shared/FleetTypeIcon";
+import { useFleetOpened } from "./shared/useFleetSeen";
 
 function cleanAreaText(value) {
   const text = String(value || "").trim();
@@ -104,6 +105,8 @@ function getReviewAverage(reviews, fallbackRating) {
 
 export default function FleetProfileScreen({ fleetId, onBack, onOpenCompany, onShowVerification, onOpenBooking, onLocateArea }) {
   useI18n();
+  // Counts for the operator's "Get more passengers" (profile opened).
+  useFleetOpened(fleetId);
   const [fleet, setFleet] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");

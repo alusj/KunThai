@@ -55,6 +55,7 @@ import {
 } from "../../data/globalCountryProfiles";
 import { getEmergencyContacts } from "../../data/emergencyContacts";
 import { ADD_LOCATION_CATEGORIES, approvedPlaceToSearchResult, matchApprovedPlaces } from "../../Backend/services/nearbyPlaceTypes";
+import { ADD_CATEGORY_ACTION_KEYS, addCategoryForPlace } from "./area/addCategoryForPlace";
 import { isMapFleetTypeVisible } from "../../data/globalTransportCapabilities";
 import { haptics, sounds } from "../../Backend/services/feedbackService";
 import { showToast } from "../../Backend/services/toastService";
@@ -519,20 +520,10 @@ function getAreaCategoryLabel(category) {
 // nearby" toast action).
 let activeAddLocationOpener = null;
 
-const addCategoryActionKeys = {
-  Pickup: "urrideMapFix2.addPickup",
-  Shops: "urrideMapFix2.addShops",
-  Schools: "urrideMapFix2.addSchools",
-  Markets: "urrideMapFix2.addMarkets",
-  Emergency: "urrideMapFix2.addEmergency",
-  Services: "nearbyPlaces.addServicesAction",
-  Community: "urrideMapFix2.addCommunity",
-};
-
 // A whole translated phrase per category ("Add pickup point"), so languages
 // that inflect the noun or put the verb last read naturally.
 function getAddCategoryActionLabel(category) {
-  return t(addCategoryActionKeys[category] || "urrideMapFix2.addLocation");
+  return t(ADD_CATEGORY_ACTION_KEYS[category] || "urrideMapFix2.addLocation");
 }
 
 function getAddCategoryForAreaCategory(category) {
@@ -3350,6 +3341,11 @@ const MapPinButton = memo(function MapPinButton({ location, active, onSelect }) 
 });
 function LocationPanel({ activeLocation, countryCode, open, onClose, onAddLocation, onGetDirections }) {
   useUiLocale();
+  // The add button follows the kind of place on the card, which is the chip's
+  // kind when a chip opened it: a shop's card offers "Add shop" and opens the
+  // form with Shop chosen, so adding stays one tap away even when places of
+  // that kind already exist. Places of other kinds keep the general wording.
+  const addCategory = addCategoryForPlace(activeLocation);
   const statusKey = locationStatusStyles[activeLocation?.status] ? activeLocation.status : "community";
   const status = locationStatusStyles[statusKey];
   const statusLabel = STATUS_LABEL_KEYS[statusKey] ? t(STATUS_LABEL_KEYS[statusKey]) : status.label;
@@ -3404,10 +3400,12 @@ function LocationPanel({ activeLocation, countryCode, open, onClose, onAddLocati
 
         <button
           type="button"
-          onClick={onAddLocation}
-          className="h-11 rounded-2xl border border-slate-200 text-sm font-bold text-slate-700"
+          onClick={() => onAddLocation?.(addCategory)}
+          className="kt-pressable flex h-11 items-center justify-center gap-2 rounded-2xl border border-dashed border-emerald-300 bg-emerald-50/70 px-3 text-sm font-bold text-emerald-800 transition hover:bg-emerald-50"
+          data-add-category={addCategory || undefined}
         >
-          {t("urride.areaView.addMissing")}
+          <FiPlus size={16} aria-hidden="true" />
+          {addCategory ? getAddCategoryActionLabel(addCategory) : t("urride.areaView.addMissing")}
         </button>
       </div>
 

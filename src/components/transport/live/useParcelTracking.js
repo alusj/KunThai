@@ -1,12 +1,17 @@
 import { useEffect, useState } from "react";
 
 import { fetchParcelTracking } from "../../services/parcelHandoverService";
+import { isTripWorkingNow } from "../shared/tripTiming";
 
 const POLL_MS = 20_000;
 const LIVE_STATUSES = ["accepted", "arrived", "start_requested", "in_progress", "paused"];
 
-export function isParcelPickupPhase(trip) {
-  return trip?.tripType === "delivery" && ["accepted", "arrived", "start_requested"].includes(trip.rawStatus);
+// The rider is coming to collect: arrived, or accepted and working on it (a
+// delivery for now, "I'm on my way", or 20 minutes before a later pickup).
+export function isParcelPickupPhase(trip, now = Date.now()) {
+  if (trip?.tripType !== "delivery") return false;
+  if (["arrived", "start_requested"].includes(trip.rawStatus)) return true;
+  return trip.rawStatus === "accepted" && isTripWorkingNow(trip, now);
 }
 
 // Sender's view of a delivery: the codes, the receiver link and the rider's

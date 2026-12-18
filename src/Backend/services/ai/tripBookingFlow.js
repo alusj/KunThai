@@ -4,7 +4,8 @@ import { getLocale, uiText } from "../../../i18n/index.js";
 import { KAI_TRIP_FLOW_COPY } from "../../../i18n/kaiTripFlow";
 import { searchLocations } from "../locationSearchService";
 import { getPreciseCurrentPosition } from "../../utils/precisePosition";
-import { requestPreciseLocation } from "../../../components/services/preciseLocationAccess";
+import { readCachedBuyerLocation } from "../../utils/buyerLocationContext";
+import { readLocationAccuracy, requestPreciseLocation } from "../../../components/services/preciseLocationAccess";
 import { cleanAddressString } from "../../utils/geoAddress";
 import { getOnboardingProfile } from "../onboardingService";
 import { formatCountryMoney, getActiveCountryProfile, getCountryPhoneHint, validateCountryPhone } from "../../../data/globalCountryProfiles";
@@ -12,10 +13,23 @@ import { getTransportCapabilities } from "../../../data/globalTransportCapabilit
 import { getTransportSavedPlaces } from "../../../components/services/passengerTransportService";
 import { findBookableFleetByCode } from "../../../components/services/transportFleetService";
 import { estimateOpenBookingFares, maxPassengersForVehicle, roundOfferAmount } from "../../../components/services/openBookingService";
-import { calculateBookingRoute } from "../../../components/services/transportPricingService";
+import { calculateBookingRoute, calculateFleetFare } from "../../../components/services/transportPricingService";
 import { getBookingLocationInputValue, normalizeBookingLocationPoint } from "../../../components/transport/booking/bookingLocationPreferences";
+import { runAiTask } from "./aiService";
+import { hasAiConsent } from "./aiConsent";
 import { openKaiTripBooking } from "./aiEntityNavigation";
 import { cancelFormGuide } from "./formGuideFlow";
+import { enterKaiFlow, registerKaiFlow } from "./kaiFlowSwitch";
+import {
+  distanceMeters,
+  extractPlaceQuery,
+  fold,
+  formatDistanceShort,
+  looksLikeSentence,
+  toLocalDateTimeValue,
+  understandTripAnswer,
+  understandTripRequest,
+} from "./tripAnswerParsing";
 
 // KAI — guided UrRide booking.
 //
@@ -26,7 +40,11 @@ import { cancelFormGuide } from "./formGuideFlow";
 // passenger checks it there and presses Send. KAI never books anything.
 //
 // The flow is deterministic (no model call per question), so it cannot skip a
-// question, invent an operator, or send a booking by itself.
+// question, invent an operator, or send a booking by itself. Typed answers are
+// read the way people write them ("I'm going to Upgun", "yeah", "we are 3",
+// "tomorrow at 9", see tripAnswerParsing.js). Only when a place answer still
+// finds nothing does KAI ask the AI to pick the place out of the sentence; the
+// place itself always comes from KunThai's place search.
 
 let state = idleState();
 const listeners = new Set();
@@ -81,6 +99,11 @@ function ask(step, text, { options = [], input = null, card = null } = {}) {
   });
 }
 
+/** The same question again, after an answer KAI could not use. */
+function reask(question, text) {
+  ask(question.step, text, { options: question.options, input: question.input });
+}
+
 function answered(label) {
   emit({ transcript: [...state.transcript, message("user", label)], question: null });
 }
@@ -93,6 +116,10 @@ function country() {
   return getActiveCountryProfile();
 }
 
+function formatWhen(date) {
+  return date.toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+}
+
 // What the operator reads: the place's name AND its address ("Central
 // Market, Main Street"), not the address alone.
 function placeText(point, fallbackName = "") {
@@ -100,6 +127,171 @@ function placeText(point, fallbackName = "") {
   const name = String(point?.name || fallbackName || "").trim();
   if (!name || name === address || address.toLowerCase().includes(name.toLowerCase())) return address || name;
   return address ? `${name}, ${address}` : name;
+}
+
+// --- where the passenger is now --------------------------------------------------
+//
+// For "2.4 km away" on the places KAI suggests. Read without ever showing a
+// location prompt: a recent fix the app already has, or a quick one when the
+// phone already allows KunThai to use location.
+
+const ORIGIN_MAX_AGE_MS = 10 * 60 * 1000;
+let quietOrigin = null;
+let originRequest = null;
+
+function knownOrigin() {
+  if (state.data.originPoint) return state.data.originPoint;
+  if (quietOrigin && Date.now() - quietOrigin.at < ORIGIN_MAX_AGE_MS) return quietOrigin;
+  const cached = readCachedBuyerLocation();
+  const lat = Number(cached?.latitude);
+  const lng = Number(cached?.longitude);
+  return Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null;
+}
+
+async function locationAlreadyAllowed() {
+  const native = await readLocationAccuracy().catch(() => null);
+  if (native?.platform) return ["whenInUse", "always"].includes(native.authorization);
+  if (typeof navigator === "undefined" || !navigator.permissions?.query) return false;
+  try {
+    return (await navigator.permissions.query({ name: "geolocation" })).state === "granted";
+  } catch {
+    return false;
+  }
+}
+
+async function readQuietPosition() {
+  if (typeof navigator === "undefined" || !navigator.geolocation) return null;
+  if (!(await locationAlreadyAllowed())) return null;
+  return new Promise((resolve) => {
+    navigator.geolocation.getCurrentPosition(
+      (position) => resolve({ lat: position.coords.latitude, lng: position.coords.longitude }),
+      () => resolve(null),
+      { enableHighAccuracy: false, maximumAge: 5 * 60 * 1000, timeout: 6000 },
+    );
+  });
+}
+
+function primeOrigin() {
+  if (knownOrigin() || originRequest) return;
+  originRequest = readQuietPosition()
+    .then((point) => {
+      if (point) quietOrigin = { ...point, at: Date.now() };
+    })
+    .catch(() => {})
+    .finally(() => {
+      originRequest = null;
+    });
+}
+
+async function waitForOrigin(maxWaitMs = 1500) {
+  if (!knownOrigin() && originRequest) {
+    await Promise.race([originRequest, new Promise((resolve) => setTimeout(resolve, maxWaitMs))]);
+  }
+  return knownOrigin();
+}
+
+function distanceHint(point, from) {
+  const meters = from ? distanceMeters(from, point) : null;
+  return meters === null ? "" : tripText("distanceAway", { distance: formatDistanceShort(meters, getLocale()) });
+}
+
+// --- finding a typed place -----------------------------------------------------------
+
+async function findPlaces(query, near) {
+  const center = near ? { lat: near.lat, lng: near.lng, countryCode: country().iso2 } : null;
+  return searchLocations(query, center, { limit: 5, countryCode: String(country().iso2 || "").toLowerCase() }).catch(() => []);
+}
+
+// Only when the place could not be read from the answer: the AI picks it out
+// of the sentence (any language, Krio included). Never prompts for AI consent
+// mid-booking, and never waits long.
+async function aiPlaceFromText(text, kind) {
+  if (!hasAiConsent()) return { place: "", from: "" };
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const response = await runAiTask({
+      task: "urride.place_from_text",
+      surface: "urride",
+      input: { text: String(text).slice(0, 240), kind },
+      signal: controller.signal,
+    });
+    const result = response?.result || {};
+    return { place: result.found ? String(result.place || "").trim() : "", from: String(result.from || "").trim() };
+  } catch {
+    return { place: "", from: "" };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Search a typed place answer: "I'm going to Upgun please" searches "Upgun".
+ * Returns { places, query } (query = what was searched, for the messages), or
+ * null when the booking was cancelled or restarted meanwhile.
+ */
+async function lookUpPlace(raw, kind, near) {
+  const token = runToken;
+  const { query, from } = extractPlaceQuery(raw, { locale: getLocale(), kind });
+  if (from && kind === "destination") setData({ pickupHint: from });
+  emit({ busy: tripText("searchingFor", { place: query }) });
+  let places = await findPlaces(query, near);
+  if (token !== runToken) return null;
+  let searched = query;
+
+  if (!places.length || looksLikeSentence(query)) {
+    emit({ busy: tripText("understanding") });
+    const ai = await aiPlaceFromText(raw, kind);
+    if (token !== runToken) return null;
+    if (ai.from && kind === "destination" && !state.data.pickupHint) setData({ pickupHint: ai.from });
+    if (ai.place && fold(ai.place) !== fold(query)) {
+      emit({ busy: tripText("searchingFor", { place: ai.place }) });
+      const more = await findPlaces(ai.place, near);
+      if (token !== runToken) return null;
+      if (more.length) {
+        places = more;
+        searched = ai.place;
+      } else if (!places.length) {
+        searched = ai.place;
+      }
+    }
+  }
+  return { places, query: searched };
+}
+
+// A found place as a button: its name in bold, then how far it is and its
+// area ("2.4 km away · Cline Town, Bambara Town"). The same place listed twice
+// by the search (same name, a few metres apart) is shown once.
+function placeOptions(places, origin, { keepPoint = false } = {}) {
+  const kept = [];
+  places.forEach((place, index) => {
+    const point = normalizeBookingLocationPoint(place);
+    if (!point) return;
+    const name = String(place.name || "").trim();
+    const address = String(place.address || "").trim();
+    const label = (name || address).slice(0, 60);
+    if (!label) return;
+    const twin = kept.some((option) => fold(option.label) === fold(label) && (distanceMeters(option.point, point) ?? Infinity) < 150);
+    if (twin) return;
+    const area = name
+      ? address.split(",").map((part) => part.trim()).filter((part) => part && fold(part) !== fold(name)).slice(0, 2).join(", ")
+      : "";
+    kept.push({
+      value: `found:${index}`,
+      label,
+      hint: [distanceHint(point, origin), area].filter(Boolean).join(" · "),
+      place: keepPoint ? point : place,
+      point,
+    });
+  });
+  return kept.map((option) => {
+    const { point: _point, ...button } = option;
+    return button;
+  });
+}
+
+function pinOption() {
+  return { value: "__pin", label: tripText("dropPin") };
 }
 
 // --- start / stop ------------------------------------------------------------
@@ -111,54 +303,69 @@ function placeText(point, fallbackName = "") {
  */
 export function startTripFromScratch(requestText = "") {
   cancelFormGuide({ silent: true });
+  enterKaiFlow("trip");
   runToken += 1;
   state = idleState();
   emit({ active: true, transcript: requestText ? [message("user", requestText)] : [] });
+  primeOrigin();
   askDestination();
 }
 
 function askDestination(prefix = "") {
   ask("destination", prefix || tripText("askDestination"), {
-    options: savedPlaceOptions(),
+    options: [...savedPlaceOptions(), pinOption()],
     input: { type: "text", placeholder: tripText("destinationPlaceholder") },
   });
 }
 
-async function searchDestination(query) {
-  const token = runToken;
-  emit({ busy: tripText("searching") });
-  const here = state.data.originPoint;
-  const center = here ? { lat: here.lat, lng: here.lng, countryCode: country().iso2 } : null;
-  const places = await searchLocations(query, center, { limit: 5, countryCode: String(country().iso2 || "").toLowerCase() }).catch(() => []);
-  if (token !== runToken) return;
-  const options = places
-    .map((place, index) => (normalizeBookingLocationPoint(place)
-      ? { value: `found:${index}`, label: [place.name, place.address].filter(Boolean).join(" · ").slice(0, 80), place }
-      : null))
-    .filter(Boolean);
+async function searchDestination(raw) {
+  // The whole sentence is kept: once its place is chosen, the rest of it
+  // ("… for 3 people now") answers the questions after it.
+  if (!state.data.editing) setData({ requestText: String(raw || "") });
+  const near = await waitForOrigin();
+  const found = await lookUpPlace(raw, "destination", near);
+  if (!found) return;
+  const options = placeOptions(found.places, knownOrigin());
   if (!options.length) {
-    askDestination(tripText("noDestinationResults"));
+    askDestination(tripText("noResultsFor", { place: found.query }));
     return;
   }
-  ask("destination", tripText("pickDestination"), { options, input: { type: "text", placeholder: tripText("destinationPlaceholder") } });
+  ask("destination", tripText("pickDestination"), {
+    options: [...options, pinOption()],
+    input: { type: "text", placeholder: tripText("destinationPlaceholder") },
+  });
 }
 
-/** Start (or restart) the guided booking for a place KAI's place search found. */
-export function startTripBooking(place, { keepTranscript = false } = {}) {
+/**
+ * Start (or restart) the guided booking for a place KAI's place search found.
+ * `request` is the person's own message ("I need a keke to Upgun for 3
+ * people now"): what it already says is not asked again.
+ */
+export function startTripBooking(place, { keepTranscript = false, request = "" } = {}) {
   cancelFormGuide({ silent: true });
+  enterKaiFlow("trip");
   const dropoffPoint = normalizeBookingLocationPoint(place);
   const transcript = keepTranscript ? state.transcript : [];
+  // A GPS fix and a "from …" the person already gave carry over.
+  const carried = keepTranscript ? { originPoint: state.data.originPoint, pickupHint: state.data.pickupHint } : {};
+  const requestText = String(request || (keepTranscript ? state.data.requestText : "") || "");
+  const wanted = requestText ? understandTripRequest(requestText, { locale: getLocale() }) : null;
+  const from = requestText && !carried.pickupHint ? extractPlaceQuery(requestText, { locale: getLocale() }).from : "";
   runToken += 1;
   state = { ...idleState(), transcript };
   emit({
     active: true,
     place,
     data: {
+      ...carried,
+      ...(from ? { pickupHint: from } : {}),
       dropoff: placeText(dropoffPoint, place?.name) || place?.name || "",
       dropoffPoint,
       dropoffName: place?.name || "",
     },
   });
+  primeOrigin();
+  if (startFromRequest(place, wanted)) return;
   ask("method", tripText("intro", { place: place?.name || "" }), {
     options: [
       { value: "open", label: tripText("methodOpen"), hint: tripText("methodOpenHint") },
@@ -166,6 +373,56 @@ export function startTripBooking(place, { keepTranscript = false } = {}) {
     ],
   });
 }
+
+// --- what the first message already said ----------------------------------------
+
+/**
+ * When the message named a vehicle, a passenger count or a time, the booking
+ * goes out as an open booking (a chosen operator needs their code, which a
+ * sentence never has) and KAI says back what it took from the message, so a
+ * misread is caught at once. Only what will really be used is said back: a
+ * vehicle this country offers, a count the vehicle seats, a time not passed.
+ * Each answer is used once; changing it later from the summary asks again.
+ */
+function startFromRequest(place, wanted) {
+  if (!wanted || !(wanted.mode || wanted.vehicle || wanted.passengers || wanted.when)) return false;
+  const mode = wanted.mode || "ride";
+  const vehicle = vehicleOptions(mode).find((option) => option.value === wanted.vehicle) || null;
+  const seats = maxPassengersForVehicle(vehicle?.value || "");
+  const passengers = mode === "ride" && wanted.passengers && (!vehicle || wanted.passengers <= seats) ? wanted.passengers : null;
+  const at = wanted.when?.at instanceof Date && wanted.when.at.getTime() > Date.now() + 60_000 ? wanted.when.at : null;
+  const when = wanted.when?.kind === "now" ? { kind: "now" } : at ? { kind: "later", at } : wanted.when?.kind === "later" ? { kind: "later" } : null;
+  setData({ kind: "open", request: { mode, vehicle, passengers, when } });
+  const details = [
+    vehicle ? vehicle.label : tripText(mode),
+    passengers ? `${tripText("rowPassengers")}: ${passengers}` : "",
+    when?.kind === "now" ? tripText("now") : at ? formatWhen(at) : "",
+  ].filter(Boolean).join(" · ");
+  say(tripText("introNoted", { place: place?.name || "", details }));
+  askMode();
+  return true;
+}
+
+/** One answer from the first message, used once. */
+function takeRequest(key) {
+  const request = state.data.request;
+  if (!request || request[key] == null) return null;
+  setData({ request: { ...request, [key]: null } });
+  return request[key];
+}
+
+function vehicleOptions(mode = state.data.mode) {
+  const capabilities = getTransportCapabilities(country().iso2);
+  return (mode === "delivery" ? capabilities.deliveryOptions : capabilities.rideOptions)
+    .map((option) => ({ value: option.value, label: uiText(option.displayName || option.label) }));
+}
+
+function chooseDestination(place) {
+  if (state.data.editing) return changeDropoff(place);
+  return startTripBooking(place, { keepTranscript: true });
+}
+
+registerKaiFlow("trip", () => cancelTripBooking({ silent: true }));
 
 export function cancelTripBooking({ silent = false } = {}) {
   // Silent = "New chat": wipe everything, including a finished or cancelled
@@ -178,7 +435,7 @@ export function cancelTripBooking({ silent = false } = {}) {
   }
   if (!state.active) return;
   runToken += 1;
-  emit({ question: null, busy: "" });
+  emit({ question: null, busy: "", picker: null });
   say(tripText("cancelled"));
   emit({ active: false });
 }
@@ -209,18 +466,37 @@ export function submitTripText(raw) {
   const question = state.question;
   const text = String(raw || "").trim();
   if (!question || !text || state.busy) return;
-
-  if (!question.input) {
-    // A typed answer to a choice question: accept it when it names an option.
-    const lowered = text.toLowerCase();
-    const option = question.options.find((item) => item.label.toLowerCase() === lowered || String(item.value).toLowerCase() === lowered);
-    answered(text);
-    if (option) handle(question.step, option.value, option);
-    else ask(question.step, tripText("chooseOption"), { options: question.options });
+  const meaning = understandTripAnswer(question.step, text, {
+    options: question.options,
+    rows: question.step === "summary" ? editableRows() : [],
+  });
+  answered(text);
+  if (!meaning || ("option" in meaning && !meaning.option)) {
+    reask(question, tripText("notUnderstood"));
     return;
   }
-  answered(text);
-  handle(question.step, text, null, { typed: true });
+  if (meaning.option) {
+    handle(question.step, meaning.option.value, meaning.option);
+    return;
+  }
+  if (meaning.search !== undefined) {
+    handle(question.step, meaning.search, null, { typed: true });
+    return;
+  }
+  if (meaning.at) {
+    scheduleAt(meaning.at);
+    return;
+  }
+  if (meaning.amount) {
+    setOwnAmount(meaning.amount);
+    return;
+  }
+  if (meaning.edit !== undefined) {
+    if (meaning.edit) startEdit(meaning.edit);
+    else reask(question, tripText("whichRow"));
+    return;
+  }
+  handle(question.step, meaning.value, null, { typed: true });
 }
 
 /** A date/time answer from the inline picker ("YYYY-MM-DDTHH:mm"). */
@@ -232,9 +508,100 @@ export function submitTripDateTime(value) {
     ask("whenAt", tripText("timeInPast"), { input: { type: "datetime" } });
     return;
   }
-  answered(when.toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }));
+  answered(formatWhen(when));
   setData({ pickupTime: "schedule", scheduledAt: value });
-  askContact();
+  proceed(askContact);
+}
+
+// A time read from a typed answer ("tomorrow at 9"): said back, so a misread
+// is caught at once; the summary shows it again.
+function scheduleAt(at) {
+  if (!(at instanceof Date) || Number.isNaN(at.getTime()) || at.getTime() < Date.now() + 60_000) {
+    ask("whenAt", tripText("timeInPast"), { input: { type: "datetime" } });
+    return;
+  }
+  setData({ pickupTime: "schedule", scheduledAt: toLocalDateTimeValue(at) });
+  say(tripText("scheduledFor", { time: formatWhen(at) }));
+  proceed(askContact);
+}
+
+function setOwnAmount(raw) {
+  const amount = roundOfferAmount(String(raw).replace(/[^\d.]/g, ""));
+  if (!(amount > 0)) return askAmount(tripText("invalidNumber"));
+  setData({ offerChoice: "custom", customAmount: String(amount), offerAmount: amount });
+  return proceed(showSummary);
+}
+
+// --- changing one answer from the summary -------------------------------------------
+
+/**
+ * While a summary row is being changed (`data.editing`), each answer goes back
+ * to the summary instead of on to the next question. A new pickup, drop-off
+ * or vehicle changes an open booking's prices, so the fare is asked again.
+ */
+function proceed(next) {
+  if (state.data.editing) return finishEdit();
+  return next();
+}
+
+function finishEdit() {
+  if (state.data.kind === "open" && state.data.fareStale) {
+    setData({ fareStale: false });
+    return askFare();
+  }
+  setData({ editing: "", fareStale: false });
+  return showSummary();
+}
+
+/** The person tapped a row of the summary to change it. */
+export function editTripAnswer(key) {
+  const question = state.question;
+  if (!question || question.step !== "summary" || state.busy) return;
+  const row = tripSummaryRows().find((item) => item[2] === key);
+  answered(tripText("changeRow", { row: row ? row[0] : key }));
+  startEdit(key);
+}
+
+function startEdit(key) {
+  setData({ editing: key });
+  switch (key) {
+    case "dropoff":
+      return askDestination();
+    case "pickup":
+      return askPickup();
+    case "vehicle":
+      return askVehicle();
+    case "passengers":
+      return ask("passengers", tripText("askPassengers"), passengerQuestion());
+    case "package":
+      return ask("package", tripText("askPackage"), { input: { type: "text", placeholder: tripText("packagePlaceholder") } });
+    case "billing":
+      return askBilling();
+    case "when":
+      return askWhen();
+    case "contact":
+      return ask("name", tripText("askName"), { input: { type: "text", placeholder: tripText("namePlaceholder") } });
+    case "note":
+      return askNote();
+    case "fare":
+      return askFare();
+    default:
+      setData({ editing: "" });
+      return showSummary();
+  }
+}
+
+async function changeDropoff(place) {
+  const point = normalizeBookingLocationPoint(place);
+  if (!point) return askDestination();
+  emit({ place });
+  setData({
+    dropoff: placeText(point, place?.name) || place?.name || "",
+    dropoffPoint: point,
+    dropoffName: place?.name || "",
+    fareStale: state.data.kind === "open",
+  });
+  if (await showRoute()) proceed(showSummary);
 }
 
 // --- the questions -----------------------------------------------------------
@@ -242,9 +609,19 @@ export function submitTripDateTime(value) {
 function handle(step, value, option, { typed = false } = {}) {
   switch (step) {
     case "destination":
+      if (value === "__pin") return openPicker("dropoff");
       // A saved place's point may have no name of its own: its label names it.
-      if (!typed && option?.place) return startTripBooking({ ...option.place, name: option.place.name || option.label }, { keepTranscript: true });
+      if (!typed && option?.place) return chooseDestination({ ...option.place, name: option.place.name || option.label });
       return searchDestination(value);
+    case "dropoffConfirm":
+      if (typed) return searchDestination(value);
+      if (value === "yes" && state.data.pendingDropoff) {
+        const pinned = state.data.pendingDropoff;
+        setData({ pendingDropoff: null });
+        return chooseDestination(pinned);
+      }
+      if (value === "pin") return openPicker("dropoff");
+      return askDestination();
     case "method":
       setData({ kind: value });
       if (value === "operator") ask("operatorCode", tripText("askCode"), { input: { type: "text", placeholder: tripText("codePlaceholder") } });
@@ -255,28 +632,36 @@ function handle(step, value, option, { typed = false } = {}) {
     case "mode":
       setData({ mode: value });
       return askVehicle();
-    case "vehicle":
+    case "vehicle": {
       setData({ fleetType: value, vehicleLabel: option?.label || value });
-      return askPickup();
+      if (state.data.editing) {
+        // A smaller vehicle seats fewer people.
+        const max = maxPassengers();
+        if (Number(state.data.passengers || 1) > max) setData({ passengers: String(max) });
+        setData({ fareStale: true });
+      }
+      return proceed(askPickup);
+    }
     case "pickup":
       if (value === "__current") return locateCurrentPickup();
-      if (value === "__pin") return openPickupPin();
+      if (value === "__pin") return openPicker("pickup");
       if (!typed && option?.place) return setPickup(option.place);
       return searchPickup(value);
     case "pickupConfirm":
+      if (typed) return searchPickup(value);
       if (value === "yes" && state.data.pendingPickup) return setPickup(state.data.pendingPickup);
-      if (value === "pin") return openPickupPin();
-      return askPickup();
+      if (value === "pin") return openPicker("pickup");
+      return askPickup(tripText("askPickup"));
     case "passengers": {
       const count = Math.round(Number(String(value).replace(/[^\d]/g, "")));
       const max = maxPassengers();
       if (!Number.isFinite(count) || count < 1) return ask("passengers", tripText("invalidNumber"), passengerQuestion());
       setData({ passengers: String(Math.min(count, max)) });
-      return askBillingOrWhen();
+      return proceed(askBillingOrWhen);
     }
     case "package":
       setData({ packageDescription: String(value).slice(0, 200) });
-      return askBillingOrWhen();
+      return proceed(askBillingOrWhen);
     case "billing":
       setData({ bookingMethod: value });
       if (value === "time") {
@@ -285,19 +670,26 @@ function handle(step, value, option, { typed = false } = {}) {
           input: { type: "number", placeholder: "1" },
         });
       }
-      return askWhen();
+      return proceed(askWhen);
     case "hours": {
       const hours = Number(String(value).replace(/[^\d.]/g, ""));
       if (!(hours > 0)) return ask("hours", tripText("invalidNumber"), { input: { type: "number", placeholder: "1" } });
       setData({ bookedHours: String(Math.min(24, Math.round(hours * 2) / 2)) });
-      return askWhen();
+      return proceed(askWhen);
     }
     case "when":
       if (value === "later") return ask("whenAt", tripText("askTime"), { input: { type: "datetime" } });
       setData({ pickupTime: "now", scheduledAt: "" });
-      return askContact();
+      return proceed(askContact);
+    case "whenAt":
+      // "now" typed while the date picker is open.
+      if (value === "__now") {
+        setData({ pickupTime: "now", scheduledAt: "" });
+        return proceed(askContact);
+      }
+      return ask("whenAt", tripText("askTime"), { input: { type: "datetime" } });
     case "contact":
-      if (value === "yes") return askNote();
+      if (value === "yes") return proceed(askNote);
       return ask("name", tripText("askName"), { input: { type: "text", placeholder: tripText("namePlaceholder") } });
     case "name":
       if (String(value).trim().length < 2) return ask("name", tripText("askName"), { input: { type: "text", placeholder: tripText("namePlaceholder") } });
@@ -307,21 +699,17 @@ function handle(step, value, option, { typed = false } = {}) {
       const check = validateCountryPhone(value);
       if (!check.valid) return ask("phone", check.message || tripText("askPhone"), { input: { type: "tel", placeholder: getCountryPhoneHint() } });
       setData({ phone: String(value).trim() });
-      return askNote();
+      return proceed(askNote);
     }
     case "note":
       setData({ note: value === "__none" ? "" : String(value).slice(0, 300) });
-      return state.data.kind === "open" ? askFare() : showSummary();
+      return proceed(() => (state.data.kind === "open" ? askFare() : showSummary()));
     case "fare":
       if (value === "custom") return askAmount();
       setData({ offerChoice: value, offerAmount: Number(state.data.offers?.[value] || 0), customAmount: "" });
-      return showSummary();
-    case "amount": {
-      const amount = roundOfferAmount(String(value).replace(/[^\d.]/g, ""));
-      if (!(amount > 0)) return askAmount(tripText("invalidNumber"));
-      setData({ offerChoice: "custom", customAmount: String(amount), offerAmount: amount });
-      return showSummary();
-    }
+      return proceed(showSummary);
+    case "amount":
+      return setOwnAmount(value);
     case "summary":
       if (value === "review") return handOff();
       return restartTripBooking();
@@ -351,6 +739,12 @@ async function lookupOperator(code) {
 }
 
 function askMode() {
+  const said = takeRequest("mode");
+  if (said) {
+    setData({ mode: said });
+    askVehicle();
+    return;
+  }
   ask("mode", tripText("askMode"), {
     options: [
       { value: "ride", label: tripText("ride") },
@@ -360,11 +754,14 @@ function askMode() {
 }
 
 function askVehicle() {
-  const capabilities = getTransportCapabilities(country().iso2);
-  const list = state.data.mode === "delivery" ? capabilities.deliveryOptions : capabilities.rideOptions;
-  ask("vehicle", tripText("askVehicle"), {
-    options: list.map((option) => ({ value: option.value, label: uiText(option.displayName || option.label) })),
-  });
+  const options = vehicleOptions();
+  const said = takeRequest("vehicle");
+  if (said && options.some((option) => option.value === said.value)) {
+    setData({ fleetType: said.value, vehicleLabel: said.label });
+    proceed(askPickup);
+    return;
+  }
+  ask("vehicle", tripText("askVehicle"), { options });
 }
 
 function savedPlaceOptions() {
@@ -381,16 +778,27 @@ function savedPlaceOptions() {
 
 // The two ways to set a pickup lead (GPS, or a pin on the map); the
 // passenger's saved addresses follow as one-tap suggestions, and typing an
-// address in the chat box still searches for it.
+// address in the chat box still searches for it. When the person already said
+// where they start ("from Lumley to Upgun"), KAI looks that place up first.
 function askPickup(prefix = "") {
+  const hint = state.data.pickupHint;
+  if (hint && !prefix) {
+    setData({ pickupHint: "" });
+    searchPickup(hint, { fromHint: true });
+    return;
+  }
   ask("pickup", prefix || tripText("askPickup"), {
-    options: [
-      { value: "__current", label: tripText("useCurrent"), primary: true },
-      { value: "__pin", label: tripText("dropPin"), primary: true },
-      ...savedPlaceOptions(),
-    ],
+    options: pickupWays(),
     input: { type: "text", placeholder: tripText("pickupPlaceholder") },
   });
+}
+
+function pickupWays() {
+  return [
+    { value: "__current", label: tripText("useCurrent"), primary: true },
+    { value: "__pin", label: tripText("dropPin"), primary: true },
+    ...savedPlaceOptions(),
+  ];
 }
 
 // GPS fixes and map pins can be off by a street, so the address they resolve
@@ -411,23 +819,48 @@ function confirmPickup(point) {
   });
 }
 
-function openPickupPin() {
-  emit({ picker: { kind: "pickup", start: "dropPin" }, busy: "" });
+// A pinned destination is shown back the same way.
+function confirmDropoff(point) {
+  if (!point) {
+    askDestination();
+    return;
+  }
+  setData({ pendingDropoff: point });
+  ask("dropoffConfirm", tripText("confirmDropoff"), {
+    card: { type: "location", point },
+    options: [
+      { value: "yes", label: tripText("confirmDropoffYes"), primary: true },
+      { value: "pin", label: tripText("adjustPin") },
+      { value: "other", label: tripText("chooseAnother") },
+    ],
+  });
+}
+
+function openPicker(kind) {
+  emit({ picker: { kind, start: "dropPin" }, busy: "" });
 }
 
 /** The map pin picker returned a location (already normalized to a point). */
 export function submitTripPickedLocation(point) {
   if (!state.active || !state.picker) return;
+  const kind = state.picker.kind;
   emit({ picker: null });
   const pinned = point ? { ...point, name: point.name || tripText("pinnedLocation") } : null;
-  confirmPickup(pinned);
+  if (kind === "dropoff") confirmDropoff(pinned);
+  else confirmPickup(pinned);
 }
 
-/** The passenger closed the map without choosing: back to the pickup choices. */
+/** The passenger closed the map without choosing: back to the choices. */
 export function cancelTripPicker() {
   if (!state.picker) return;
+  const kind = state.picker.kind;
   emit({ picker: null });
-  if (state.active && state.question?.step !== "pickup") askPickup();
+  if (!state.active) return;
+  if (kind === "dropoff") {
+    if (state.question?.step !== "destination") askDestination();
+  } else if (state.question?.step !== "pickup") {
+    askPickup(tripText("askPickup"));
+  }
 }
 
 async function reverseLookup(lat, lng) {
@@ -455,6 +888,7 @@ async function locateCurrentPickup() {
     const address = await reverseLookup(lat, lng);
     if (token !== runToken) return;
     emit({ busy: "" });
+    setData({ originPoint: { lat, lng } });
     confirmPickup({
       lat,
       lng,
@@ -468,30 +902,35 @@ async function locateCurrentPickup() {
   }
 }
 
-async function searchPickup(query) {
-  const token = runToken;
-  emit({ busy: tripText("searching") });
-  const dropoff = state.data.dropoffPoint;
-  const center = dropoff ? { lat: dropoff.lat, lng: dropoff.lng, countryCode: country().iso2 } : null;
-  const places = await searchLocations(query, center, { limit: 5, countryCode: String(country().iso2 || "").toLowerCase() }).catch(() => []);
-  if (token !== runToken) return;
-  const options = places
-    .map((place, index) => {
-      const point = normalizeBookingLocationPoint(place);
-      if (!point) return null;
-      return { value: `found:${index}`, label: [place.name, place.address].filter(Boolean).join(" · ").slice(0, 80), place: point };
-    })
-    .filter(Boolean);
+async function searchPickup(raw, { fromHint = false } = {}) {
+  const origin = await waitForOrigin();
+  const found = await lookUpPlace(raw, "pickup", origin || state.data.dropoffPoint);
+  if (!found) return;
+  const options = placeOptions(found.places, knownOrigin(), { keepPoint: true });
   if (!options.length) {
-    askPickup(tripText("noPickupResults"));
+    askPickup(fromHint ? tripText("askPickup") : tripText("noResultsFor", { place: found.query }));
     return;
   }
-  ask("pickup", tripText("pickPickup"), { options, input: { type: "text", placeholder: tripText("pickupPlaceholder") } });
+  const text = fromHint ? tripText("pickupFromHint", { place: found.query }) : tripText("pickPickup");
+  ask("pickup", text, {
+    options: [...options, ...pickupWays().slice(0, 2)],
+    input: { type: "text", placeholder: tripText("pickupPlaceholder") },
+  });
 }
 
-function setPickup(point) {
+async function setPickup(point) {
   const addressOnly = [tripText("currentLocation"), tripText("pinnedLocation")].includes(point.name);
-  setData({ pickup: addressOnly ? getBookingLocationInputValue(point) : placeText(point), pickupPoint: point, pendingPickup: null });
+  setData({
+    pickup: addressOnly ? getBookingLocationInputValue(point) : placeText(point),
+    pickupPoint: point,
+    pendingPickup: null,
+    ...(state.data.editing ? { fareStale: true } : {}),
+  });
+  if (!(await showRoute())) return;
+  if (state.data.editing) {
+    finishEdit();
+    return;
+  }
   if (state.data.mode === "delivery") {
     ask("package", tripText("askPackage"), { input: { type: "text", placeholder: tripText("packagePlaceholder") } });
     return;
@@ -502,7 +941,59 @@ function setPickup(point) {
     askBillingOrWhen();
     return;
   }
+  const said = takeRequest("passengers");
+  if (said && said <= maxPassengers()) {
+    setData({ passengers: String(said) });
+    askBillingOrWhen();
+    return;
+  }
   ask("passengers", tripText("askPassengers"), passengerQuestion());
+}
+
+// --- the route -------------------------------------------------------------------
+
+function routeKey(a, b) {
+  return [a?.lat, a?.lng, b?.lat, b?.lng].map((value) => Number(value).toFixed(5)).join(",");
+}
+
+/** Road distance and time from pickup to drop-off ({ distanceKm, durationMinutes }), or null. */
+async function measureRoute() {
+  const { pickup, dropoff, pickupPoint, dropoffPoint, route } = state.data;
+  if (!pickupPoint || !dropoffPoint) return null;
+  const key = routeKey(pickupPoint, dropoffPoint);
+  if (route?.key === key) return route;
+  const timeout = new Promise((resolve) => setTimeout(() => resolve(null), 8000));
+  const measured = await Promise.race([
+    calculateBookingRoute(pickup, dropoff, { pickupPoint, destinationPoint: dropoffPoint }).catch(() => null),
+    timeout,
+  ]);
+  const distanceKm = Number(measured?.distanceKm) || 0;
+  if (!distanceKm) return null;
+  // `approximate`: no road route could be fetched, so the distance is a
+  // straight-line guess. Fares may still use it; KAI does not show it as a route.
+  const value = { key, distanceKm, durationMinutes: Math.max(1, Number(measured?.durationMinutes) || 0), approximate: Boolean(measured?.approximate) };
+  if (routeKey(state.data.pickupPoint, state.data.dropoffPoint) === key) setData({ route: value });
+  return value;
+}
+
+function routeVars(route) {
+  return { distance: formatDistanceShort(route.distanceKm * 1000, getLocale()), minutes: route.durationMinutes };
+}
+
+/** Says how far the trip is, with a route card. False if the booking stopped meanwhile. */
+async function showRoute() {
+  const token = runToken;
+  emit({ busy: tripText("measuring") });
+  const route = await measureRoute();
+  if (token !== runToken) return false;
+  emit({ busy: "" });
+  if (route && !route.approximate) {
+    const vars = routeVars(route);
+    say(tripText("routeLine", vars), {
+      card: { type: "route", pickup: state.data.pickup, dropoff: state.data.dropoff || state.data.dropoffName, ...vars },
+    });
+  }
+  return true;
 }
 
 function maxPassengers() {
@@ -518,15 +1009,23 @@ function passengerQuestion() {
   };
 }
 
+function offersHourly() {
+  return state.data.kind === "operator" && Number(state.data.fleet?.pricePerHour || 0) > 0;
+}
+
+function askBilling() {
+  ask("billing", tripText("askBilling"), {
+    options: [
+      { value: "distance", label: tripText("byDistance") },
+      { value: "time", label: tripText("byTime") },
+    ],
+  });
+}
+
 function askBillingOrWhen() {
   // Hourly booking exists only for a chosen operator's own form.
-  if (state.data.kind === "operator" && Number(state.data.fleet?.pricePerHour || 0) > 0) {
-    ask("billing", tripText("askBilling"), {
-      options: [
-        { value: "distance", label: tripText("byDistance") },
-        { value: "time", label: tripText("byTime") },
-      ],
-    });
+  if (offersHourly()) {
+    askBilling();
     return;
   }
   setData({ bookingMethod: "distance" });
@@ -534,6 +1033,21 @@ function askBillingOrWhen() {
 }
 
 function askWhen() {
+  const said = takeRequest("when");
+  if (said?.kind === "now") {
+    setData({ pickupTime: "now", scheduledAt: "" });
+    proceed(askContact);
+    return;
+  }
+  if (said?.at instanceof Date && said.at.getTime() > Date.now() + 60_000) {
+    setData({ pickupTime: "schedule", scheduledAt: toLocalDateTimeValue(said.at) });
+    proceed(askContact);
+    return;
+  }
+  if (said?.kind === "later") {
+    ask("whenAt", tripText("askTime"), { input: { type: "datetime" } });
+    return;
+  }
   ask("when", tripText("askWhen"), {
     options: [
       { value: "now", label: tripText("now") },
@@ -575,11 +1089,11 @@ function askNote() {
 
 async function askFare() {
   const token = runToken;
-  const { mode, fleetType, pickup, dropoff, pickupPoint, dropoffPoint } = state.data;
+  const { mode, fleetType } = state.data;
   emit({ busy: tripText("calculatingFare") });
   let offers = null;
   try {
-    const route = await calculateBookingRoute(pickup, dropoff, { pickupPoint, destinationPoint: dropoffPoint }).catch(() => null);
+    const route = await measureRoute();
     offers = await estimateOpenBookingFares({ mode, fleetType, distanceKm: route?.distanceKm || 0 });
   } catch {
     offers = null;
@@ -610,34 +1124,67 @@ function askAmount(prefix = "") {
 
 // --- summary and hand-off ------------------------------------------------------
 
+// A chosen operator's own fare for this trip, from their published prices.
+function operatorEstimate(data) {
+  if (data.kind !== "operator" || !data.fleet) return 0;
+  const byTime = data.bookingMethod === "time";
+  if (!Number(byTime ? data.fleet.pricePerHour : data.fleet.pricePerKm)) return 0;
+  const estimate = calculateFleetFare(data.fleet, {
+    bookingMethod: byTime ? "time" : "distance",
+    distanceKm: data.route?.distanceKm || 0,
+    bookedHours: Number(data.bookedHours || 0),
+  });
+  return estimate?.ready ? Number(estimate.amount) || 0 : 0;
+}
+
+/**
+ * The summary as [label, value, key] rows; `key` names the question that
+ * changes the row ("" = it cannot be changed here).
+ */
 export function tripSummaryRows(data = state.data) {
   const currency = country().currency?.code || "";
   const rows = [];
   if (data.kind === "operator" && data.fleet) {
-    rows.push([tripText("rowOperator"), `${data.fleet.operatorName || data.fleet.fleetName} (${data.fleet.operatorId || ""})`]);
+    rows.push([tripText("rowOperator"), `${data.fleet.operatorName || data.fleet.fleetName} (${data.fleet.operatorId || ""})`, ""]);
   }
-  rows.push([tripText("rowVehicle"), data.vehicleLabel || ""]);
-  rows.push([tripText("rowPickup"), data.pickup || ""]);
-  rows.push([tripText("rowDropoff"), data.dropoff || data.dropoffName || ""]);
-  if (data.mode === "delivery") rows.push([tripText("rowPackage"), data.packageDescription || ""]);
-  else rows.push([tripText("rowPassengers"), data.passengers || "1"]);
+  rows.push([tripText("rowVehicle"), data.vehicleLabel || "", data.kind === "operator" ? "" : "vehicle"]);
+  rows.push([tripText("rowPickup"), data.pickup || "", "pickup"]);
+  rows.push([tripText("rowDropoff"), data.dropoff || data.dropoffName || "", "dropoff"]);
+  if (data.route?.distanceKm > 0 && !data.route.approximate) rows.push([tripText("rowDistance"), tripText("distanceValue", routeVars(data.route)), ""]);
+  if (data.mode === "delivery") rows.push([tripText("rowPackage"), data.packageDescription || "", "package"]);
+  else rows.push([tripText("rowPassengers"), data.passengers || "1", maxPassengersForVehicle(data.fleetType) > 1 ? "passengers" : ""]);
   if (data.kind === "operator") {
-    rows.push([tripText("rowBilling"), data.bookingMethod === "time" ? `${tripText("byTime")} · ${tripText("hoursValue", { n: data.bookedHours })}` : tripText("byDistance")]);
+    rows.push([
+      tripText("rowBilling"),
+      data.bookingMethod === "time" ? `${tripText("byTime")} · ${tripText("hoursValue", { n: data.bookedHours })}` : tripText("byDistance"),
+      Number(data.fleet?.pricePerHour || 0) > 0 ? "billing" : "",
+    ]);
   }
   rows.push([
     tripText("rowWhen"),
-    data.pickupTime === "schedule" && data.scheduledAt
-      ? new Date(data.scheduledAt).toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
-      : tripText("now"),
+    data.pickupTime === "schedule" && data.scheduledAt ? formatWhen(new Date(data.scheduledAt)) : tripText("now"),
+    "when",
   ]);
-  rows.push([tripText("rowContact"), [data.passengerName, data.phone].filter(Boolean).join(" · ")]);
-  if (data.note) rows.push([tripText("rowNote"), data.note]);
-  if (data.kind === "open" && data.offerAmount > 0) rows.push([tripText("rowFare"), formatCountryMoney(data.offerAmount, currency)]);
+  rows.push([tripText("rowContact"), [data.passengerName, data.phone].filter(Boolean).join(" · "), "contact"]);
+  if (data.note) rows.push([tripText("rowNote"), data.note, "note"]);
+  if (data.kind === "open" && data.offerAmount > 0) rows.push([tripText("rowFare"), formatCountryMoney(data.offerAmount, currency), "fare"]);
+  const estimate = operatorEstimate(data);
+  if (estimate > 0) rows.push([tripText("rowEstimate"), formatCountryMoney(estimate, data.fleet?.currency || currency), ""]);
   return rows.filter(([, value]) => value);
 }
 
+// Rows a typed "change the pickup" can name; the note can be added even when
+// the summary has none.
+function editableRows() {
+  const rows = tripSummaryRows()
+    .filter(([, , key]) => key)
+    .map(([label, , key]) => ({ key, label }));
+  if (!rows.some((row) => row.key === "note")) rows.push({ key: "note", label: tripText("rowNote") });
+  return rows;
+}
+
 function showSummary() {
-  ask("summary", tripText("summaryHint"), {
+  ask("summary", `${tripText("summaryHint")} ${tripText("editHint")}`, {
     card: { type: "summary", rows: tripSummaryRows() },
     options: [
       { value: "review", label: tripText("review") },

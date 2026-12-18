@@ -21,14 +21,14 @@ export async function fetchSellerHeaderState() {
     const [ordersResult, messagesResult, attentionItems, activityItems, campaignItems] = await Promise.all([
       supabase
         .from("marketplace_orders")
-        .select("id,status,created_at")
+        .select("id,status,created_at,preview")
         .eq("business_id", business.id)
         .eq("status", "pending")
         .order("created_at", { ascending: false })
         .limit(30),
       supabase
         .from("marketplace_customer_messages")
-        .select("id,conversation_key,buyer_id,created_at")
+        .select("id,conversation_key,buyer_id,created_at,buyer_name,preview")
         .eq("business_id", business.id)
         .eq("unread", true)
         .or("sender_role.eq.buyer,sender_role.is.null")
@@ -39,10 +39,12 @@ export async function fetchSellerHeaderState() {
       fetchCampaignInbox("urmall.seller").catch(() => []),
     ]);
 
+    // preview / buyerName / title / description: what the in-app banner says.
     const orderItems = (ordersResult.data || []).map((order) => ({
       id: `seller-order:${order.id}`,
       unread: true,
       created_at: order.created_at || null,
+      preview: order.preview || "",
     }));
     const latestMessageByConversation = new Map();
     (messagesResult.data || []).forEach((message) => {
@@ -54,6 +56,8 @@ export async function fetchSellerHeaderState() {
       id: `seller-message:${conversationKey}:${message.created_at || message.id}`,
       unread: true,
       created_at: message.created_at || null,
+      buyerName: message.buyer_name || "",
+      preview: message.preview || "",
     }));
     // The notifications screen lists only urgent attention items, so only
     // those count on its bell.
@@ -61,16 +65,20 @@ export async function fetchSellerHeaderState() {
       id: `seller-alert:${item.id}`,
       unread: true,
       created_at: item.updated_at || item.updatedAt || item.created_at || item.createdAt || null,
+      title: item.title || "",
+      description: item.description || "",
     }));
     const activityNotificationItems = (activityItems || []).map((item) => ({
       id: `seller-activity:${item.id}`,
       unread: true,
       created_at: item.createdAt || null,
+      title: item.title || "",
+      description: item.description || "",
     }));
     // Unread admin campaigns aimed at the seller dashboard.
     const campaignNotificationItems = (campaignItems || [])
       .filter((item) => item.status === "unread")
-      .map((item) => ({ id: `seller-campaign:${item.id}`, unread: true, created_at: item.created_at || null }));
+      .map((item) => ({ id: `seller-campaign:${item.id}`, unread: true, created_at: item.created_at || null, title: item.title || "", body: item.body || "" }));
     const notificationItems = [...campaignNotificationItems, ...attentionNotificationItems, ...activityNotificationItems];
 
     return {

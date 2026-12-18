@@ -16,7 +16,7 @@ import {
 import { useAutoCollapseCard } from "../../../../shared/motionHooks";
 import {
   getActiveCountryProfile,
-  validateCountryPhone,
+  validateInternationalPhone,
   GLOBAL_COUNTRY_PROFILES,
 } from "../../../../../data/globalCountryProfiles";
 import { useI18n, t } from "../../../../../i18n";
@@ -69,7 +69,8 @@ export default function LocationContactStep({ registration }) {
     : null;
   const addressValidation = useAddressAreaValidation(form.location.address, { selectedPoint: locationPoint });
   const addressValidationResult = addressValidation.result;
-  const accuracyCaution = useAddressAccuracyCaution(form.location.address, { gate: false, lockOnEdit: true });
+  // `pinned`: KAI inserted the address with the person's dropped pin.
+  const accuracyCaution = useAddressAccuracyCaution(form.location.address, { gate: false, lockOnEdit: true, pinned: Boolean(form.location.coordinates) });
   const addressInputRef = useRef(null);
   // The location card stays on screen until the seller acts on it or closes it.
   // It used to minimize itself after 5 seconds, which looked like it vanished
@@ -85,7 +86,7 @@ export default function LocationContactStep({ registration }) {
     startLocateBusiness(target);
   }, [expandLocationPrompt, startLocateBusiness]);
   const countryProfile = getActiveCountryProfile(form.location.country);
-  const phoneValidation = validateCountryPhone(form.location.phone, countryProfile);
+  const phoneValidation = validateInternationalPhone(form.location.phone, countryProfile);
 
   useEffect(() => {
     if (addressValidation.status !== "found" || !String(form.location.address || "").trim()) return;

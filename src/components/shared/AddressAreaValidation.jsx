@@ -203,7 +203,7 @@ export function useAddressAreaValidation(address, options = {}) {
 // caution covers the field and takes it back. They see the caution next to
 // their own words rather than before they have written anything, and the same
 // three buttons are still the only way back in.
-export function useAddressAccuracyCaution(address, { gate = true, lockOnEdit = false } = {}) {
+export function useAddressAccuracyCaution(address, { gate = true, lockOnEdit = false, pinned = false } = {}) {
   const [open, setOpen] = useState(false);
   const [blocked, setBlocked] = useState(gate);
   // Mirrors `blocked` synchronously, so a change arriving in the same frame as
@@ -240,6 +240,7 @@ export function useAddressAccuracyCaution(address, { gate = true, lockOnEdit = f
       address: value,
       previousAddress: previousValue,
       dismissed: dismissedRef.current,
+      pinned,
     })) {
       setOpen(true);
       // The first character is what closes the field on a `lockOnEdit` form.
@@ -250,7 +251,7 @@ export function useAddressAccuracyCaution(address, { gate = true, lockOnEdit = f
         fieldRef.current?.blur();
       }
     }
-  }, [lockOnEdit, value]);
+  }, [lockOnEdit, pinned, value]);
 
   function handleAddressBlur() {
     if (editedRef.current && value && !dismissedRef.current) {

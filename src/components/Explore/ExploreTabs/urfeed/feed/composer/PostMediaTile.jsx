@@ -73,7 +73,17 @@ export default function PostMediaTile({ imagePreview = "", videoPreview = "", tr
           {videoCheck.seconds ? <span>{clipClock(videoCheck.seconds)}</span> : null}
           {videoCheck.seconds ? <span aria-hidden="true">·</span> : null}
           {videoCheck.status === "checking" ? (
-            <span className="h-3 w-3 animate-spin rounded-full border-2 border-white/30 border-t-white" />
+            videoCheck.progress > 0 ? (
+              // How far the phone has got with cutting and shrinking the clip.
+              <span className="flex items-center gap-1">
+                <span className="h-1 w-7 overflow-hidden rounded-full bg-white/30">
+                  <span className="block h-full rounded-full bg-emerald-400 transition-[width] duration-200" style={{ width: `${Math.round(videoCheck.progress * 100)}%` }} />
+                </span>
+                <span>{Math.round(videoCheck.progress * 100)}%</span>
+              </span>
+            ) : (
+              <span className="h-3 w-3 animate-spin rounded-full border-2 border-white/30 border-t-white" />
+            )
           ) : (
             <span>{formatVideoMb(videoCheck.bytes)} {t("ui.literals.k6e979f426b67")}</span>
           )}

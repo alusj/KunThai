@@ -2570,3 +2570,10 @@ html[data-kt-swip-open] [data-explore-chrome] {
   border: 1.5px solid rgba(255, 255, 255, 0.92);
   box-shadow: 0 1px 4px rgba(2, 6, 23, 0.35);
 }
+
+/* Swip: the iPhone's own grey play button (drawn over a clip it would not
+   start by itself) is hidden; KunThai draws its own when a clip is paused. */
+video[data-explore-active]::-webkit-media-controls-start-playback-button {
+  display: none !important;
+  -webkit-appearance: none;
+}

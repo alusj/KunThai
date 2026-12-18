@@ -16,9 +16,10 @@ import { useI18n, t } from "../../i18n";
 import SaveOperatorButton from "./SaveOperatorButton";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../i18n/index.js";
 import { inlineErrorMessage } from "../../Backend/services/friendlyErrorService";
-import GrowLocalShareCard from "../shared/GrowLocalShareCard";
+import GrowLocalShareCard, { GrowLocalListEnd } from "../shared/GrowLocalShareCard";
 import FleetTypeIcon from "./shared/FleetTypeIcon";
 import { liveDistanceLine } from "./shared/liveDistanceText";
+import { useFleetSeen } from "./shared/useFleetSeen";
 
 function filterFleetsForSelection(items, selection) {
   return selection.verifiedOnly
@@ -276,6 +277,12 @@ export default function FleetListScreen({ selection, onBack, onViewCompany, onVi
             </div>
           </section>
         ) : null}
+
+        {/* The list has ended: invite operators who aren't on KunThai yet.
+            Empty lists already carry the big invite card above. */}
+        {!error && (fleets.length > 0 || (nearby.status === "nearby" && nearby.fresh.length > 0)) ? (
+          <GrowLocalListEnd delivery={selection.mode === "delivery"} className="mt-8" />
+        ) : null}
       </main>
     </div>
   );
@@ -285,11 +292,13 @@ function FleetListCard({ fleet, onViewCompany, onViewFleet, onShowVerification, 
   useI18n();
   const status = verificationStatuses[fleet.verificationStatus] || verificationStatuses.pending;
   const isActive = fleet.activeStatus === "active";
+  // Being shown in the list counts for the operator's "Get more passengers".
+  const seenRef = useFleetSeen(fleet.id);
 
   const moneyScope = fleet.currency || fleet.countryCode || fleet.country;
 
   return (
-    <article className={`grid gap-4 rounded-2xl border bg-white p-4 shadow-sm lg:grid-cols-[minmax(260px,1fr)_minmax(260px,1fr)_auto] lg:items-center ${
+    <article ref={seenRef} className={`grid gap-4 rounded-2xl border bg-white p-4 shadow-sm lg:grid-cols-[minmax(260px,1fr)_minmax(260px,1fr)_auto] lg:items-center ${
       isActive ? "border-sky-200 shadow-sky-100/70" : "border-slate-200 shadow-slate-100/80"
     }`}>
       <div className="min-w-0">

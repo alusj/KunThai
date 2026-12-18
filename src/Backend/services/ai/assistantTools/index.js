@@ -3,6 +3,7 @@ import { SELLER_TOOLS } from "./sellerTools";
 import { URRIDE_TOOLS } from "./urrideTools";
 import { EXPLORE_TOOLS } from "./exploreTools";
 import { SCREEN_TOOLS } from "./screenTools";
+import { STATUS_TOOLS } from "./statusTools";
 
 // KAI — browser tool executors.
 //
@@ -31,6 +32,7 @@ const REGISTRY = {
   ...URRIDE_TOOLS,
   ...EXPLORE_TOOLS,
   ...SCREEN_TOOLS,
+  ...STATUS_TOOLS,
 };
 
 export function registerAssistantTools(tools) {

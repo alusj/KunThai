@@ -1,5 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { inlineErrorMessage, sanitizeUserMessage, shortErrorToast } from "../../../../../../Backend/services/friendlyErrorService";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { inlineErrorMessage, isConnectionFailure, sanitizeUserMessage, shortErrorToast } from "../../../../../../Backend/services/friendlyErrorService";
+import { keepPostForResume, releaseKeptPost, sendKeptPostLater } from "../../../../../../Backend/services/explore/postOutbox";
+import { newClientPostId } from "../../../../../../Backend/services/explore/postOutboxCore";
 import { createPortal } from "react-dom";
 import {
   HiOutlineAdjustmentsHorizontal,
@@ -36,7 +38,8 @@ import { fetchExploreTopics } from "../../../../../../Backend/services/explore/t
 import Avatar from "../../../../shared/Avatar";
 import VideoTrimmerScreen from "../../../../../shared/VideoTrimmerScreen";
 import { formatVideoMb } from "../../../../../../Backend/services/media/videoTrimService";
-import { canCompressVideosNatively, compressVideoForUpload } from "../../../../../../Backend/services/media/nativeVideoCompression";
+import { canCompressVideosNatively } from "../../../../../../Backend/services/media/nativeVideoCompression";
+import { prepareClipForUpload } from "../../../../../../Backend/services/media/clipPreparation";
 import { beginHeavyUpload } from "../../../../../../Backend/services/uploadActivity";
 import { optimizeImageFile } from "../../../../../../Backend/services/marketplace/imageOptimization";
 import useBodyScrollLock from "../../../../../shared/useBodyScrollLock";
@@ -82,6 +85,8 @@ import { countActiveControls, normalizePostControls } from "../../../../../../Ba
 import { EXPLORE_COMPOSER_ACTIONS } from "../../../../../../Backend/services/ai/aiActionCatalog";
 import { loadExploreTopicsForAi, prepareImageForAi } from "../../../../../../Backend/services/ai/exploreAi";
 import { composerMediaKind, mergeHashtagsIntoText } from "../../../../../../Backend/services/ai/exploreAiModels";
+import { kaiTextStillUsed, recordKaiInsert } from "../../../../../../Backend/services/ai/kaiLabel";
+import { KAI_POST_EVENT } from "../../../../../../Backend/services/ai/kaiPostHandOff";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../../../../../i18n/index.js";
 import { rememberPostedVideoFile, waitForPostedVideoPlaying } from "../../../../../../Backend/services/explore/postedVideoPlayback";
 
@@ -391,7 +396,11 @@ export default function FeedComposer({ profile, creating, onSubmit }) {
   const [open, setOpen] = useState(false);
   const [composerMode, setComposerMode] = useState(draft.post_type === "advert" ? "advert" : "post");
   const [postTitle, setPostTitle] = useState(String(draft.media_meta?.title || "").slice(0, MAX_POST_TITLE_LENGTH));
+  // Text KAI put into the caption or title (kept with the draft). If enough of
+  // it is still there when the post goes out, the post carries the KAI label.
+  const [kaiInserts, setKaiInserts] = useState(() => (Array.isArray(draft.kai_inserts) ? draft.kai_inserts : []));
   const [value, setValue] = useState(draft.body || "");
+  const kaiLabelled = useMemo(() => kaiTextStillUsed({ body: value, title: postTitle }, kaiInserts), [kaiInserts, postTitle, value]);
   const [feedback, setFeedback] = useState("");
   const [imagePreview, setImagePreview] = useState(draft.image_url || "");
   const [videoPreview, setVideoPreview] = useState(draft.video_url || "");
@@ -494,6 +503,7 @@ export default function FeedComposer({ profile, creating, onSubmit }) {
   // The photo being prepared for posting (see handleMediaChange).
   const imagePrepRef = useRef(null);
   const openComposerRef = useRef(null);
+  const kaiPostRef = useRef(null);
   const composerCloseTimerRef = useRef(null);
   const composerAfterCloseRef = useRef(null);
   const requestedComposerToolRef = useRef(attachmentMode);
@@ -532,6 +542,7 @@ export default function FeedComposer({ profile, creating, onSubmit }) {
   const selectedPrimaryTopic = topics.find((topic) => topic.slug === primaryTopicSlug) || findExploreTopic(primaryTopicSlug);
 
   openComposerRef.current = openComposer;
+  kaiPostRef.current = openKaiPost;
 
   useEffect(() => {
     const returnMode = consumeComposerAreaReturn();
@@ -674,6 +685,7 @@ export default function FeedComposer({ profile, creating, onSubmit }) {
       post_privacy: isAdvertMode ? "public" : privacy,
       post_type: isAdvertMode ? "advert" : "post",
       post_controls: isAdvertMode ? null : postControls,
+      kai_inserts: kaiInserts,
       media_meta: isAdvertMode
         ? { ...mediaMeta, advert: { ...advertForm } }
         : {
@@ -682,7 +694,7 @@ export default function FeedComposer({ profile, creating, onSubmit }) {
             ...(primaryTopic ? { primaryTopic: { slug: primaryTopic.slug, name: primaryTopic.name } } : {}),
           },
     });
-  }, [advertForm, audioDuration, audioPreview, imagePreview, isAdvertMode, mediaMeta, postControls, postTitle, primaryTopicSlug, privacy, topics, value, videoPreview]);
+  }, [advertForm, audioDuration, audioPreview, imagePreview, isAdvertMode, kaiInserts, mediaMeta, postControls, postTitle, primaryTopicSlug, privacy, topics, value, videoPreview]);
 
   useEffect(() => {
     function handleCreatePost(event) {
@@ -694,6 +706,19 @@ export default function FeedComposer({ profile, creating, onSubmit }) {
 
     window.addEventListener("explore-create-post", handleCreatePost);
     return () => window.removeEventListener("explore-create-post", handleCreatePost);
+  }, []);
+
+  // A post KAI wrote in the chat (kaiPostHandOff.js) opens here, filled in.
+  useEffect(() => {
+    function handleKaiPost(event) {
+      const detail = event.detail;
+      if (!detail?.post || detail.handled) return;
+      detail.handled = true;
+      kaiPostRef.current?.(detail.post);
+    }
+
+    window.addEventListener(KAI_POST_EVENT, handleKaiPost);
+    return () => window.removeEventListener(KAI_POST_EVENT, handleKaiPost);
   }, []);
 
   useEffect(() => {
@@ -1022,11 +1047,20 @@ export default function FeedComposer({ profile, creating, onSubmit }) {
     }
     setVideoCheck({ status: "checking", bytes: 0, seconds });
     const prep = { id, file, start: clipStart, end: clipEnd, onProgress: null, promise: null };
-    prep.promise = compressVideoForUpload(file, {
+    prep.promise = prepareClipForUpload(file, {
       trimStart: clipStart,
       trimEnd: clipEnd,
       maxBytes: MAX_EXPLORE_VIDEO_BYTES,
-      onProgress: (fraction) => prep.onProgress?.(fraction),
+      profile: "post",
+      onProgress: (fraction) => {
+        prep.onProgress?.(fraction);
+        // Shown on the clip's tile as it is cut, as UrMall's trimmer does.
+        if (videoPrepIdRef.current !== id) return;
+        const progress = Math.max(0, Math.min(1, Number(fraction) || 0));
+        setVideoCheck((current) => (
+          current?.status === "checking" && Math.abs((current.progress || 0) - progress) >= 0.02 ? { ...current, progress } : current
+        ));
+      },
     });
     videoPrepRef.current = prep;
     prep.promise.then((prepared) => {
@@ -1125,7 +1159,7 @@ export default function FeedComposer({ profile, creating, onSubmit }) {
     const prep = (async () => {
       const nextPreview = await prepareImageReviewDataUrl(file);
       if (!nextPreview) throw new Error("Unable to prepare this image. Please choose it again.");
-      const uploadFile = await optimizeImageFile(file);
+      const uploadFile = await optimizeImageFile(file, "post");
       return { blobUrl, nextPreview, uploadFile };
     })();
     imagePrepRef.current = prep;
@@ -1505,7 +1539,9 @@ export default function FeedComposer({ profile, creating, onSubmit }) {
   function applyAiResult(result, meta = {}) {
     setFeedback("");
     if (meta.task === "explore.title_suggest") {
-      setPostTitle(String(result || "").slice(0, MAX_POST_TITLE_LENGTH));
+      const title = String(result || "").slice(0, MAX_POST_TITLE_LENGTH);
+      setPostTitle(title);
+      setKaiInserts((list) => recordKaiInsert(list, "title", title));
       return;
     }
     if (meta.kind === "topic") {
@@ -1517,9 +1553,31 @@ export default function FeedComposer({ profile, creating, onSubmit }) {
       setHashtagTrigger(null);
       setTagPickerOpen(false);
     } else {
-      setValue(String(result || ""));
+      const caption = String(result || "");
+      setValue(caption);
+      setKaiInserts((list) => recordKaiInsert(list, "body", caption));
     }
     window.setTimeout(() => textareaRef.current?.focus(), 0);
+  }
+
+  // KAI wrote a whole post in the chat (postFlow.js). It opens on a fresh
+  // composer, full screen, with the caption, title, topic and the person's own
+  // photo or video. They check it and tap Post themselves; it carries the KAI
+  // label while enough of KAI's words are still in it.
+  function openKaiPost(post) {
+    const body = String(post?.body || "");
+    if (!body) return;
+    const title = String(post.title || "").slice(0, MAX_POST_TITLE_LENGTH);
+    resetComposer();
+    openComposer("text", { display: "full" });
+    setValue(body);
+    setPostTitle(title);
+    if (post.topicSlug) setPrimaryTopicSlug(post.topicSlug);
+    setKaiInserts(recordKaiInsert(recordKaiInsert([], "body", body), "title", title));
+    if (post.file) {
+      setMediaMode(post.mediaKind === "video" ? "video" : "image");
+      handleMediaChange({ target: { files: [post.file], value: "" } });
+    }
   }
 
   function buildAiComposerRequest() {
@@ -1859,6 +1917,7 @@ export default function FeedComposer({ profile, creating, onSubmit }) {
     trimmedVideoMetaRef.current = null;
     setPostTitle("");
     setValue("");
+    setKaiInserts([]);
     setFeedback("");
     setImagePreview("");
     if (videoPreview?.startsWith?.("blob:")) URL.revokeObjectURL(videoPreview);
@@ -1956,6 +2015,9 @@ export default function FeedComposer({ profile, creating, onSubmit }) {
     let uploadedReviewVideoUrl = "";
     // The exact file uploaded, kept to play the new post from the phone.
     let postedVideoFile = null;
+    // The post as saved on the phone before it uploads (keepForResume below).
+    let keptPostId = "";
+    let keptHandedOver = false;
 
     // Stops the post wherever it has got to, and leaves nothing behind.
     async function stopIfCancelled() {
@@ -2004,6 +2066,10 @@ export default function FeedComposer({ profile, creating, onSubmit }) {
           ...(primaryTopic ? { primaryTopic: { slug: primaryTopic.slug, name: primaryTopic.name } } : {}),
         } : {}),
       };
+      // The KAI label travels in media_meta.kai (and the ai_assisted column).
+      const kaiUsed = kaiTextStillUsed({ body: value, title: postTitle }, kaiInserts);
+      if (kaiUsed) finalMediaMeta.kai = true;
+      else delete finalMediaMeta.kai;
       const finalAudioPreview = finalVideoPreview ? "" : audioPreview;
       const finalAudioDuration = finalVideoPreview ? null : audioDuration;
       const actorType = profile?.identityType === SPACE_IDENTITY_TYPE || profile?.spaceId ? SPACE_IDENTITY_TYPE : "profile";
@@ -2031,6 +2097,7 @@ export default function FeedComposer({ profile, creating, onSubmit }) {
         primary_topic_slug: isAdvertMode ? null : primaryTopic?.slug || null,
         media_meta: finalMediaMeta,
         mediaMeta: finalMediaMeta,
+        ai_assisted: kaiUsed,
         advertCampaign: isAdvertMode ? cleanAdvertCampaignForSubmit(advertForm) : null,
         post_controls: isAdvertMode ? null : postControls,
       };
@@ -2053,6 +2120,47 @@ export default function FeedComposer({ profile, creating, onSubmit }) {
 
       let videoFrameDataUrls = [];
       let videoFrameExtractionFailed = false;
+
+      // Saved on the phone before anything uploads: closing or restarting
+      // KunThai no longer loses the post, the next start finishes it from
+      // this copy. Not for adverts (their boost is started here, after the
+      // post) nor while posts are screened first.
+      const keepForResume = async (videoFile) => {
+        if (keptPostId || isAdvertMode || CONTENT_MODERATION_ENABLED) return;
+        const tagsToKeep = parseTags(postDraft.body);
+        const imageUrl = String(postDraft.image_url || "");
+        keptPostId = await keepPostForResume({
+          video_trim_start: postDraft.mediaMeta?.videoTrimStart || 0,
+          video_trim_end: postDraft.mediaMeta?.videoTrimEnd || MAX_VIDEO_SECONDS,
+          body: postDraft.body,
+          author_name: postDraft.author_name,
+          author_username: postDraft.author_username,
+          author_avatar_url: postDraft.author_avatar_url,
+          user_id: postDraft.user_id,
+          actor_type: postDraft.actor_type,
+          actor_id: postDraft.actor_id,
+          space_id: postDraft.space_id,
+          actor_metadata: postDraft.actor_metadata,
+          // A blob: address means nothing after a restart; the file is kept.
+          image_url: postDraft.image_file || imageUrl.startsWith("blob:") ? "" : imageUrl,
+          image_file: postDraft.image_file || null,
+          audio_url: postDraft.audio_url,
+          video_url: "",
+          video_file: videoFile || null,
+          audio_duration_seconds: postDraft.audio_duration_seconds,
+          post_privacy: postDraft.post_privacy,
+          hashtags: tagsToKeep.hashtags,
+          mentions: tagsToKeep.mentions,
+          moderation_status: videoFile ? "approved" : "not_required",
+          feed_scope: postDraft.feed_scope,
+          post_type: postDraft.post_type,
+          category: postDraft.category,
+          primary_topic_slug: postDraft.primary_topic_slug,
+          media_meta: postDraft.mediaMeta,
+          mediaMeta: postDraft.mediaMeta,
+          post_controls: postDraft.post_controls,
+        }, postDraft.feed_scope, newClientPostId());
+      };
 
       if (finalVideoPreview) {
         // Frames are read from the clip's blob URL. The whole video is never
@@ -2114,10 +2222,11 @@ if (!isMobileVideoDevice) {
           if (useEarlyPrep) earlyPrep.onProgress = reportPrepProgress;
           const prepared = useEarlyPrep
             ? await earlyPrep.promise
-            : await compressVideoForUpload(videoUploadFile, {
+            : await prepareClipForUpload(videoUploadFile, {
               trimStart: prepStart,
               trimEnd: prepEnd,
               maxBytes: MAX_EXPLORE_VIDEO_BYTES,
+              profile: "post",
               onProgress: reportPrepProgress,
             });
           if (await stopIfCancelled()) return;
@@ -2147,6 +2256,9 @@ if (!isMobileVideoDevice) {
         if (videoUploadFile && videoUploadFile.size > MAX_EXPLORE_VIDEO_BYTES) {
           throw new Error(i18nText("videoScreening.notSmallEnough"));
         }
+
+        // The clip as it will be uploaded (already cut and shrunk).
+        if (videoUploadFile) await keepForResume(videoUploadFile);
 
         if (videoUploadFile) {
           postedVideoFile = videoUploadFile;
@@ -2182,6 +2294,8 @@ if (!isMobileVideoDevice) {
       }
 
       if (await stopIfCancelled()) return;
+      // A post with no video is saved here.
+      if (!postDraft.video_url) await keepForResume(null);
 
       const tags = parseTags(postDraft.body);
       const uploadedVideoSize = Number(postDraft.mediaMeta?.videoSize || originalVideoFileRef.current?.size || 0);
@@ -2309,6 +2423,7 @@ if (!isMobileVideoDevice) {
       publishPostingUpdate({ status: "posting", stage: "syncing", progress: 92 });
 
       const result = await onSubmit?.({
+        ...(keptPostId ? { client_post_id: keptPostId } : {}),
         video_trim_start: postDraft.mediaMeta?.videoTrimStart || 0,
         video_trim_end: postDraft.mediaMeta?.videoTrimEnd || MAX_VIDEO_SECONDS,
         body: postDraft.body,
@@ -2391,6 +2506,26 @@ if (!isMobileVideoDevice) {
       publishPostingUpdate({ status: "error", progress: 0, message });
     } catch (error) {
       await removeExploreVideoUpload(uploadedReviewVideoUrl).catch(() => {});
+      // No connection, or KunThai went to the background mid-upload: the post
+      // is not lost and not to be done again, it finishes by itself.
+      const lostConnection = (typeof navigator !== "undefined" && navigator.onLine === false)
+        || isConnectionFailure(error)
+        || (typeof document !== "undefined" && document.visibilityState === "hidden");
+      if (keptPostId && lostConnection && sendKeptPostLater(keptPostId)) {
+        keptHandedOver = true;
+        setPostingStage("");
+        setPostingProgress(0);
+        closeComposer({ afterClose: resetComposer });
+        publishPostingUpdate({
+          status: "complete",
+          stage: "complete",
+          progress: 100,
+          title: "Posting paused",
+          message: "We'll finish posting this automatically as soon as your connection is back.",
+          expiresAt: Date.now() + 8000,
+        });
+        return;
+      }
       const message = friendlyPublishError(
         error.message,
         isAdvertMode ? "Unable to publish this advertisement. Your draft is still here." : "Unable to publish this post. Your draft is still here.",
@@ -2400,6 +2535,9 @@ if (!isMobileVideoDevice) {
       showComposer();
       setFeedback(message);
       publishPostingUpdate({ status: "error", progress: 0, message });
+    } finally {
+      // Published, cancelled or refused here: the saved copy is not needed.
+      if (keptPostId && !keptHandedOver) releaseKeptPost(keptPostId);
     }
   }
 
@@ -2420,6 +2558,7 @@ if (!isMobileVideoDevice) {
           maxMb={MAX_EXPLORE_VIDEO_MB}
           eyebrow={i18nText("ui.literals.k25866d0c0f6e")}
           instantRange
+          mediaProfile="post"
           // In the app the phone cuts and compresses the chosen range before
           // upload, so even a large pick skips the in-browser re-encode (its
           // fragmented MP4 starts slowly in Swip).
@@ -2699,6 +2838,12 @@ if (!isMobileVideoDevice) {
                       ) : null}
                     </button>
                   </div>
+                ) : null}
+                {kaiLabelled ? (
+                  <p data-kai-will-label className="mt-3 flex items-center gap-1.5 text-xs font-bold text-indigo-700">
+                    <HiOutlineSparkles className="flex-none text-sm" aria-hidden="true" />
+                    {i18nText("kaiLabel.willShowPost")}
+                  </p>
                 ) : null}
               </div>
               ) : null}

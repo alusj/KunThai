@@ -37,7 +37,7 @@ export function markMarketplaceMessagesDelivered() {
   window.clearTimeout(deliveredTimer);
   deliveredTimer = window.setTimeout(() => {
     supabase.rpc("mark_marketplace_messages_delivered").then(() => {}, () => {});
-  }, 600);
+  }, 120);
 }
 
 // The messages this account deleted for itself.

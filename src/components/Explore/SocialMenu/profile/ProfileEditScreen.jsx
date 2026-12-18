@@ -1,8 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
 import { SPACE_IDENTITY_TYPE, getProfileIdentity, updateExploreProfile, updateExploreSpace } from "../../../../Backend/services/exploreService";
-import { optimizeImageFile } from "../../../../Backend/services/marketplace/imageOptimization";
-import { inlineErrorMessage } from "../../../../Backend/services/friendlyErrorService";
 import { shouldReplaceEditedProfile } from "../../../../Backend/services/explore/profilePostsModel";
 import { copyProfileLink, profileShareTarget } from "./profileLinks";
 import ShareProfileSheet from "../../../shared/share/ShareProfileSheet";
@@ -12,16 +10,8 @@ import { showToast } from "../../../../Backend/services/toastService";
 import { useI18n } from "../../../../i18n";
 import ProfileEditForm from "./ProfileEditForm";
 import ProfileHeaderCard from "./ProfileHeaderCard";
+import { useProfilePhotoPreview } from "./useProfilePhotoPreview";
 import MyRegionCard from "../../../shared/regions/MyRegionCard";
-
-function fileToDataUrl(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ""));
-    reader.onerror = () => reject(new Error("Unable to read image."));
-    reader.readAsDataURL(file);
-  });
-}
 
 export default function ProfileEditScreen({
   authProfile = null,
@@ -31,10 +21,12 @@ export default function ProfileEditScreen({
 }) {
   const { t } = useI18n();
   const [values, setValues] = useState(profile || {});
+  const dirtyRef = useRef(false);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState("");
   const [shareOpen, setShareOpen] = useState(false);
-  const shareTarget = profileShareTarget(values);
+  const displayedValues = useProfilePhotoPreview(values);
+  const shareTarget = profileShareTarget(displayedValues);
   const fileInputRef = useRef(null);
   const coverInputRef = useRef(null);
   const profileIdentity = getProfileIdentity(values);
@@ -43,42 +35,15 @@ export default function ProfileEditScreen({
   // The parent rebuilds `profile` on unrelated refreshes. Keep the person's
   // unsaved edits unless it is a different profile or a newer saved version.
   useEffect(() => {
-    setValues((current) => (shouldReplaceEditedProfile(current, profile) ? profile || {} : current));
+    if (!dirtyRef.current) {
+      setValues((current) => (shouldReplaceEditedProfile(current, profile) ? profile || {} : current));
+    }
   }, [profile]);
 
   function updateField(field, value) {
+    dirtyRef.current = true;
     setValues((current) => ({ ...current, [field]: value }));
     setFeedback("");
-  }
-
-  async function handleAvatarChange(event) {
-    const file = event.target.files?.[0];
-    if (!file) return;
-
-    try {
-      // Downscale + re-encode before turning it into a data URL, so the save
-      // uploads a small image instead of a multi-megabyte phone photo.
-      updateField("avatarUrl", await fileToDataUrl(await optimizeImageFile(file)));
-    } catch (error) {
-      setFeedback(inlineErrorMessage(error, t("profile.unableLoadImage")));
-    } finally {
-      event.target.value = "";
-    }
-  }
-
-  async function handleCoverChange(event) {
-    const file = event.target.files?.[0];
-    if (!file) return;
-
-    try {
-      // Cover photos are the biggest profile upload; optimize before saving so
-      // it no longer takes a long time on a normal connection.
-      updateField("coverUrl", await fileToDataUrl(await optimizeImageFile(file)));
-    } catch (error) {
-      setFeedback(inlineErrorMessage(error, t("profile.unableLoadCover")));
-    } finally {
-      event.target.value = "";
-    }
   }
 
   async function saveProfile() {
@@ -91,6 +56,7 @@ export default function ProfileEditScreen({
           ...values,
           userId: currentUserId || values.userId || authProfile?.userId || "",
         });
+      dirtyRef.current = false;
       setValues(updated);
       onProfileUpdate?.(updated);
       const uploadProblem = notifyProfileUploadProblems(updated, { t });
@@ -131,8 +97,8 @@ export default function ProfileEditScreen({
         feedback={feedback}
         fileInputRef={fileInputRef}
         followed={false}
-        onAvatarChange={handleAvatarChange}
-        onCoverChange={handleCoverChange}
+        onAvatarChange={(file) => updateField("avatarUrl", file)}
+        onCoverChange={(file) => updateField("coverUrl", file)}
         onCoverPreset={(preset) => updateField("coverUrl", `preset:${preset}`)}
         onEdit={saveProfile}
         onShare={handleShare}
@@ -144,7 +110,7 @@ export default function ProfileEditScreen({
           followers: values?.stats?.followers || 0,
           following: values?.stats?.following || 0,
         }}
-        values={values}
+        values={displayedValues}
       />
 
       <ProfileEditForm values={values} onChange={updateField} />

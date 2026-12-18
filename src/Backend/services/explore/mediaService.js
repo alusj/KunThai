@@ -1,5 +1,6 @@
 import supabase from "../../lib/supabaseClient";
 import { uploadSmallCopy } from "../../lib/smallImageCopy";
+import { rememberLocalProfilePhoto } from "../../lib/localProfilePhotos.js";
 import { smallCopyTarget } from "../../lib/smallImageCopyModel.js";
 import * as tus from "tus-js-client";
 import { EXPLORE_MEDIA_BUCKET } from "./constants";
@@ -461,6 +462,23 @@ async function uploadMediaFileDirect(file, filePath, options = {}, ticket = null
   });
 }
 
+export async function uploadProfileImage(value, type, userId) {
+  if (!(value instanceof Blob)) return uploadMediaDataUrl(value, type, userId);
+  const file = await optimizeImageFile(value, profileFor(type));
+  const url = await uploadMediaFile(file, type, userId);
+  rememberLocalProfilePhoto(type, url, file);
+  return url;
+}
+
+// Photo settings per Explore upload kind (mediaProfiles.js); "" for kinds
+// that are not photos.
+function profileFor(mediaType) {
+  if (mediaType === "image") return "post";
+  if (mediaType === "profile") return "avatar";
+  if (mediaType === "profile-cover") return "cover";
+  return "";
+}
+
 export async function uploadMediaDataUrl(dataUrl, mediaType, userId) {
   const mediaUrl = String(dataUrl || "");
   const isLocalMediaUrl = mediaUrl.startsWith("data:") || mediaUrl.startsWith("blob:");
@@ -606,7 +624,7 @@ export async function uploadMediaFile(file, mediaType, userId, options = {}) {
   // (optimizeImageFile); this catches one that does not, so no full-size
   // phone photo (~32 MB once decoded) reaches the feed again. A file already
   // optimized passes straight through.
-  if (mediaType === "image" || mediaType === "profile") file = await optimizeImageFile(file);
+  if (profileFor(mediaType)) file = await optimizeImageFile(file, profileFor(mediaType));
 
   const fallback = mediaType === "image" || mediaType === "profile" ? "jpg" : mediaType === "video" ? "mp4" : "webm";
   const extension = getFileExtensionFromMime(file.type, fallback);

@@ -42,6 +42,7 @@ export default function OperatorPresenceHost({ userId = "" }) {
         await startOperatorLiveLocation({
           displayName: account.form?.name || "KunThai operator",
           fleetType: (account.activeStatus !== "active" && account.companyActive ? account.companyFleetType : account.form?.fleetType) || "",
+          serviceCategory: (account.activeStatus !== "active" && account.companyActive ? account.companyServiceCategory : account.form?.category) || "",
         });
       } catch {
         // Best-effort: without it the fleet stays bookable, just without a distance.

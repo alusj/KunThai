@@ -70,6 +70,12 @@ const platformIcons = {
   youtube: FaYoutube,
 };
 
+function selectPhoto(event, onChange) {
+  const file = event.target.files?.[0];
+  event.target.value = "";
+  if (file) onChange?.(file);
+}
+
 export default function ProfileHeaderCard({
   coverInputRef,
   creditLoading = false,
@@ -483,6 +489,7 @@ export default function ProfileHeaderCard({
               <button
                 key={preset}
                 type="button"
+                disabled={saving}
                 onClick={() => onCoverPreset?.(preset)}
                 className="rounded-full bg-white/90 px-3 py-1 text-xs font-semibold capitalize text-slate-700 shadow-sm backdrop-blur"
               >
@@ -542,8 +549,8 @@ export default function ProfileHeaderCard({
               {t("profile.photo")}
             </button>
           ) : null}
-          <input ref={fileInputRef} type="file" accept="image/*" onChange={onAvatarChange} className="hidden" />
-          <input ref={coverInputRef} type="file" accept="image/*" onChange={onCoverChange} className="hidden" />
+          <input ref={fileInputRef} type="file" accept="image/*" disabled={saving} onChange={(event) => selectPhoto(event, onAvatarChange)} className="hidden" />
+          <input ref={coverInputRef} type="file" accept="image/*" disabled={saving} onChange={(event) => selectPhoto(event, onCoverChange)} className="hidden" />
         </div>
 
         <div className="mt-2 min-w-0">

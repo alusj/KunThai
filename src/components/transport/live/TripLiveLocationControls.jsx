@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { FiEye, FiNavigation, FiRadio, FiStopCircle } from "react-icons/fi";
+import { FiClock, FiEye, FiNavigation, FiRadio, FiStopCircle } from "react-icons/fi";
 
 import { useI18n, t } from "../../../i18n";
 import {
@@ -11,6 +11,8 @@ import {
 } from "../../services/liveLocationShareService";
 import LiveLocationViewer from "../../shared/liveLocation/LiveLocationViewer";
 import LiveShareDurationSheet from "../../shared/liveLocation/LiveShareDurationSheet";
+import { isTripWorkingNow } from "../shared/tripTiming";
+import useNowTick from "../shared/useNowTick";
 
 // A booking the operator accepted, until it ends: ride or delivery.
 const LIVE_TRIP_STATUSES = ["accepted", "arrived", "start_requested", "in_progress", "paused"];
@@ -27,9 +29,14 @@ function clock(value) {
 //                             how far away (ride and delivery)
 //   Share live location       for 15 min to 1 hour, to everyone on the trip
 //   See <name>'s live location when someone else on the trip is sharing
+// A trip booked for later gets these once the operator is working on it
+// ("I'm on my way", or 20 minutes before pickup), as the server allows
+// tracking; until then the passenger sees when it starts.
 export default function TripLiveLocationControls({ trip, role = "passenger", className = "" }) {
   useI18n();
-  const live = LIVE_TRIP_STATUSES.includes(trip?.rawStatus || trip?.status);
+  const now = useNowTick();
+  const accepted = LIVE_TRIP_STATUSES.includes(trip?.rawStatus || trip?.status);
+  const live = accepted && isTripWorkingNow(trip, now);
   const tripId = trip?.id || "";
   const fleetId = trip?.fleetId || trip?.fleet?.id || "";
   const operatorName = trip?.fleet?.fleetName || trip?.fleet?.operatorName || t("liveSharing.operator");
@@ -52,6 +59,14 @@ export default function TripLiveLocationControls({ trip, role = "passenger", cla
     };
   }, [live, tripId]);
 
+  if (accepted && !live && tripId && role === "passenger") {
+    return (
+      <p className={`flex items-start gap-2 rounded-2xl bg-slate-50 px-3 py-2.5 text-xs font-bold leading-5 text-slate-600 ${className}`} data-testid="track-operator-later">
+        <FiClock className="mt-0.5 shrink-0" size={14} />
+        {t("tripReminders.pa.trackLater")}
+      </p>
+    );
+  }
   if (!live || !tripId) return null;
 
   return (
@@ -59,7 +74,7 @@ export default function TripLiveLocationControls({ trip, role = "passenger", cla
       {role === "passenger" && fleetId ? (
         <button
           type="button"
-          onClick={() => setViewer({ title: t("liveSharing.trackingName", { name: operatorName }), source: { kind: "operator", fleetId, tripId }, fleetType: trip?.fleet?.fleetType || "" })}
+          onClick={() => setViewer({ title: t("liveSharing.trackingName", { name: operatorName }), pinName: operatorName, source: { kind: "operator", fleetId, tripId }, fleetType: trip?.fleet?.fleetType || "" })}
           className="kt-touchable flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-sky-600 px-4 text-sm font-black text-white"
         >
           <FiNavigation size={17} />
@@ -71,7 +86,7 @@ export default function TripLiveLocationControls({ trip, role = "passenger", cla
         <button
           key={share.id}
           type="button"
-          onClick={() => setViewer({ title: t("liveSharing.nameLiveLocation", { name: share.sharerName || t("liveSharing.someone") }), source: { kind: "share", shareId: share.id } })}
+          onClick={() => setViewer({ title: t("liveSharing.nameLiveLocation", { name: share.sharerName || t("liveSharing.someone") }), pinName: share.sharerName || "", source: { kind: "share", shareId: share.id } })}
           className="kt-touchable flex h-12 w-full items-center justify-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 text-sm font-black text-emerald-800"
         >
           <FiEye size={17} />
@@ -114,6 +129,7 @@ export default function TripLiveLocationControls({ trip, role = "passenger", cla
         open={Boolean(viewer)}
         onClose={() => setViewer(null)}
         title={viewer?.title || ""}
+        pinName={viewer?.pinName || ""}
         source={viewer?.source}
         isMine={Boolean(viewer?.isMine)}
         fleetType={viewer?.fleetType || trip?.fleet?.fleetType || ""}

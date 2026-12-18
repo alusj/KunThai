@@ -7,7 +7,9 @@ import {
   EXPLORE_MESSAGE_EVENT,
   fetchExploreConversations,
   fetchExploreMessageActivity,
+  markExploreMessagesDelivered,
   readCachedExploreConversations,
+  subscribeToExploreInstantDelivery,
   subscribeToExploreMessages,
 } from "../services/explore/messageService";
 import { readExploreSettings } from "../services/explore/preferencesService";
@@ -79,9 +81,53 @@ export function useExploreMessageStatus(currentUserId = "") {
     }
 
     // Back from the background: messages that arrived meanwhile (realtime
-    // was asleep) show on the badge at once.
+    // was asleep) show on the badge at once, and their senders see
+    // Delivered.
     function reloadWhenVisible() {
-      if (document.visibilityState === "visible") reloadMessages();
+      if (document.visibilityState !== "visible") return;
+      reloadMessages();
+      markExploreMessagesDelivered();
+    }
+
+    // A live change: always a fresh read (one already under way may have
+    // started before this change), a moment later so a burst is one read.
+    let liveTimer = 0;
+    function reloadForLiveChange() {
+      window.clearTimeout(liveTimer);
+      liveTimer = window.setTimeout(() => reloadMessages({ force: true }), 120);
+    }
+
+    // This hook is on every screen (the bottom tabs use it), so a message
+    // is stamped Delivered the moment it reaches this phone, whichever
+    // screen is open. It used to happen only with Messages open, so the
+    // sender saw "Sent" until then.
+    function handleLiveChange(payload = {}) {
+      const row = payload?.new;
+      if (payload?.table === "explore_messages" && String(payload?.eventType || "").toUpperCase() === "INSERT"
+        && row?.sender_id && row.sender_id !== currentUserId) {
+        markExploreMessagesDelivered(row.conversation_id);
+      }
+      reloadForLiveChange();
+    }
+
+    // The sender's instant copy arrives before the saved row: the badge
+    // goes up now, and the read that follows confirms the number.
+    const countedInstant = new Set();
+    function handleInstantMessage(row = {}) {
+      const conversationId = row.conversation_id || row.conversationId;
+      const senderId = row.sender_id || row.senderId;
+      if (!conversationId || !senderId || senderId === currentUserId) return;
+      if (row.id) {
+        if (countedInstant.has(row.id)) return;
+        countedInstant.add(row.id);
+      }
+      setConversations((current) => current.map((item) => (
+        item.id === conversationId
+          ? { ...item, unreadCount: Number(item.unreadCount || 0) + 1, updatedAt: row.created_at || new Date().toISOString() }
+          : item
+      )));
+      window.clearTimeout(liveTimer);
+      liveTimer = window.setTimeout(() => reloadMessages({ force: true }), 1500);
     }
 
     function reloadActivity() {
@@ -100,7 +146,10 @@ export function useExploreMessageStatus(currentUserId = "") {
       reloadMessages();
     }
     reloadActivity();
-    const unsubscribeRealtime = subscribeToExploreMessages(currentUserId, reloadMessages);
+    // Whatever arrived while KunThai was closed is on this phone now.
+    if (currentUserId) markExploreMessagesDelivered();
+    const unsubscribeRealtime = subscribeToExploreMessages(currentUserId, handleLiveChange);
+    const unsubscribeInstant = subscribeToExploreInstantDelivery(currentUserId, handleInstantMessage);
     // A chat opened anywhere (the inbox, a notification, a profile) and read:
     // it leaves the badge at once, and the inbox is read again once the
     // server has the receipt.
@@ -127,6 +176,8 @@ export function useExploreMessageStatus(currentUserId = "") {
 
     return () => {
       unsubscribeRealtime();
+      unsubscribeInstant();
+      window.clearTimeout(liveTimer);
       window.removeEventListener(EXPLORE_MESSAGE_EVENT, handleMessageEvent);
       window.removeEventListener(EXPLORE_MESSAGE_ACTIVITY_EVENT, reloadActivity);
       window.removeEventListener(EXPLORE_MESSAGE_CACHE_CLEARED_EVENT, clearMessageStatusCache);

@@ -119,14 +119,20 @@ export function collectionNameTaken(collections = [], name = "", exceptId = "") 
 
 // Profile edit form ------------------------------------------------------
 
-// True when an incoming profile is a different profile or a newer save than
-// the one being edited, so the form should reload instead of keeping edits.
+function profileKey(profile) {
+  return profile?.spaceId || profile?.userId || profile?.id || "";
+}
+
+export function isNewerProfileVersion(profile, other) {
+  if (!profileKey(profile) || profileKey(profile) !== profileKey(other)) return false;
+  const stamp = Date.parse(profile.updatedAt || profile.updated_at);
+  const otherStamp = Date.parse(other.updatedAt || other.updated_at);
+  return Number.isFinite(stamp) && (!Number.isFinite(otherStamp) || stamp > otherStamp);
+}
+
+// Unrelated renders and late network reads must leave the current draft alone.
 export function shouldReplaceEditedProfile(current = {}, incoming = {}) {
   if (!incoming) return false;
-  const currentKey = current?.spaceId || current?.userId || current?.id || "";
-  const incomingKey = incoming?.spaceId || incoming?.userId || incoming?.id || "";
-  if (!currentKey || currentKey !== incomingKey) return true;
-  const currentStamp = current?.updatedAt || current?.updated_at || "";
-  const incomingStamp = incoming?.updatedAt || incoming?.updated_at || "";
-  return Boolean(incomingStamp && incomingStamp !== currentStamp);
+  if (!profileKey(current) || profileKey(current) !== profileKey(incoming)) return true;
+  return isNewerProfileVersion(incoming, current);
 }

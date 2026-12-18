@@ -1,12 +1,18 @@
 import { constrainCountryPhoneInput } from "../../../data/globalCountryProfiles";
+import { formatDocumentRequirementLabel } from "../../../data/globalDocumentRequirements";
 import { t } from "../../../i18n";
 
 // KAI on the UrRide driver / vehicle registration.
 //
 // KAI is told every field of the registration (all steps) with its current
-// value and may fill text, number, choice and yes/no answers. Vehicle photos
-// and documents are listed so KAI can point to them, but only the person can
-// add them. Values go through the drawer's own setters.
+// value and may fill text, number, choice and yes/no answers. Each vehicle
+// photo and document is a question of its own in KAI's guided filling: the
+// person picks the photo or file in the chat and KAI inserts it. KAI's own
+// words never fill them. Values go through the drawer's own setters.
+//
+// The registration is six screens; KAI fills one at a time and moves on with
+// the drawer's own step check. Before leaving the safety screen the drawer
+// asks the person to confirm their answers: KAI asks the same in the chat.
 
 const STEP_NAMES = ["Your details", "Service type", "Vehicle & pricing", "Vehicle checks", "Photos & documents", "Review"];
 
@@ -18,13 +24,25 @@ const ANSWERS = ["Yes", "No", "Needs admin check"];
 
 const OPERATOR_KEYS = new Set(["name", "phone", "city", "emergencyContact"]);
 const SERVICE_KEYS = new Set(["category", "fleetType"]);
+const SECTION_STEPS = { sectionOperator: 0, sectionService: 1, sectionFleet: 2, sectionSafety: 3, sectionDocuments: 4 };
 
 function fleetFieldSection(key) {
   if (OPERATOR_KEYS.has(key)) return "sectionOperator";
   if (SERVICE_KEYS.has(key)) return "sectionService";
   if (key.startsWith("answer.")) return "sectionSafety";
-  if (key === "photos" || key.startsWith("document.")) return "sectionDocuments";
+  if (key.startsWith("photo.") || key.startsWith("document.")) return "sectionDocuments";
   return "sectionFleet";
+}
+
+// The drawer's error keys ("answer-seats", "fleet-front_view", "doc-licence")
+// as the keys of the fields KAI asks about.
+function errorFieldKey(errorKey, { imageRequirements, documents, uploadKey }) {
+  if (errorKey.startsWith("answer-")) return `answer.${errorKey.slice("answer-".length)}`;
+  const image = (imageRequirements || []).find((requirement) => uploadKey?.("fleet", requirement) === errorKey);
+  if (image) return `photo.${image.key}`;
+  const document = (documents || []).find((requirement) => uploadKey?.("doc", requirement) === errorKey);
+  if (document) return `document.${document.key}`;
+  return errorKey;
 }
 
 function enumOptions(values) {
@@ -39,11 +57,17 @@ export function buildFleetRegistrationAiContext({
   categoryOptions,
   fleetTypeOptions,
   documents,
+  imageRequirements = [],
+  getUpload = () => null,
+  uploadKey = null,
+  documentsOnFile = {},
   fieldErrors,
   stepError,
   update,
   updateCategory,
   updateAnswer,
+  markUpload,
+  wizard = null,
 }) {
   const delivery = form.category === "Delivery" || form.category === "Both";
   const fields = [
@@ -82,16 +106,44 @@ export function buildFleetRegistrationAiContext({
       ? { key: `answer.${question.key}`, label: t(question.labelKey), type: "number", min: 0, value: answers[question.key] || "" }
       : { key: `answer.${question.key}`, label: t(question.labelKey), type: "select", options: ANSWERS, value: answers[question.key] || "Yes" });
   });
-  fields.push({ key: "photos", label: "Vehicle photos", type: "image", value: "" });
-  (documents || []).slice(0, 8).forEach((document, index) => {
-    fields.push({ key: `document.${index}`, label: document.label || document.title || "Document", type: "file", value: "" });
+  const canAttach = typeof markUpload === "function" && typeof uploadKey === "function";
+  const uploadedName = (prefix, requirement) => {
+    const upload = getUpload(prefix, requirement);
+    return typeof upload === "string" ? upload : upload?.fileName || upload?.name || "";
+  };
+  (imageRequirements || []).forEach((requirement) => {
+    fields.push({
+      key: `photo.${requirement.key}`,
+      label: formatDocumentRequirementLabel(requirement),
+      type: "image",
+      attach: canAttach,
+      required: requirement.required !== false,
+      // KAI checks it shows this side of the vehicle (and its plate).
+      check: { compare: { plate: "plateNumber" } },
+      value: uploadedName("fleet", requirement),
+    });
+  });
+  (documents || []).slice(0, 12).forEach((requirement) => {
+    fields.push({
+      key: `document.${requirement.key}`,
+      label: formatDocumentRequirementLabel(requirement) || "Document",
+      type: "file",
+      attach: canAttach,
+      // The operator selfie is shown to passengers: a photo, never a PDF.
+      imageOnly: requirement.publicMediaRole === "operator_photo",
+      // KAI reads it: an ID or licence is compared with the operator's name,
+      // vehicle papers with the plate.
+      check: { compare: { name: "name", plate: "plateNumber" } },
+      value: uploadedName("doc", requirement) || (documentsOnFile?.[requirement.key] ? t("urrideDocsOnFile.received") : ""),
+    });
   });
 
-  // Each field names its registration step (for KAI's guided filling).
+  // Each field names its registration screen (for KAI's guided filling).
   fields.forEach((field) => {
     const section = fleetFieldSection(field.key);
     field.section = section;
     field.sectionLabel = t(`urride.fleetEdit.${section}`);
+    field.step = SECTION_STEPS[section];
   });
 
   const errors = Object.values(fieldErrors || {}).filter(Boolean);
@@ -104,15 +156,45 @@ export function buildFleetRegistrationAiContext({
       `Country: ${form.country || "not set"}; prices are in ${form.currency || "the local currency"}.`,
       stepError ? `Message shown: ${stepError}.` : "",
       errors.length ? `Problems shown on the form: ${errors.slice(0, 6).join("; ")}.` : "",
-      "Vehicle photos and documents are uploaded by the person on the Photos & documents step.",
+      "Vehicle photos and documents are added by the person on the Photos & documents step (or picked in KAI's guided questions).",
     ].filter(Boolean).join(" "),
     form: {
       fields: () => fields,
+      ...(wizard
+        ? {
+            wizard: {
+              step: () => step,
+              count: () => STEP_NAMES.length,
+              advance: () => {
+                if (!wizard.checkStep()) return false;
+                // Leaving the safety answers needs the person's confirmation.
+                if (step === 3) return "confirm";
+                wizard.nextStep();
+                return true;
+              },
+              busy: () => Boolean(wizard.checking?.()),
+              confirmText: () => wizard.safetyText(),
+              confirmLabel: () => wizard.safetyLabel(),
+              confirm: () => wizard.confirmSafety(),
+              errors: () => Object.entries(fieldErrors || {})
+                .filter(([, message]) => message)
+                .map(([key, message]) => ({ key: errorFieldKey(key, { imageRequirements, documents, uploadKey }), message })),
+            },
+          }
+        : {}),
       apply: (values) => {
         // Category first: it can change which vehicle types are available.
         if (values.category) updateCategory(values.category);
         Object.entries(values).forEach(([key, value]) => {
           if (key === "category") return;
+          // A photo or document the person picked in KAI's questions.
+          if (key.startsWith("photo.") || key.startsWith("document.")) {
+            if (!canAttach || !value?.name) return;
+            const [prefix, list] = key.startsWith("photo.") ? ["fleet", imageRequirements] : ["doc", documents];
+            const requirement = (list || []).find((item) => item.key === key.slice(key.indexOf(".") + 1));
+            if (requirement) markUpload(uploadKey(prefix, requirement), value);
+            return;
+          }
           if (key.startsWith("answer.")) {
             updateAnswer(key.slice("answer.".length), value);
             return;

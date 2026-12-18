@@ -1,19 +1,12 @@
-import { FaCarSide, FaMotorcycle } from "react-icons/fa";
-import { MdElectricRickshaw } from "react-icons/md";
-
 import FleetOptionButton from "../FleetOptionButton";
 import { getRideFleetOptions } from "../../../../data/globalTransportCapabilities";
 import { useI18n, t } from "../../../../i18n";
 import { uiText as translateUi } from "../../../../i18n/index.js";
+import VehicleEmoji from "../../shared/VehicleEmoji";
 
 export default function BookRide({ onSelectFleetType }) {
   useI18n();
   const options = getRideFleetOptions();
-  const icons = {
-    Car: <FaCarSide />,
-    Motorcycle: <FaMotorcycle />,
-    Tricycle: <MdElectricRickshaw />,
-  };
 
   return (
     <div className="relative overflow-hidden rounded-3xl border border-emerald-200 bg-white p-3 shadow-lg shadow-emerald-100/70">
@@ -30,7 +23,7 @@ export default function BookRide({ onSelectFleetType }) {
           {options.map((option) => (
             <FleetOptionButton
               key={option.value}
-              icon={icons[option.value] || <FaCarSide />}
+              icon={<VehicleEmoji vehicle={option.value} size={30} />}
               label={translateUi(option.label)}
               onClick={() => onSelectFleetType("ride", option.value, option.displayName || option.label)}
             />

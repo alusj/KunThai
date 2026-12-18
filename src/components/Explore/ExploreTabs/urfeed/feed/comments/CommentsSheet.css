@@ -1,0 +1,110 @@
+/* The comments sheet for UrFeed and Swip (useCommentSheet.js moves it). */
+
+/* Nothing may scroll the screen holding the sheet: at its part stop the sheet
+   reaches below the screen, and focusing the comment box would otherwise
+   scroll the whole screen up. */
+.kt-csheet-shell {
+  overflow: hidden;
+  overflow: clip;
+}
+
+.kt-csheet {
+  height: calc(100% - var(--kt-safe-area-top, 0px) - 0.75rem);
+  border-radius: 1.375rem 1.375rem 0 0;
+  box-shadow: 0 -10px 36px rgb(2 6 23 / 0.16);
+  /* Starts below the screen; the hook raises it on the next frames. */
+  transform: translate3d(0, 110%, 0);
+  will-change: transform;
+}
+
+.kt-csheet__head {
+  flex: none;
+  user-select: none;
+  -webkit-user-select: none;
+  /* The header is the sheet's handle: the finger moves the sheet, never the
+     page behind it. */
+  touch-action: none;
+}
+
+.kt-csheet__grabber {
+  display: block;
+  width: 2.25rem;
+  height: 0.3125rem;
+  margin: 0.5rem auto 0.25rem;
+  border-radius: 999px;
+  background: rgb(148 163 184 / 0.55);
+}
+
+.kt-csheet__list {
+  /* At the part stop the comment box rides higher by --kt-sheet-rest, so the
+     list leaves that much room at its end. */
+  padding-bottom: calc(1rem + var(--kt-sheet-rest, 0px));
+}
+
+.kt-csheet__dock {
+  position: relative;
+  z-index: 10;
+  flex: none;
+  will-change: transform;
+}
+
+.kt-csheet__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  height: 2rem;
+  padding: 0 0.75rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 800;
+}
+
+.kt-csheet__close {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 999px;
+  font-size: 1.125rem;
+}
+
+/* While a comment is typed, typingLayers.js makes the sheet fill the screen:
+   nothing is lowered or lifted then. */
+.kt-csheet[data-kt-typing-full],
+.kt-csheet[data-kt-typing-full] .kt-csheet__dock {
+  transform: none !important;
+}
+
+.kt-csheet[data-kt-typing-full] .kt-csheet__list {
+  padding-bottom: 1rem;
+}
+
+.kt-csheet[data-kt-typing-full] .kt-csheet__grabber {
+  visibility: hidden;
+}
+
+/* Wide screens: a panel, not dragged. UrFeed's sits centred at the bottom,
+   Swip's down the right edge beside the video. */
+@media (min-width: 640px) {
+  .kt-csheet__grabber {
+    display: none;
+  }
+
+  .kt-csheet__head {
+    touch-action: auto;
+    padding-top: 0.5rem;
+  }
+
+  .kt-csheet--feed {
+    height: 78dvh;
+    max-width: 42rem;
+    border-radius: 1.75rem 1.75rem 0 0;
+  }
+
+  .kt-csheet--swip {
+    height: 100%;
+    max-width: 28rem;
+    border-radius: 1.75rem 0 0 1.75rem;
+    transform: translate3d(110%, 0, 0);
+  }
+}

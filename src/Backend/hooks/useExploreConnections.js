@@ -92,7 +92,7 @@ function getConnectionIdentity(item) {
   });
 }
 
-export function useExploreConnections(kind, currentUserId = "") {
+export function useExploreConnections(kind, currentUserId = "", placeRef) {
   const [guestMode, setGuestMode] = useState(isGuestMode);
   const cacheKey = getConnectionsKey(kind, guestMode ? "guest" : currentUserId);
   const cached = guestMode ? null : readConnectionsMemory(cacheKey);
@@ -102,7 +102,7 @@ export function useExploreConnections(kind, currentUserId = "") {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
   const [blockedUsers, setBlockedUsers] = useState(readBlockedUsers);
-  const [shownCount, setShownCount] = useState(CONNECTIONS_PAGE_SIZE);
+  const [shownCount, setShownCount] = useState(() => (placeRef?.current?.userId === currentUserId && placeRef.current[kind]) || CONNECTIONS_PAGE_SIZE);
   const { followedUsers, toggleFollow } = useExploreFollows(currentUserId);
 
   useEffect(() => {
@@ -363,7 +363,14 @@ export function useExploreConnections(kind, currentUserId = "") {
     items: visibleItems.slice(0, shownCount),
     totalCount: visibleItems.length,
     hasMoreItems: visibleItems.length > shownCount,
-    showMore: () => setShownCount((current) => current + CONNECTIONS_PAGE_SIZE),
+    showMore: () => {
+      const next = shownCount + CONNECTIONS_PAGE_SIZE;
+      if (placeRef) {
+        const previous = placeRef.current?.userId === currentUserId ? placeRef.current : {};
+        placeRef.current = { ...previous, userId: currentUserId, [kind]: next };
+      }
+      setShownCount(next);
+    },
     loading,
     isInitialLoading: loading && visibleItems.length === 0,
     refreshing,

@@ -19,6 +19,8 @@ import {
   verticalPrice,
 } from "../urmallAiModels";
 import { rankVerticalEntries, verticalEntriesFrom } from "../../marketplace/verticalSearch";
+import { fetchServicesNear } from "../../marketplace/peopleMarketService";
+import { matchServiceCategory } from "../quoteFlow";
 
 // KAI — UrMall buyer tools.
 //
@@ -190,9 +192,49 @@ async function findStores(args) {
   };
 }
 
+// A service provider as the model reads them: only what their public profile
+// shows. Every live provider passed KunThai's ID check.
+function serviceFactsForAi(provider) {
+  return {
+    name: provider.businessName || provider.person?.name || "",
+    services: provider.categories,
+    idChecked: true,
+    certifiedFor: provider.certifiedCategories,
+    rating: provider.ratingCount ? Math.round(provider.ratingAvg * 10) / 10 : null,
+    reviews: provider.ratingCount,
+    jobsDone: provider.completedJobs,
+    distanceKm: provider.distanceKm == null ? null : Math.round(provider.distanceKm * 10) / 10,
+    area: provider.areaLabel,
+    pricing: provider.pricingType === "quote" || provider.rate == null ? "quote" : `${provider.pricingType} ${provider.rate} ${provider.currency}`.trim(),
+    availableDays: provider.availableDays,
+  };
+}
+
+// Service providers near the person, by trade ("plumber", "fix my AC"). The
+// cards carry a Request quote button that starts KAI's guided request.
+async function searchServices(args) {
+  const buyer = readBuyerCoordinates();
+  if (!buyer) {
+    return { result: { providers: [], locationUnknown: true, note: "UrMall does not know where the person is, so nearby providers cannot be found. Ask them to set their location in UrMall (the location at the top of UrMall)." } };
+  }
+  const category = matchServiceCategory(args.service || "");
+  const providers = await fetchServicesNear({ ...buyer, category });
+  const top = providers.slice(0, ASSISTANT_RESULT_LIMIT);
+  return {
+    result: {
+      serviceType: category || null,
+      totalMatches: providers.length,
+      providers: top.map(serviceFactsForAi),
+      ...(!providers.length ? { note: category ? "No provider of this service near the person yet." : "No provider matched; the service type was not recognised." } : {}),
+    },
+    entities: { services: top.map((provider) => ({ ...provider, id: provider.userId })) },
+  };
+}
+
 export const URMALL_BUYER_TOOLS = {
   search_products: searchProducts,
   search_food_and_stays: searchFoodAndStays,
+  search_services: searchServices,
   get_product_details: getProductDetails,
   get_product_reviews: getProductReviews,
   find_stores: findStores,

@@ -18,7 +18,6 @@ import {
 } from "../services/explore/cacheService";
 import { subscribeToCurrentUserReactions, subscribeToExplorePosts } from "../services/explore/realtimeService";
 import { haptics } from "../services/feedbackService";
-import { readExploreSettings } from "../services/explore/preferencesService";
 import { forgetSavedSwipClips } from "../services/explore/swipSavedClips";
 import { guardGuestAction } from "../services/guestModeService";
 import { canRunSafetyAction, contentHasModerationFlags, readBlockedUsers } from "../services/explore/safetyService";
@@ -32,7 +31,10 @@ import {
 } from "../services/explore/postOutbox";
 import { newClientPostId } from "../services/explore/postOutboxCore";
 import { postControlErrorCode } from "../services/explore/postControls";
-import { isScheduledForLater } from "../services/explore/postService";
+import { fetchRecommendedExplorePage } from "../services/explore/recommendationService";
+import { readNextFeedPage } from "../services/explore/feedPagination.js";
+import { readStoredProfile } from "../services/explore/profileStorage";
+import { fetchExplorePostPage, isScheduledForLater } from "../services/explore/postService";
 import { t as i18nText } from "../../i18n/index";
 import { showToast } from "../services/toastService";
 import {
@@ -46,8 +48,6 @@ import {
   fetchCurrentUserRecentExplorePosts,
   fetchCurrentUserReactions,
   fetchExplorePostCounts,
-  fetchExplorePosts,
-  fetchRecommendedExplorePosts,
   getCurrentUserProfile,
   isExplorePostVisibleInFeed,
   paceExploreAdvertPosts,
@@ -329,8 +329,18 @@ function watchFeedAccount() {
   }
 }
 const FEED_PAGE_SIZE = 24;
+function firstFeedPage(scope) {
+  const options = { limit: FEED_PAGE_SIZE, offset: 0 };
+  return scope === "feed" || scope === "swip"
+    ? fetchRecommendedExplorePage(scope, options)
+    : fetchExplorePostPage(scope, options);
+}
+
 const FEED_BACKGROUND_REFRESH_MS = 90_000;
 const FEED_FOCUS_REFRESH_GAP_MS = 20_000;
+// A first load that failed with nothing to show tries again by itself, sooner
+// at first, so the loading cards never stay up for good.
+const FEED_EMPTY_RETRY_DELAYS_MS = [4_000, 10_000, 20_000, 40_000];
 const NETWORK_TOAST_DEDUP_MS = 4_000;
 let lastFeedFailureToastAt = 0;
 
@@ -397,10 +407,8 @@ export function prefetchExploreFeed(scope = "feed") {
   }
 
   const task = (async () => {
-    const [rawPosts, reactions, currentProfile, ownRecentPosts] = await Promise.all([
-      ["feed", "swip"].includes(scope)
-        ? fetchRecommendedExplorePosts(scope, { limit: FEED_PAGE_SIZE, offset: 0 })
-        : fetchExplorePosts(scope, { limit: FEED_PAGE_SIZE, offset: 0 }),
+    const [page, reactions, currentProfile, ownRecentPosts] = await Promise.all([
+      firstFeedPage(scope),
       fetchCurrentUserReactions(),
       getCurrentUserProfile(),
       fetchCurrentUserRecentExplorePosts(scope, { limit: 12 }).catch(() => []),
@@ -416,7 +424,7 @@ export function prefetchExploreFeed(scope = "feed") {
       isClientPinnedPost(post) ||
       (isPendingReviewPost(post) && post.user_id === currentProfile?.id)
     ));
-    const posts = mergePosts(mergePosts(rawPosts, pinnedOwnPosts), localPosts)
+    const posts = mergePosts(mergePosts(page.posts, pinnedOwnPosts), localPosts)
       .filter((post) => postBelongsInScope(post, scope))
       .filter(isLocallyVisiblePost)
       .map((post) => applyCurrentProfileToPost(post, currentProfile));
@@ -427,7 +435,7 @@ export function prefetchExploreFeed(scope = "feed") {
       likedPosts,
       savedPosts,
       currentUserId: currentProfile?.id || "",
-      remoteCount: rawPosts.length,
+      nextPage: page.next,
     });
     writeStoredPosts(scope, posts);
     writeStoredSet(LIKE_STORAGE_KEY, likedPosts);
@@ -441,59 +449,23 @@ export function prefetchExploreFeed(scope = "feed") {
   return task;
 }
 
-const LANGUAGE_HINTS = {
-  english: /\b(the|and|you|are|this|that|have|will|from|what|with|good|thanks)\b/i,
-  krio: /\b(dem|una|wetin|kushe|tenki|sabi|abeg|dey|don|mek|nor|pikin|waka)\b/i,
-  french: /\b(les|est|vous|nous|avec|pour|bonjour|merci|bien|je|suis|dans)\b/i,
-};
-
-function detectPostLanguage(text) {
-  const value = String(text || "");
-  if (!value.trim()) return "";
-
-  // Krio shares much of its vocabulary with English, so its distinctive
-  // words must be checked first.
-  if (LANGUAGE_HINTS.krio.test(value)) return "krio";
-  if (LANGUAGE_HINTS.french.test(value)) return "french";
-  if (LANGUAGE_HINTS.english.test(value)) return "english";
-  return "";
-}
-
-// "Content language" in Settings → Feed: posts written in the preferred
-// language keep their position while posts detected as a different language
-// move to the end. Posts without enough text to classify are left in place,
-// so media-only posts are never pushed down.
-function applyLanguagePreference(items) {
-  const language = readExploreSettings().feed.language;
-  if (!language || language === "auto") return items;
-
-  const preferredOrNeutral = [];
-  const otherLanguages = [];
-  items.forEach((post) => {
-    const detected = detectPostLanguage(post.body);
-    if (detected && detected !== language) {
-      otherLanguages.push(post);
-    } else {
-      preferredOrNeutral.push(post);
-    }
-  });
-
-  return otherLanguages.length ? [...preferredOrNeutral, ...otherLanguages] : items;
-}
+// "Content language" (Settings > Feed) was removed on 2026-11-17: it only
+// moved posts guessed to be in another language to the end of the feed, never
+// translated anything, and read as a translator. Posts keep their order;
+// a single post is translated through KAI.
 
 export function useExploreFeed(scope = "feed") {
   const guestGateTarget = scope === "swip" ? "video" : "post";
   const memory = readFeedMemory(scope);
-  const initialPosts = (memory?.posts || readStoredPosts(scope))
+  const [posts, setPosts] = useState(() => (memory?.posts || readStoredPosts(scope))
     .filter((post) => postBelongsInScope(post, scope))
-    .filter(isLocallyVisiblePost);
-  const [posts, setPosts] = useState(() => initialPosts);
-  const [loading, setLoading] = useState(() => initialPosts.length === 0);
+    .filter(isLocallyVisiblePost));
+  const [loading, setLoading] = useState(() => posts.length === 0);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
   const [creating, setCreating] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [hasMore, setHasMore] = useState(true);
+  const [nextPage, setNextPage] = useState(memory?.nextPage);
   const [likedPosts, setLikedPosts] = useState(() => memory?.likedPosts || readStoredSet(LIKE_STORAGE_KEY));
   const [savedPosts, setSavedPosts] = useState(() => memory?.savedPosts || readStoredSet(SAVE_STORAGE_KEY));
   const [hiddenPosts, setHiddenPosts] = useState(() => readStoredSet(HIDE_STORAGE_KEY));
@@ -506,18 +478,33 @@ export function useExploreFeed(scope = "feed") {
   const lastLoadAttemptRef = useRef(0);
   // key `${type}:${postId}` -> { desired, synced, running } reaction sync state.
   const pendingReactionRef = useRef(new Map());
-  const nextOffsetRef = useRef(initialPosts.filter((post) => !isLocalPost(post)).length);
-  // The ranked UrFeed/Swip lists are finite (the database ranks a limited
-  // pool). When they run out, scrolling continues with recent posts, skipping
-  // any already shown, so the feed never dead-ends.
-  const rankedScope = ["feed", "swip"].includes(scope);
-  const recentModeRef = useRef(false);
-  const recentOffsetRef = useRef(0);
+  const nextPageRef = useRef(nextPage);
+  const pageRequestRef = useRef(null);
+  const emptyRetryTimerRef = useRef(0);
+  const emptyRetryCountRef = useRef(0);
+
+  function scheduleEmptyRetry() {
+    window.clearTimeout(emptyRetryTimerRef.current);
+    const delays = FEED_EMPTY_RETRY_DELAYS_MS;
+    const delay = delays[Math.min(emptyRetryCountRef.current, delays.length - 1)];
+    emptyRetryCountRef.current += 1;
+    emptyRetryTimerRef.current = window.setTimeout(() => {
+      if (postsRef.current.length) return;
+      load({ force: true });
+    }, delay);
+  }
+
+  function saveNextPage(next) {
+    nextPageRef.current = next;
+    setNextPage(next);
+  }
 
   useEffect(() => {
     postsRef.current = posts;
-    writeFeedMemory(scope, { posts });
-  }, [posts, scope]);
+    // A remounted reader must resume from the cursor belonging to these
+    // exact rows, including when another feed hook is mounted for a profile.
+    writeFeedMemory(scope, { posts, nextPage });
+  }, [posts, nextPage, scope]);
 
   // Post outbox (Phase 0). When enabled, teach the outbox how to publish, start
   // the automatic drain (reconnect / focus / next open), and reconcile a
@@ -569,12 +556,17 @@ export function useExploreFeed(scope = "feed") {
 
   async function load(options = {}) {
     lastLoadAttemptRef.current = Date.now();
+    window.clearTimeout(emptyRetryTimerRef.current);
     const loadId = loadIdRef.current + 1;
     loadIdRef.current = loadId;
     const force = Boolean(options.force);
     // A quiet refresh (the 90-second timer, the app coming back to the front)
     // never changes which posts are listed or their order: see below.
     const background = Boolean(options.background);
+    if (!background) {
+      pageRequestRef.current = null;
+      setLoadingMore(false);
+    }
     // The first page is already on its way (fetched at app start): use it.
     const prefetch = !force && FEED_PREFETCHES.get(feedMemoryKey(scope));
     if (prefetch) {
@@ -585,14 +577,11 @@ export function useExploreFeed(scope = "feed") {
         postsRef.current = memory.posts;
         likedPostsRef.current = memory.likedPosts || likedPostsRef.current;
         savedPostsRef.current = memory.savedPosts || savedPostsRef.current;
-        nextOffsetRef.current = memory.remoteCount ?? memory.posts.filter((post) => !isLocalPost(post)).length;
-        recentModeRef.current = rankedScope && nextOffsetRef.current < FEED_PAGE_SIZE;
-        recentOffsetRef.current = 0;
+        saveNextPage(memory.nextPage);
         setPosts(memory.posts);
         setLikedPosts(likedPostsRef.current);
         setSavedPosts(savedPostsRef.current);
         setCurrentUserId(memory.currentUserId || "");
-        setHasMore(rankedScope || nextOffsetRef.current === FEED_PAGE_SIZE);
         setError("");
         setLoading(false);
         setRefreshing(false);
@@ -606,7 +595,7 @@ export function useExploreFeed(scope = "feed") {
       || FEED_LOADED.has(feedMemoryKey(scope));
     const cacheFresh = Boolean(cachedScopePosts.length && Date.now() - cached.savedAt < FEED_MEMORY_TTL);
 
-    if (cacheFresh && !force) {
+    if (cacheFresh && cached.nextPage !== undefined && !force) {
       refreshCurrentReactions();
       setLoading(false);
       setRefreshing(false);
@@ -627,10 +616,8 @@ export function useExploreFeed(scope = "feed") {
     let keepLoading = false;
     try {
       setError("");
-      const [rawPosts, reactions, currentProfile, ownRecentPosts] = await Promise.all([
-        ["feed", "swip"].includes(scope)
-          ? fetchRecommendedExplorePosts(scope, { limit: FEED_PAGE_SIZE, offset: 0 })
-          : fetchExplorePosts(scope, { limit: FEED_PAGE_SIZE, offset: 0 }),
+      const [page, reactions, currentProfile, ownRecentPosts] = await Promise.all([
+        firstFeedPage(scope),
         fetchCurrentUserReactions(),
         getCurrentUserProfile(),
         fetchCurrentUserRecentExplorePosts(scope, { limit: 12 }).catch(() => []),
@@ -641,13 +628,13 @@ export function useExploreFeed(scope = "feed") {
       logExploreFeed("hook load completed", {
         scope,
         user_id: currentProfile?.id || "",
-        feed_query_result_count: rawPosts.length,
+        feed_query_result_count: page.posts.length,
       });
       const pinnedOwnPosts = ownRecentPosts.map((post) => ({
         ...post,
         client_pinned_at: post.client_pinned_at || post.created_at,
       }));
-      const nextPosts = mergePosts(rawPosts, pinnedOwnPosts)
+      const nextPosts = mergePosts(page.posts, pinnedOwnPosts)
         .map((post) => applyCurrentProfileToPost(post, currentProfile));
       // A quiet refresh with posts on show only brings their details up to
       // date. Swapping the list for the newly ranked first page dropped every
@@ -656,12 +643,7 @@ export function useExploreFeed(scope = "feed") {
       // another clip that then had to load. New posts arrive with a pull to
       // refresh or the next time Explore is opened.
       const keepInPlace = background && postsRef.current.some((post) => !isLocalPost(post));
-      if (!keepInPlace) {
-        nextOffsetRef.current = rawPosts.length;
-        recentModeRef.current = rankedScope && rawPosts.length < FEED_PAGE_SIZE;
-        recentOffsetRef.current = 0;
-        setHasMore(rankedScope || rawPosts.length === FEED_PAGE_SIZE);
-      }
+      if (!keepInPlace || nextPageRef.current === undefined) saveNextPage(page.next);
       setCurrentUserId(currentProfile?.id || "");
 
       const nextLikedPosts = buildRemoteReactionSet(reactions.likes);
@@ -691,6 +673,7 @@ export function useExploreFeed(scope = "feed") {
         return mergedPosts;
       });
       FEED_LOADED.add(feedMemoryKey(scope));
+      emptyRetryCountRef.current = 0;
     } catch (err) {
       const connectionLost = isNetworkUnavailable(err) || isConnectionFailure(err);
       const currentProfile = connectionLost
@@ -723,9 +706,12 @@ export function useExploreFeed(scope = "feed") {
       } else {
         setError("feed-refresh-delayed");
       }
+      if (!visibleFallbackPosts.length) scheduleEmptyRetry();
     } finally {
-      setLoading(keepLoading);
-      setRefreshing(false);
+      if (loadId === loadIdRef.current) {
+        setLoading(keepLoading);
+        setRefreshing(false);
+      }
     }
   }
 
@@ -746,51 +732,40 @@ export function useExploreFeed(scope = "feed") {
   }
 
   async function loadMore() {
-    if (loadingMore || !hasMore) {
-      return;
-    }
-
-    const offset = nextOffsetRef.current;
+    const cursor = nextPageRef.current;
+    if (!cursor || pageRequestRef.current || loading || refreshing) return;
+    const request = {};
+    const key = feedMemoryKey(scope);
+    pageRequestRef.current = request;
     setLoadingMore(true);
-
+    const isCurrent = () => pageRequestRef.current === request && feedMemoryKey(scope) === key;
     try {
-      let rawPosts = [];
-      let more = false;
-
-      if (rankedScope && !recentModeRef.current) {
-        rawPosts = await fetchRecommendedExplorePosts(scope, { limit: FEED_PAGE_SIZE, offset });
-        nextOffsetRef.current = offset + rawPosts.length;
-        if (rawPosts.length < FEED_PAGE_SIZE) recentModeRef.current = true;
-        more = true;
-      } else if (rankedScope) {
-        // Recent continuation: skip posts already in the feed; look ahead a
-        // few pages so a scroll never returns nothing while more exist.
-        const shownIds = new Set(postsRef.current.map((post) => post.id));
-        for (let attempt = 0; attempt < 3 && !rawPosts.length; attempt += 1) {
-          const page = await fetchExplorePosts(scope, { limit: FEED_PAGE_SIZE, offset: recentOffsetRef.current });
-          recentOffsetRef.current += page.length;
-          more = page.length === FEED_PAGE_SIZE;
-          rawPosts = page.filter((post) => !shownIds.has(post.id));
-          if (!more) break;
-        }
-      } else {
-        rawPosts = await fetchExplorePosts(scope, { limit: FEED_PAGE_SIZE, offset });
-        nextOffsetRef.current = offset + rawPosts.length;
-        more = rawPosts.length === FEED_PAGE_SIZE;
+      const seenIds = new Set(postsRef.current.map((post) => post.id));
+      const page = await readNextFeedPage(cursor, seenIds, ({ source, offset }) => {
+        const options = { limit: FEED_PAGE_SIZE, offset };
+        return source === "ranked"
+          ? fetchRecommendedExplorePage(scope, { ...options, fallbackOffset: 0 })
+          : fetchExplorePostPage(scope, options);
+      }, isCurrent);
+      if (!page || !isCurrent()) return;
+      // The profile was already resolved on the first page. Opening another
+      // page should not wait for another auth/profile round trip.
+      const owner = currentUserId && readStoredProfile(currentUserId);
+      const profile = owner && { id: currentUserId, name: owner.displayName, username: owner.username, avatar_url: owner.avatarUrl };
+      const additions = page.posts.map((post) => applyCurrentProfileToPost(post, profile));
+      if (additions.length) {
+        setPosts((current) => mergePosts(additions, current));
       }
-
-      const currentProfile = await getCurrentUserProfile();
-      const nextPosts = rawPosts.map((post) => applyCurrentProfileToPost(post, currentProfile));
-      setHasMore(more);
-      setPosts((current) => {
-        const mergedPosts = mergePosts(nextPosts, current);
-        writeStoredPosts(scope, mergedPosts);
-        return mergedPosts;
-      });
+      saveNextPage(page.next);
+      return true;
     } catch {
-      // Keep the current page stable; the user can retry by scrolling again.
+      // The same cursor remains available for retry.
+      return false;
     } finally {
-      setLoadingMore(false);
+      if (pageRequestRef.current === request) {
+        pageRequestRef.current = null;
+        setLoadingMore(false);
+      }
     }
   }
 
@@ -826,6 +801,11 @@ export function useExploreFeed(scope = "feed") {
 
   useEffect(() => {
     load();
+    return () => {
+      loadIdRef.current += 1;
+      pageRequestRef.current = null;
+      window.clearTimeout(emptyRetryTimerRef.current);
+    };
     // load captures feed scope/cache refs intentionally; scope is the reload trigger.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scope]);
@@ -837,9 +817,8 @@ export function useExploreFeed(scope = "feed") {
     function handleFeedReset() {
       loadIdRef.current += 1;
       pendingReactionRef.current.clear();
-      nextOffsetRef.current = 0;
-      recentModeRef.current = false;
-      recentOffsetRef.current = 0;
+      nextPageRef.current = undefined;
+      setNextPage(undefined);
       postsRef.current = [];
       likedPostsRef.current = new Set();
       savedPostsRef.current = new Set();
@@ -848,7 +827,6 @@ export function useExploreFeed(scope = "feed") {
       setSavedPosts(new Set());
       setHiddenPosts(new Set());
       setCurrentUserId("");
-      setHasMore(true);
       setError("");
       load({ force: true });
     }
@@ -1082,7 +1060,9 @@ export function useExploreFeed(scope = "feed") {
     // With the outbox on, the first attempt and any retry share one idempotency
     // key so a lost-response retry can never create a duplicate post.
     const outboxOn = isPostOutboxReady();
-    const clientPostId = outboxOn ? newClientPostId() : "";
+    // The composer may already have saved this post under an id (kept in
+    // case the app closes): the same id is used, so it is never posted twice.
+    const clientPostId = outboxOn ? postInput?.client_post_id || newClientPostId() : "";
     const optimisticPost = buildLocalPost(postInput, scope, localId);
     if (clientPostId) optimisticPost.client_post_id = clientPostId;
     const optimisticScopes = getPostTargetScopes(optimisticPost, scope);
@@ -1603,11 +1583,12 @@ export function useExploreFeed(scope = "feed") {
     showToast(`${compactCount(post.likes_count)} likes, ${compactCount(post.comments_count)} comments`, "info");
   }
 
+  const blockedUsers = readBlockedUsers();
   return {
-    posts: applyLanguagePreference(paceExploreAdvertPosts(posts.filter((post) => {
+    posts: (paceExploreAdvertPosts(posts.filter((post) => {
       const isOwnPost = Boolean(currentUserId && post.user_id === currentUserId);
       const isMutedAdvert = isAdvertDraft(post) && mutedAdvertisers.has(post.user_id);
-      return isOwnPost || (!isMutedAdvert && !hiddenPosts.has(post.id) && !readBlockedUsers().has(post.user_id));
+      return isOwnPost || (!isMutedAdvert && !hiddenPosts.has(post.id) && !blockedUsers.has(post.user_id));
     }), scope, currentUserId)),
     loading,
     isInitialLoading: loading && posts.length === 0,
@@ -1616,7 +1597,8 @@ export function useExploreFeed(scope = "feed") {
     error,
     creating,
     loadingMore,
-    hasMore,
+    hasMore: Boolean(nextPage),
+    nextPage,
     likedPosts,
     savedPosts,
     reload() {

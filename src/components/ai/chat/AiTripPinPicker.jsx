@@ -9,6 +9,8 @@ import { t } from "../../../i18n";
 // It is the same picker the booking form uses, layered above the KAI chat; the
 // chosen point goes back to the flow, which shows the address for the
 // passenger to confirm. Loaded lazily: most chats never open a map.
+// KAI's guided registrations open it too (kind "business"): then it reads like
+// the registration's own "Locate me" / "Drop a pin" picker.
 export default function AiTripPinPicker({ picker, mode = "ride", onPicked, onClose }) {
   if (!picker) return null;
 
@@ -23,7 +25,7 @@ export default function AiTripPinPicker({ picker, mode = "ride", onPicked, onClo
         <NearbyAreaScreen
           mode="businessLocationPicker"
           pickerStart={picker.start || "dropPin"}
-          pickerLabels={getBookingPickerLabels(picker.kind || "pickup", mode)}
+          pickerLabels={picker.kind === "business" ? null : getBookingPickerLabels(picker.kind || "pickup", mode)}
           backLabel={t("urride.booking.pickerBack")}
           onBack={onClose}
           onLocationPicked={accept}

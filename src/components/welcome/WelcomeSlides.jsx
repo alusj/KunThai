@@ -17,27 +17,43 @@ import {
 
 import { markWelcomeSeen } from "../../Backend/services/welcomeSlidesService";
 import { useI18n } from "../../i18n";
-import { introLinePieces } from "./welcomeIntroPieces";
+import {
+  claimBootIntro,
+  fitIntroGlobal,
+  holdBootIntro,
+  introMarkup,
+  leaveBootIntro,
+  letGoBootIntro,
+  playBootIntro,
+  removeBootIntro,
+  setIntroStatusStrip,
+} from "./welcomeIntroBoot";
+import "./WelcomeIntro.css";
 import "./WelcomeSlides.css";
 
 // Welcome slides shown once per install before sign-in: Explore, UrMall and
 // UrRide, each with a gently looping illustration. They advance every few
-// seconds, can be swiped, and Skip / Get started lead to the sign-in screen.
-// The KunThai logo opens them: it zooms in, holds for at least five seconds,
-// then zooms out as the slides settle in behind it.
+// seconds (the bars along the top fill as each one runs), can be swiped, and
+// Skip / Get started lead to the sign-in screen: this screen moves off to the
+// side while sign-in comes in from the other (onLeave, then onDone).
+// The KunThai opening comes first: the logo zooms in, the greeting and lines
+// arrive one after another, it holds, then zooms out as the slides settle in.
 // Slide movement uses CSS transitions only (WebKit backdates keyframes, so a
 // keyframed slide jumps on iOS); keyframes are kept to the looping art.
 
 const SLIDES = ["explore", "urmall", "urride"];
 const AUTO_ADVANCE_MS = 4000;
-const LEAVE_MS = 320;
-// From mount to zooming out: everything has settled by about 7.2 s (the
-// last "Get assisted with AI" letter lands at 5.7 s + 0.5 s, then the
-// "anywhere in the world" line rises in from 6.3 s to 7.2 s), then it stays
-// still for 3 s before the slides come in.
+// Same as the sign-in screens moving (AuthDoor.css --door-nav-ms).
+const LEAVE_MS = 380;
+// From the opening starting to play to zooming out: everything has settled
+// by about 7.2 s (the last "Get assisted with AI" letter lands at 5.7 s +
+// 0.5 s, then the "anywhere in the world" line rises in from 6.3 s to
+// 7.2 s), then it stays still for 3 s before the slides come in.
 const INTRO_HOLD_MS = 10200;
+const INTRO_HOLD_REDUCED_MS = 5000;
+// Longest wait for the phone to say its launch screen has left.
+const INTRO_SHOWN_WAIT_MS = 10000;
 const INTRO_LEAVE_MS = 700;
-const LOGO_SRC = "/brand/kunthai-launch-logo.webp";
 
 function prefersReducedMotion() {
   return typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches === true;
@@ -195,93 +211,99 @@ function UrRideArt() {
 
 const ART = { explore: ExploreArt, urmall: UrMallArt, urride: UrRideArt };
 
-// The opening logo. "start" is the first paint (logo small and clear), "in"
-// zooms it in, "out" zooms it away; every step is a CSS transition.
+// Takes over the opening the start page already drew (welcomeIntroBoot.js),
+// mid-animation, or draws its own. "start" is the first paint, "in" plays
+// the opening, "out" zooms it away; every step is a CSS transition.
 function WelcomeIntro({ reducedMotion, onLeave, onGone }) {
   const { t, locale } = useI18n();
+  const [boot] = useState(() => (typeof window === "undefined" ? null : claimBootIntro(window, locale)));
   const [phase, setPhase] = useState("start");
   const aiLine = t("welcomeSlides.introAi");
-  // Shuffled once per line, so a re-render never reorders letters mid-way.
-  const aiPieces = useMemo(() => introLinePieces(aiLine), [aiLine]);
   const welcomeLine = t("welcomeSlides.introWelcome");
-  // The arc is about 330 units long; long greetings (e.g. Russian) shrink
-  // so the whole line still fits on it.
-  const welcomeSize = Math.min(42, Math.floor(330 / (Math.max(1, Array.from(welcomeLine).length) * 0.56)));
+  const globalLine = t("welcomeSlides.introGlobal");
+  const markup = useMemo(
+    () => (boot ? "" : introMarkup({ locale, welcomeLine, aiLine, globalLine })),
+    [aiLine, boot, globalLine, locale, welcomeLine],
+  );
   const leftRef = useRef(false);
+  const introRef = useRef(null);
+
+  // "Goes with you anywhere in the world" is measured once drawn, so it stays
+  // on one line (welcomeIntroBoot.js does the same for the start page's copy).
+  useLayoutEffect(() => {
+    if (introRef.current) fitIntroGlobal(introRef.current);
+  }, [markup]);
 
   const leave = useCallback(() => {
     if (leftRef.current) return;
     leftRef.current = true;
     setPhase("out");
+    if (boot) leaveBootIntro(boot);
     onLeave();
-    window.setTimeout(onGone, reducedMotion ? 0 : INTRO_LEAVE_MS);
-  }, [onGone, onLeave, reducedMotion]);
+    setIntroStatusStrip(window, false);
+    window.setTimeout(() => {
+      if (boot) removeBootIntro(window, boot);
+      onGone();
+    }, reducedMotion ? 0 : INTRO_LEAVE_MS);
+  }, [boot, onGone, onLeave, reducedMotion]);
 
+  // The hold counts from when the opening starts to play: on a slow phone
+  // start the start page draws it under the launch screen, where it waits.
   useEffect(() => {
-    let frame = window.requestAnimationFrame(() => {
-      frame = window.requestAnimationFrame(() => setPhase((current) => (current === "start" ? "in" : current)));
-    });
-    const timer = window.setTimeout(leave, reducedMotion ? 5000 : INTRO_HOLD_MS);
+    const hold = reducedMotion ? INTRO_HOLD_REDUCED_MS : INTRO_HOLD_MS;
+    let timer = 0;
+    let frame = 0;
+    let live = true;
+    if (!boot) {
+      frame = window.requestAnimationFrame(() => {
+        frame = window.requestAnimationFrame(() => setPhase((current) => (current === "start" ? "in" : current)));
+      });
+      timer = window.setTimeout(leave, hold);
+    } else {
+      // The phone's launch screen times out on its own, so this never waits forever.
+      const waitAtMost = new Promise((resolve) => { timer = window.setTimeout(resolve, INTRO_SHOWN_WAIT_MS); });
+      Promise.race([boot.shown, waitAtMost]).then(() => {
+        if (!live) return;
+        window.clearTimeout(timer);
+        playBootIntro(window, boot);
+        const elapsed = window.performance.now() - boot.startedAt;
+        timer = window.setTimeout(leave, Math.max(0, hold - elapsed));
+      });
+    }
     return () => {
+      live = false;
       window.cancelAnimationFrame(frame);
       window.clearTimeout(timer);
     };
-  }, [leave, reducedMotion]);
+  }, [boot, leave, reducedMotion]);
 
+  // The iPhone's status bar strip matches the opening while it is up (the
+  // start page's copy already set it).
+  useEffect(() => {
+    setIntroStatusStrip(window, true);
+    return () => setIntroStatusStrip(window, false);
+  }, []);
+
+  // The welcome screen closing early (a sign-in) takes the start page's copy
+  // with it.
+  useEffect(() => {
+    if (!boot) return undefined;
+    holdBootIntro(boot);
+    return () => letGoBootIntro(window, boot);
+  }, [boot]);
+
+  if (boot) return null;
   return (
-    <div className={`kt-intro is-${phase}`} aria-hidden="true">
-      <div className="kt-intro__glow" />
-      <div className="kt-intro__center">
-        {/* "Welcome to" follows the shape of the logo's outline: flat across
-            the top, rounding down at the ends. It sits above the furthest
-            reach of the gold ripples, so it never touches them. */}
-        <svg className="kt-intro__welcome" viewBox="0 0 300 92" lang={locale} style={{ "--kt-intro-welcome-size": `${welcomeSize}px` }}>
-          <defs>
-            <path id="kt-intro-welcome-arc" d="M 4 92 C 6 50 52 30 118 28 L 182 28 C 248 30 294 50 296 92" />
-          </defs>
-          <text>
-            <textPath href="#kt-intro-welcome-arc" startOffset="50%" textAnchor="middle">
-              {welcomeLine}
-            </textPath>
-          </text>
-        </svg>
-        {/* The name sits right under "Welcome to", above the logo. */}
-        <div className="kt-intro__word">KunThai</div>
-        <div className="kt-intro__mark">
-          <span className="kt-intro__ring" />
-          <span className="kt-intro__ring kt-intro__ring--late" />
-          <div className="kt-intro__logo">
-            <img src={LOGO_SRC} alt="" draggable="false" />
-            <span className="kt-intro__sheen" />
-          </div>
-        </div>
-        {/* One word at a time: Explore rises into place, UrMall comes in
-            from the right, UrRide drops down from above. */}
-        <div className="kt-intro__tagline">
-          <span className="kt-intro__tag kt-intro__tag--up">Explore</span>
-          <i className="kt-intro__dot kt-intro__dot--first" />
-          <span className="kt-intro__tag kt-intro__tag--left">UrMall</span>
-          <i className="kt-intro__dot kt-intro__dot--second" />
-          <span className="kt-intro__tag kt-intro__tag--down">UrRide</span>
-        </div>
-        <div className="kt-intro__ai" lang={locale}>
-          {aiPieces.map((piece, index) => (piece.space ? (
-            <span key={index} className="kt-intro__ai-space">{piece.text}</span>
-          ) : (
-            <span key={index} className="kt-intro__ai-piece" style={{ transitionDelay: `${piece.delay}ms` }}>{piece.text}</span>
-          )))}
-        </div>
-        {/* Rises in once the last AI letter has landed. */}
-        <div className="kt-intro__global" lang={locale}>
-          <span className="kt-intro__globe" />
-          <span className="kt-intro__global-text">{t("welcomeSlides.introGlobal")}</span>
-        </div>
-      </div>
-    </div>
+    <div
+      ref={introRef}
+      className={`kt-intro is-${phase}`}
+      lang={locale}
+      dangerouslySetInnerHTML={{ __html: markup }}
+    />
   );
 }
 
-export default function WelcomeSlides({ onDone }) {
+export default function WelcomeSlides({ onLeave, onDone }) {
   const { t } = useI18n();
   const [index, setIndex] = useState(0);
   const [dragging, setDragging] = useState(false);
@@ -329,8 +351,9 @@ export default function WelcomeSlides({ onDone }) {
     if (leaving) return;
     markWelcomeSeen(typeof window !== "undefined" ? window.localStorage : null);
     setLeaving(true);
+    onLeave?.();
     window.setTimeout(() => onDone?.(), reducedMotion ? 0 : LEAVE_MS);
-  }, [leaving, onDone, reducedMotion]);
+  }, [leaving, onDone, onLeave, reducedMotion]);
 
   const goTo = useCallback((next) => {
     setIndex(Math.max(0, Math.min(last, next)));
@@ -393,6 +416,8 @@ export default function WelcomeSlides({ onDone }) {
   }
 
   const onLast = index === last;
+  // The bar of the slide on screen fills while its timer runs.
+  const running = !reducedMotion && !dragging && !pageHidden && !leaving && introDone && index < last;
 
   return (
     <div
@@ -410,6 +435,30 @@ export default function WelcomeSlides({ onDone }) {
       </div>
 
       <div className="kt-welcome__top">
+        <div className="kt-welcome__progress">
+          {SLIDES.map((sector, slideIndex) => {
+            const current = slideIndex === index;
+            const filled = slideIndex < index || (current && (onLast || reducedMotion));
+            return (
+              <button
+                key={sector}
+                type="button"
+                className={`kt-welcome__seg${filled ? " is-filled" : ""}`}
+                aria-label={t("welcomeSlides.slideLabel", { n: slideIndex + 1, total: SLIDES.length })}
+                aria-current={current ? "true" : undefined}
+                onClick={() => goTo(slideIndex)}
+              >
+                <span className="kt-welcome__seg-track">
+                  <i
+                    key={current && running ? `run-${index}-${timerKey}` : "still"}
+                    className={current && running ? "is-running" : undefined}
+                    style={current && running ? { animationDuration: `${AUTO_ADVANCE_MS}ms` } : undefined}
+                  />
+                </span>
+              </button>
+            );
+          })}
+        </div>
         <button
           type="button"
           className={`kt-welcome__skip${onLast ? " is-hidden" : ""}`}
@@ -442,10 +491,15 @@ export default function WelcomeSlides({ onDone }) {
                 aria-label={t("welcomeSlides.slideLabel", { n: slideIndex + 1, total: SLIDES.length })}
                 aria-hidden={active ? undefined : "true"}
               >
-                <Art />
+                <div className="kt-welcome__art">
+                  <Art />
+                </div>
                 <div className="kt-welcome__copy">
                   <h2 className="kt-welcome__title">{t(`welcomeSlides.${sector}Title`)}</h2>
                   <p className="kt-welcome__body">{t(`welcomeSlides.${sector}Body`)}</p>
+                  {sector === "urmall" ? (
+                    <p className="kt-welcome__body kt-welcome__body--more">{t("welcomeSlides.urmallBusiness")}</p>
+                  ) : null}
                 </div>
               </section>
             );
@@ -454,20 +508,6 @@ export default function WelcomeSlides({ onDone }) {
       </div>
 
       <div className="kt-welcome__bottom">
-        <div className="kt-welcome__dots">
-          {SLIDES.map((sector, slideIndex) => (
-            <button
-              key={sector}
-              type="button"
-              className={`kt-welcome__dot kt-w-${sector}${slideIndex === index ? " is-active" : ""}`}
-              aria-label={t("welcomeSlides.slideLabel", { n: slideIndex + 1, total: SLIDES.length })}
-              aria-current={slideIndex === index ? "true" : undefined}
-              onClick={() => goTo(slideIndex)}
-            >
-              <span />
-            </button>
-          ))}
-        </div>
         <button
           type="button"
           className="kt-welcome__cta"

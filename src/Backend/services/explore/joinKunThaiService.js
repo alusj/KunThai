@@ -1,5 +1,6 @@
 import supabase from "../../lib/supabaseClient";
 import { isMissingTable } from "./errors";
+import { prepareMedia } from "../media/prepareMedia";
 
 // Join KunThai: investor, staff, and volunteer applications.
 //
@@ -508,9 +509,15 @@ export async function deleteListEntry(kind, entryId) {
 // Documents
 // ---------------------------------------------------------------------------
 
-export function validateApplicationDocument(file) {
+// A photo is shrunk before upload, so a heavier one is accepted when picked
+// (`prepared` false) and checked against the limit once prepared.
+const MAX_PICKED_PHOTO_BYTES = 50 * 1024 * 1024;
+
+export function validateApplicationDocument(file, { prepared = true } = {}) {
   if (!file) return "Choose a file first.";
-  if (file.size > MAX_DOCUMENT_BYTES) return "Documents must be 10MB or smaller.";
+  const photo = String(file.type || "").startsWith("image/");
+  const limit = photo && !prepared ? MAX_PICKED_PHOTO_BYTES : MAX_DOCUMENT_BYTES;
+  if (file.size > limit) return "Documents must be 10MB or smaller.";
   if (!DOCUMENT_MIME_TYPES.has(String(file.type || "").toLowerCase())) {
     return "Attach a PDF, Word document, or image.";
   }
@@ -531,7 +538,11 @@ function documentExtension(file) {
   return byType[file?.type] || "bin";
 }
 
-export async function uploadApplicationDocument(applicationId, file, documentType = "supporting") {
+export async function uploadApplicationDocument(applicationId, picked, documentType = "supporting") {
+  const pickedProblem = validateApplicationDocument(picked, { prepared: false });
+  if (pickedProblem) throw new Error(pickedProblem);
+  // Photos of documents are kept sharp enough to read (PDFs pass untouched).
+  const file = await prepareMedia(picked, "document");
   const validation = validateApplicationDocument(file);
   if (validation) throw new Error(validation);
   if (!DOCUMENT_TYPES.has(documentType)) throw new Error("Unknown document type.");

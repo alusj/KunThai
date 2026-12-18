@@ -21,7 +21,7 @@ import { SAVED_CLIPS_AHEAD, keepSwipClips, savedSwipClipsReady, savedSwipPosts }
 const WHEEL_THRESHOLD_PX = 70;
 const WHEEL_LOCK_MS = 720;
 
-export default function All({ active = true, standby = false, currentUserId = "", focusPostId = "", focusPost = null, focusRequest = null, onlyUserId = "", onReturnToRepost, onViewProfile, profile }) {
+export default function All({ active = true, standby = false, placeRef, currentUserId = "", focusPostId = "", focusPost = null, focusRequest = null, onlyUserId = "", onReturnToRepost, onViewProfile, profile }) {
   const { t } = useI18n();
   const feed = useExploreFeed("swip");
   // Clips removed here (deleted, or their video is gone) leave Swip at once
@@ -88,7 +88,10 @@ export default function All({ active = true, standby = false, currentUserId = ""
     if (deleted === false) markRemoved(postId, false);
     return deleted;
   }
-  const [activeIndex, setActiveIndex] = useState(0);
+  // iOS releases inactive panels to free decoders. Restore the clip by ID
+  // before painting the incoming panel without keeping its player alive.
+  const restorePlaceRef = useRef(placeRef?.current?.userId === currentUserId ? placeRef.current : null);
+  const [activeIndex, setActiveIndex] = useState(() => Math.max(0, videos.findIndex((post) => post.id === restorePlaceRef.current?.postId)));
   const [fullscreen, setFullscreen] = useState(false);
   const scrollerRef = useRef(null);
   const itemRefs = useRef([]);
@@ -125,6 +128,23 @@ export default function All({ active = true, standby = false, currentUserId = ""
   useEffect(() => {
     setActiveIndex((current) => Math.min(Math.max(current, 0), Math.max(videos.length - 1, 0)));
   }, [videos.length]);
+
+  const restorePostId = restorePlaceRef.current?.postId;
+  const restoreIndex = restorePostId ? videos.findIndex((post) => post.id === restorePostId) : -1;
+  useLayoutEffect(() => {
+    if (pinnedKey || focusPostId || restoreIndex < 0) return;
+    const scroller = scrollerRef.current;
+    const item = itemRefs.current[restoreIndex];
+    if (scroller && item && scroller.clientHeight > 0) {
+      scroller.scrollTo({ top: scroller.scrollTop + item.getBoundingClientRect().top - scroller.getBoundingClientRect().top, behavior: "instant" });
+      setActiveIndex(restoreIndex);
+      restorePlaceRef.current = null;
+    }
+  }, [active, pinnedKey, focusPostId, restoreIndex]);
+  const visiblePostId = videos[activeIndex]?.id;
+  useEffect(() => {
+    if (placeRef && active && visiblePostId) placeRef.current = { userId: currentUserId, postId: visiblePostId };
+  }, [placeRef, active, currentUserId, visiblePostId]);
 
   // Clips 2-3 ahead are not mounted; only their first ~1 MB is fetched, so
   // they start quickly when reached (the network and CDN already have the
@@ -172,12 +192,20 @@ export default function All({ active = true, standby = false, currentUserId = ""
   }, [keepKey]);
 
   useEffect(() => {
-    if (active && feed.hasMore && !feed.loadingMore && videos.length > 0 && activeIndex >= videos.length - 3) {
-      feed.loadMore();
-    }
-    // The feed object is recreated by the hook; page position is the useful trigger.
+    if (!active || feed.loading || feed.refreshing || !feed.hasMore || activeIndex < videos.length - 8) return undefined;
+    // Start while there are still clips to watch. A failed request retains
+    // the cursor; retry after a delay instead of looping on loadingMore.
+    const request = () => { if (isOnline()) void feed.loadMore(); };
+    request();
+    const retry = window.setInterval(request, 10000);
+    window.addEventListener("online", request);
+    return () => {
+      window.clearInterval(retry);
+      window.removeEventListener("online", request);
+    };
+    // nextPage changes only when a page was consumed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, activeIndex, videos.length, feed.hasMore, feed.loadingMore]);
+  }, [active, activeIndex, videos.length, feed.nextPage, feed.hasMore, feed.loading, feed.refreshing]);
 
   useEffect(() => {
     if (!active) {
@@ -401,7 +429,7 @@ export default function All({ active = true, standby = false, currentUserId = ""
     scroller.scrollTop = start.scrollTop - start.dy;
   };
 
-  const scrollerShown = !feed.error && !(feed.loading && !videos.length);
+  const scrollerShown = videos.length > 0;
   useEffect(() => {
     const scroller = scrollerRef.current;
     if (!scroller || !OWN_SWIPE) return undefined;
@@ -533,7 +561,7 @@ export default function All({ active = true, standby = false, currentUserId = ""
 
   // No loading cards: the first page and clips are fetched at app start
   // (swipStartupPrefetch), so this is only ever a plain dark moment.
-  if (feed.loading && !videos.length) {
+  if ((feed.loading || feed.hasMore) && !videos.length) {
     return <div className="h-full min-h-0 w-full bg-slate-950" />;
   }
 

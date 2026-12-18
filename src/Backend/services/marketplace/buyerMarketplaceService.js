@@ -90,6 +90,7 @@ function mapBuyerProduct(product = {}) {
     businessId: product.business_id,
     name: product.name,
     description: product.description || "",
+    aiAssisted: product.ai_assisted === true,
     price: Number(product.price || 0),
     discountPrice:
       product.discount_price === null || product.discount_price === undefined
@@ -164,9 +165,11 @@ const PRODUCT_SELECT = `
   )
 `;
 
+// ai_assisted (the KAI label) is only asked for here; where the column is not
+// installed yet the next select in PRODUCT_DETAIL_SELECTS is used instead.
 const PRODUCT_DETAIL_SELECT = `
   id,business_id,name,description,price,discount_price,location,category,condition,brand,model,
-  product_attributes,tier_pricing,
+  product_attributes,tier_pricing,ai_assisted,
   main_image_url,image_urls,video_url,stock,views,sales,created_at,delivery_available,pickup_available,
   delivery_time,allow_negotiation,country,country_iso,currency,
   marketplace_businesses (

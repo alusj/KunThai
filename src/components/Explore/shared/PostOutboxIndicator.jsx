@@ -11,6 +11,7 @@ import {
   retryOutboxRecord,
 } from "../../../Backend/services/explore/postOutbox";
 import { t as i18nText } from "../../../i18n/index";
+import { inlineErrorMessage } from "../../../Backend/services/friendlyErrorService";
 import { useI18n as useUiLocale } from "../../../i18n/index.js";
 
 // A small, self-contained status chip for posts waiting in the outbox. Shows a
@@ -69,11 +70,16 @@ export default function PostOutboxIndicator() {
               <p className="mt-0.5 text-xs font-semibold leading-5 text-slate-500 dark:text-slate-400">
                 {i18nText("ui.literals.kaa8fcb15564c")}
               </p>
+              {failed[0]?.lastError ? (
+                <p className="mt-0.5 line-clamp-2 text-[11px] font-semibold leading-4 text-slate-400">{inlineErrorMessage(failed[0].lastError, "")}</p>
+              ) : null}
               <div className="mt-2 flex gap-2">
                 <button
                   type="button"
                   onClick={() => failed.forEach((record) => retryOutboxRecord(record.id))}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-slate-900 px-3 py-1.5 text-xs font-black text-white transition hover:bg-slate-800 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100"
+                  // One colour in light and dark: its dark-mode pair (white button,
+                  // dark words) came out dark on dark, so Retry could not be seen.
+                  className="kt-pressable inline-flex items-center gap-1.5 rounded-full bg-emerald-600 px-3.5 py-1.5 text-xs font-black text-white"
                 >
                   <RotateCcw size={13} strokeWidth={2.5} /> {i18nText("ui.literals.k9f5cd8a2e880")} {failed.length > 1 ? i18nText("ui.literals.kd87c448044de") : ""}
                 </button>

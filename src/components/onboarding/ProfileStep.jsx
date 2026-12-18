@@ -21,6 +21,7 @@ import PhoneCountryField from "../shared/PhoneCountryField";
 import CenteredModal from "../shared/CenteredModal";
 import MyRegionCard from "../shared/regions/MyRegionCard";
 import OnboardingFrame from "./OnboardingFrame";
+import OnboardingActions from "./OnboardingActions";
 import { scrollToFirstBlockingFieldSoon } from "../shared/formValidationNavigation";
 import { useI18n, t } from "../../i18n";
 import { t as i18nText } from "../../i18n/index";
@@ -260,7 +261,7 @@ export default function ProfileStep({ values, saving = false, error, errorCode =
   return (
     <OnboardingFrame
       step={1}
-      total={3}
+      total={2}
       title={t("onboarding.profile.title")}
       subtitle={t("onboarding.profile.subtitle")}
     >
@@ -638,25 +639,14 @@ export default function ProfileStep({ values, saving = false, error, errorCode =
         </button>
       </CenteredModal>
 
-      <div className="mt-6 flex flex-wrap gap-3">
-        {onBack ? (
-          <button
-            type="button"
-            onClick={onBack}
-            className="rounded-[20px] border border-slate-300 bg-white px-5 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
-          >
-            {t("onboarding.back")}
-          </button>
-        ) : null}
-        <button
-          type="button"
-          disabled={saving || phoneConflict || checkingPhone}
-          onClick={handleContinue}
-          className="rounded-[20px] bg-slate-950 px-5 py-3 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {saving ? t("onboarding.saving") : t("onboarding.continue")}
-        </button>
-      </div>
+      <OnboardingActions
+        primaryLabel={t("onboarding.continue")}
+        busyLabel={t("onboarding.saving")}
+        busy={saving}
+        disabled={phoneConflict || checkingPhone}
+        onPrimary={handleContinue}
+        onBack={onBack}
+      />
     </OnboardingFrame>
   );
 }

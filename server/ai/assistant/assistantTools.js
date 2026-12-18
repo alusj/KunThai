@@ -140,6 +140,37 @@ export const ASSISTANT_TOOLS = {
     }),
   },
 
+  search_services: {
+    kind: "data",
+    surfaces: ["urmall", "global"],
+    roles: ["", "buyer"],
+    description:
+      "Find real UrMall service providers near the person: plumbers, electricians, mechanics, carpenters, painters, builders, welders, AC and fridge repair, phone and laptop repair, cleaners, movers, tailors, hair and beauty, tutors, photographers, gardeners. Each card shows distance, rating and price, and has a Request quote button that starts KunThai's guided quote request.",
+    parameters: {
+      type: "object",
+      properties: {
+        service: { type: "string", description: "The trade or the job in the person's words, e.g. 'plumber', 'fix my AC', 'braids'." },
+      },
+      required: ["service"],
+    },
+    clean: (args) => ({ service: text(args.service, 80, { required: true, field: "service" }) }),
+  },
+
+  get_my_status: {
+    kind: "data",
+    surfaces: ["urmall", "urride", "global"],
+    roles: ["", "buyer", "passenger"],
+    description:
+      "The person's own UrMall orders, active UrRide trips and service quote requests, with their status: use it for 'where is my order / ride / quote?'. Each is shown as a status card with the app's own actions (open it, message the seller, cancel an order the seller has not accepted yet, see a quote).",
+    parameters: {
+      type: "object",
+      properties: {
+        about: { type: "string", enum: ["order", "ride", "quote", "any"], description: "What the person asked about; any when unclear." },
+      },
+    },
+    clean: (args) => ({ about: choice(args.about, ["order", "ride", "quote", "any"], "any") }),
+  },
+
   get_product_details: {
     kind: "data",
     surfaces: ["urmall", "global"],

@@ -1,11 +1,26 @@
 import { Capacitor, registerPlugin } from "@capacitor/core";
 import { readMp4Layout } from "./mp4Layout.js";
+import { videoSettings } from "./mediaProfiles.js";
+
+// Kept in the phone's own log, so a video that would not prepare can be
+// looked into afterwards.
+function notePrep(name, note) {
+  // Loaded when needed: the log is optional and belongs to the app, not to
+  // this module's own logic.
+  import("../lifecycleAudit")
+    .then(({ recordLifecycle }) => recordLifecycle("video-prep", name, String(note || "").slice(0, 300)))
+    .catch(() => {});
+}
 
 // Before a video is uploaded (Explore Swip/UrFeed, UrMall), the KunThai app
-// compresses it on the phone: only the chosen trim window, H.264/AAC MP4, up to
-// 1080p, ~5 Mbps, index at the front (faststart). That looks the same as the
-// camera original on a phone screen but is a fraction of the size (a 15 s,
-// 40 MB clip becomes ~9 MB), so it starts at once and streams without stalls.
+// compresses it on the phone: only the chosen trim window, H.264/AAC MP4, at
+// the upload place's size and bitrate (mediaProfiles.js: 720p at ~1.5 Mbps
+// for posts, ~1.2 Mbps for UrMall), index at the front (faststart). That
+// looks the same as the camera original on a phone screen but is a fraction
+// of the size, so it starts at once and streams without stalls. Android may
+// raise a low target to its own minimum quality: a Galaxy A06 encodes 720p at
+// ~2.5 Mbps whatever lower rate is asked (a 10 s, 25 MB camera clip became
+// 3.7 MB; the old 1080p setting made 8 MB).
 // Native code: ios/App/App/VideoCompressionPlugin.swift and
 // android/app/src/main/java/app/kunthai/mobile/KunThaiVideoPlugin.java.
 //
@@ -18,8 +33,6 @@ import { readMp4Layout } from "./mp4Layout.js";
 
 const KunThaiVideo = registerPlugin("KunThaiVideo");
 
-export const UPLOAD_MAX_SHORT_SIDE = 1080;
-export const UPLOAD_VIDEO_BITRATE = 5_000_000;
 const CHUNK_BYTES = 3 * 1024 * 1024;
 
 export function canCompressVideosNatively() {
@@ -76,7 +89,7 @@ export function shouldUseCompressedOutput({ outputBytes, originalBytes, trimmed,
  * nothing was done. `trimmed`: the file now holds only trimStart..trimEnd, so
  * that window must no longer be applied when playing it.
  */
-export async function compressVideoForUpload(file, { trimStart = 0, trimEnd = null, onProgress, maxBytes = Infinity } = {}) {
+export async function compressVideoForUpload(file, { trimStart = 0, trimEnd = null, onProgress, maxBytes = Infinity, profile = "default" } = {}) {
   if (!file || !canCompressVideosNatively()) return { file, compressed: false, trimmed: false };
   const force = await needsFaststartRewrite(file);
 
@@ -109,12 +122,13 @@ export async function compressVideoForUpload(file, { trimStart = 0, trimEnd = nu
 
     const start = Math.max(0, Number(trimStart) || 0);
     const end = Number(trimEnd);
+    const settings = videoSettings(profile);
     const result = await KunThaiVideo.compress({
       id,
       startSeconds: start,
       ...(Number.isFinite(end) && end > start ? { endSeconds: end } : {}),
-      maxShortSide: UPLOAD_MAX_SHORT_SIDE,
-      videoBitrate: UPLOAD_VIDEO_BITRATE,
+      maxShortSide: settings.maxShortSide,
+      videoBitrate: settings.bitrate,
       force,
     });
 
@@ -124,9 +138,19 @@ export async function compressVideoForUpload(file, { trimStart = 0, trimEnd = nu
     }
 
     outputPath = result.path;
-    const response = await fetch(Capacitor.convertFileSrc(outputPath));
-    if (!response.ok) throw new Error("Compressed video could not be read.");
+    if (result.fallback) notePrep("fallback", `${Math.round(file.size / 1048576)} MB in: ${result.firstError || ""}`);
+    // On the iPhone the app answers a plain request for a video file with
+    // no status at all, which reads as a failure: every prepared clip was
+    // thrown away here and the full original uploaded instead. Asked for as
+    // a byte range, the same file comes back as a proper answer.
+    const onIphone = Capacitor.getPlatform() === "ios";
+    const response = await fetch(Capacitor.convertFileSrc(outputPath), onIphone ? { headers: { Range: "bytes=0-" } } : undefined);
+    if (!response.ok && response.status !== 0) throw new Error("Compressed video could not be read.");
     const blob = await response.blob();
+    if (!blob.size) throw new Error("Compressed video could not be read.");
+    if (Number(result.bytes) > 0 && blob.size !== Number(result.bytes)) {
+      throw new Error(`Compressed video was read short (${blob.size} of ${result.bytes} bytes).`);
+    }
     // Never upload something bigger than what was picked, unless it had to
     // be rewritten to start at once.
     if (!shouldUseCompressedOutput({
@@ -136,6 +160,7 @@ export async function compressVideoForUpload(file, { trimStart = 0, trimEnd = nu
       forced: force,
       maxBytes,
     })) {
+      notePrep("not-used", `${Math.round(blob.size / 1048576)} MB out of ${Math.round(file.size / 1048576)} MB in`);
       return { file, compressed: false, trimmed: false, outputBytes: blob.size };
     }
     onProgress?.(1);
@@ -147,6 +172,7 @@ export async function compressVideoForUpload(file, { trimStart = 0, trimEnd = nu
     };
   } catch (error) {
     // `error`: why the phone could not prepare it, for the post card.
+    notePrep("failed", `${Math.round((file?.size || 0) / 1048576)} MB in: ${error?.message || error || ""}`);
     return { file, compressed: false, trimmed: false, error: String(error?.message || error || "") };
   } finally {
     listener?.remove?.();
@@ -158,13 +184,14 @@ export async function compressVideoForUpload(file, { trimStart = 0, trimEnd = nu
  * Same, shaped for the upload services: the file to upload and the trim window
  * still to apply when playing it (null when the file is already just the clip).
  */
-export async function prepareVideoForUpload(file, { trimStart = null, trimEnd = null, onProgress, maxBytes } = {}) {
+export async function prepareVideoForUpload(file, { trimStart = null, trimEnd = null, onProgress, maxBytes, profile } = {}) {
   const hasWindow = trimEnd != null && Number.isFinite(Number(trimEnd));
   const result = await compressVideoForUpload(file, {
     trimStart: hasWindow ? Number(trimStart) || 0 : 0,
     trimEnd: hasWindow ? Number(trimEnd) : null,
     onProgress,
     maxBytes,
+    profile,
   });
   if (result.compressed && result.trimmed) {
     return { file: result.file, trimStart: null, trimEnd: null, compressed: true, durationSeconds: result.durationSeconds };

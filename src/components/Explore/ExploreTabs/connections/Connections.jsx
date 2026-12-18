@@ -8,15 +8,15 @@ import MyCircle from "./myCircle/MyCircle";
 import { useLifecycleAudit } from "../../../../Backend/services/lifecycleAudit";
 const CONNECTION_TAB_ORDER = ["mycircle", "followers", "discover"];
 
-export default function Connections({ currentUserId = "", onViewProfile }) {
+export default function Connections({ currentUserId = "", onViewProfile, placeRef }) {
   useLifecycleAudit("section", "Connections");
   // Opens on Suggested: new accounts have no connections yet, and discovery
   // is where most visits start.
-  const [tab, setTab] = useState("discover");
+  const [tab, setTab] = useState(() => placeRef?.current?.userId === currentUserId ? (placeRef.current.tab || "discover") : "discover");
   const [slideDirection, setSlideDirection] = useState("forward");
-  const circle = useExploreConnections("mycircle", currentUserId);
-  const followers = useExploreConnections("followers", currentUserId);
-  const discover = useExploreConnections("discover", currentUserId);
+  const circle = useExploreConnections("mycircle", currentUserId, placeRef);
+  const followers = useExploreConnections("followers", currentUserId, placeRef);
+  const discover = useExploreConnections("discover", currentUserId, placeRef);
 
   const counts = useMemo(
     () => ({
@@ -33,6 +33,10 @@ export default function Connections({ currentUserId = "", onViewProfile }) {
     const currentIndex = CONNECTION_TAB_ORDER.indexOf(tab);
     const nextIndex = CONNECTION_TAB_ORDER.indexOf(nextTab);
     setSlideDirection(nextIndex >= currentIndex ? "forward" : "backward");
+    if (placeRef) {
+      const previous = placeRef.current?.userId === currentUserId ? placeRef.current : {};
+      placeRef.current = { ...previous, userId: currentUserId, tab: nextTab };
+    }
     setTab(nextTab);
   }
 

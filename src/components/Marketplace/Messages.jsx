@@ -45,6 +45,8 @@ export default function Messages({ initialConversationId = "", onBack, onInitial
   // The list saved on this phone shows at once; a fresh copy replaces it.
   const [messages, setMessages] = useState(readCachedBuyerMessages);
   const [activeId, setActiveId] = useState("");
+  const activeIdRef = useRef("");
+  activeIdRef.current = activeId;
   const [closingMessage, setClosingMessage] = useState(null);
   const [screenAction, setScreenAction] = useState("idle");
   const [draft, setDraft] = useState("");
@@ -153,6 +155,10 @@ export default function Messages({ initialConversationId = "", onBack, onInitial
       // The seller's message shows at once; the quiet reload confirms it.
       const conversation = messagesRef.current.find((item) => item.businessId === row?.business_id);
       if (conversation) setEchoes((current) => addDeliveredMessage(current, conversation.id, row, "buyer"));
+      // Its chat is open: the store sees "Seen" now, not on the next visit.
+      if (conversation && conversation.id === activeIdRef.current && row?.sender_role === "seller") {
+        markBuyerMarketplaceConversationRead(conversation).catch(() => {});
+      }
       loadMessages({ silent: true });
     }, {
       // Edits and deletes for everyone from the seller, and the receipts on
@@ -164,7 +170,7 @@ export default function Messages({ initialConversationId = "", onBack, onInitial
         }
         if ((row?.sender_role || "buyer") !== "buyer") return;
         window.clearTimeout(receiptReloadTimer);
-        receiptReloadTimer = window.setTimeout(() => { if (active) loadMessages({ silent: true }); }, 500);
+        receiptReloadTimer = window.setTimeout(() => { if (active) loadMessages({ silent: true }); }, 150);
       },
     })
       .then((cleanup) => {
@@ -271,7 +277,7 @@ export default function Messages({ initialConversationId = "", onBack, onInitial
     }
 
     try {
-      const dataUrl = await readFileAsDataUrl(await optimizeImageFile(file));
+      const dataUrl = await readFileAsDataUrl(await optimizeImageFile(file, "message"));
       setAttachment({ dataUrl, name: file.name || "Selected photo" });
       setSendError("");
     } catch (err) {

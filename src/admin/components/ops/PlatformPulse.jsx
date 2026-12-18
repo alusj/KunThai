@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
-import { ArrowUpRight, Building2, CarTaxiFront, ShieldAlert, ShoppingBag, Users } from "lucide-react";
+import { ArrowUpRight, Building2, CarTaxiFront, ShieldAlert, ShoppingBag, Users, Wrench } from "lucide-react";
 import { getPlatformOverview } from "../../operationsService";
 import { inlineErrorMessage } from "../../../Backend/services/friendlyErrorService";
 import { formatDateTimeShort, titleize } from "./opsUtils";
+import { t } from "../../../i18n/index.js";
 
 // Live platform numbers for the command centre. Every figure comes from
 // admin_platform_overview(); every tile opens the matching filtered screen.
@@ -35,7 +36,7 @@ function Group({ icon: Icon, title, children }) {
   );
 }
 
-export default function PlatformPulse({ canOpen, onOpen }) {
+export default function PlatformPulse({ canOpen, onOpen, peopleCounts = null }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
 
@@ -83,6 +84,18 @@ export default function PlatformPulse({ canOpen, onOpen }) {
           <Tile label="Suspended" value={companies.suspended} tone="red" disabled={!canOpen("urride-companies")} onClick={open("urride-companies", "?status=suspended,temporarily_suspended")} />
         </Group>
       </div>
+
+      {peopleCounts ? (
+        <section>
+          <p className="mb-2 flex items-center gap-2 text-xs font-black text-zinc-700"><Wrench size={15} className="text-emerald-700" /> UrMall · {t("urmallPeople.admin.navLabel")}</p>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <Tile label={t("urmallPeople.admin.waiting")} value={peopleCounts.providersWaiting} tone="amber" onClick={open("urmall-people", "?section=providers")} />
+            <Tile label={t("urmallPeople.admin.reported")} value={peopleCounts.reportedListings} tone="red" onClick={open("urmall-people", "?section=listings")} />
+            <Tile label={t("urmallPeople.admin.liveProviders")} value={peopleCounts.liveProviders} tone="emerald" onClick={open("urmall-people", "?section=providers&status=live")} />
+            <Tile label={t("urmallPeople.admin.liveListings")} value={peopleCounts.liveListings} onClick={open("urmall-people", "?section=listings&status=live")} />
+          </div>
+        </section>
+      ) : null}
 
       <section className="grid gap-4 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.6fr)]">
         <div>
