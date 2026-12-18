@@ -43,6 +43,11 @@ public class KunThaiLaunchPlugin extends Plugin {
     private static final String RETURNING_LAUNCH_THEME = "returningLaunchTheme";
     // KunThai's own Appearance choice ("dark" / "light"); unset: follow the phone.
     private static final String APPEARANCE = "appearance";
+    // Minutes away that count as a long time, and whether a live trip or
+    // navigation holds the long-away restart off (longAwayRestart.js).
+    private static final String LONG_AWAY_MINUTES = "longAwayMinutes";
+    private static final String LONG_AWAY_HELD = "longAwayHeld";
+    private static final float DEFAULT_LONG_AWAY_MINUTES = 30f;
     static final int DARK_BACKGROUND = 0xFF020617;
     static final int LIGHT_BACKGROUND = 0xFFF1F5F9;
     // The launch screen's and welcome screen's plain dark green (splash_colors.xml).
@@ -123,6 +128,22 @@ public class KunThaiLaunchPlugin extends Plugin {
 
     static boolean isWebReady() {
         return webReady;
+    }
+
+    // The page carries on as it was (a held long-away restart): it is ready.
+    static void markReady() {
+        webReady = true;
+    }
+
+    static long longAwayAfterMs(Context context) {
+        float minutes = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getFloat(LONG_AWAY_MINUTES, DEFAULT_LONG_AWAY_MINUTES);
+        if (!(minutes > 0f)) minutes = DEFAULT_LONG_AWAY_MINUTES;
+        return Math.round(minutes * 60f * 1000f);
+    }
+
+    static boolean isLongAwayHeld(Context context) {
+        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(LONG_AWAY_HELD, false);
     }
 
     static boolean isWelcomeShown() {
@@ -243,6 +264,18 @@ public class KunThaiLaunchPlugin extends Plugin {
             .putBoolean(SIGNED_IN, Boolean.TRUE.equals(call.getBoolean("signedIn", false)))
             .apply();
         applyLaunchThemeSoon();
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void setLongAway(PluginCall call) {
+        Double minutes = call.getDouble("afterMinutes", (double) DEFAULT_LONG_AWAY_MINUTES);
+        float value = minutes != null && minutes > 0 ? minutes.floatValue() : DEFAULT_LONG_AWAY_MINUTES;
+        getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putFloat(LONG_AWAY_MINUTES, value)
+            .putBoolean(LONG_AWAY_HELD, Boolean.TRUE.equals(call.getBoolean("held", false)))
+            .apply();
         call.resolve();
     }
 

@@ -387,6 +387,9 @@ function firstFeedPage(scope) {
 
 const FEED_BACKGROUND_REFRESH_MS = 90_000;
 const FEED_FOCUS_REFRESH_GAP_MS = 20_000;
+// A first load that failed with nothing to show tries again by itself, sooner
+// at first, so the loading cards never stay up for good.
+const FEED_EMPTY_RETRY_DELAYS_MS = [4_000, 10_000, 20_000, 40_000];
 const NETWORK_TOAST_DEDUP_MS = 4_000;
 let lastFeedFailureToastAt = 0;
 
@@ -526,6 +529,19 @@ export function useExploreFeed(scope = "feed") {
   const pendingReactionRef = useRef(new Map());
   const nextPageRef = useRef(nextPage);
   const pageRequestRef = useRef(null);
+  const emptyRetryTimerRef = useRef(0);
+  const emptyRetryCountRef = useRef(0);
+
+  function scheduleEmptyRetry() {
+    window.clearTimeout(emptyRetryTimerRef.current);
+    const delays = FEED_EMPTY_RETRY_DELAYS_MS;
+    const delay = delays[Math.min(emptyRetryCountRef.current, delays.length - 1)];
+    emptyRetryCountRef.current += 1;
+    emptyRetryTimerRef.current = window.setTimeout(() => {
+      if (postsRef.current.length) return;
+      load({ force: true });
+    }, delay);
+  }
 
   function saveNextPage(next) {
     nextPageRef.current = next;
@@ -589,6 +605,7 @@ export function useExploreFeed(scope = "feed") {
 
   async function load(options = {}) {
     lastLoadAttemptRef.current = Date.now();
+    window.clearTimeout(emptyRetryTimerRef.current);
     const loadId = loadIdRef.current + 1;
     loadIdRef.current = loadId;
     const force = Boolean(options.force);
@@ -705,6 +722,7 @@ export function useExploreFeed(scope = "feed") {
         return mergedPosts;
       });
       FEED_LOADED.add(feedMemoryKey(scope));
+      emptyRetryCountRef.current = 0;
     } catch (err) {
       const connectionLost = isNetworkUnavailable(err) || isConnectionFailure(err);
       const currentProfile = connectionLost
@@ -737,6 +755,7 @@ export function useExploreFeed(scope = "feed") {
       } else {
         setError("feed-refresh-delayed");
       }
+      if (!visibleFallbackPosts.length) scheduleEmptyRetry();
     } finally {
       if (loadId === loadIdRef.current) {
         setLoading(keepLoading);
@@ -834,6 +853,7 @@ export function useExploreFeed(scope = "feed") {
     return () => {
       loadIdRef.current += 1;
       pageRequestRef.current = null;
+      window.clearTimeout(emptyRetryTimerRef.current);
     };
     // load captures feed scope/cache refs intentionally; scope is the reload trigger.
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -56,6 +56,19 @@ export function setNativeSignedIn(signedIn) {
   return KunThaiLaunch.setSignedIn({ signedIn: Boolean(signedIn) }).catch(() => {});
 }
 
+// How long away counts as "a long time" (dashboardResume.js, the one
+// setting) and whether a live trip or navigation holds the restart off. The
+// native app reads both when KunThai comes back, so it knows before the page
+// shows whether to put the splash up (longAwayRestart.js).
+export function setNativeLongAway({ afterMinutes, held = false } = {}) {
+  try {
+    if (!Capacitor.isNativePlatform() || !Capacitor.isPluginAvailable("KunThaiLaunch")) return Promise.resolve();
+  } catch {
+    return Promise.resolve();
+  }
+  return KunThaiLaunch.setLongAway({ afterMinutes: Number(afterMinutes) || 30, held: Boolean(held) }).catch(() => {});
+}
+
 // KunThai's Appearance (dark or light, "System" already resolved). The native
 // app paints the background behind the page in it, so a frame the WebView has
 // not drawn yet (a screen switch, a swipe) is never the other theme's colour,

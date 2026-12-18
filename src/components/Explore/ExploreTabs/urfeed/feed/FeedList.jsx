@@ -54,6 +54,7 @@ export default function FeedList({
   hasMore = false,
   loadingMore = false,
   progressive = false,
+  onRetry = null,
 }) {
   const { t } = useI18n();
   const { followedUsers, toggleFollow } = useExploreFollows(currentUserId);
@@ -102,6 +103,24 @@ export default function FeedList({
   }
 
   if ((loading || error) && !hasMore && !posts?.length) {
+    // The feed could not load and is not trying right now: the loading cards
+    // stay, with a way to try again at once (it also retries by itself).
+    if (error && !loading && onRetry) {
+      return (
+        <>
+          <div className="mt-4 flex justify-center px-4">
+            <button
+              type="button"
+              onClick={() => onRetry()}
+              className="h-10 rounded-full bg-slate-950 px-5 text-sm font-black text-white shadow-sm active:scale-[0.98]"
+            >
+              {i18nText("ui.literals.k042c862e4467")}
+            </button>
+          </div>
+          <FeedListSkeleton />
+        </>
+      );
+    }
     return <FeedListSkeleton />;
   }
 

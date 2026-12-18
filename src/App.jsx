@@ -649,11 +649,11 @@ export default function App() {
       }
 
       const returnedAt = Date.now();
-      // Away 15+ minutes: open the preferred dashboard with a clean Back
-      // stack. Shorter interruptions keep the current screen. Live trips and
-      // navigation hold this off (see dashboardResume.js).
-      // In the iOS / Android app the native side reloads the page under the
-      // splash instead (quietReload.js), so this is for the web only.
+      // Away a long time (dashboardResume.js, 30 minutes): open the
+      // preferred dashboard with a clean Back stack. Shorter interruptions
+      // keep the current screen. Live trips and navigation hold this off.
+      // In the iOS / Android app the native side starts KunThai fresh under
+      // one splash instead (longAwayRestart.js), so this is for the web only.
       if (backgroundedAt && !window.__ktNativeQuietReload && shouldResetToDashboard(returnedAt - backgroundedAt)) {
         resetToDashboardRef.current?.();
       }
