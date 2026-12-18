@@ -25,6 +25,7 @@ import { useI18n as useUiLocale } from "./i18n/index.js";
 import { startSwipStartupPrefetch } from "./Backend/services/explore/swipStartupPrefetch";
 import { Capacitor } from "@capacitor/core";
 import { consumeFreshStart, installQuietReload } from "./Backend/services/quietReload";
+import { installLongAwayRestart } from "./Backend/services/longAwayRestart";
 import { installNativeBackButton, resetBrowserBackState } from "./Backend/hooks/useBrowserBack";
 import { installMediaReleaseOnHide } from "./components/Explore/shared/singleMediaPlayback";
 import { installButtonFeedback } from "./Backend/services/buttonFeedback";
@@ -72,8 +73,11 @@ installNativeVideoPicker();
 // list at once (not on the admin or public pages).
 if (!/^\/(admin|policy-center|privacy|terms|support|track)(\/|$)/.test(window.location.pathname)) {
   startSwipStartupPrefetch();
-  // No fresh start after a long time away in the phone apps (quietReload.js).
+  // In the phone apps the native side handles a return to KunThai: after a
+  // long time away one splash and one fresh start (longAwayRestart.js);
+  // after a short break none (quietReload.js).
   installQuietReload();
+  installLongAwayRestart();
 }
 
 const AdminApp = lazyWithRetry(() => import("./admin/AdminApp.jsx"));

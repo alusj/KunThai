@@ -345,7 +345,41 @@ function announceHeldRead() {
  * @param {() => void} [options.onHold]  called once when a read starts waiting
  * @param {typeof waitForConnection} [options.wait]
  */
-export function createReadRetryingFetch(baseFetch, { isRead, onHold = announceHeldRead, wait = waitForConnection }) {
+// A read that gets no answer at all in this time is given up and tried again.
+// After a phone has been in the background, a request can sit on a connection
+// the phone already closed and never answer or fail: the screen then showed
+// its loading cards (and a pull to refresh its spinner) for good.
+export const READ_TIMEOUT_MS = 25_000;
+
+// Runs one request, aborting it after `timeoutMs` with no answer. A timed-out
+// request fails like a lost connection ("Load failed"), so a read is retried;
+// a caller's own abort still ends with the caller's AbortError.
+export async function fetchWithTimeout(baseFetch, input, init = {}, timeoutMs = READ_TIMEOUT_MS) {
+  if (!timeoutMs || typeof AbortController === "undefined") return baseFetch(input, init);
+  const controller = new AbortController();
+  const outer = init?.signal;
+  const forwardAbort = () => controller.abort(outer?.reason);
+  if (outer) {
+    if (outer.aborted) controller.abort(outer.reason);
+    else outer.addEventListener("abort", forwardAbort, { once: true });
+  }
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+  try {
+    return await baseFetch(input, { ...init, signal: controller.signal });
+  } catch (error) {
+    if (timedOut && !outer?.aborted) throw new TypeError("Load failed (no answer in time)");
+    throw error;
+  } finally {
+    clearTimeout(timer);
+    outer?.removeEventListener?.("abort", forwardAbort);
+  }
+}
+
+export function createReadRetryingFetch(baseFetch, { isRead, onHold = announceHeldRead, wait = waitForConnection, readTimeoutMs = READ_TIMEOUT_MS }) {
   return async function readRetryingFetch(input, init = {}) {
     const method = String(init?.method || input?.method || "GET").toUpperCase();
     const url = typeof input === "string" ? input : input?.url || String(input);
@@ -353,7 +387,9 @@ export function createReadRetryingFetch(baseFetch, { isRead, onHold = announceHe
 
     for (let attempt = 0; ; attempt += 1) {
       try {
-        return await baseFetch(input, init);
+        // Only reads have a time limit: a write that timed out may still have
+        // been saved, and trying it again could save it twice.
+        return await (holdable ? fetchWithTimeout(baseFetch, input, init, readTimeoutMs) : baseFetch(input, init));
       } catch (error) {
         // A caller that gave up gets its own AbortError, not the network fault.
         if (init?.signal?.aborted) throw abortReason(init.signal);

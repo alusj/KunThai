@@ -161,6 +161,12 @@ public class MainActivity extends BridgeActivity {
     // bottom. It slides down and away into the app (same as the iPhone,
     // KunThaiBridgeViewController).
     private void showLogoSplash(long startedAt) {
+        showLogoSplash(startedAt, true);
+    }
+
+    // allowWelcome: a first visit's welcome screen may also end it (not after
+    // a long time away, where only the fresh page's first screen does).
+    private void showLogoSplash(long startedAt, boolean allowWelcome) {
         if (logoCover != null) return;
         final float density = getResources().getDisplayMetrics().density;
         final android.widget.FrameLayout cover = new android.widget.FrameLayout(this);
@@ -209,7 +215,7 @@ public class MainActivity extends BridgeActivity {
             android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT));
         androidx.core.view.ViewCompat.requestApplyInsets(cover);
 
-        afterLaunchFrame(startedAt, true, () -> {
+        afterLaunchFrame(startedAt, allowWelcome, () -> {
             logoCover = null;
             cover.setClickable(false);
             cover.animate()
@@ -299,10 +305,13 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
-    // Back after 15 minutes or more in the background: the logo shows at once
-    // and slides away (TikTok / Facebook style); the page carries on where it
-    // was. Shorter breaks carry straight on.
-    private static final long RESUME_LOGO_AFTER_MS = 15L * 60L * 1000L;
+    // Back after a long time in the background (the web app's one setting,
+    // LONG_AWAY_MINUTES in src/Backend/services/dashboardResume.js, saved by
+    // KunThaiLaunchPlugin.setLongAway; 30 minutes until it has been): the
+    // logo shows at once, KunThai starts fresh under it once, and the logo
+    // slides away when the fresh start has drawn (TikTok / Facebook style).
+    // Shorter breaks carry straight on with no logo. A live trip or Area View
+    // navigation holds it off.
     private long stoppedAt = 0L;
     private android.view.View logoCover;
 
@@ -310,9 +319,10 @@ public class MainActivity extends BridgeActivity {
     public void onStart() {
         super.onStart();
         long now = android.os.SystemClock.elapsedRealtime();
-        if (stoppedAt > 0L && now - stoppedAt >= RESUME_LOGO_AFTER_MS
-            && KunThaiLaunchPlugin.wasSignedIn(this) && getBridge() != null && getBridge().getWebView() != null) {
-            showLogoSplash(android.os.SystemClock.uptimeMillis());
+        if (stoppedAt > 0L && now - stoppedAt >= KunThaiLaunchPlugin.longAwayAfterMs(this)
+            && KunThaiLaunchPlugin.wasSignedIn(this) && !KunThaiLaunchPlugin.isLongAwayHeld(this)
+            && getBridge() != null && getBridge().getWebView() != null) {
+            restartAfterLongAway();
         }
         stoppedAt = 0L;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -330,6 +340,31 @@ public class MainActivity extends BridgeActivity {
             screenCaptureObserver.unregister();
         }
         super.onStop();
+    }
+
+    // The logo goes up and the page is started fresh under it
+    // (src/Backend/services/longAwayRestart.js); the logo stays until the
+    // fresh page reports its first screen. Before (2026-12-18) the logo went
+    // up over the old page, which was still "ready", so it left at once (a
+    // flash) and the old page's stuck requests could leave the feed loading.
+    private void restartAfterLongAway() {
+        final WebView webView = getBridge().getWebView();
+        KunThaiLaunchPlugin.reset();
+        launchPageCommitted = false;
+        showLogoSplash(android.os.SystemClock.uptimeMillis(), false);
+        webView.evaluateJavascript(
+            "window.__ktLongAwayRestart ? window.__ktLongAwayRestart() : 'missing'",
+            answer -> {
+                if (answer != null && answer.contains("restarting")) return;
+                if (answer != null && answer.contains("held")) {
+                    // A trip started just now: carry on where it was.
+                    KunThaiLaunchPlugin.markReady();
+                    launchPageCommitted = true;
+                    return;
+                }
+                // An older page: reload it under the logo.
+                webView.reload();
+            });
     }
 
     private void notifyWebAppOfScreenshot() {

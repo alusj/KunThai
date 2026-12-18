@@ -2,15 +2,12 @@ import { Capacitor } from "@capacitor/core";
 
 import { recordLifecycle } from "./lifecycleAudit";
 
-// There is no fresh start after a long time away any more (removed
-// 2026-11-02). It reloaded KunThai under the logo whenever it came back after
-// 15 minutes, many times a day; with only the screen on show kept in memory
-// (App.jsx), KunThai now carries on where it was. The native apps still reload
-// a page iOS or Android cleared in the background.
-
-// A build from before the change may still open the start page with this
-// marker: it starts like a cold launch (sessionStorage cleared, so no old tab
-// or screen comes back).
+// A short break never reloads KunThai: it carries on where it was. After a
+// long time away (dashboardResume.js LONG_AWAY_MINUTES) the phone apps show
+// the splash once and start fresh on the start page with this marker
+// (longAwayRestart.js), which starts like a cold launch: sessionStorage is
+// cleared, so no old tab or inner screen comes back. The native apps also
+// reload a page iOS or Android cleared in the background.
 const FRESH_START_PARAM = "ktFresh";
 
 export function consumeFreshStart() {
@@ -38,7 +35,8 @@ export function consumeFreshStart() {
   return true;
 }
 
-// In the phone apps, App.jsx's web-only 15-minute reset stays off as well.
+// In the phone apps, App.jsx's web-only dashboard reset stays off: the
+// native side's long-away restart does that job there.
 export function installQuietReload() {
   if (typeof window === "undefined") return;
   try {

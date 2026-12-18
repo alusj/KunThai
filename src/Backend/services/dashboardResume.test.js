@@ -5,16 +5,19 @@ import {
   DASHBOARD_RESUME_AFTER_MS,
   holdDashboardResume,
   isDashboardResumeHeld,
+  LONG_AWAY_MINUTES,
+  onDashboardResumeHoldChange,
   resolveResumeDashboard,
   shouldResetToDashboard,
 } from "./dashboardResume.js";
 
 const MINUTE = 60 * 1000;
 
-test("15 minutes or more in the background resets to a dashboard; less keeps the screen", () => {
-  assert.equal(DASHBOARD_RESUME_AFTER_MS, 15 * MINUTE);
-  assert.equal(shouldResetToDashboard(14 * MINUTE, { held: false }), false);
-  assert.equal(shouldResetToDashboard(15 * MINUTE, { held: false }), true);
+test("30 minutes or more in the background resets to a dashboard; less keeps the screen", () => {
+  assert.equal(LONG_AWAY_MINUTES, 30);
+  assert.equal(DASHBOARD_RESUME_AFTER_MS, 30 * MINUTE);
+  assert.equal(shouldResetToDashboard(29 * MINUTE, { held: false }), false);
+  assert.equal(shouldResetToDashboard(30 * MINUTE, { held: false }), true);
   assert.equal(shouldResetToDashboard(3 * 60 * MINUTE, { held: false }), true);
   assert.equal(shouldResetToDashboard(Number.NaN, { held: false }), false);
 });
@@ -38,4 +41,16 @@ test("the dashboard is the explicit default, else the onboarding choice, else Ex
   assert.equal(resolveResumeDashboard({ primarySurface: "urride" }), "transport");
   assert.equal(resolveResumeDashboard({ explicitDefault: "settings", primarySurface: "messages" }), "explore");
   assert.equal(resolveResumeDashboard(), "explore");
+});
+
+test("hold changes are reported once when the first hold starts and once when the last ends", () => {
+  const seen = [];
+  const stop = onDashboardResumeHoldChange((held) => seen.push(held));
+  const releaseTrip = holdDashboardResume("operator-active-trip");
+  const releaseNav = holdDashboardResume("area-view-navigation");
+  releaseTrip();
+  releaseTrip();
+  releaseNav();
+  stop();
+  assert.deepEqual(seen, [true, false]);
 });

@@ -138,6 +138,7 @@ export default function UrFeed({ activeStore = ALWAYS_ON_SHOW, focusRequest = nu
         progressive={!focusRequest}
         loading={(feed.loading || circleFeed.loading) && posts.length === 0}
         error={feed.error || circleFeed.error}
+        onRetry={() => Promise.all([feed.reload(), circleFeed.reload()])}
         activeStore={activeStore}
         onLoadMore={() => Promise.race(readyFeeds.map((source) => source.loadMore()))}
         paginationReady={feed.nextPage !== undefined && circleFeed.nextPage !== undefined}

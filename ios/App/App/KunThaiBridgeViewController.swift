@@ -12,9 +12,21 @@ class KunThaiBridgeViewController: CAPBridgeViewController {
     private static let checkLaunchAfter: TimeInterval = 8
     private static let offerRetryAfter: TimeInterval = 30
     private static let collapseDuration: TimeInterval = 0.42
-    // Back after this long in the background: the logo shows at once, like a
-    // fresh start (TikTok / Facebook style). Shorter breaks carry straight on.
-    private static let resumeLogoAfter: TimeInterval = 15 * 60
+    // Back after a long time in the background (the web app's one setting,
+    // LONG_AWAY_MINUTES in src/Backend/services/dashboardResume.js, saved
+    // here by setLongAway; 30 minutes until it has been): the logo shows at
+    // once and KunThai starts fresh under it, once, then the logo slides away
+    // (TikTok / Facebook style). Shorter breaks carry straight on, no logo.
+    static let longAwayMinutesKey = "KunThaiLongAwayMinutes"
+    // A live trip or Area View navigation: no restart and no logo.
+    static let longAwayHeldKey = "KunThaiLongAwayHeld"
+    private static var longAwayAfter: TimeInterval {
+        let minutes = UserDefaults.standard.double(forKey: longAwayMinutesKey)
+        return (minutes > 0 ? minutes : 30) * 60
+    }
+    private static var longAwayHeld: Bool {
+        UserDefaults.standard.bool(forKey: longAwayHeldKey)
+    }
     private var enteredBackgroundAt: Date?
     static let webReadyNotification = Notification.Name("KunThaiWebReady")
     static let appearanceNotification = Notification.Name("KunThaiAppearance")
@@ -254,20 +266,18 @@ class KunThaiBridgeViewController: CAPBridgeViewController {
         }
     }
 
-    // No fresh start after a long time away (the 15-minute reload was
-    // removed 2026-11-02: it restarted KunThai many times a day). KunThai
-    // carries on where it was unless iOS cleared the page.
     @objc private func appDidEnterBackground() {
         enteredBackgroundAt = Date()
     }
 
     @objc private func appWillEnterForeground() {
-        // Away 15 minutes or more: the logo is up before the app shows, then
-        // slides away (the page itself carries on where it was).
-        if let away = enteredBackgroundAt, Date().timeIntervalSince(away) >= Self.resumeLogoAfter, Self.memberSignedIn {
-            showSplash()
-        }
+        let away = enteredBackgroundAt.map { Date().timeIntervalSince($0) } ?? 0
         enteredBackgroundAt = nil
+        // A long time away: one logo, one fresh start under it.
+        if away >= Self.longAwayAfter, Self.memberSignedIn, !Self.longAwayHeld, let webView {
+            restartAfterLongAway(webView)
+            return
+        }
         // Is the page still there? iOS may have cleared it in the background,
         // in which case it reloads under the logo. A page still starting
         // has its own ready signal pending. Let that navigation finish.
@@ -283,6 +293,29 @@ class KunThaiBridgeViewController: CAPBridgeViewController {
             self.showSplash()
             // The logo is up: the app reloads under it. iOS may already be
             // reloading the cleared page; otherwise it would sit on the old one.
+            if !webView.isLoading { webView.reload() }
+        }
+    }
+
+    // The logo goes up before KunThai shows, and the page is started fresh
+    // under it (src/Backend/services/longAwayRestart.js). It stays until the
+    // fresh page reports its first screen. Before (2026-12-18) the logo went
+    // up over the old page, which was still "ready", so it left at once (a
+    // flash) and the old page's stuck requests could leave the feed loading.
+    private func restartAfterLongAway(_ webView: WKWebView) {
+        webReady = false
+        showSplash()
+        webView.evaluateJavaScript("window.__ktLongAwayRestart ? window.__ktLongAwayRestart() : 'missing'") { [weak self] result, error in
+            guard let self else { return }
+            let answer = error == nil ? (result as? String) ?? "" : ""
+            if answer == "restarting" { return }
+            if answer == "held" {
+                // A trip started just now: carry on where it was.
+                self.webReady = true
+                self.hideSplash()
+                return
+            }
+            // An older page, or one iOS cleared: reload it under the logo.
             if !webView.isLoading { webView.reload() }
         }
     }
@@ -506,6 +539,7 @@ public class KunThaiLaunchPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "ready", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "welcomeShown", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setSignedIn", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setLongAway", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setReturning", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setAppearance", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setChatKeyboard", returnType: CAPPluginReturnPromise),
@@ -546,6 +580,15 @@ public class KunThaiLaunchPlugin: CAPPlugin, CAPBridgedPlugin {
     // resumes after a long absence.
     @objc func setSignedIn(_ call: CAPPluginCall) {
         UserDefaults.standard.set(call.getBool("signedIn") ?? false, forKey: KunThaiBridgeViewController.signedInKey)
+        call.resolve()
+    }
+
+    // How many minutes away count as a long time, and whether a live trip or
+    // navigation holds the long-away restart off (longAwayRestart.js).
+    @objc func setLongAway(_ call: CAPPluginCall) {
+        let minutes = call.getDouble("afterMinutes") ?? 30
+        UserDefaults.standard.set(minutes > 0 ? minutes : 30, forKey: KunThaiBridgeViewController.longAwayMinutesKey)
+        UserDefaults.standard.set(call.getBool("held") ?? false, forKey: KunThaiBridgeViewController.longAwayHeldKey)
         call.resolve()
     }
 
