@@ -7,6 +7,7 @@ import { clearExploreMessageCache } from "../services/explore/messageService";
 import { clearTransientSessionNavigation, readSessionContinuity, rememberSocialAccount, vaultSessionSnapshot } from "../services/sessionService";
 import { markStartupOffline, startupLooksOffline } from "../services/startupConnection";
 import { hidePlaceholderEmail } from "../services/placeholderEmail";
+import { reportSignInDevice } from "../services/loginDeviceAlertService";
 
 function isBrokenJwtUser(error) {
   const message = String(error?.message || error || "").toLowerCase();
@@ -177,6 +178,12 @@ export const useAuth = () => {
       vaultSessionSnapshot(session);
       if (event === "SIGNED_IN" && readSessionContinuity() !== nextUserId) {
         clearTransientSessionNavigation();
+      }
+      if (event === "SIGNED_IN" || event === "INITIAL_SESSION") {
+        // INITIAL_SESSION also registers devices that were already signed in
+        // before alerts existed, so their first new device triggers an email.
+        // Outside the auth lock: invoking a function reads the session.
+        window.setTimeout(() => reportSignInDevice(nextUserId), 0);
       }
       activeUserIdRef.current = session.user.id || "";
       setUser((current) =>
