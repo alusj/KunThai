@@ -19,6 +19,10 @@ const counts = {};
 // Sent once a main screen (Explore, UrMall, UrRide) has been built; App.jsx
 // keeps the native splash up until then (see screenHasMounted).
 export const MAIN_SCREEN_MOUNTED_EVENT = "kt-main-screen-mounted";
+// Sent on window when the iPhone app warns that memory is low
+// (KunThaiBridgeViewController.swift); photos kept in memory are let go
+// (imageMemory.js).
+export const MEMORY_WARNING_EVENT = "kt-memory-warning";
 let mainScreenMounted = false;
 
 export function screenHasMounted() {
@@ -82,7 +86,11 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
   }
   // The iPhone app reports what happened natively (iOS ended the page's
   // process, a memory warning) once the page is back.
-  window.__ktNativeLifecycle = (note) => recordLifecycle("native", "app", String(note || ""));
+  window.__ktNativeLifecycle = (note) => {
+    const text = String(note || "");
+    recordLifecycle("native", "app", text);
+    if (text.startsWith("memory-warning")) window.dispatchEvent(new Event(MEMORY_WARNING_EVENT));
+  };
   recordLifecycle("page-load", "app", `${away === null ? "first start" : `last left ${away}s ago`}; ${started}`);
 
   document.addEventListener("visibilitychange", () => {

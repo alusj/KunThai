@@ -14,7 +14,7 @@ import PremiumHeader, { PremiumHeaderButton } from "../../shared/PremiumHeader";
 import BuyerNotifications from "./BuyerNotifications";
 import Cart from "./Cart/Cart";
 import Menu from "./Menu/Menu";
-import { usePeopleAttentionCount } from "../people/peopleHooks";
+import { usePeopleAttentionCount, useServiceJobsAttentionCount } from "../people/peopleHooks";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../../i18n/index.js";
 
 const BUYER_MESSAGE_SCOPE = "urmall:buyer:messages";
@@ -56,8 +56,9 @@ export default function MarketplaceHeader({
   const [menuOpen, setMenuOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const businessLabel = loading || hasBusiness ? t("urmall.header.openWorkspace") : t("urmallPeople.choice.buttonLabel");
-  // Listings waiting for a "Still for sale?" answer, shown on the "+".
-  const peopleAttentionCount = usePeopleAttentionCount();
+  // Listings waiting for a "Still for sale?" answer and service jobs waiting
+  // on me (a request to quote, a quote to answer), shown on the "+".
+  const peopleAttentionCount = usePeopleAttentionCount() + useServiceJobsAttentionCount();
   // Pending orders are actionable. Merely viewing them must not clear the
   // badge; it disappears only after the order status changes.
   const orderCount = orderItems.length;

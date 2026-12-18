@@ -26,6 +26,7 @@ import {
 } from "../../data/globalDocumentRequirements";
 
 import { NO_DOCUMENTS_ON_FILE, summarizeDocumentsOnFile } from "./operatorDocumentsOnFile";
+import { operatorAlertQuery } from "./operatorAlertScope";
 
 const DRAFT_KEY = "kuntai.transport.operatorDraft";
 const DRAFT_KEY_PREFIX = `${DRAFT_KEY}.`;
@@ -805,6 +806,7 @@ export async function getOperatorAccount() {
 
   const dashboard = await fetchOperatorDashboard(operator.id, fleet?.id || null, {
     fleetScoped: Boolean(companyAssignment),
+    ownAlerts: true,
   });
 
   const account = mapOperatorAccount(operator, fleet, { dashboard });
@@ -851,18 +853,23 @@ function bindOperatorDashboardInvalidation() {
   window.addEventListener("transport-booking-created", invalidate);
 }
 
+// options.fleetScoped: a company vehicle's dashboard (only its trips; not the
+// operator's own reviews, earnings or documents). options.ownAlerts: the
+// operator is looking at it (not their company), so it lists that vehicle's
+// alerts too (operatorAlertScope.js).
 export async function fetchOperatorDashboard(operatorId = null, preferredFleetId = null, options = {}) {
   bindOperatorDashboardInvalidation();
   const fleetScoped = options.fleetScoped === true;
-  const cacheKey = `operator-dashboard|${operatorId || "self"}|${preferredFleetId || ""}|${fleetScoped}`;
+  const ownAlerts = options.ownAlerts === true;
+  const cacheKey = `operator-dashboard|${operatorId || "self"}|${preferredFleetId || ""}|${fleetScoped}|${ownAlerts}`;
   return cachedQuery(
     cacheKey,
-    () => loadOperatorDashboard(operatorId, preferredFleetId, fleetScoped),
+    () => loadOperatorDashboard(operatorId, preferredFleetId, fleetScoped, ownAlerts),
     OPERATOR_DASHBOARD_TTL_MS,
   );
 }
 
-async function loadOperatorDashboard(operatorId = null, preferredFleetId = null, fleetScoped = false) {
+async function loadOperatorDashboard(operatorId = null, preferredFleetId = null, fleetScoped = false, ownAlerts = false) {
   let resolvedOperatorId = operatorId;
 
   if (!resolvedOperatorId) {
@@ -904,6 +911,7 @@ async function loadOperatorDashboard(operatorId = null, preferredFleetId = null,
 
   const fleet = fleets?.[0] || null;
   const fleetId = fleet?.id;
+  const alertQuery = operatorAlertQuery({ fleetScoped, ownAlerts, fleetId });
 
   const [
     { data: waitingTrips, error: waitingError },
@@ -942,14 +950,16 @@ async function loadOperatorDashboard(operatorId = null, preferredFleetId = null,
           .order("created_at", { ascending: false })
           .limit(20)
       : { data: [], error: null },
-    fleetScoped
-      ? { data: [], error: null }
-      : supabase
-          .from("transport_operator_alerts")
-          .select("*")
-          .eq("operator_id", operator.id)
-          .order("created_at", { ascending: false })
-          .limit(8),
+    alertQuery.load
+      ? (() => {
+          let query = supabase
+            .from("transport_operator_alerts")
+            .select("*")
+            .eq("operator_id", operator.id);
+          if (alertQuery.orFilter) query = query.or(alertQuery.orFilter);
+          return query.order("created_at", { ascending: false }).limit(8);
+        })()
+      : { data: [], error: null },
     fleetScoped
       ? { data: [], error: null }
       : supabase

@@ -29,6 +29,7 @@ import { installNativeBackButton, resetBrowserBackState } from "./Backend/hooks/
 import { installMediaReleaseOnHide } from "./components/Explore/shared/singleMediaPlayback";
 import { installButtonFeedback } from "./Backend/services/buttonFeedback";
 import { installSmallCopyFallback } from "./Backend/lib/smallImageCopy";
+import { installImageMemory } from "./Backend/lib/imageMemory";
 import { installNativeVideoPicker } from "./Backend/services/media/nativeVideoPicker";
 import { releaseBootIntro } from "./components/welcome/welcomeIntroBoot";
 
@@ -67,6 +68,9 @@ installNativeShare();
 installButtonFeedback();
 // A photo's small copy that cannot be loaded falls back to the original.
 installSmallCopyFallback();
+// Photos already shown are drawn at once when a screen is built again, and
+// the latest small copies stay in memory between screens (imageMemory.js).
+installImageMemory();
 installNativeVideoPicker();
 // Swip's first page downloads while the splash is still up, so Swip has its
 // list at once (not on the admin or public pages).

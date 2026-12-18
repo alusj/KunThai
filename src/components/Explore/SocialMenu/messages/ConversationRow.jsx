@@ -1,7 +1,38 @@
+import { Store, Wrench } from "lucide-react";
+
 import Avatar from "../../shared/Avatar";
 import { t as i18nText } from "../../../../i18n/index";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../../../i18n/index.js";
-import { messagePreviewParts } from "../../../../Backend/services/explore/messageInboxModels.js";
+import { isTopicOwner, messagePreviewParts } from "../../../../Backend/services/explore/messageInboxModels.js";
+import { topicTitle } from "../../../../Backend/services/explore/topicChatText.js";
+import { resizedImageUrl } from "../../../../Backend/lib/imageProxy";
+
+// A UrMall / Services chat shows the item's picture (or a service icon) with
+// the person's photo on its corner, like a marketplace chat.
+function TopicThumb({ conversation, user }) {
+  const imageUrl = conversation.topic?.imageUrl || "";
+  const Icon = conversation.topicKind === "service" ? Wrench : Store;
+  return (
+    <span className="relative block h-12 w-12">
+      <span className="flex h-12 w-12 items-center justify-center overflow-hidden rounded-2xl bg-emerald-50 text-emerald-700">
+        {imageUrl ? (
+          <img src={resizedImageUrl(imageUrl, { width: 160, quality: 70 })} alt="" className="h-full w-full object-cover" />
+        ) : (
+          <Icon size={20} aria-hidden="true" />
+        )}
+      </span>
+      <span className="absolute -bottom-1 -right-1">
+        <Avatar name={user.displayName} src={user.avatarUrl} size="xs" />
+      </span>
+    </span>
+  );
+}
+
+function topicSideLabel(conversation, currentUserId) {
+  const mine = isTopicOwner(conversation, currentUserId);
+  if (conversation.topicKind === "service") return i18nText(mine ? "urmallPeople.inbox.customer" : "urmallPeople.inbox.provider");
+  return i18nText(mine ? "urmallPeople.inbox.selling" : "urmallPeople.inbox.buying");
+}
 
 function getOtherParticipant(conversation, currentUserId) {
   if (conversation.counterpart) return conversation.counterpart;
@@ -21,6 +52,7 @@ function getConversationPreview(conversation, username) {
 export default function ConversationRow({ conversation, currentUserId, onOpen, onRespond, request = false }) {
   useUiLocale();
   const user = getOtherParticipant(conversation, currentUserId);
+  const topic = conversation.topicKind ? topicTitle(conversation) : "";
 
   return (
     <div className={`rounded-[24px] border shadow-sm transition ${
@@ -30,13 +62,17 @@ export default function ConversationRow({ conversation, currentUserId, onOpen, o
       }`}>
       <button type="button" onClick={() => onOpen(conversation)} className="flex w-full items-center gap-3 p-4 text-left" aria-label={i18nText("ui.literals.kee4a237f453a", { value0: user.displayName || i18nText("ui.literals.kff4fc0276e96") })}>
         <span className="flex-none">
-          <Avatar name={user.displayName} src={user.avatarUrl} />
+          {topic ? <TopicThumb conversation={conversation} user={user} /> : <Avatar name={user.displayName} src={user.avatarUrl} />}
         </span>
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-2">
             <span className="truncate text-sm font-black text-slate-950">
               {user.displayName || i18nText("ui.literals.kff4fc0276e96")}
+              {topic ? <span className="font-bold text-slate-500"> · {topic}</span> : null}
             </span>
+            {topic ? (
+              <span className="flex-none rounded-full bg-emerald-100 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wide text-emerald-800">{topicSideLabel(conversation, currentUserId)}</span>
+            ) : null}
             {user.accountType === "space" ? (
               <span className="flex-none rounded-full bg-sky-100 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wide text-sky-700">{translateUi("Space")}</span>
             ) : null}

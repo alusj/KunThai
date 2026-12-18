@@ -11,13 +11,14 @@ import SocialScreenHeader from "../shared/SocialScreenHeader";
 import ConversationRow from "./ConversationRow";
 import ConversationScreen from "./ConversationScreen";
 import MessageTabs from "./MessageTabs";
+import { MessageSectionRows, MessageSectionScreen } from "./MessageSections";
 import MessagePrivacyNotice from "../../../shared/MessagePrivacyNotice";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../../../i18n/index.js";
 import { NAV_TRANSITION_MS } from "../../../shared/navigationMotion";
 
 const CONVERSATION_TRANSITION_MS = NAV_TRANSITION_MS;
 
-export default function MessagesScreen({ currentProfile, hideHeader = false, initialRecipient, onConversationActiveChange, onViewProfile }) {
+export default function MessagesScreen({ currentProfile, hideHeader = false, initialRecipient, onConversationActiveChange, onFolderOpenChange, onViewProfile }) {
   // KAI is not offered in Explore messages.
   useHideAiAssistant();
   const { t } = useI18n();
@@ -26,6 +27,32 @@ export default function MessagesScreen({ currentProfile, hideHeader = false, ini
   const currentUserId = currentProfile?.userId || "";
   const spaceName = messages.spaceInbox ? currentProfile?.displayName || currentProfile?.name || translateUi("Space") : "";
   const activeItems = messages.spaceInbox || tab !== "requests" ? messages.inbox : messages.requests;
+  // UrMall / Services: rows at the top of the Inbox that open a list of just
+  // those chats (shown over the inbox, under an opened chat).
+  const [section, setSection] = useState("");
+  const [closingSection, setClosingSection] = useState("");
+  const shownSection = section || closingSection;
+  const sectionItems = shownSection === "urmall" ? messages.urmall : shownSection === "services" ? messages.services : [];
+  const showSectionRows = !messages.spaceInbox && tab !== "requests" && (messages.urmall.length > 0 || messages.services.length > 0);
+  const openSection = (key) => {
+    setClosingSection("");
+    setSection(key);
+  };
+  const closeSection = () => {
+    setClosingSection(section);
+    setSection("");
+  };
+  // Explore hides its own header and sends its edge swipe back one step (to
+  // the inbox) while a UrMall / Services folder is open, as it does for a chat.
+  useEffect(() => {
+    onFolderOpenChange?.(Boolean(section));
+    return () => onFolderOpenChange?.(false);
+  }, [onFolderOpenChange, section]);
+  useEffect(() => {
+    if (!closingSection) return undefined;
+    const timer = window.setTimeout(() => setClosingSection(""), CONVERSATION_TRANSITION_MS);
+    return () => window.clearTimeout(timer);
+  }, [closingSection]);
 
   // Slide the conversation in/out over the list (same feel as other back-nav)
   // instead of an instant swap. The outgoing conversation and its last messages
@@ -48,7 +75,16 @@ export default function MessagesScreen({ currentProfile, hideHeader = false, ini
   }, [awaitingTappedChat, messages.activeConversation]);
   const openedFromListRef = useRef(false);
   const lastMessagesRef = useRef([]);
-  const visibleConversation = messages.activeConversation || closingConversation;
+  // The chat open in the last render. The render where a chat closes still
+  // shows it (sliding out), until the effect below takes over with
+  // closingConversation: a render without it unmounted the chat and mounted
+  // it again for the exit, and that remounted back button pushed a history
+  // entry nothing removed, so the next Back did nothing.
+  const [lastOpenConversation, setLastOpenConversation] = useState(messages.activeConversation);
+  if (messages.activeConversation && messages.activeConversation !== lastOpenConversation) {
+    setLastOpenConversation(messages.activeConversation);
+  }
+  const visibleConversation = messages.activeConversation || closingConversation || lastOpenConversation;
 
   useEffect(() => {
     onConversationActiveChange?.(Boolean(messages.activeConversation));
@@ -86,6 +122,7 @@ export default function MessagesScreen({ currentProfile, hideHeader = false, ini
       setScreenAction("pop");
       const timer = window.setTimeout(() => {
         setClosingConversation(null);
+        setLastOpenConversation(null);
         setClosingMessages([]);
         setScreenAction("idle");
       }, CONVERSATION_TRANSITION_MS);
@@ -102,22 +139,28 @@ export default function MessagesScreen({ currentProfile, hideHeader = false, ini
   useEffect(() => {
     if (autoTabDecidedRef.current || messages.loading) return;
     autoTabDecidedRef.current = true;
-    if (!messages.inbox.length && messages.requests.length) setTab("requests");
-  }, [messages.inbox.length, messages.loading, messages.requests.length]);
+    if (!messages.inbox.length && !messages.urmall.length && !messages.services.length && messages.requests.length) setTab("requests");
+  }, [messages.inbox.length, messages.loading, messages.requests.length, messages.services.length, messages.urmall.length]);
 
   const panelClass = screenAction === "push"
     ? "kt-explore-stack-enter"
     : screenAction === "pop"
       ? "kt-explore-stack-leave-right"
       : "";
-  const conversationMessages = messages.activeConversation ? messages.messages : closingMessages;
+  // (In the one render before closingMessages is set, the last messages
+  // shown keep the closing chat from flashing empty.)
+  const conversationMessages = messages.activeConversation
+    ? messages.messages
+    : closingConversation
+      ? closingMessages
+      : lastMessagesRef.current;
 
   return (
     <div className="relative flex h-full min-h-0 flex-col overflow-hidden">
       <div
         className={`flex h-full min-h-0 flex-col overflow-hidden ${awaitingTappedChat && !visibleConversation ? "invisible" : ""}`}
-        aria-hidden={visibleConversation ? true : undefined}
-        inert={visibleConversation ? "true" : undefined}
+        aria-hidden={visibleConversation || section ? true : undefined}
+        inert={visibleConversation || section ? "true" : undefined}
       >
         {!hideHeader ? <div className="shrink-0"><SocialScreenHeader title={t("messages.headerTitle")} subtitle={t("messages.headerSubtitle")} /></div> : null}
 
@@ -138,7 +181,7 @@ export default function MessagesScreen({ currentProfile, hideHeader = false, ini
           ) : (
             <MessageTabs
               active={tab}
-              inboxUnreadCount={messages.inboxUnreadCount}
+              inboxUnreadCount={messages.inboxUnreadCount + messages.urmallUnreadCount + messages.servicesUnreadCount}
               requestCount={messages.requests.length}
               onChange={setTab}
             />
@@ -146,9 +189,20 @@ export default function MessagesScreen({ currentProfile, hideHeader = false, ini
 
           {messages.error ? <ErrorState message={translateUi(messages.error)} onRetry={messages.reload} /> : null}
 
-          {messages.loading ? (
+          {showSectionRows ? (
+            <MessageSectionRows
+              urmall={messages.urmall}
+              services={messages.services}
+              urmallUnread={messages.urmallUnreadCount}
+              servicesUnread={messages.servicesUnreadCount}
+              currentUserId={currentUserId}
+              onOpen={openSection}
+            />
+          ) : null}
+
+          {messages.loading && !showSectionRows ? (
             <MessagesSkeleton />
-          ) : !activeItems.length ? (
+          ) : !activeItems.length && showSectionRows ? null : !activeItems.length ? (
             <EmptyState
               title={messages.spaceInbox ? translateUi("No messages yet") : tab === "requests" ? t("messages.noRequests") : t("messages.noConversations")}
               message={messages.spaceInbox
@@ -171,6 +225,22 @@ export default function MessagesScreen({ currentProfile, hideHeader = false, ini
           )}
         </div>
       </div>
+
+      {shownSection ? (
+        <div
+          className={`absolute inset-0 z-[5] ${section ? "kt-explore-stack-enter" : "kt-explore-stack-leave-right"}`}
+          aria-hidden={visibleConversation ? true : undefined}
+          inert={visibleConversation || !section ? "true" : undefined}
+        >
+          <MessageSectionScreen
+            section={shownSection}
+            conversations={sectionItems}
+            currentUserId={currentUserId}
+            onBack={closeSection}
+            onOpenConversation={messages.openConversation}
+          />
+        </div>
+      ) : null}
 
       {visibleConversation ? (
         <div className={`absolute inset-0 z-10 ${panelClass}`}>

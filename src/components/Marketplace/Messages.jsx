@@ -30,6 +30,7 @@ import { ComposerContextBar } from "../shared/messageActions/MessageActionParts"
 import MarketplaceChatMessages from "./MarketplaceChatMessages";
 import { addDeliveredMessage } from "../../Backend/services/marketplace/marketplaceLiveMessages";
 import { useAppReturn } from "../../Backend/hooks/useAppReturn";
+import GrowingMessageField from "../shared/GrowingMessageField";
 
 function readFileAsDataUrl(file) {
   return new Promise((resolve, reject) => {
@@ -587,7 +588,7 @@ export default function Messages({ initialConversationId = "", onBack, onInitial
               </button>
             </div>
           ) : null}
-          <div className="kt-message-composer-row flex w-full gap-2">
+          <div className="kt-message-composer-row flex w-full items-end gap-2">
             <input ref={fileInputRef} type="file" accept="image/*" className="hidden" onChange={handleImageSelected} />
             {chat.editing ? null : (
               <>
@@ -611,20 +612,22 @@ export default function Messages({ initialConversationId = "", onBack, onInitial
                 cancelLabel={t("voiceNotes.discard")}
               />
             ) : (
-              <input
+              <GrowingMessageField
                 ref={draftInputRef}
                 value={draft}
+                followRef={threadScrollRef}
                 onChange={(event) => setDraft(event.target.value)}
                 onPointerDown={keyboard.handleInputPointerDown}
                 onFocus={keyboard.handleInputFocus}
                 onBlur={keyboard.handleInputBlur}
                 placeholder={t("urmall.messages.typeMessage")}
-                enterKeyHint="send"
                 autoComplete="off"
-                className="min-w-0 flex-1 rounded-2xl border border-gray-200 bg-gray-50 px-3 py-2 text-sm font-semibold outline-none transition focus:border-emerald-400 focus:bg-white focus:ring-4 focus:ring-emerald-100"
+                className="min-h-10 rounded-2xl border border-gray-200 bg-gray-50 px-3 py-[9px] text-sm font-semibold leading-5 outline-none transition focus:border-emerald-400 focus:bg-white focus:ring-4 focus:ring-emerald-100"
               />
             )}
             {voice.supported && !chat.editing ? (
+              // Folds away while a message is being typed, so the box has the room.
+              <div className="kt-composer-extras" data-folded={draft.trim() && !voice.recording ? "true" : "false"} inert={draft.trim() && !voice.recording ? "true" : undefined}>
               <VoiceRecordButton
                 recording={voice.recording}
                 disabled={sending}
@@ -633,6 +636,7 @@ export default function Messages({ initialConversationId = "", onBack, onInitial
                   voice.toggle();
                 }}
               />
+              </div>
             ) : null}
             <button
               type="submit"

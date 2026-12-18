@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  browseCatalogKey,
   readBrowseCatalogSnapshot,
   writeBrowseCatalogSnapshot,
 } from "./browseCatalogCache.js";
@@ -67,4 +68,12 @@ test("UrMall strips inline media before persisting a first-paint snapshot", () =
     assert.equal(restored.newProducts[0].imageUrl, "");
     assert.equal(restored.newProducts[0].videoUrl, "");
   });
+});
+
+test("the catalogue key is the same whatever order the filters come in, and includes the market", () => {
+  const filters = { search: "", category: "all", sort: "nearby" };
+  const shuffled = { sort: "nearby", category: "all", search: "" };
+  assert.equal(browseCatalogKey(filters, "SL"), browseCatalogKey(shuffled, "SL"));
+  assert.notEqual(browseCatalogKey(filters, "SL"), browseCatalogKey(filters, "NG"));
+  assert.match(browseCatalogKey(filters, "SL"), /"market":"SL"/);
 });

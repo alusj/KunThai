@@ -168,7 +168,105 @@ export function normalizeInboxRow(row = {}) {
     updatedAt: row.updated_at || new Date(0).toISOString(),
     lastMessage: row.last_message ? normalizeMessageRow(row.last_message) : null,
     unreadCount: Math.max(0, Number(row.unread_count) || 0),
+    ...conversationTopicFields(row),
   };
+}
+
+// --- UrMall and Services chats (topic chats) -------------------------------
+// A chat about one item a person sells (topicKind "item") or one service
+// provider ("service"). Each buyer has one chat per item and each customer one
+// per provider, apart from any personal chat with that person. Explore
+// Messages lists them under UrMall and Services instead of the main inbox.
+export const TOPIC_KINDS = ["item", "service"];
+
+function parseTopic(value) {
+  if (!value) return {};
+  if (typeof value === "object") return value;
+  try {
+    const parsed = JSON.parse(value);
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+// The topic columns of a conversation row (snake_case from the database or an
+// already normalized conversation) in the shape the inbox uses.
+export function conversationTopicFields(row = {}) {
+  const kind = String(row.topic_kind ?? row.topicKind ?? "");
+  if (!TOPIC_KINDS.includes(kind)) return { topicKind: "", topicId: "", topicOwnerId: "", topic: null };
+  const topic = parseTopic(row.topic);
+  const price = topic.price === null || topic.price === undefined || topic.price === "" ? null : Number(topic.price);
+  return {
+    topicKind: kind,
+    topicId: String(row.topic_id ?? row.topicId ?? ""),
+    topicOwnerId: String(row.topic_owner_id ?? row.topicOwnerId ?? ""),
+    topic: {
+      title: String(topic.title || ""),
+      imageUrl: String(topic.imageUrl || ""),
+      price: Number.isFinite(price) ? price : null,
+      currency: String(topic.currency || ""),
+      categories: Array.isArray(topic.categories) ? topic.categories.map(String) : [],
+    },
+  };
+}
+
+// "urmall" (an item), "services" (a provider) or "" (an ordinary chat).
+export function conversationSection(conversation = {}) {
+  if (conversation?.topicKind === "item") return "urmall";
+  if (conversation?.topicKind === "service") return "services";
+  return "";
+}
+
+// Whether this account is the seller / provider in a topic chat.
+export function isTopicOwner(conversation = {}, currentUserId = "") {
+  return Boolean(currentUserId && conversation?.topicOwnerId && conversation.topicOwnerId === currentUserId);
+}
+
+// The lists Explore Messages shows. Topic chats never count as requests: the
+// person chose to sell or offer a service, so a buyer's message goes straight
+// to them.
+export function splitMessageSections(conversations = [], currentUserId = "", { spaceInbox = false } = {}) {
+  if (spaceInbox) return { inbox: conversations, requests: [], urmall: [], services: [] };
+  const sections = { inbox: [], requests: [], urmall: [], services: [] };
+  conversations.forEach((conversation) => {
+    const section = conversationSection(conversation);
+    if (section) sections[section].push(conversation);
+    else if (conversation.request === true && conversation.createdBy !== currentUserId) sections.requests.push(conversation);
+    else sections.inbox.push(conversation);
+  });
+  return sections;
+}
+
+export function unreadTotal(conversations = []) {
+  return conversations.reduce((total, conversation) => total + (Number(conversation?.unreadCount) || 0), 0);
+}
+
+// Splits a section into the chats where this account sells / provides and the
+// ones where it buys / hires.
+export function topicSides(conversations = [], currentUserId = "") {
+  const mine = [];
+  const theirs = [];
+  conversations.forEach((conversation) => (isTopicOwner(conversation, currentUserId) ? mine : theirs).push(conversation));
+  return { mine, theirs };
+}
+
+// One cached chat per pair of people, and separately one per item, provider
+// and Space thread: opening a personal chat must never drop an item chat with
+// the same person from this phone's saved inbox, or the other way round.
+export function conversationCacheSlot(conversation = {}) {
+  const pair = [...(conversation.participantIds || [])].filter(Boolean).sort().join("__");
+  if (!pair) return "";
+  const topic = conversation.topicKind ? `|${conversation.topicKind}:${conversation.topicId || ""}` : "";
+  const space = conversation.spaceId ? `|space:${conversation.spaceId}` : "";
+  return `${pair}${topic}${space}`;
+}
+
+// The person's personal chat with someone: never a topic or Space thread.
+export function isDirectConversationWith(conversation = {}, currentUserId = "", otherUserId = "") {
+  if (!conversation || conversation.topicKind || conversation.spaceId) return false;
+  const ids = conversation.participantIds || [];
+  return ids.includes(currentUserId) && ids.includes(otherUserId);
 }
 
 // Older pages arrive newest first; the thread keeps oldest first with no

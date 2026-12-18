@@ -3,6 +3,13 @@ import test from "node:test";
 
 import {
   buildMessageMediaPath,
+  conversationCacheSlot,
+  conversationSection,
+  conversationTopicFields,
+  isDirectConversationWith,
+  splitMessageSections,
+  topicSides,
+  unreadTotal,
   filterBlockedConversations,
   filterBlockedMessages,
   isBlockedMessageError,
@@ -152,4 +159,53 @@ test("a location request shows the answer that names it", () => {
     { id: "x1", type: "text", metadata: { respondsTo: "r3" }, deletedAt: "now" },
   ]);
   assert.deepEqual(answers, { r1: "approved", r2: "declined" });
+});
+
+test("inbox rows carry the item or service a chat is about", () => {
+  const row = normalizeInboxRow({
+    id: CONVERSATION,
+    participant_ids: [ME, THEM],
+    topic_kind: "item",
+    topic_id: "20000000-0000-4000-8000-000000000002",
+    topic_owner_id: THEM,
+    topic: { title: "iPhone 13", price: "650", currency: "SLE", imageUrl: "https://x/a.jpg" },
+  });
+  assert.equal(row.topicKind, "item");
+  assert.equal(row.topicOwnerId, THEM);
+  assert.deepEqual(row.topic, { title: "iPhone 13", imageUrl: "https://x/a.jpg", price: 650, currency: "SLE", categories: [] });
+  assert.equal(conversationSection(row), "urmall");
+  assert.equal(normalizeInboxRow({ id: CONVERSATION, participant_ids: [ME, THEM] }).topicKind, "");
+  assert.equal(conversationTopicFields({ topic_kind: "other", topic_id: "x" }).topicKind, "");
+  assert.equal(conversationTopicFields({ topicKind: "service", topicId: THEM, topicOwnerId: THEM, topic: '{"categories":["plumbing"]}' }).topic.categories[0], "plumbing");
+});
+
+test("Messages sections: UrMall and Services chats never become requests", () => {
+  const chats = [
+    { id: "a", request: false, createdBy: ME, unreadCount: 1 },
+    { id: "b", request: true, createdBy: THEM, unreadCount: 2 },
+    { id: "c", request: false, createdBy: THEM, topicKind: "item", topicOwnerId: ME, unreadCount: 3 },
+    { id: "d", request: true, createdBy: THEM, topicKind: "service", topicOwnerId: THEM, unreadCount: 0 },
+  ];
+  const sections = splitMessageSections(chats, ME);
+  assert.deepEqual(sections.inbox.map((item) => item.id), ["a"]);
+  assert.deepEqual(sections.requests.map((item) => item.id), ["b"]);
+  assert.deepEqual(sections.urmall.map((item) => item.id), ["c"]);
+  assert.deepEqual(sections.services.map((item) => item.id), ["d"]);
+  assert.equal(unreadTotal(sections.urmall), 3);
+  assert.deepEqual(splitMessageSections(chats, ME, { spaceInbox: true }).inbox.length, 4);
+  const sides = topicSides([chats[2], chats[3]], ME);
+  assert.deepEqual(sides.mine.map((item) => item.id), ["c"]);
+  assert.deepEqual(sides.theirs.map((item) => item.id), ["d"]);
+});
+
+test("a personal chat and an item chat with the same person are kept apart", () => {
+  const direct = { id: "p", participantIds: [THEM, ME] };
+  const item = { id: "i", participantIds: [ME, THEM], topicKind: "item", topicId: "L1" };
+  const otherItem = { id: "j", participantIds: [ME, THEM], topicKind: "item", topicId: "L2" };
+  assert.notEqual(conversationCacheSlot(direct), conversationCacheSlot(item));
+  assert.notEqual(conversationCacheSlot(item), conversationCacheSlot(otherItem));
+  assert.equal(conversationCacheSlot({ ...direct, id: "p2" }), conversationCacheSlot(direct));
+  assert.equal(isDirectConversationWith(direct, ME, THEM), true);
+  assert.equal(isDirectConversationWith(item, ME, THEM), false);
+  assert.equal(isDirectConversationWith({ ...direct, spaceId: "s" }, ME, THEM), false);
 });

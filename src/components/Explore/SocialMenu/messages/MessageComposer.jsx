@@ -25,6 +25,7 @@ import { useVoiceRecorder } from "../../../shared/voice/useVoiceRecorder";
 import { VoiceNoteDraft } from "../../../shared/voice/VoiceNotePlayer";
 import LiveShareDurationSheet from "../../../shared/liveLocation/LiveShareDurationSheet";
 import { ComposerContextBar } from "../../../shared/messageActions/MessageActionParts";
+import GrowingMessageField from "../../../shared/GrowingMessageField";
 
 function readFileAsDataUrl(file) {
   return new Promise((resolve, reject) => {
@@ -37,7 +38,7 @@ function readFileAsDataUrl(file) {
 
 // context: the message being replied to or edited ({ mode, message, author,
 // snapshot }); onSend then carries the reply or saves the edit.
-export default function MessageComposer({ context = null, focused = false, onAction, onActivity, onCancelContext, onInputBlur, onInputFocus, onInputPointerDown, onSend }) {
+export default function MessageComposer({ context = null, focused = false, threadRef = null, onAction, onActivity, onCancelContext, onInputBlur, onInputFocus, onInputPointerDown, onSend }) {
   const { t } = useI18n();
   const messageSettings = readExploreSettings().messages;
   const showTypingStatus = messageSettings.showTypingStatus !== false;
@@ -186,6 +187,7 @@ export default function MessageComposer({ context = null, focused = false, onAct
   }
 
   const canSend = Boolean(value.trim() || attachment) && !sending && !recording;
+  const typing = Boolean(value.trim()) && !recording;
 
   return (
     <form
@@ -263,7 +265,7 @@ export default function MessageComposer({ context = null, focused = false, onAct
         </div>
       ) : null}
 
-      <div className="kt-message-composer-row flex items-center gap-2">
+      <div className="kt-message-composer-row flex items-end gap-2">
       <input ref={fileInputRef} type="file" accept="image/*" className="hidden" onChange={handleImageSelected} />
       {editing ? null : (
       <button
@@ -284,20 +286,24 @@ export default function MessageComposer({ context = null, focused = false, onAct
           cancelLabel={t("messages.removeAttachment")}
         />
       ) : (
-      <input
+      <GrowingMessageField
         ref={inputRef}
         value={value}
+        followRef={threadRef}
         onChange={(event) => updateValue(event.target.value)}
         onPointerDown={onInputPointerDown}
         onFocus={onInputFocus}
         onBlur={onInputBlur}
         placeholder={t("messages.writeMessage")}
-        enterKeyHint="send"
         autoComplete="off"
-        className="h-11 min-w-0 flex-1 rounded-2xl border border-transparent bg-slate-100 px-4 text-sm font-semibold text-slate-900 outline-none transition focus:border-sky-300 focus:bg-white focus:ring-4 focus:ring-sky-100"
+        className="min-h-11 rounded-2xl border border-transparent bg-slate-100 px-4 py-[11px] text-sm font-semibold leading-5 text-slate-900 outline-none transition focus:border-sky-300 focus:bg-white focus:ring-4 focus:ring-sky-100"
       />
       )}
-      {allowVoiceNotes && !editing ? (
+      {editing ? null : (
+      // While a message is being typed these fold away so the box has the
+      // room; they come back when the box is empty.
+      <div className="kt-composer-extras" data-folded={typing ? "true" : "false"} inert={typing ? "true" : undefined}>
+      {allowVoiceNotes ? (
         <button
           type="button"
           onClick={toggleRecording}
@@ -307,11 +313,10 @@ export default function MessageComposer({ context = null, focused = false, onAct
           {recording ? <HiStop /> : <HiOutlineMicrophone />}
         </button>
       ) : null}
-      {editing ? null : (
       <button
         type="button"
         onClick={() => setActionsOpen((current) => !current)}
-        className={`flex h-11 w-11 items-center justify-center rounded-2xl text-xl ${
+        className={`flex h-11 w-11 flex-none items-center justify-center rounded-2xl text-xl ${
           actionsOpen ? "bg-slate-950 text-white" : "bg-slate-100 text-slate-500"
         }`}
         aria-label={t("messages.openActions")}
@@ -319,6 +324,7 @@ export default function MessageComposer({ context = null, focused = false, onAct
       >
         <HiOutlineEllipsisHorizontal />
       </button>
+      </div>
       )}
       <button
         type="submit"

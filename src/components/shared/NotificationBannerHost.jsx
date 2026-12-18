@@ -13,6 +13,7 @@ import {
   readCachedExploreConversations,
   requestConversationOpen,
 } from "../../Backend/services/explore/messageService";
+import { topicMessageLine } from "../../Backend/services/explore/topicChatText.js";
 import {
   subscribeToExploreNotifications,
   subscribeToIncomingExploreMessages,
@@ -156,6 +157,9 @@ export default function NotificationBannerHost({ userId = "" }) {
         }
         const partnerName = conversation?.counterpart?.displayName || getPartnerName(conversation, userId);
         if (partnerName) title = partnerName;
+        // A UrMall / Services chat says what it is about:
+        // "Abu sent you a message about iPhone 13".
+        if (conversation?.topicKind) title = topicMessageLine(partnerName, conversation);
         const otherId = conversation?.participantIds?.find((id) => id !== userId);
         avatarUrl = conversation?.counterpart?.avatarUrl || conversation?.participants?.[otherId]?.avatarUrl || "";
       } catch {

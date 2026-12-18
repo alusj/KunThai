@@ -18,7 +18,7 @@ import ServiceProfileScreen from "./ServiceProfileScreen";
 import ServiceProviderDetail from "./ServiceProviderDetail";
 import { OPEN_PEOPLE_SCREEN_EVENT } from "./peopleEvents";
 import { KAI_QUOTE_EVENT } from "../../../Backend/services/ai/aiEntityNavigation";
-import { usePeopleAttentionCount } from "./peopleHooks";
+import { usePeopleAttentionCount, useServiceJobsAttentionCount } from "./peopleHooks";
 
 const GUARDED = {
   choice: ["open", "seller workspace"],
@@ -31,6 +31,7 @@ const GUARDED = {
 export default function PeopleHub({ onRegisterBusiness }) {
   const { canRegister } = useAccountType();
   const attentionCount = usePeopleAttentionCount();
+  const jobsAttentionCount = useServiceJobsAttentionCount();
   const [userId, setUserId] = useState("");
   const [choiceOpen, setChoiceOpen] = useState(false);
   const [sell, setSell] = useState({ open: false, listing: null });
@@ -105,6 +106,7 @@ export default function PeopleHub({ onRegisterBusiness }) {
         open={choiceOpen}
         onClose={() => setChoiceOpen(false)}
         attentionCount={attentionCount}
+        jobsAttentionCount={jobsAttentionCount}
         canRegisterBusiness={canRegister}
         onSellItem={() => {
           setChoiceOpen(false);

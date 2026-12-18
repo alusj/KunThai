@@ -254,7 +254,7 @@ export default function MessageBubble({
             className={message.body ? "mb-2" : ""}
           />
         ) : null}
-        {message.body ? <p>{metadata.textKey === "locationDeclined" ? locationText(message) : message.body}</p> : mediaType === "audio" ? null : mediaType === "image" ? <p>{t("messages.photo")}</p> : mediaType === "video" ? <p>{i18nText("exploreMessagesFix.previewVideo")}</p> : null}
+        {message.body ? <p className="whitespace-pre-wrap">{metadata.textKey === "locationDeclined" ? locationText(message) : message.body}</p> : mediaType === "audio" ? null : mediaType === "image" ? <p>{t("messages.photo")}</p> : mediaType === "video" ? <p>{i18nText("exploreMessagesFix.previewVideo")}</p> : null}
         {timeLine}
       </div>
     </div>

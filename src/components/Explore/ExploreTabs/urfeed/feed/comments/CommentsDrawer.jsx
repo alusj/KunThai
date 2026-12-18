@@ -385,6 +385,7 @@ export default function CommentsDrawer({ currentUserId, onClose, onCountChange, 
               onCancelReply={() => setReplyingTo(null)}
               onSendPreview={previewSend}
               onSubmit={addComment}
+              listRef={listRef}
             />
             </>
           )}

@@ -157,6 +157,55 @@ function isAdvertDraft(draft = {}) {
   return draft.post_type === "advert" || draft.category === "advert" || Boolean(mediaMeta.advert);
 }
 
+// Publishes a post and, for an advert, starts its boost (Visibility Credits).
+// The post outbox uses this same routine for a post it finishes later, after a
+// lost connection or a restart of the app: it used to create the post only, so
+// adverts were never kept for a restart (their boost would not start) and an
+// advert finished by the outbox had no boost. Both steps are safe to repeat:
+// the post by its client_post_id (one row per id), the boost by its post (one
+// campaign per creative; only credits not spent yet are charged,
+// create_explore_ad_campaign).
+async function publishExplorePost(postInput, scope) {
+  const createdPost = await createExplorePost(postInput, scope);
+  if (!isAdvertDraft(createdPost)) return createdPost;
+  try {
+    const campaign = await createExploreAdvertCampaign(
+      createdPost,
+      postInput?.advert_campaign || getDraftMediaMeta(createdPost).advert,
+    );
+    if (!campaign) {
+      throw new Error("Unable to start this advert boost. Check your Visibility Credits and try again.");
+    }
+    return {
+      ...createdPost,
+      ad_campaign_id: campaign.id,
+      media_meta: {
+        ...getDraftMediaMeta(createdPost),
+        advert: {
+          ...(getDraftMediaMeta(createdPost).advert || {}),
+          campaign: {
+            id: campaign.id,
+            placement: campaign.placement,
+            objective: campaign.objective,
+            audienceType: campaign.audience_type,
+            startsAt: campaign.starts_at,
+            endsAt: campaign.ends_at,
+            creditBudget: Number(campaign.credit_budget || campaign.budget_amount || 0),
+            creditsSpent: Number(campaign.credits_spent || 0),
+            reason: "Your Explore advertisement campaign",
+          },
+        },
+      },
+    };
+  } catch (campaignError) {
+    logExploreFeed("advert campaign setup deferred", {
+      post_id: createdPost.id,
+      message: campaignError?.message || "Campaign setup unavailable",
+    });
+    throw campaignError;
+  }
+}
+
 function postBelongsInScope(post = {}, scope = "feed") {
   const hasVideo = Boolean(post.video_url);
   const hasImage = Boolean(post.image_url);
@@ -496,7 +545,7 @@ export function useExploreFeed(scope = "feed") {
   // for the real server row. No-op entirely when the flag is off.
   useEffect(() => {
     if (!isPostOutboxReady()) return undefined;
-    setOutboxPublisher(createExplorePost);
+    setOutboxPublisher(publishExplorePost);
     startOutboxAutoDrain();
 
     function handleOutboxEvent(event) {
@@ -1061,49 +1110,10 @@ export function useExploreFeed(scope = "feed") {
         setPosts((current) => mergePosts([optimisticPost], current));
       }
 
-      const createdPost = await createExplorePost(
+      let created = await publishExplorePost(
         clientPostId ? { ...postInput, client_post_id: clientPostId } : postInput,
         scope,
       );
-      let created = createdPost;
-      if (isAdvertDraft(createdPost)) {
-        try {
-          const campaign = await createExploreAdvertCampaign(
-            createdPost,
-            postInput?.advert_campaign || getDraftMediaMeta(createdPost).advert,
-          );
-          if (!campaign) {
-            throw new Error("Unable to start this advert boost. Check your Visibility Credits and try again.");
-          }
-          created = {
-            ...createdPost,
-            ad_campaign_id: campaign.id,
-            media_meta: {
-              ...getDraftMediaMeta(createdPost),
-              advert: {
-                ...(getDraftMediaMeta(createdPost).advert || {}),
-                campaign: {
-                  id: campaign.id,
-                  placement: campaign.placement,
-                  objective: campaign.objective,
-                  audienceType: campaign.audience_type,
-                  startsAt: campaign.starts_at,
-                  endsAt: campaign.ends_at,
-                  creditBudget: Number(campaign.credit_budget || campaign.budget_amount || 0),
-                  creditsSpent: Number(campaign.credits_spent || 0),
-                  reason: "Your Explore advertisement campaign",
-                },
-              },
-            },
-          };
-        } catch (campaignError) {
-          logExploreFeed("advert campaign setup deferred", {
-            post_id: createdPost.id,
-            message: campaignError?.message || "Campaign setup unavailable",
-          });
-          throw campaignError;
-        }
-      }
       const createdScopes = getPostTargetScopes(created, scope);
       created = {
         ...created,
@@ -1186,8 +1196,10 @@ export function useExploreFeed(scope = "feed") {
       // Durable retry: hand the post to the outbox to finish automatically when
       // the connection returns, and KEEP the optimistic post instead of
       // discarding it. Falls through to the legacy behaviour if the outbox is
-      // off or the enqueue itself fails.
-      if (outboxOn) {
+      // off or the enqueue itself fails. An advert only when the connection
+      // failed: a refused boost (not enough credits) would be refused again on
+      // every retry, so the person is told now and keeps the draft.
+      if (outboxOn && (!isAdvertInput || isNetworkUnavailable(err))) {
         try {
           await enqueuePost(postInput, scope, { id: clientPostId });
           setPosts((current) => {

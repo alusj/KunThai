@@ -80,8 +80,32 @@ public class KunThaiFacebookLoginPlugin: CAPPlugin, CAPBridgedPlugin {
             return
         }
         ATTrackingManager.requestTrackingAuthorization { _ in
-            DispatchQueue.main.async { done() }
+            DispatchQueue.main.async { self.whenActiveAgain(done) }
         }
+    }
+
+    // Apple's prompt answers as soon as a button is tapped, while it is still
+    // going away and KunThai is not active yet. Facebook's sign-in sheet
+    // started then never appeared, so the first "Continue with Facebook" did
+    // nothing (seen in the Simulator 2026-12-18). Start once KunThai is active
+    // again, or after 2 s whatever happens.
+    private func whenActiveAgain(_ work: @escaping () -> Void) {
+        var started = false
+        var observer: NSObjectProtocol?
+        let start = {
+            guard !started else { return }
+            started = true
+            if let observer = observer { NotificationCenter.default.removeObserver(observer) }
+            work()
+        }
+        if UIApplication.shared.applicationState == .active {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: start)
+            return
+        }
+        observer = NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: start)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: start)
     }
 
     private func startLogin(_ call: CAPPluginCall, permissions: [String], hashedNonce: String) {

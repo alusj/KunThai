@@ -84,7 +84,12 @@ import PostingStatusBanner from "./shared/PostingStatusBanner";
 import PostOutboxIndicator from "./shared/PostOutboxIndicator";
 import { stopAllExploreMedia } from "./shared/singleMediaPlayback";
 import { createFlagStore } from "./shared/flagStore";
-import { setFeedScrollTarget } from "../../Backend/services/explore/feedMountHint";
+import {
+  forgetAreaViewScroll,
+  peekAreaViewScroll,
+  rememberAreaViewScroll,
+  setFeedScrollTarget,
+} from "../../Backend/services/explore/feedMountHint";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../i18n/index.js";
 import { inlineErrorMessage, isConnectionFailure } from "../../Backend/services/friendlyErrorService";
 import { announceConnectionTrouble } from "../../Backend/services/networkService";
@@ -166,6 +171,8 @@ export default function Explore({ active = true, onNavigateMain, onScreenModeCha
   const [messageRecipient, setMessageRecipient] = useState(null);
   const [messageRecipientOwnerId, setMessageRecipientOwnerId] = useState("");
   const [messageConversationActive, setMessageConversationActive] = useState(false);
+  // A UrMall / Services folder open in Messages: one swipe back returns to the inbox.
+  const [messageFolderOpen, setMessageFolderOpen] = useState(false);
   const [yourVoiceDraft, setYourVoiceDraft] = useState(null);
   const [postingNotice, setPostingNotice] = useState(() => readPostingNotice());
   // Header + tabs height, and the tabs row alone (all Swip keeps on screen).
@@ -391,7 +398,7 @@ export default function Explore({ active = true, onNavigateMain, onScreenModeCha
   // layer so the swipe returns to the conversation LIST; otherwise fall back to
   // the normal menu-back which returns to the Explore dashboard.
   const handleFullScreenBackSwipe = () => {
-    if (messageConversationActive) {
+    if (messageConversationActive || messageFolderOpen) {
       window.history.back();
       return;
     }
@@ -452,21 +459,29 @@ export default function Explore({ active = true, onNavigateMain, onScreenModeCha
     // unmounts this whole screen, so the feed offset is remembered on the way
     // out and restored when Explore mounts again on return.
     const rememberFeedPositionForAreaView = () => {
-      sessionStorage.setItem("exploreFeedScrollY", String(window.scrollY || 0));
+      rememberAreaViewScroll(window.scrollY || 0);
     };
 
     window.addEventListener("kuntai-open-area-view", rememberFeedPositionForAreaView);
     return () => window.removeEventListener("kuntai-open-area-view", rememberFeedPositionForAreaView);
   }, []);
 
+  // Read once, on the first render (UrFeed's first frame reads it too).
+  const [areaViewScroll] = useState(peekAreaViewScroll);
   useEffect(() => {
-    const savedScroll = Number(sessionStorage.getItem("exploreFeedScrollY") || 0);
-    if (!savedScroll) return undefined;
-
+    forgetAreaViewScroll();
     // Seed the per-tab scroll memory so switching back to UrFeed later also
     // lands on the remembered content, not the top of the feed.
-    if (!tabScrollRef.current.UrFeed) tabScrollRef.current.UrFeed = savedScroll;
-    if (activeTab !== "UrFeed") return undefined;
+    const feedScroll = areaViewScroll || Number(sessionStorage.getItem("exploreFeedScrollY") || 0);
+    if (feedScroll && !tabScrollRef.current.UrFeed) tabScrollRef.current.UrFeed = feedScroll;
+
+    // Only a return from the area view is restored here; every other return
+    // to Explore is App's, which scrolls the page before the first frame. This
+    // used to restore the offset kept for menu screens as well, on every
+    // return: it was never cleared, so once any menu screen had opened, the
+    // feed showed in the right place and then jumped to where it had been then.
+    const savedScroll = areaViewScroll;
+    if (!savedScroll || activeTab !== "UrFeed") return undefined;
 
     // Feed posts render from the session cache on remount, so the saved
     // offset points at real content by the time these restores run.
@@ -2028,6 +2043,7 @@ export default function Explore({ active = true, onNavigateMain, onScreenModeCha
           hideHeader
           initialRecipient={messageRecipientOwnerId === currentUserId ? messageRecipient : null}
           onConversationActiveChange={setMessageConversationActive}
+          onFolderOpenChange={setMessageFolderOpen}
           onViewProfile={openViewedProfile}
         />
       );
@@ -2147,7 +2163,7 @@ export default function Explore({ active = true, onNavigateMain, onScreenModeCha
       const active = index === activeIndex;
       const exiting = index >= menuStack.length;
       const pushedBehind = index < activeIndex;
-      const hideScreenHeader = screenKey === "Messages" && messageConversationActive && active;
+      const hideScreenHeader = screenKey === "Messages" && (messageConversationActive || messageFolderOpen) && active;
       const enteringOnPush = active && stackAction === "push";
       const usesLeftSideMotion = LEFT_SIDE_MENU_SCREENS.has(screenKey);
       const motionClass = exiting

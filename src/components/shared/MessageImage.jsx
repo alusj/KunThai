@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ImageOff, Loader2 } from "lucide-react";
 
 import { resizedImageUrl } from "../../Backend/lib/imageProxy";
+import { useShownImage } from "../../Backend/hooks/useShownImage";
 import ImageViewer from "./ImageViewer";
 import { t as i18nText } from "../../i18n/index";
 import { useI18n as useUiLocale } from "../../i18n/index.js";
@@ -13,15 +14,17 @@ import { useI18n as useUiLocale } from "../../i18n/index.js";
 // are served through the resize proxy at a thumbnail size to save data.
 export default function MessageImage({ mediaUrl, alt = "Photo", pending = false, className = "" }) {
   useUiLocale();
-  const [loaded, setLoaded] = useState(false);
+  const isData = String(mediaUrl || "").startsWith("data:");
+  const thumb = !mediaUrl || isData ? mediaUrl || "" : resizedImageUrl(mediaUrl, { width: 720, quality: 74 });
+  const full = isData ? mediaUrl : resizedImageUrl(mediaUrl, { width: 1600, quality: 88 });
+  // A photo already shown in this chat is drawn at once when the chat is
+  // opened again (no skeleton, no fade).
+  const photo = useShownImage(thumb);
+  const loaded = photo.loaded;
   const [failed, setFailed] = useState(false);
   const [viewerOpen, setViewerOpen] = useState(false);
 
   if (!mediaUrl) return null;
-
-  const isData = String(mediaUrl).startsWith("data:");
-  const thumb = isData ? mediaUrl : resizedImageUrl(mediaUrl, { width: 720, quality: 74 });
-  const full = isData ? mediaUrl : resizedImageUrl(mediaUrl, { width: 1600, quality: 88 });
 
   return (
     <>
@@ -46,13 +49,14 @@ export default function MessageImage({ mediaUrl, alt = "Photo", pending = false,
           </span>
         ) : (
           <img
+            ref={photo.ref}
             src={thumb}
             alt={alt}
             loading="lazy"
-            decoding="async"
-            onLoad={() => setLoaded(true)}
+            decoding={photo.shownBefore ? "sync" : "async"}
+            onLoad={photo.onLoad}
             onError={() => setFailed(true)}
-            className={`max-h-72 w-full object-cover transition-opacity duration-300 ${loaded ? "opacity-100" : "opacity-0"}`}
+            className={`max-h-72 w-full object-cover ${photo.shownBefore ? "" : "transition-opacity duration-300"} ${loaded ? "opacity-100" : "opacity-0"}`}
           />
         )}
 

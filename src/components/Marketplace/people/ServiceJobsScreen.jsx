@@ -6,6 +6,7 @@ import { CheckCircle2, ClipboardList, MessageCircle, Star, X } from "lucide-reac
 import { SERVICE_JOBS_CHANGED_EVENT, fetchMyServiceJobs, reviewServiceJob, serviceJobAction } from "../../../Backend/services/marketplace/peopleMarketService";
 import { serviceJobActions } from "../../../Backend/services/marketplace/peopleMarketRules.js";
 import { startPeopleChat } from "../../../Backend/services/marketplace/peopleChat";
+import { NATIVE_PUSH_RECEIVED_EVENT } from "../../../Backend/services/nativePushLogic.js";
 import { formatCurrency } from "../../../Backend/utils/formatCurrency";
 import { resizedImageUrl } from "../../../Backend/lib/imageProxy";
 import MediaGalleryViewer from "../../shared/MediaGalleryViewer";
@@ -64,8 +65,23 @@ export default function ServiceJobsScreen({ open, onClose, focusJobId = "" }) {
       if (focus) setSide(focus.provider_id === next.userId ? "received" : "sent");
       else if (!next.jobs.some((job) => job.customer_id === next.userId) && next.jobs.some((job) => job.provider_id === next.userId)) setSide("received");
     });
+    // Stay current while open: a job push (new request, quote, answer) or
+    // coming back to KunThai reloads the list.
+    const onPush = (event) => {
+      const route = String(event?.detail?.route || "");
+      if (event?.detail?.kind === "urmall_services" || route.startsWith("urmall:service-jobs")) load();
+    };
+    const onVisible = () => {
+      if (document.visibilityState === "visible") load();
+    };
     window.addEventListener(SERVICE_JOBS_CHANGED_EVENT, load);
-    return () => window.removeEventListener(SERVICE_JOBS_CHANGED_EVENT, load);
+    window.addEventListener(NATIVE_PUSH_RECEIVED_EVENT, onPush);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.removeEventListener(SERVICE_JOBS_CHANGED_EVENT, load);
+      window.removeEventListener(NATIVE_PUSH_RECEIVED_EVENT, onPush);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, [focusJobId, load, open]);
 
   const sent = useMemo(() => state.jobs.filter((job) => job.customer_id === state.userId), [state]);
@@ -119,10 +135,16 @@ export default function ServiceJobsScreen({ open, onClose, focusJobId = "" }) {
   }
 
   async function chat(job) {
-    const other = job.customer_id === state.userId ? job.provider : job.customer;
+    const iAmCustomer = job.customer_id === state.userId;
+    const other = iAmCustomer ? job.provider : job.customer;
     try {
-      // Opens the chat with the other side; nothing is sent for them.
-      await startPeopleChat({ recipient: other });
+      // Opens the Services chat about this provider with the other side;
+      // nothing is sent for them.
+      await startPeopleChat({
+        recipient: other,
+        card: { kind: "service", id: job.provider_id, title: t(`urmallPeople.serviceCategories.${job.category}`) },
+        withUserId: iAmCustomer ? "" : job.customer_id,
+      });
       onClose?.();
     } catch (err) {
       showToast(shortErrorToast(err, t("urmallPeople.toast.chatFailed")), "danger");

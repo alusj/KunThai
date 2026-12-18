@@ -2,6 +2,9 @@ import supabase from "../../lib/supabaseClient";
 import { dataUrlToBlob, uploadMediaDataUrl } from "./mediaService";
 import {
   buildMessageMediaPath,
+  conversationCacheSlot,
+  conversationTopicFields,
+  isDirectConversationWith,
   messageActionFields,
   MESSAGE_MEDIA_BUCKET,
   MESSAGE_PAGE_SIZE,
@@ -176,12 +179,15 @@ function writeConversations(conversations, userId = "") {
   return next;
 }
 
+// Replaces the saved copy of the same chat: the same pair of people and, for
+// an item, service or Space thread, the same one (conversationCacheSlot), so a
+// personal chat never pushes an item chat with that person out of the cache.
 function replaceConversationForParticipantPair(conversations, incomingConversation) {
-  const participantKey = [...(incomingConversation?.participantIds || [])].filter(Boolean).sort().join("__");
+  const participantKey = conversationCacheSlot(incomingConversation || {});
   const withoutReplacedPair = participantKey
     ? conversations.filter((conversation) => {
         if (conversation.id === incomingConversation.id) return false;
-        return [...(conversation.participantIds || [])].filter(Boolean).sort().join("__") !== participantKey;
+        return conversationCacheSlot(conversation) !== participantKey;
       })
     : conversations.filter((conversation) => conversation.id !== incomingConversation.id);
 
@@ -301,6 +307,8 @@ function normalizeConversation(row) {
     // people.
     spaceId: row.space_id || row.spaceId || "",
     updatedAt: row.updated_at || row.updatedAt || new Date().toISOString(),
+    // The item or service a UrMall / Services chat is about.
+    ...conversationTopicFields(row),
   };
 }
 
@@ -948,6 +956,51 @@ export async function fetchExploreMessages(conversationId, currentUserId = "") {
   return (await fetchExploreMessagePage(conversationId, currentUserId)).messages;
 }
 
+// Opens the chat about one item a person sells (kind "item", id = listing) or
+// one service provider (kind "service", id = provider's user id):
+// get_or_create_urmall_topic_conversation keeps one per buyer and item, apart
+// from any personal chat with that person, and it is never a message request.
+// The seller / provider opens their chat with one buyer by passing
+// withUserId. owner: { name, username, avatarUrl } of the other person, shown
+// until their profile loads.
+export async function startUrMallTopicConversation(currentProfile, { kind, id, withUserId = "", owner = {} } = {}) {
+  const profileUserId = currentProfile?.userId || currentProfile?.id || "";
+  const currentUserId = await getAuthenticatedUserId(profileUserId);
+  if (!isUuid(currentUserId) || !isUuid(id) || !["item", "service"].includes(kind)) {
+    throw new Error("Unable to start this chat right now.");
+  }
+
+  const { data, error } = await supabase
+    .rpc("get_or_create_urmall_topic_conversation", { p_kind: kind, p_topic: id, p_with: isUuid(withUserId) ? withUserId : null })
+    .maybeSingle();
+  if (error) throw error;
+  if (!data?.id) throw new Error("Unable to start this chat right now.");
+
+  const base = normalizeConversation(data);
+  const otherId = base.participantIds.find((userId) => userId !== currentUserId) || base.topicOwnerId;
+  const profiles = await fetchProfilesByIds([currentUserId, otherId]).catch(() => ({}));
+  const normalized = hydrateConversations([base], [
+    { conversation_id: base.id, user_id: currentUserId },
+    { conversation_id: base.id, user_id: otherId },
+  ], {
+    [currentUserId]: profiles[currentUserId] || {
+      userId: currentUserId,
+      displayName: currentProfile?.displayName || currentProfile?.name || "You",
+      username: currentProfile?.username || "you",
+      avatarUrl: currentProfile?.avatarUrl || currentProfile?.avatar_url || "",
+    },
+    [otherId]: profiles[otherId] || {
+      userId: otherId,
+      displayName: owner?.name || owner?.displayName || "Profile",
+      username: owner?.username || "user",
+      avatarUrl: owner?.avatarUrl || "",
+    },
+  })[0];
+  const conversations = readConversations(currentUserId);
+  writeConversations(replaceConversationForParticipantPair(conversations, normalized), currentUserId);
+  return normalized;
+}
+
 export async function startExploreConversation(currentProfile, recipient) {
   const profileUserId = currentProfile?.userId || currentProfile?.id || "";
   const currentUserId = await getAuthenticatedUserId(profileUserId);
@@ -962,8 +1015,9 @@ export async function startExploreConversation(currentProfile, recipient) {
   const localConversationId = getConversationId(currentUserId, recipientId);
   const conversationKey = localConversationId;
   const conversations = readConversations(currentUserId);
+  // The personal chat only: never an item, service or Space thread with them.
   const existing = conversations.find(
-    (conversation) => conversation.participantIds?.includes(currentUserId) && conversation.participantIds?.includes(recipientId),
+    (conversation) => isDirectConversationWith(conversation, currentUserId, recipientId),
   );
 
   if (existing && isUuid(existing.id)) {

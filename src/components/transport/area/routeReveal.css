@@ -1,0 +1,94 @@
+/* The route drawing itself after Route there (routeReveal.js). */
+
+/* The glowing dot that leads the line. MapLibre places the outer element
+   (its own .maplibregl-marker rule makes it absolute), so this rule must not
+   set position: that would drop the dot into the page's flow, off the line. */
+.kt-route-tip {
+  width: 22px;
+  height: 22px;
+  pointer-events: none;
+  transition: opacity 260ms ease;
+}
+
+.kt-route-tip__core {
+  position: absolute;
+  inset: 4px;
+  border-radius: 999px;
+  background: #16a34a;
+  border: 3px solid #fff;
+  box-shadow: 0 4px 12px rgb(22 163 74 / 0.55);
+}
+
+.kt-route-tip__glow {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: rgb(22 163 74 / 0.35);
+  animation: kt-route-tip-glow 900ms ease-out infinite;
+}
+
+.kt-route-tip--gone {
+  opacity: 0;
+}
+
+@keyframes kt-route-tip-glow {
+  from {
+    transform: scale(0.6);
+    opacity: 0.9;
+  }
+  to {
+    transform: scale(1.9);
+    opacity: 0;
+  }
+}
+
+/* A pin's bounce as the line reaches it: the label and the dot lift, swell a
+   little and settle, and a white ring spreads from the dot. Their inline
+   translateX(-50%) is kept in every frame. */
+.kt-route-pin-arrive > div {
+  animation: kt-route-pin-arrive 620ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.kt-route-pin-arrive > div:last-child {
+  animation-name: kt-route-pin-arrive-dot;
+  animation-duration: 760ms;
+}
+
+@keyframes kt-route-pin-arrive {
+  0% {
+    transform: translateX(-50%) translateY(0) scale(1);
+  }
+  35% {
+    transform: translateX(-50%) translateY(-7px) scale(1.12);
+  }
+  70% {
+    transform: translateX(-50%) translateY(1px) scale(0.98);
+  }
+  100% {
+    transform: translateX(-50%) translateY(0) scale(1);
+  }
+}
+
+@keyframes kt-route-pin-arrive-dot {
+  0% {
+    transform: translateX(-50%) translateY(0) scale(1);
+    box-shadow: 0 8px 18px rgb(0 0 0 / 0.35), 0 0 0 0 rgb(255 255 255 / 0.85);
+  }
+  35% {
+    transform: translateX(-50%) translateY(-5px) scale(1.18);
+  }
+  70% {
+    transform: translateX(-50%) translateY(1px) scale(0.97);
+  }
+  100% {
+    transform: translateX(-50%) translateY(0) scale(1);
+    box-shadow: 0 8px 18px rgb(0 0 0 / 0.35), 0 0 0 18px rgb(255 255 255 / 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kt-route-tip__glow,
+  .kt-route-pin-arrive > div {
+    animation: none;
+  }
+}

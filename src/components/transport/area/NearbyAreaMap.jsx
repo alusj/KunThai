@@ -27,7 +27,10 @@ import {
   AREA_ROUTE_MOTION,
   advanceAlongRoute,
   pointAlongPath,
-  routeLeadMeters,
+  fixAgeMs,
+  fixSpeedMps,
+  motionLeadMeters,
+  pointAhead,
   routePathBetween,
   nextMovingStreak,
   shouldReleaseRoutePreview,
@@ -41,6 +44,9 @@ import { useDashboardResumeHold } from "../../../Backend/hooks/useDashboardResum
 import { registerOfflineMapProtocol, saveAreaAround, toOfflineUrl } from "./mapOfflineCache";
 import { placeIconSvg, placeTypeForLocation } from "../../../Backend/services/nearbyPlaceTypes";
 import { mirrorForHeading, vehicleEmojiHtml, vehicleKindFor } from "../shared/vehiclePictures";
+import { arrivePin, clearRouteWaiting, prefersReducedMotion, setRouteLineShown, showRouteWaiting, startRouteReveal, stopRouteReveal } from "./routeReveal";
+import { revealDurationMs } from "./routeRevealPath";
+import NetworkSignal from "./NetworkSignal";
 
 // Map data is kept on the phone (mapOfflineCache.js): the map opens at once
 // after a restart and keeps working without a connection where it was used.
@@ -101,6 +107,31 @@ function readPlaceableAreaCache() {
   } catch {
     return { position: null };
   }
+}
+
+// After Route there the camera starts moving first, then the line sets off.
+const ROUTE_REVEAL_DELAY_MS = 300;
+// The route card waits for the line to finish; on a slow connection it shows
+// "Finding route" after this long rather than leave the map silent.
+const ROUTE_CARD_WAIT_LIMIT_MS = 4000;
+
+// The route card's entrance when it is let through: it rises into place with
+// a small settle. A transition rather than keyframes, which WebKit can skip
+// when they start while the page is busy.
+function popRouteCardIn(element) {
+  if (!element || element.dataset.ktPopped) return;
+  element.dataset.ktPopped = "true";
+  if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+  element.style.transition = "none";
+  element.style.opacity = "0";
+  element.style.transform = "translate3d(0, 28px, 0) scale(0.96)";
+  void element.getBoundingClientRect();
+  element.style.transition = "opacity 240ms ease, transform 460ms cubic-bezier(0.34, 1.3, 0.64, 1)";
+  element.style.opacity = "";
+  element.style.transform = "";
+  window.setTimeout(() => {
+    element.style.transition = "";
+  }, 480);
 }
 
 const ROUTE_STATUS = {
@@ -1354,6 +1385,7 @@ function deferUntilStyleReady(map, group, apply) {
 function clearRouteLayers(map) {
   if (!map) return;
   if (map && deferUntilStyleReady(map, "route", () => clearRouteLayers(map))) return;
+  stopRouteReveal(map);
 
   if (map.getLayer("route-line")) map.removeLayer("route-line");
   if (map.getLayer("route-line-glow")) map.removeLayer("route-line-glow");
@@ -1426,9 +1458,11 @@ function upsertMeasurementPreviewLayer(map, coordinates) {
   });
 }
 
-function upsertRouteLayers(map, geometry, color = ROUTE_STATUS.correct.color) {
+// `hidden`: the line goes on the map unseen, for routeReveal.js to uncover.
+function upsertRouteLayers(map, geometry, color = ROUTE_STATUS.correct.color, { hidden = false } = {}) {
   if (!map || !geometry) return;
-  if (map && deferUntilStyleReady(map, "route", () => upsertRouteLayers(map, geometry, color))) return;
+  if (map && deferUntilStyleReady(map, "route", () => upsertRouteLayers(map, geometry, color, { hidden }))) return;
+  stopRouteReveal(map);
 
   const data = {
     type: "Feature",
@@ -1438,12 +1472,15 @@ function upsertRouteLayers(map, geometry, color = ROUTE_STATUS.correct.color) {
   if (map.getSource("route")) {
     map.getSource("route").setData(data);
     setRouteLineColor(map, color);
+    setRouteLineShown(map, hidden ? 0 : 1);
     return;
   }
 
   map.addSource("route", {
     type: "geojson",
     data,
+    // Lets the line be uncovered along its length (line-gradient).
+    lineMetrics: true,
   });
 
   map.addLayer({
@@ -1475,6 +1512,7 @@ function upsertRouteLayers(map, geometry, color = ROUTE_STATUS.correct.color) {
       "line-opacity": 0.95,
     },
   });
+  if (hidden) setRouteLineShown(map, 0);
 }
 
 function buildTrafficOverlayGeoJson(trafficSnapshots = []) {
@@ -1798,6 +1836,9 @@ export default function NearbyAreaMap({
   const routeCoordinatesRef = useRef([]);
   const smoothedPositionRef = useRef(initialCachedPosition);
   const markerRenderedPositionRef = useRef(initialCachedPosition);
+  // True while the icon was last sent ahead of its fix (motionLeadMeters), so
+  // the first fix after stopping still brings it back onto the real spot.
+  const markerLedRef = useRef(false);
   const markerAnimationCancelRef = useRef(null);
   const lastRouteSegmentIndexRef = useRef(0);
   const operatorMarkersRef = useRef(new Map());
@@ -1974,7 +2015,9 @@ export default function NearbyAreaMap({
     message: t(ROUTE_STATUS_MSG_KEYS[routeStatusKey] || ROUTE_STATUS_MSG_KEYS.correct),
   };
   const routeStatusPill = t(ROUTE_STATUS_PILL_KEYS[routeStatusKey] || ROUTE_STATUS_PILL_KEYS.correct);
-  const showNavigationCard = Boolean(routeLoading || routeInfo || routeError);
+  // A new route's card waits until its line has drawn itself (routeReveal.js).
+  const [routeCardHeld, setRouteCardHeld] = useState(false);
+  const showNavigationCard = Boolean((routeLoading || routeInfo || routeError) && (!routeCardHeld || routeError));
   const routeRecoveryNeeded = Boolean((routeStatusKey === "wrong" || routeError) && !arrivalReachedRef.current);
   const navigationCollapsed = navigationSnap === "collapsed";
   // A route problem keeps its colour on the card even while collapsed.
@@ -3272,6 +3315,7 @@ export default function NearbyAreaMap({
     async function drawRoute() {
       if (!selectedLocation) {
         // No destination: nothing to preview any more.
+        setRouteCardHeld(false);
         lastDrawnDestinationKeyRef.current = "";
         routePreviewHoldRef.current = false;
         routePreviewAnchorRef.current = null;
@@ -3328,6 +3372,20 @@ export default function NearbyAreaMap({
         && (isNewDestination || routePreviewHoldRef.current);
       if (previewOnly && !routePreviewHoldRef.current) routePreviewAnchorRef.current = { ...routeStart };
       if (!previewOnly) routePreviewAnchorRef.current = null;
+
+      // A new destination: the card stays back until the line has drawn
+      // itself, while the dot glows where the line will start.
+      const holdCard = isNewDestination && !prefersReducedMotion();
+      let routeArrived = false;
+      setRouteCardHeld(holdCard);
+      if (holdCard) {
+        showRouteWaiting(map, routeStart);
+        scheduleCameraMove(() => {
+          if (!routeArrived) setRouteCardHeld(false);
+        }, ROUTE_CARD_WAIT_LIMIT_MS);
+      } else {
+        clearRouteWaiting(map);
+      }
       routePreviewHoldRef.current = previewOnly;
       followLockRef.current = !previewOnly;
 
@@ -3363,11 +3421,18 @@ export default function NearbyAreaMap({
         : await getRouteBetweenPoints(routeStart, routeTarget);
 
       if (cancelled) return;
+      routeArrived = true;
 
       routeCoordinatesRef.current = route.geometry.coordinates || [];
       originalRouteRef.current = route;
 
-      upsertRouteLayers(map, route.geometry, ROUTE_STATUS.correct.color);
+      // A new destination: the line goes on the map hidden and draws itself
+      // from here to there (through the pickup). A redraw of the same route
+      // appears at once.
+      const routeLine = Array.isArray(route.geometry?.coordinates) ? route.geometry.coordinates : [];
+      const revealing = isNewDestination && routeLine.length >= 2 && !prefersReducedMotion();
+      const revealMs = revealDurationMs({ withPickup: hasOperatorRoutePlan });
+      upsertRouteLayers(map, route.geometry, ROUTE_STATUS.correct.color, { hidden: revealing });
 
       const bounds = boundsAroundPoints([
         ...(Array.isArray(route.geometry?.coordinates) ? route.geometry.coordinates : []),
@@ -3383,7 +3448,44 @@ export default function NearbyAreaMap({
         duration: 900,
       });
 
-      if (hasOperatorRoutePlan) {
+      if (revealing) {
+        // The camera shows the whole trip, a little wider for a passenger's
+        // trip; the line draws across it; then the camera closes in.
+        const widen = hasOperatorRoutePlan ? 36 : 0;
+        safeFitBounds(map, bounds, {
+          padding: hasOperatorRoutePlan
+            ? { top: 150 + widen, bottom: 290 + widen, left: 80 + widen, right: 80 + widen }
+            : { top: 140, bottom: 230, left: 70, right: 70 },
+          duration: 900,
+        });
+        scheduleCameraMove(() => {
+          const started = startRouteReveal(map, {
+            coordinates: routeLine,
+            durationMs: revealMs,
+            stops: [
+              ...(operatorPickup ? [{ point: operatorPickup, onReach: () => arrivePin(pickupMarkerRef.current?.getElement()) }] : []),
+              { atEnd: true, onReach: () => arrivePin(destinationMarkerRef.current?.getElement()) },
+            ],
+          });
+          if (!started) {
+            clearRouteWaiting(map);
+            upsertRouteLayers(map, route.geometry, ROUTE_STATUS.correct.color);
+          }
+        }, ROUTE_REVEAL_DELAY_MS);
+        const revealEnd = ROUTE_REVEAL_DELAY_MS + revealMs;
+        // The card rises once the line is done; on a passenger's trip, after
+        // the camera has closed in on the three points.
+        scheduleCameraMove(() => setRouteCardHeld(false), revealEnd + (hasOperatorRoutePlan ? 1100 : 150));
+        if (hasOperatorRoutePlan) {
+          scheduleCameraMove(fitRouteBounds, revealEnd + 200);
+        } else {
+          scheduleCameraMove(() => {
+            if (!routePreviewHoldRef.current) applySmartCamera(routeStart, routeTarget, 0, { force: true, turn: true });
+          }, revealEnd + 450);
+        }
+      } else if (hasOperatorRoutePlan) {
+        clearRouteWaiting(map);
+        setRouteCardHeld(false);
         [routeStart, operatorPickup, routeTarget].map(toMapPoint).filter(Boolean).forEach((point, index) => {
           scheduleCameraMove(() => {
             safeMapCall(map, "flyTo", {
@@ -3396,6 +3498,8 @@ export default function NearbyAreaMap({
         });
         scheduleCameraMove(fitRouteBounds, 2450);
       } else {
+        clearRouteWaiting(map);
+        setRouteCardHeld(false);
         fitRouteBounds();
         window.setTimeout(() => {
           if (!cancelled && !routePreviewHoldRef.current) applySmartCamera(routeStart, routeTarget, 0, { force: true, turn: true });
@@ -3425,6 +3529,8 @@ export default function NearbyAreaMap({
 
     drawRoute().catch((error) => {
       if (cancelled) return;
+      clearRouteWaiting(mapRef.current);
+      setRouteCardHeld(false);
       routeStartOverrideRef.current = null;
       routeCoordinatesRef.current = [];
       originalRouteRef.current = null;
@@ -3457,6 +3563,8 @@ export default function NearbyAreaMap({
     return () => {
       cancelled = true;
       cameraTimers.forEach((timerId) => window.clearTimeout(timerId));
+      stopRouteReveal(mapRef.current);
+      clearRouteWaiting(mapRef.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- route drawing is keyed by destination/reroute only; camera helpers read current refs.
   }, [deviceLocationState, routePlan, selectedLocation, rerouteKey]);
@@ -3520,13 +3628,14 @@ export default function NearbyAreaMap({
         }
 
         // Live speed estimate that powers the ETA. Prefer the device's own
-        // speed reading; fall back to distance-over-time between GPS fixes.
-        const speedSeconds = Math.max(elapsedMs / 1000, 0.5);
-        const reportedSpeed = Number(position.coords.speed);
-        const derivedSpeed = previousRawPosition
-          ? distanceInMeters(previousRawPosition, rawLivePosition) / speedSeconds
-          : 0;
-        const instantSpeed = Number.isFinite(reportedSpeed) && reportedSpeed >= 0 ? reportedSpeed : derivedSpeed;
+        // speed reading; a fix without one gets distance-over-time between
+        // fixes when that is more than GPS noise (areaLocationTracking.fixSpeedMps).
+        const instantSpeed = fixSpeedMps({
+          reportedSpeed: position.coords.speed,
+          previous: previousRawPosition,
+          next: rawLivePosition,
+          elapsedMs,
+        });
         liveSpeedRef.current = liveSpeedRef.current > 0
           ? lerp(liveSpeedRef.current, instantSpeed, NAV_MOVEMENT_SETTINGS.speedSmoothing)
           : instantSpeed;
@@ -3572,7 +3681,7 @@ export default function NearbyAreaMap({
           : rawLivePosition;
         const movedMeters = distanceInMeters(previousSmoothedPosition, livePosition);
 
-        if (movedMeters <= GPS_SETTINGS.ignoreTinyMoveMeters && instantSpeed < 0.45) {
+        if (movedMeters <= GPS_SETTINGS.ignoreTinyMoveMeters && instantSpeed < 0.45 && !markerLedRef.current) {
           publishGpsUi(null, accuracy);
           return;
         }
@@ -3615,31 +3724,53 @@ export default function NearbyAreaMap({
               nearestOnRoute?.segmentIndex ?? lastRouteSegmentIndexRef.current,
             )
           : null;
-        // Moving along the route: show the icon where the traveller is now,
-        // not where the (already ~1 s old) fix was — a short lead along the
-        // route, scaled by speed and capped (areaLocationTracking.routeLeadMeters).
         const onRouteProjection = shouldSnapToRoute ? (displayedNearestOnRoute || nearestOnRoute) : null;
-        const routeLead = onRouteProjection && isSustainedMovement(movingStreakRef.current)
-          ? routeLeadMeters({ speedMps: liveSpeedRef.current, elapsedMs })
-          : 0;
-        const ledOnRoute = routeLead > 0
-          ? advanceAlongRoute(routeCoordinates, onRouteProjection, routeLead)
-          : onRouteProjection;
-        const markerTarget = ledOnRoute
-          ? { ...livePosition, lat: ledOnRoute.point.lat, lng: ledOnRoute.point.lng }
+        const fixTarget = onRouteProjection
+          ? { ...livePosition, lat: onRouteProjection.point.lat, lng: onRouteProjection.point.lng }
           : livePosition;
-        const navigationSegmentIndex = displayedNearestOnRoute?.segmentIndex
-          ?? nearestOnRoute?.segmentIndex;
-
         const markerStartPosition =
           markerRenderedPositionRef.current ||
           getMarkerPosition(userMarkerRef.current, previousSmoothedPosition) ||
           previousSmoothedPosition;
-
         const motionDuration = getAreaLocationMotionDuration(
           elapsedMs,
-          distanceInMeters(markerStartPosition, markerTarget),
+          distanceInMeters(markerStartPosition, fixTarget),
         );
+
+        // Moving: show the icon where the traveller is now, not where the
+        // fix was. The glide ends where they will be when it ends: the fix
+        // moved on by speed x (the fix's age + the glide), along the route
+        // when on one, otherwise along the direction of travel
+        // (areaLocationTracking.motionLeadMeters). The phone's own speed
+        // reading is quick and accurate, so it is used as it is; a speed
+        // worked out between fixes is noisier, so the lower of it and the
+        // smoothed speed is used, and braking does not overshoot.
+        const phoneReportedSpeed = position.coords.speed != null && Number.isFinite(Number(position.coords.speed));
+        const leadSpeed = phoneReportedSpeed ? instantSpeed : Math.min(liveSpeedRef.current, instantSpeed);
+        const leadDirection = gpsHeading != null && instantSpeed >= HEADING_SETTINGS.movingSpeedMps
+          ? gpsHeading
+          : travelBearingRef.current != null && now - travelBearingAtRef.current <= 3_000
+            ? travelBearingRef.current
+            : null;
+        const lead = isSustainedMovement(movingStreakRef.current)
+          ? motionLeadMeters({
+              speedMps: leadSpeed,
+              fixAgeMs: fixAgeMs(position.timestamp, now),
+              glideMs: motionDuration,
+              onRoute: Boolean(onRouteProjection),
+            })
+          : 0;
+        const ledOnRoute = onRouteProjection && lead > 0
+          ? advanceAlongRoute(routeCoordinates, onRouteProjection, lead)
+          : onRouteProjection;
+        const markerTarget = ledOnRoute
+          ? { ...livePosition, lat: ledOnRoute.point.lat, lng: ledOnRoute.point.lng }
+          : lead > 0 && leadDirection != null
+            ? pointAhead(livePosition, leadDirection, lead)
+            : livePosition;
+        markerLedRef.current = lead > 0 && (Boolean(onRouteProjection) || leadDirection != null);
+        const navigationSegmentIndex = displayedNearestOnRoute?.segmentIndex
+          ?? nearestOnRoute?.segmentIndex;
 
         // On the route, glide along the road between the two points (through
         // its corners); anywhere else, straight.
@@ -4110,7 +4241,7 @@ export default function NearbyAreaMap({
       )}
 
       {!focusMode && (
-        <div className="absolute right-3 top-28 z-20 grid gap-2 sm:right-5">
+        <div className="absolute right-3 top-28 z-20 grid justify-items-end gap-2 sm:right-5">
           <button
             type="button"
             onClick={async () => {
@@ -4127,11 +4258,13 @@ export default function NearbyAreaMap({
             {headingMode === "smart" ? t("urride.areaMap.modeSmart") : headingMode === "compass" ? t("urride.areaMap.modeCompass") : t("urride.areaMap.modeNorth")}
             {heading != null && headingMode !== "north" ? <span className="ml-1 text-white/60">{heading}°</span> : null}
           </button>
+          <NetworkSignal />
         </div>
       )}
 
       {showNavigationCard && (
         <div
+          ref={popRouteCardIn}
           data-snap={navigationSnap}
           data-route-problem={routeProblemTone || undefined}
           className={`area-route-sheet absolute z-30 rounded-3xl text-slate-950 shadow-2xl backdrop-blur ${

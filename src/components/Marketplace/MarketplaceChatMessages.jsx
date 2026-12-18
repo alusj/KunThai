@@ -86,7 +86,7 @@ function MarketplaceChatBubble({ message, mine, receipt = "", showReceiptLabel =
               className={message.text ? "mb-2" : ""}
             />
           ) : null}
-          {message.text ? <p>{message.text}</p> : null}
+          {message.text ? <p className="whitespace-pre-wrap">{message.text}</p> : null}
         </>
       )}
       <span className={`mt-1 block text-[10px] font-bold ${mine ? "text-white/70" : "text-gray-400"}`}>

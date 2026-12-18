@@ -5,6 +5,7 @@ import { fetchCampaignInbox } from "../../Backend/services/campaigns/campaignDel
 import { fetchActiveTrips } from "./passengerTransportService";
 import { getTransportCompanyBookingQueue } from "./transportCompanyService";
 import { fetchOperatorDashboard } from "./transportOperatorAccountService";
+import { ownOperatorDashboardOptions } from "./operatorAlertScope";
 
 function formatTime(value) {
   if (!value) return "";
@@ -198,7 +199,10 @@ export async function fetchTransportOperationBadgeState(operatorAccount, company
   const [operatorState, companyState] = await Promise.all([
     operatorAccount?.id
       ? Promise.all([
-        fetchOperatorDashboard(operatorAccount.id, operatorAccount.fleetId || null)
+        // The same dashboard the operator opens (their company vehicle's when
+        // working for a company), so the tab counts only alerts they can open
+        // and clear there.
+        fetchOperatorDashboard(operatorAccount.id, operatorAccount.fleetId || null, ownOperatorDashboardOptions(operatorAccount))
           .catch(() => operatorAccount?.dashboard || {}),
         fetchCampaignInbox("urride.operator").catch(() => []),
       ])

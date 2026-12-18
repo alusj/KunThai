@@ -99,7 +99,8 @@ export default function PeopleListingDetail({ listing, onClose, onOpenListing, c
   return createPortal(
     <>
       <div className={`fixed inset-0 z-[55] bg-black/40 ${closing ? "kt-detail-backdrop-exit" : ""}`} onClick={close} />
-      <aside className={`${closing ? "kt-detail-zoom-exit" : "kt-detail-zoom-enter"} kt-urmall-screen-panel fixed inset-0 z-[999] flex w-screen flex-col bg-white`} data-back-swipe-scope>
+      {/* data-gesture-layer: a left-edge swipe here goes back like the back button and never switches UrMall to Explore. */}
+      <aside className={`${closing ? "kt-detail-zoom-exit" : "kt-detail-zoom-enter"} kt-urmall-screen-panel fixed inset-0 z-[999] flex w-screen flex-col bg-white`} data-back-swipe-scope data-gesture-layer="active">
         <header className="flex h-16 shrink-0 items-center gap-3 border-b border-gray-200 px-4">
           <AppBackTab onBack={close} label={t("urmall.detail.backToListings")} historyKey="urmall-people-detail" />
           <div className="min-w-0">

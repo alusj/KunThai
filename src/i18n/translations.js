@@ -34,6 +34,7 @@ import { URRIDE_DOCS_ON_FILE } from "./urrideDocsOnFile";
 import { AUTH_TERMS } from "./authTerms";
 import { VOICE_NOTES } from "./voiceNotes";
 import { APP_LOADING } from "./appLoading";
+import { NETWORK_SIGNAL } from "./networkSignal";
 import { WELCOME_SLIDES } from "./welcomeSlides";
 import { AUTH_SCREEN } from "./authScreen";
 import { VOICE_POST_PHOTOS } from "./voicePostPhotos";
@@ -60188,6 +60189,12 @@ for (const [locale, section] of Object.entries(VOICE_NOTES)) {
 for (const [locale, section] of Object.entries(APP_LOADING)) {
   if (TRANSLATIONS[locale]) {
     TRANSLATIONS[locale].appLoading = section;
+  }
+}
+
+for (const [locale, section] of Object.entries(NETWORK_SIGNAL)) {
+  if (TRANSLATIONS[locale]) {
+    TRANSLATIONS[locale].networkSignal = section;
   }
 }
 

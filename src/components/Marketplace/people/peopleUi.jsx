@@ -31,7 +31,8 @@ export function PeoplePanel({ open, onClose, title, subtitle = "", historyKey, c
   if (!open) return null;
   return (
     <AppPortal>
-      <aside className={`kt-urmall-screen-panel kt-explore-stack-enter fixed inset-0 ${zClass} flex w-screen flex-col overflow-hidden bg-gray-50 shadow-2xl`} data-back-swipe-scope>
+      {/* data-gesture-layer: a left-edge swipe here goes back like the back button and never switches UrMall to Explore. */}
+      <aside className={`kt-urmall-screen-panel kt-explore-stack-enter fixed inset-0 ${zClass} flex w-screen flex-col overflow-hidden bg-gray-50 shadow-2xl`} data-back-swipe-scope data-gesture-layer="active">
         <header className="kt-header-glass flex h-16 shrink-0 items-center gap-3 px-3 sm:px-4">
           <AppBackTab onBack={onClose} label={t("urmall.shell.backToUrMall")} historyKey={historyKey} />
           <div className="min-w-0">

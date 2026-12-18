@@ -4,6 +4,8 @@ import {
   readCachedPromotedMarketplaceProducts,
 } from "../../../Backend/services/marketplace/buyerMarketplaceService";
 import { resizedImageUrl } from "../../../Backend/lib/imageProxy";
+import { keepPhotosAhead, warmPhotosAhead } from "../../../Backend/lib/imageMemory";
+import { SMALL_COPY_WIDTH } from "../../../Backend/lib/smallImageCopyModel.js";
 import {
   groupPromotedProducts,
   PROMOTED_CAROUSEL_FETCH_LIMIT,
@@ -16,6 +18,19 @@ const SLIDE_INTERVAL_MS = 4500;
 const SWIPE_THRESHOLD_PX = 40;
 // A slide feels intentional, not instant. Long easing curve on release.
 const SLIDE_TRANSITION = "transform 620ms cubic-bezier(0.22, 1, 0.36, 1)";
+// Every slide shows the photo's small copy (640 px wide; about 1.8 times the
+// banner's width on a phone), the same file the product's card in the grid
+// below uses. A one-per-slide banner used to ask for 960 px, wider than the
+// small copy, so it downloaded each full original (about 650 KB on average,
+// against about 75 KB).
+const BANNER_PHOTO_WIDTH = SMALL_COPY_WIDTH;
+// Slides whose photos stay in memory (imageMemory.js); later slides are only
+// fetched into the phone's cache.
+const SLIDES_KEPT = 2;
+
+function bannerPhotoUrl(product) {
+  return resizedImageUrl(product.imageUrl, { width: BANNER_PHOTO_WIDTH });
+}
 
 // Advert slider for businesses that published with "Publish & promote".
 // Shows only the listing cover image; renders nothing when no seller has an
@@ -65,16 +80,14 @@ export default function PromotedAdsCarousel({ onProductSelect }) {
   }, [loadAds]);
 
   useEffect(() => {
-    // Warm the exact resized URLs rendered below, all at once. Preloading the
-    // originals did not help the transformed image requests and lazy-loading
-    // later slides made valid sponsored products appear several seconds late.
-    ads.forEach((product, index) => {
-      const image = new Image();
-      image.decoding = "async";
-      if (index < perSlide) image.fetchPriority = "high";
-      image.src = resizedImageUrl(product.imageUrl, { width: perSlide === 1 ? 960 : 560, quality: 72 });
-      image.decode?.().catch(() => {});
-    });
+    // Every slide's photo is fetched now: lazy-loading later slides made
+    // valid sponsored products appear several seconds late. The first slides
+    // stay in memory; the rest are fetched once per session into the phone's
+    // cache. Nothing is decoded ahead any more: decoding every banner photo
+    // on each visit held them all in memory as full pictures at once.
+    const urls = ads.map((product) => product.imageUrl);
+    keepPhotosAhead(urls, BANNER_PHOTO_WIDTH, { limit: perSlide * SLIDES_KEPT, priority: "high" });
+    warmPhotosAhead(urls, BANNER_PHOTO_WIDTH);
   }, [ads, perSlide]);
 
   useEffect(() => {
@@ -165,7 +178,7 @@ export default function PromotedAdsCarousel({ onProductSelect }) {
                     aria-label={t("urmall.browse.openPromotedAria", { name: product.seller?.name || t("urmall.browse.sellerFallback") })}
                   >
                     <img
-                      src={resizedImageUrl(product.imageUrl, { width: perSlide === 1 ? 960 : 560, quality: 72 })}
+                      src={bannerPhotoUrl(product)}
                       alt=""
                       loading="eager"
                       fetchPriority={slideIndex === 0 ? "high" : "auto"}

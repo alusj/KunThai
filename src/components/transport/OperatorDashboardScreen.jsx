@@ -78,6 +78,7 @@ import {
   updateOperatorAvailability,
   updateTripControls,
 } from "../services/transportOperatorAccountService";
+import { ownOperatorDashboardOptions } from "../services/operatorAlertScope";
 import { updateTransportCompanyOperatorAvailability } from "../services/transportCompanyService";
 import { acceptOpenBookingRequest } from "../services/broadcastBookingService";
 import { acceptReasonKey, formatClock, requestChangeNoteKey, requestSecondsLeft } from "../services/broadcastBookingModels";
@@ -163,8 +164,10 @@ const OPERATOR_DASHBOARD_MEMORY = new Map();
 const TRIP_CONTROLS_SECTION_ID = "operator-trip-controls";
 const OPERATOR_REVIEWS_SECTION_ID = "operator-reviews";
 
-function operatorDashboardCacheKey(account) {
-  return `${account?.id || ""}:${account?.fleetId || account?.companyFleetId || ""}`;
+// A company's read-only view of an operator is kept apart from the operator's
+// own dashboard: only the operator's own lists their alerts.
+function operatorDashboardCacheKey(account, readOnly = false) {
+  return `${account?.id || ""}:${account?.fleetId || account?.companyFleetId || ""}${readOnly ? ":company-view" : ""}`;
 }
 
 export default function OperatorDashboardScreen({
@@ -216,7 +219,7 @@ export default function OperatorDashboardScreen({
   const [dashboard, setDashboard] = useState(
     () => (account?.companyFleetId && !account?.fleetId
       ? null
-      : OPERATOR_DASHBOARD_MEMORY.get(operatorDashboardCacheKey(account)) || account?.dashboard || null),
+      : OPERATOR_DASHBOARD_MEMORY.get(operatorDashboardCacheKey(account, readOnly)) || account?.dashboard || null),
   );
   const [dashboardError, setDashboardError] = useState("");
   // Short note when an open request leaves the queue (taken by someone else,
@@ -566,7 +569,7 @@ export default function OperatorDashboardScreen({
       return;
     }
 
-    const cacheKey = operatorDashboardCacheKey(account);
+    const cacheKey = operatorDashboardCacheKey(account, readOnly);
     const cachedDashboard = OPERATOR_DASHBOARD_MEMORY.get(cacheKey);
 
     try {
@@ -578,10 +581,12 @@ export default function OperatorDashboardScreen({
         setDashboardLoading(true);
       }
       setDashboardError("");
+      // The operator's own dashboard lists its vehicle's alerts, as the UrRide
+      // tab counts them; a company's read-only view lists none of them.
       const nextDashboard = await fetchOperatorDashboard(
         account?.id,
         account?.fleetId || null,
-        { fleetScoped: Boolean(account?.companyFleetId) },
+        readOnly ? { fleetScoped: Boolean(account?.companyFleetId) } : ownOperatorDashboardOptions(account),
       );
       setDashboard(nextDashboard);
       OPERATOR_DASHBOARD_MEMORY.set(cacheKey, nextDashboard);
@@ -602,7 +607,7 @@ export default function OperatorDashboardScreen({
     }
     // The cache key reads only these account fields, which are already listed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [account?.companyFleetId, account?.fleetId, account?.id]);
+  }, [account?.companyFleetId, account?.fleetId, account?.id, readOnly]);
 
   useEffect(() => {
     if (account?.id) refreshDashboard();

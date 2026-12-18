@@ -260,6 +260,9 @@
     min-height: 0;
     max-height: 100%;
     overflow: hidden;
+    /* Clip, not just hide: the screen must never be scrolled, even by the
+       browser keeping the cursor of a growing message box in view. */
+    overflow: clip;
     overscroll-behavior: none;
     contain: layout paint;
   }
@@ -934,6 +937,12 @@
   .nearby-area-map .maplibregl-ctrl-bottom-right {
     bottom: calc(env(safe-area-inset-bottom) + 1.25rem);
     right: 0.75rem;
+    /* The map credits ("i") sit beside the zoom buttons, not under them:
+       stacked, they lifted the zoom buttons behind the Saved places button
+       and hid the zoom-in button. */
+    display: flex;
+    flex-direction: row-reverse;
+    align-items: flex-end;
   }
 
   .nearby-area-map .maplibregl-ctrl-bottom-left {

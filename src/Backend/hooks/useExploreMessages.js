@@ -34,8 +34,12 @@ import { setBannerContext } from "../services/notificationBannerService";
 import { readExploreSettings } from "../services/explore/preferencesService";
 import { blockExploreUser, fetchBlockedIdentityKeys, fetchBlockedUsers, readBlockedUsers } from "../services/explore/safetyService";
 import {
+  conversationTopicFields,
   filterBlockedConversations,
   acceptsInstantDelivery,
+  isDirectConversationWith,
+  splitMessageSections,
+  unreadTotal,
   filterBlockedMessages,
   isBlockedMessageError,
   isConversationBlocked,
@@ -227,6 +231,9 @@ function mergeConversationUpdate(existing = {}, row = {}) {
     participants: { ...(existing.participants || {}), ...(row.participants || {}) },
     request: row.request ?? existing.request ?? false,
     updatedAt: row.updated_at || row.updatedAt || existing.updatedAt || new Date().toISOString(),
+    // The item or service a UrMall / Services chat is about (a realtime row
+    // carries the columns; a partial update keeps what is known).
+    ...("topic_kind" in row || "topicKind" in row ? conversationTopicFields(row) : {}),
   };
 }
 
@@ -496,9 +503,7 @@ export function useExploreMessages(currentProfile, initialRecipient) {
       // confirms the conversation and the latest messages arrive in place.
       const viewKey = `opening:${recipientSpaceId || initialRecipient.userId || initialRecipient.username}`;
       const known = !recipientSpaceId && !spaceId && initialRecipient.userId
-        ? conversationsRef.current.find((conversation) => !conversation.spaceId
-          && (conversation.participantIds || []).includes(initialRecipient.userId)
-          && (conversation.participantIds || []).includes(currentUserId))
+        ? conversationsRef.current.find((conversation) => isDirectConversationWith(conversation, currentUserId, initialRecipient.userId))
         : null;
       const knownMessages = known ? getOpeningMessages(known) : [];
       setActiveConversation(known
@@ -1183,20 +1188,18 @@ export function useExploreMessages(currentProfile, initialRecipient) {
     [blockedKeys, currentUserId, messages],
   );
   // A Space never receives "requests": anyone may message a Space, and a
-  // thread the team opened waits on the customer, not on a teammate.
-  const requests = useMemo(
-    () => (spaceId ? [] : visibleConversations.filter((conversation) => conversation.request === true && conversation.createdBy !== currentUserId)),
+  // thread the team opened waits on the customer, not on a teammate. Chats
+  // about an item (UrMall) or a service provider (Services) have their own
+  // sections and are never requests.
+  const sections = useMemo(
+    () => splitMessageSections(visibleConversations, currentUserId, { spaceInbox: Boolean(spaceId) }),
     [currentUserId, spaceId, visibleConversations],
   );
-  const inbox = useMemo(
-    () => (spaceId ? visibleConversations : visibleConversations.filter((conversation) => conversation.request !== true || conversation.createdBy === currentUserId)),
-    [currentUserId, spaceId, visibleConversations],
-  );
+  const { inbox, requests, urmall, services } = sections;
 
-  const inboxUnreadCount = useMemo(
-    () => inbox.reduce((total, conversation) => total + (Number(conversation.unreadCount) || 0), 0),
-    [inbox],
-  );
+  const inboxUnreadCount = useMemo(() => unreadTotal(inbox), [inbox]);
+  const urmallUnreadCount = useMemo(() => unreadTotal(urmall), [urmall]);
+  const servicesUnreadCount = useMemo(() => unreadTotal(services), [services]);
 
   return {
     activeConversation,
@@ -1216,6 +1219,10 @@ export function useExploreMessages(currentProfile, initialRecipient) {
     reload,
     respondToRequest,
     requests,
+    services,
+    servicesUnreadCount,
+    urmall,
+    urmallUnreadCount,
     handleConversationAction,
     sendMessage,
     setActivity,

@@ -6,6 +6,7 @@ import { MentionHashtagSuggestions } from "../../../../shared/MentionHashtagAuto
 import { useMentionHashtagAutocomplete } from "../../../../../../Backend/hooks/useMentionHashtagAutocomplete";
 import { duckExploreVideos, releaseExploreVideoDuck } from "../../../../shared/singleMediaPlayback";
 import VoiceNotePlayer from "../../../../../shared/voice/VoiceNotePlayer";
+import GrowingMessageField from "../../../../../shared/GrowingMessageField";
 import { boostVoiceStream, VOICE_CONSTRAINTS } from "../../../../../shared/voice/voiceBoost";
 
 // Ducking key for the mic, shared by every comment composer instance.
@@ -26,7 +27,7 @@ function getReplyName(comment) {
   return translate("post.thisComment");
 }
 
-export default function CommentDrawerComposer({ currentUserId, onSubmit, onSendPreview, post, replyingTo, onCancelReply }) {
+export default function CommentDrawerComposer({ currentUserId, onSubmit, onSendPreview, post, replyingTo, onCancelReply, listRef = null }) {
   const { t } = useI18n();
   const [value, setValue] = useState("");
   const [audioPreview, setAudioPreview] = useState("");
@@ -204,7 +205,8 @@ export default function CommentDrawerComposer({ currentUserId, onSubmit, onSendP
 
       {recordError ? <p className="mb-2 rounded-2xl bg-amber-50 px-3 py-2 text-xs font-bold text-amber-800">{recordError}</p> : null}
 
-      <div className="kt-comment-composer-row relative flex min-w-0 items-center gap-2">
+      {/* Buttons sit at the bottom of the row as the comment box grows. */}
+      <div className="kt-comment-composer-row relative flex min-w-0 items-end gap-2">
         <MentionHashtagSuggestions
           trigger={autocomplete.trigger}
           results={autocomplete.results}
@@ -220,13 +222,14 @@ export default function CommentDrawerComposer({ currentUserId, onSubmit, onSendP
             cancelLabel={t("post.removeVoiceComment")}
           />
         ) : (
-        <input
+        <GrowingMessageField
           ref={inputRef}
           value={value}
+          followRef={listRef}
           onChange={autocomplete.handleInputChange}
           onBlur={() => window.setTimeout(autocomplete.closeSuggestions, 150)}
           placeholder={t("post.commentPlaceholder")}
-          className="h-11 min-w-0 flex-1 rounded-2xl bg-slate-100 px-4 text-sm font-semibold text-slate-900 outline-none transition-colors duration-150 focus:bg-slate-50 focus:ring-2 focus:ring-sky-100"
+          className="min-h-11 rounded-2xl bg-slate-100 px-4 py-[11px] text-sm font-semibold leading-5 text-slate-900 outline-none transition-colors duration-150 focus:bg-slate-50 focus:ring-2 focus:ring-sky-100"
         />
         )}
         {isRecording ? null : <ExploreAiButton variant="icon" getRequest={buildAiRequest} label={t("ai.explore.commentAiLabel")} />}

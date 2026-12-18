@@ -277,6 +277,18 @@ export async function countMyListingsNeedingAnswer() {
   return error ? 0 : Number(count || 0);
 }
 
+// Service jobs waiting on me: requests I haven't quoted (as the provider) and
+// quotes I haven't answered (as the customer).
+export async function countServiceJobsNeedingAction() {
+  const userId = await sessionUserId();
+  if (!userId) return 0;
+  const [asProvider, asCustomer] = await Promise.all([
+    supabase.from("service_job_requests").select("id", { count: "exact", head: true }).eq("provider_id", userId).eq("status", "requested"),
+    supabase.from("service_job_requests").select("id", { count: "exact", head: true }).eq("customer_id", userId).eq("status", "quoted"),
+  ]);
+  return (asProvider.error ? 0 : Number(asProvider.count || 0)) + (asCustomer.error ? 0 : Number(asCustomer.count || 0));
+}
+
 function listingPayload(draft = {}) {
   return {
     title: String(draft.title || "").trim().slice(0, PEOPLE_RULES.titleMax),

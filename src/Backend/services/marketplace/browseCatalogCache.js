@@ -38,6 +38,21 @@ function sanitizeCatalog(catalog) {
   return out;
 }
 
+// The key of one Browse filter set in one market. Browse and the startup
+// preload (dashboardPreloadService.js) must build it the same way, or the
+// preloaded catalogue is never found: the preload once left the market out.
+export function browseCatalogKey(filters = {}, market = "") {
+  const normalized = { ...filters, market: market || "" };
+  return JSON.stringify(
+    Object.keys(normalized)
+      .sort()
+      .reduce((result, key) => {
+        result[key] = normalized[key];
+        return result;
+      }, {}),
+  );
+}
+
 /**
  * Read the persisted catalog for `cacheKey`, or null when there is no usable
  * snapshot (missing, different filter set, or older than the max age).

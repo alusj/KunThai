@@ -205,6 +205,7 @@ export function clearTransientSessionNavigation() {
   try {
     localStorage.setItem(EXPLORE_NAVIGATION_KEY, JSON.stringify(DEFAULT_EXPLORE_NAVIGATION));
     sessionStorage.removeItem("exploreFeedScrollY");
+    sessionStorage.removeItem("exploreAreaViewScrollY");
   } catch {
     // Storage can be blocked in private browsers; sign-out should still work.
   }

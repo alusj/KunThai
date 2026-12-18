@@ -57,6 +57,51 @@ export function setConnectivityProbeUrl(url = "") {
   probeBaseUrl = String(url || "").replace(/\/+$/, "");
 }
 
+// The probe request itself. Cache-busting so a service worker / HTTP cache
+// can't answer for us, but the path carries no identifying data.
+function probeRequest() {
+  const remote = Boolean(probeBaseUrl);
+  return {
+    url: remote
+      ? `${probeBaseUrl}/auth/v1/health?_probe=${Date.now()}`
+      : `${window.location.origin}/favicon.ico?_probe=${Date.now()}`,
+    init: {
+      method: remote ? "GET" : "HEAD",
+      cache: "no-store",
+      credentials: "omit",
+      // Cross-origin: an opaque answer still proves the network round trip.
+      mode: remote ? "no-cors" : "same-origin",
+    },
+  };
+}
+
+/**
+ * Times one probe round trip, for showing how good the connection is.
+ * Resolves { ok, ms, timedOut }: ok with the time it took, or not ok because
+ * it took longer than `timeoutMs` (timedOut) or could not reach the network.
+ */
+export async function measureProbeRoundTrip({ timeoutMs = 6000 } = {}) {
+  if (!isOnline()) return { ok: false, ms: null, timedOut: false };
+  if (typeof fetch !== "function" || typeof window === "undefined") return { ok: true, ms: null, timedOut: false };
+
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+  const { url, init } = probeRequest();
+  const startedAt = performance.now();
+  try {
+    await fetch(url, { ...init, signal: controller.signal });
+    return { ok: true, ms: Math.round(performance.now() - startedAt), timedOut: false };
+  } catch {
+    return { ok: false, ms: null, timedOut };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function probeConnectivity({ timeoutMs = 3500 } = {}) {
   if (typeof navigator !== "undefined" && navigator.onLine === false) {
     return false;
@@ -68,22 +113,10 @@ export async function probeConnectivity({ timeoutMs = 3500 } = {}) {
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
-  // Cache-busting so a service worker / HTTP cache can't answer for us, but the
-  // path itself carries no identifying data.
-  const remote = Boolean(probeBaseUrl);
-  const url = remote
-    ? `${probeBaseUrl}/auth/v1/health?_probe=${Date.now()}`
-    : `${window.location.origin}/favicon.ico?_probe=${Date.now()}`;
+  const { url, init } = probeRequest();
 
   try {
-    await fetch(url, {
-      method: remote ? "GET" : "HEAD",
-      cache: "no-store",
-      credentials: "omit",
-      // Cross-origin: an opaque answer still proves the network round trip.
-      mode: remote ? "no-cors" : "same-origin",
-      signal: controller.signal,
-    });
+    await fetch(url, { ...init, signal: controller.signal });
     devLog("probe ok");
     return true;
   } catch (error) {

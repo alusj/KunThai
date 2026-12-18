@@ -3,14 +3,17 @@ import { useEffect, useState } from "react";
 
 import {
   PEOPLE_LISTINGS_CHANGED_EVENT,
+  SERVICE_JOBS_CHANGED_EVENT,
   SERVICE_PROFILE_CHANGED_EVENT,
   countMyListingsNeedingAnswer,
+  countServiceJobsNeedingAction,
   countPeopleListings,
   fetchServicesAreaSummary,
 } from "../../../Backend/services/marketplace/peopleMarketService";
 import { servicesTabVisible } from "../../../Backend/services/marketplace/peopleMarketRules.js";
 import { ensureBuyerLocation, useBuyerLocation } from "../../../Backend/utils/buyerLocationContext";
 import { isGuestMode } from "../../../Backend/services/guestModeService";
+import { NATIVE_PUSH_RECEIVED_EVENT } from "../../../Backend/services/nativePushLogic.js";
 
 const SERVICES_SEEN_KEY = "kt-urmall-services-tab-seen";
 const FRESH_MS = 5 * 60_000;
@@ -109,6 +112,42 @@ export function usePeopleAttentionCount() {
     return () => {
       alive = false;
       window.removeEventListener(PEOPLE_LISTINGS_CHANGED_EVENT, load);
+    };
+  }, []);
+  return count;
+}
+
+// How many service jobs wait on me (a request to quote, a quote to answer).
+// Refreshed when jobs change here, when a job push arrives and when KunThai
+// comes back to the front.
+export function useServiceJobsAttentionCount() {
+  const [count, setCount] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    async function load() {
+      if (isGuestMode()) {
+        if (alive) setCount(0);
+        return;
+      }
+      const next = await countServiceJobsNeedingAction().catch(() => 0);
+      if (alive) setCount(next);
+    }
+    function onPush(event) {
+      const route = String(event?.detail?.route || "");
+      if (event?.detail?.kind === "urmall_services" || route.startsWith("urmall:service-jobs")) load();
+    }
+    function onVisible() {
+      if (document.visibilityState === "visible") load();
+    }
+    load();
+    window.addEventListener(SERVICE_JOBS_CHANGED_EVENT, load);
+    window.addEventListener(NATIVE_PUSH_RECEIVED_EVENT, onPush);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      alive = false;
+      window.removeEventListener(SERVICE_JOBS_CHANGED_EVENT, load);
+      window.removeEventListener(NATIVE_PUSH_RECEIVED_EVENT, onPush);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, []);
   return count;

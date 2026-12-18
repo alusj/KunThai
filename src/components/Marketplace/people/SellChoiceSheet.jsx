@@ -44,6 +44,7 @@ export default function SellChoiceSheet({
   onRegisterBusiness,
   canRegisterBusiness = false,
   attentionCount = 0,
+  jobsAttentionCount = 0,
 }) {
   useI18n();
   return (
@@ -59,8 +60,9 @@ export default function SellChoiceSheet({
             <Tag size={15} /> {t("urmallPeople.mine.title")}
             {attentionCount ? <span className="absolute -right-1 -top-1 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-amber-500 px-1 text-[11px] font-black text-white">{attentionCount}</span> : null}
           </button>
-          <button type="button" onClick={onServiceJobs} className="kt-pressable inline-flex h-11 items-center justify-center gap-1.5 rounded-2xl border border-gray-200 bg-white px-3 text-xs font-black text-gray-900">
+          <button type="button" onClick={onServiceJobs} className="kt-pressable relative inline-flex h-11 items-center justify-center gap-1.5 rounded-2xl border border-gray-200 bg-white px-3 text-xs font-black text-gray-900">
             <ClipboardList size={15} /> {t("urmallPeople.jobs.title")}
+            {jobsAttentionCount ? <span className="absolute -right-1 -top-1 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-amber-500 px-1 text-[11px] font-black text-white">{jobsAttentionCount}</span> : null}
           </button>
         </div>
       </div>

@@ -548,7 +548,7 @@ function CreativeFields({
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <DateField label={i18nText("ui.literals.kdc6dded12b08")} value={advert.date} onChange={(value) => onChange("date", value)} />
-        <label className="block"><span className="text-xs font-black uppercase tracking-[0.14em] text-slate-500">{i18nText("ui.literals.k6c82e6dd8680")}</span><input value={advert.time} onChange={(event) => onChange("time", event.target.value)} type="time" className="mt-2 h-12 w-full rounded-2xl border border-slate-200 bg-white px-4 text-sm font-bold text-slate-900 outline-none" /></label>
+        <label className="block"><span className="text-xs font-black uppercase tracking-[0.14em] text-slate-500">{i18nText("ui.literals.k6c82e6dd8680")}</span><input value={advert.time} onChange={(event) => onChange("time", event.target.value)} type="time" className={`mt-2 h-12 w-full rounded-2xl border border-slate-200 bg-white px-4 text-sm font-bold text-slate-900 outline-none ${PHONE_DATE_INPUT_FIT}`} /></label>
       </div>
 
       {(() => {
@@ -855,9 +855,17 @@ function NumberField({ label, value, onChange, ...props }) {
   return <label className="block"><span className="text-xs font-black uppercase tracking-[0.14em] text-slate-500">{translateUi(label)}</span><input {...props} type="number" value={value} onChange={(event) => onChange(event.target.value)} className="mt-2 h-12 w-full rounded-2xl border border-slate-200 bg-white px-4 text-sm font-black text-slate-900 outline-none focus:border-sky-300" /></label>;
 }
 
+// iPhone draws date and time fields natively at a width of their own, 34px
+// wider than this box on an iPhone 13: they stuck out of the card and let the
+// whole sheet slide sideways. Drawn as plain fields they fit the box (min-w-0
+// alone does not do it); the value sits on the left like the other fields and
+// in the middle of the 48px field (46px inside its border). Tapping still
+// opens the iPhone's date and time picker.
+const PHONE_DATE_INPUT_FIT = "block min-w-0 max-w-full appearance-none [&::-webkit-date-and-time-value]:text-left [&::-webkit-date-and-time-value]:leading-[46px]";
+
 function DateField({ label, value, onChange, min }) {
   useUiLocale();
-  return <label className="block"><span className="flex items-center gap-2 text-xs font-black uppercase tracking-[0.14em] text-slate-500"><CalendarClock size={14} /> {translateUi(label)}</span><input type="date" min={min} value={value} onChange={(event) => onChange(event.target.value)} className="mt-2 h-12 w-full rounded-2xl border border-slate-200 bg-white px-4 text-sm font-bold text-slate-900 outline-none" /></label>;
+  return <label className="block"><span className="flex items-center gap-2 text-xs font-black uppercase tracking-[0.14em] text-slate-500"><CalendarClock size={14} /> {translateUi(label)}</span><input type="date" min={min} value={value} onChange={(event) => onChange(event.target.value)} className={`mt-2 h-12 w-full rounded-2xl border border-slate-200 bg-white px-4 text-sm font-bold text-slate-900 outline-none ${PHONE_DATE_INPUT_FIT}`} /></label>;
 }
 
 function MediaButton({ active, accent = "emerald", icon: Icon, label, onClick }) {

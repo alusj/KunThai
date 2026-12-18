@@ -1,4 +1,16 @@
 import { getActiveCountryProfile } from "../../data/globalCountryProfiles";
+import { SMALL_COPY_WIDTH } from "../lib/smallImageCopyModel.js";
+
+// Photos loaded ahead for a screen not yet opened, as small copies only
+// (~70 KB each): the first posts' photos and their authors' pictures, the
+// first UrMall products and the first Sponsored slide. About 2 MB the first
+// time, nothing after that (kept a year by the phone). Not on a slow or
+// data-saving connection (App.jsx canPreloadMainPages) or with Explore's
+// data saver on.
+const FEED_PHOTOS_AHEAD = 8;
+const FEED_AUTHOR_PICTURES_AHEAD = 6;
+const PRODUCT_PHOTOS_AHEAD = 12;
+const SPONSORED_PHOTOS_AHEAD = 3;
 
 const preloadedScopes = new Set();
 const preloadPromises = new Map();
@@ -13,15 +25,19 @@ const MARKETPLACE_DEFAULT_FILTERS = {
   maxPrice: "",
 };
 
-function marketplaceCatalogKey(filters) {
-  return JSON.stringify(
-    Object.keys(filters)
-      .sort()
-      .reduce((result, key) => {
-        result[key] = filters[key];
-        return result;
-      }, {}),
-  );
+async function photosAheadAllowed() {
+  try {
+    const { readExploreSettings } = await import("./explore/preferencesService");
+    return !readExploreSettings()?.video?.reduceData;
+  } catch {
+    return true;
+  }
+}
+
+async function keepPhotosAheadOf(groups) {
+  if (!(await photosAheadAllowed())) return;
+  const { keepPhotosAhead } = await import("../lib/imageMemory");
+  groups.forEach(({ urls, limit }) => keepPhotosAhead(urls, SMALL_COPY_WIDTH, { limit }));
 }
 
 function mergeFreshPosts(freshPosts, storedPosts) {
@@ -38,21 +54,30 @@ async function preloadExploreDashboard() {
     import("./explore/cacheService"),
   ]);
   const freshPosts = await fetchRecommendedExplorePosts("feed", { limit: 24, offset: 0 });
-  if (freshPosts.length) {
-    writeStoredPosts("feed", mergeFreshPosts(freshPosts, readStoredPosts("feed")));
-  }
+  const posts = freshPosts.length ? mergeFreshPosts(freshPosts, readStoredPosts("feed")) : readStoredPosts("feed");
+  if (freshPosts.length) writeStoredPosts("feed", posts);
+  await keepPhotosAheadOf([
+    { urls: posts.map((post) => post?.image_url), limit: FEED_PHOTOS_AHEAD },
+    { urls: posts.map((post) => post?.author_avatar_url), limit: FEED_AUTHOR_PICTURES_AHEAD },
+  ]);
 }
 
 async function preloadMarketplaceDashboard() {
-  const [{ fetchBuyerMarketplaceProducts, fetchPromotedMarketplaceProducts }, { writeBrowseCatalogSnapshot }] = await Promise.all([
+  const [{ fetchBuyerMarketplaceProducts, fetchPromotedMarketplaceProducts }, { browseCatalogKey, writeBrowseCatalogSnapshot }] = await Promise.all([
     import("./marketplace/buyerMarketplaceService"),
     import("./marketplace/browseCatalogCache"),
   ]);
-  const [catalog] = await Promise.all([
+  const [catalog, promoted] = await Promise.all([
     fetchBuyerMarketplaceProducts(MARKETPLACE_DEFAULT_FILTERS),
     fetchPromotedMarketplaceProducts(60),
   ]);
-  writeBrowseCatalogSnapshot(marketplaceCatalogKey(MARKETPLACE_DEFAULT_FILTERS), catalog);
+  // The same key Browse reads (with the market), so UrMall's first visit
+  // paints this catalogue instead of its loading cards.
+  writeBrowseCatalogSnapshot(browseCatalogKey(MARKETPLACE_DEFAULT_FILTERS, getActiveCountryProfile().iso2), catalog);
+  await keepPhotosAheadOf([
+    { urls: (promoted || []).map((product) => product?.imageUrl), limit: SPONSORED_PHOTOS_AHEAD },
+    { urls: (catalog?.newProducts || []).map((product) => product?.imageUrl), limit: PRODUCT_PHOTOS_AHEAD },
+  ]);
 }
 
 async function preloadTransportDashboard(userId) {

@@ -409,6 +409,10 @@ export function openUnifiedNotification(item) {
     } else if (target.startsWith("urmall:store")) {
       if (!item?.actionData?.businessId) return false;
       openMarketplaceSeller({ id: item.actionData.businessId });
+    } else if (target.startsWith("urmall:service-jobs")) {
+      // A service job request, quote or update: open that job.
+      const jobId = item?.actionData?.jobId || target.slice("urmall:service-jobs:".length) || "";
+      requestMarketplaceScreen("service-jobs", { jobId });
     } else if (target.startsWith("urmall:messages")) {
       requestMarketplaceScreen("messages", { conversationId: item?.conversationId || item?.actionData?.conversationId || item?.rawId || "" });
     } else if (target.startsWith("urmall:orders")) requestMarketplaceScreen("orders", { orderId: item?.orderId || item?.rawId || "" });

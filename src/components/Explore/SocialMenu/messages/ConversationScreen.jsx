@@ -1,4 +1,5 @@
 import AppBackTab from "../../../shared/AppBackTab";
+import TopicChatBar from "./TopicChatBar";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Avatar from "../../shared/Avatar";
 import {
@@ -347,6 +348,7 @@ export default function ConversationScreen({
         </button>
       </div>
 
+      <TopicChatBar conversation={conversation} />
       <MessagePrivacyNotice compact variant="explore" />
       {conversation?.spaceInbox && replyingAs ? (
         <p className="border-b border-sky-100 bg-sky-50 px-4 py-2 text-xs font-bold text-sky-800">
@@ -402,6 +404,7 @@ export default function ConversationScreen({
       <MessageComposer
         context={composerContext}
         focused={keyboard.focused}
+        threadRef={messagesRef}
         onAction={onAction}
         onActivity={onActivity}
         onCancelContext={() => setComposerContext(null)}

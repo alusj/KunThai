@@ -17,7 +17,7 @@ import {
 } from "../../../Backend/services/marketplace/buyerMarketplaceService";
 import { guardGuestAction } from "../../../Backend/services/guestModeService";
 import { getActiveCountryProfile } from "../../../data/globalCountryProfiles";
-import { readBrowseCatalogSnapshot, writeBrowseCatalogSnapshot } from "../../../Backend/services/marketplace/browseCatalogCache";
+import { browseCatalogKey, readBrowseCatalogSnapshot, writeBrowseCatalogSnapshot } from "../../../Backend/services/marketplace/browseCatalogCache";
 import { showToast } from "../../../Backend/services/toastService";
 import { useI18n } from "../../../i18n";
 import { consumeSellerAreaViewReturn } from "../../../Backend/services/marketplace/navigationHandoffService";
@@ -93,15 +93,7 @@ function catalogHasProducts(catalog) {
 function buildCatalogKey(filters) {
   // The market is part of the key: after a country change the saved
   // catalogue of the previous country must not paint.
-  const normalized = { ...cloneFilters(filters), market: getActiveCountryProfile().iso2 };
-  return JSON.stringify(
-    Object.keys(normalized)
-      .sort()
-      .reduce((result, key) => {
-        result[key] = normalized[key];
-        return result;
-      }, {}),
-  );
+  return browseCatalogKey(cloneFilters(filters), getActiveCountryProfile().iso2);
 }
 
 // A full product (with its seller), not an id-only reference from a

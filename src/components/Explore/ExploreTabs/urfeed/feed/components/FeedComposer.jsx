@@ -252,6 +252,13 @@ function persistComposerLocationReturn(mode, location) {
 
 const COMPOSER_LOCATION_RESOLVED_EVENT = "kuntai-explore-composer-location-resolved";
 
+// What the gallery offers for each media mode of the composer.
+function pickerAcceptFor(mode) {
+  if (mode === "video") return "video/*";
+  if (mode === "image") return "image/*";
+  return "image/*,video/*";
+}
+
 function sameComposerSpot(location, lat, lng) {
   return Number(location?.lat) === lat && Number(location?.lng) === lng;
 }
@@ -940,10 +947,8 @@ export default function FeedComposer({ profile, creating, onSubmit }) {
       resetComposerToolPanels();
       setAttachmentMode(type);
       setMediaMode(type);
-      setTimeout(() => {
-        suppressScreenshotPrompt();
-        fileInputRef.current?.click();
-      }, 180);
+      // Once the composer is on screen (its gallery input with it).
+      setTimeout(() => openMediaPicker(type), 180);
       return;
     }
 
@@ -1632,13 +1637,23 @@ export default function FeedComposer({ profile, creating, onSubmit }) {
     setMentionPickerOpen(false);
   }
 
+  // Opens the phone's gallery for `mode`. The input's accept is set here, not
+  // only from state: the click comes before React draws the new mode, so the
+  // first tap on Video used to open the photo gallery (it still said
+  // image/*), and only a second tap showed videos.
+  function openMediaPicker(mode) {
+    setMediaMode(mode);
+    const input = fileInputRef.current;
+    if (input) input.accept = pickerAcceptFor(mode);
+    suppressScreenshotPrompt();
+    input?.click();
+  }
+
   function handleTool(type) {
     // The post card's media box: one gallery for photos and videos.
     if (type === "media") {
       // A voice post's gallery offers photos only.
-      setMediaMode(isVoicePost ? "image" : "any");
-      suppressScreenshotPrompt();
-      fileInputRef.current?.click();
+      openMediaPicker(isVoicePost ? "image" : "any");
       return;
     }
 
@@ -1649,9 +1664,7 @@ export default function FeedComposer({ profile, creating, onSubmit }) {
 
     if (type === "image" || type === "video") {
       setAttachmentMode(type);
-      setMediaMode(type);
-      suppressScreenshotPrompt();
-      fileInputRef.current?.click();
+      openMediaPicker(type);
       return;
     }
 
@@ -2123,10 +2136,11 @@ export default function FeedComposer({ profile, creating, onSubmit }) {
 
       // Saved on the phone before anything uploads: closing or restarting
       // KunThai no longer loses the post, the next start finishes it from
-      // this copy. Not for adverts (their boost is started here, after the
-      // post) nor while posts are screened first.
+      // this copy. Adverts too: the copy carries the campaign, and the outbox
+      // starts the boost after the post (publishExplorePost, useExploreFeed),
+      // never charging twice. Not while posts are screened first.
       const keepForResume = async (videoFile) => {
-        if (keptPostId || isAdvertMode || CONTENT_MODERATION_ENABLED) return;
+        if (keptPostId || CONTENT_MODERATION_ENABLED) return;
         const tagsToKeep = parseTags(postDraft.body);
         const imageUrl = String(postDraft.image_url || "");
         keptPostId = await keepPostForResume({
@@ -2159,6 +2173,7 @@ export default function FeedComposer({ profile, creating, onSubmit }) {
           media_meta: postDraft.mediaMeta,
           mediaMeta: postDraft.mediaMeta,
           post_controls: postDraft.post_controls,
+          advert_campaign: postDraft.advertCampaign,
         }, postDraft.feed_scope, newClientPostId());
       };
 
@@ -2692,7 +2707,11 @@ if (!isMobileVideoDevice) {
               </button>
             </div>
 
-            <div ref={composerScrollRef} data-explore-composer-scroll className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-5">
+            {/* Scrolls up and down only. With overflow-y alone the sideways
+                direction became scrollable too, so anything a little wider than
+                the phone (the advert's last step: its date and time fields on
+                iPhone) let the whole sheet slide left and right under a finger. */}
+            <div ref={composerScrollRef} data-explore-composer-scroll className="min-h-0 flex-1 space-y-4 overflow-y-auto overflow-x-hidden overscroll-x-none px-4 py-4 sm:px-5">
               {isAdvertMode ? (
               <div className="flex items-center gap-3">
                 <Avatar name={profile?.displayName || "KunThai"} src={profile?.avatarUrl} size="md" />
@@ -3150,7 +3169,7 @@ if (!isMobileVideoDevice) {
             <input
               ref={fileInputRef}
               type="file"
-              accept={mediaMode === "video" ? "video/*" : mediaMode === "image" ? "image/*" : "image/*,video/*"}
+              accept={pickerAcceptFor(mediaMode)}
               onChange={handleMediaChange}
               className="hidden"
             />

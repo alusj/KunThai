@@ -212,17 +212,9 @@ export function shouldAutoCenterInitialAreaLocation({
 //  2. each GPS fix is already ~1 s old and the icon then spends the whole gap
 //     to the next fix getting there, so it trailed the traveller.
 // The icon now glides ALONG the route between the two points, and while the
-// traveller is moving it is led a short way ahead (speed x the fix interval,
-// capped), so it is where the traveller is now when the next fix arrives.
+// traveller is moving it is led ahead (see motionLeadMeters below).
 
 export const AREA_ROUTE_MOTION = {
-  // Below this speed (~5 km/h) there is no lead: walking pace GPS noise would
-  // push the icon ahead of a person who stopped.
-  leadMinSpeedMps: 1.4,
-  // Share of the travelled distance per fix interval used as lead.
-  leadShare: 0.85,
-  // Never lead more than this far.
-  leadMaxMeters: 22,
   // A start this far from the line is not "on the route": glide straight.
   onRouteToleranceMeters: 4,
   // More route vertices than this between two fixes: a jump, glide straight.
@@ -234,12 +226,82 @@ function toLatLng(coord) {
   return { lat: Number(coord?.lat), lng: Number(coord?.lng) };
 }
 
+// ---- Showing the traveller where they are now (2026-12-18) ---------------
+//
+// Measured on the Galaxy with fixes fed at 1 per second, the icon ran a
+// steady ~1.1 s behind the traveller at every speed (1.7 m walking, 13.5 m at
+// 43 km/h), and with no route drawn it got no lead at all. Two delays add up:
+// a fix is already some hundreds of milliseconds old when it arrives, and the
+// icon then spends the whole gap to the next fix gliding to it. So each glide
+// now aims where the traveller will be when it ends: the fix, moved on by
+// speed x (the fix's age + the glide), along the route when on one, otherwise
+// along the direction of travel.
+
+export const AREA_MOTION_LEAD = {
+  // Below this speed (~5 km/h) there is no lead: walking-pace GPS noise would
+  // push the icon ahead of a person who stopped.
+  minSpeedMps: 1.4,
+  // A fix's age counts up to this. Older (or a phone clock that is off) and
+  // the age is not trusted at all.
+  maxFixAgeMs: 1_500,
+  untrustedFixAgeMs: 2_500,
+  // Along a route the lead follows the road, so it can run further.
+  maxRouteLeadMeters: 40,
+  // Off a route the lead is a straight line along the direction of travel,
+  // so at a bend it would cut the corner: keep it shorter.
+  maxFreeLeadMeters: 25,
+};
+
+/** How old a GPS fix is, in ms, or 0 when its timestamp cannot be trusted. */
+export function fixAgeMs(timestamp, now = Date.now()) {
+  const age = Number(now) - Number(timestamp);
+  if (!Number.isFinite(age) || age < 0 || age > AREA_MOTION_LEAD.untrustedFixAgeMs) return 0;
+  return Math.min(age, AREA_MOTION_LEAD.maxFixAgeMs);
+}
+
 /** How far ahead of the last fix to show a moving traveller, in metres. */
-export function routeLeadMeters({ speedMps = 0, elapsedMs = 1_000 } = {}) {
+export function motionLeadMeters({ speedMps = 0, fixAgeMs: ageMs = 0, glideMs = 1_000, onRoute = false } = {}) {
   const speed = Number(speedMps);
-  if (!Number.isFinite(speed) || speed < AREA_ROUTE_MOTION.leadMinSpeedMps) return 0;
-  const seconds = Math.min(Math.max(Number(elapsedMs) || 1_000, 300), 1_600) / 1_000;
-  return Math.min(AREA_ROUTE_MOTION.leadMaxMeters, speed * seconds * AREA_ROUTE_MOTION.leadShare);
+  if (!Number.isFinite(speed) || speed < AREA_MOTION_LEAD.minSpeedMps) return 0;
+  const age = Math.min(Math.max(Number(ageMs) || 0, 0), AREA_MOTION_LEAD.maxFixAgeMs);
+  const glide = Math.min(Math.max(Number(glideMs) || 0, 0), AREA_LOCATION_MOTION.maxDurationMs);
+  const cap = onRoute ? AREA_MOTION_LEAD.maxRouteLeadMeters : AREA_MOTION_LEAD.maxFreeLeadMeters;
+  return Math.min(cap, speed * ((age + glide) / 1_000));
+}
+
+/** The point `meters` from `point` towards `bearing` (degrees from north). */
+export function pointAhead(point, bearing, meters) {
+  const distance = Number(meters);
+  const heading = bearing == null ? NaN : Number(bearing);
+  if (!isPoint(point) || !Number.isFinite(distance) || !Number.isFinite(heading) || distance <= 0) return point;
+  const radians = toRadians(heading);
+  const lat = Number(point.lat);
+  const metersPerDegreeLat = (Math.PI / 180) * EARTH_RADIUS_METERS;
+  const metersPerDegreeLng = metersPerDegreeLat * Math.cos(toRadians(lat));
+  return {
+    ...point,
+    lat: lat + (distance * Math.cos(radians)) / metersPerDegreeLat,
+    lng: Number(point.lng) + (distance * Math.sin(radians)) / (metersPerDegreeLng || metersPerDegreeLat),
+  };
+}
+
+/**
+ * The traveller's speed for one fix, in m/s. The phone's own reading wins.
+ * A fix without one (network and Wi-Fi fixes, some first GPS fixes) reports
+ * null, which used to read as 0 (Number(null) === 0): a moving traveller
+ * counted as standing still, so the map stopped following. Such a fix now
+ * gets the distance from the last fix over the time between them, but only
+ * when that distance is more than the fixes' own uncertainty: within it, the
+ * "movement" is noise.
+ */
+export function fixSpeedMps({ reportedSpeed = null, previous = null, next = null, elapsedMs = 1_000 } = {}) {
+  const reported = reportedSpeed == null ? NaN : Number(reportedSpeed);
+  if (Number.isFinite(reported) && reported >= 0) return reported;
+  if (!isPoint(previous) || !isPoint(next)) return 0;
+  const meters = areaLocationDistanceMeters(previous, next);
+  const uncertainty = Math.max(Number(previous.accuracy) || 0, Number(next.accuracy) || 0) * 0.5;
+  if (!Number.isFinite(meters) || meters <= uncertainty) return 0;
+  return meters / Math.max((Number(elapsedMs) || 1_000) / 1_000, 0.5);
 }
 
 /**

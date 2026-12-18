@@ -3,6 +3,8 @@ import { createPortal } from "react-dom";
 import { HiOutlineArrowLeft, HiOutlineArrowPath, HiOutlineEllipsisHorizontal, HiOutlinePhoto } from "react-icons/hi2";
 
 import { resizedImageUrl } from "../../../Backend/lib/imageProxy";
+import { forgetShownImage } from "../../../Backend/lib/imageMemory";
+import { useShownImage } from "../../../Backend/hooks/useShownImage";
 import { useBrowserBack } from "../../../Backend/hooks/useBrowserBack";
 import { useI18n } from "../../../i18n";
 import useImageViewerGestures from "../../shared/useImageViewerGestures";
@@ -82,20 +84,6 @@ function readElementRect(element) {
 // (smallImageCopy.js).
 const FEED_PHOTO_WIDTH = 640;
 
-// Photos already shown since the app opened (their addresses only; the
-// pictures themselves stay in the phone's own cache). Kept small.
-const shownImageSources = new Set();
-const SHOWN_IMAGES_KEPT = 600;
-
-function rememberShownImage(src) {
-  if (!src) return;
-  shownImageSources.delete(src);
-  shownImageSources.add(src);
-  if (shownImageSources.size > SHOWN_IMAGES_KEPT) {
-    shownImageSources.delete(shownImageSources.values().next().value);
-  }
-}
-
 export default function ZoomableImage({
   src,
   alt = "",
@@ -119,16 +107,23 @@ export default function ZoomableImage({
   const [viewerOrigin, setViewerOrigin] = useState(null);
   const [viewerTarget, setViewerTarget] = useState(null);
   // A photo this session has already shown is drawn at once when its post is
-  // built again (coming back to UrFeed from Swip): no grey placeholder and no
-  // fade, as the phone still has the file.
-  const shownBefore = Boolean(src) && shownImageSources.has(src);
-  const [imageStatus, setImageStatus] = useState(src ? (shownBefore ? "loaded" : "loading") : "idle");
+  // built again (coming back to UrFeed from UrMall or Swip): no grey
+  // placeholder and no fade, as the phone still has the file.
+  const thumbnailImageRef = useRef(null);
+  const thumbnailSrc = src ? resizedImageUrl(src, { width: FEED_PHOTO_WIDTH }) : "";
+  const thumbnail = useShownImage(thumbnailSrc, thumbnailImageRef);
+  const shownBefore = thumbnail.shownBefore;
+  const [failedSrc, setFailedSrc] = useState("");
+  const imageStatus = !src
+    ? "idle"
+    : failedSrc && failedSrc === thumbnailSrc
+      ? "error"
+      : thumbnail.loaded ? "loaded" : "loading";
   const [imageRetryKey, setImageRetryKey] = useState(0);
   // The full-size photo fades in over the feed's copy once it has loaded.
   const [fullImageLoaded, setFullImageLoaded] = useState(false);
   const [fullImageFailed, setFullImageFailed] = useState(false);
   const thumbnailButtonRef = useRef(null);
-  const thumbnailImageRef = useRef(null);
   const viewerTimerRef = useRef(null);
   const viewerFrameRef = useRef(null);
   const viewerSecondFrameRef = useRef(null);
@@ -172,8 +167,11 @@ export default function ZoomableImage({
     window.cancelAnimationFrame(viewerSecondFrameRef.current);
   }, []);
 
+  // A different photo in this place starts over. Whether it is drawn yet
+  // follows its address (useShownImage): resetting that here, which also
+  // ran each time the post was built, hid photos the phone already had.
   useEffect(() => {
-    setImageStatus(src ? "loading" : "idle");
+    setFailedSrc("");
     setImageRetryKey(0);
     setImagePreviewOpen(false);
     setViewerPhase("closed");
@@ -256,7 +254,7 @@ export default function ZoomableImage({
           <MediaFallback
             label={t("explore.mediaUnavailable")}
             onRetry={() => {
-              setImageStatus("loading");
+              setFailedSrc("");
               setImageRetryKey((value) => value + 1);
             }}
           />
@@ -277,22 +275,16 @@ export default function ZoomableImage({
               loading={eager ? "eager" : "lazy"}
               decoding={shownBefore ? "sync" : undefined}
               fetchpriority={eager ? "high" : "auto"}
-              src={resizedImageUrl(src, { width: FEED_PHOTO_WIDTH })}
+              src={thumbnailSrc}
               alt={translateUi(alt)}
-              onLoad={() => {
-                rememberShownImage(src);
-                setImageStatus("loaded");
-              }}
+              onLoad={thumbnail.onLoad}
               onError={(event) => {
-                // The small copy is missing (an older photo): it has just been
-                // noted (smallImageCopy.js), so draw again, now the original.
-                const asked = event.currentTarget.getAttribute("src") || "";
-                if (asked !== src && resizedImageUrl(src, { width: FEED_PHOTO_WIDTH }) === src) {
-                  setImageRetryKey((value) => value + 1);
-                  return;
-                }
-                shownImageSources.delete(src);
-                setImageStatus("error");
+                // A missing small copy never gets here: smallImageCopy.js
+                // swaps it for the original in place. This is the photo
+                // itself failing.
+                const asked = event.currentTarget.getAttribute("src") || thumbnailSrc;
+                forgetShownImage(asked);
+                setFailedSrc(resizedImageUrl(src, { width: FEED_PHOTO_WIDTH }));
               }}
               className={`${imgClassName} ${shownBefore ? "" : "transition-opacity duration-200"} ${
                 imageStatus === "loaded" ? "opacity-100" : "opacity-0"

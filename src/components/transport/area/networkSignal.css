@@ -1,0 +1,140 @@
+/* The network signal on the Nearby Area map (NetworkSignal.jsx). */
+
+.kt-net {
+  --kt-net-tone: rgb(255 255 255 / 0.75);
+}
+
+.kt-net[data-level="strong"],
+.kt-net[data-level="good"] {
+  --kt-net-tone: #34d399;
+}
+
+.kt-net[data-level="slow"] {
+  --kt-net-tone: #fbbf24;
+}
+
+.kt-net[data-level="poor"],
+.kt-net[data-level="offline"] {
+  --kt-net-tone: #f87171;
+}
+
+/* Four bars rising left to right, lit in the level's colour. */
+.kt-net__bars {
+  position: relative;
+  display: inline-flex;
+  height: 12px;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+.kt-net__bar {
+  width: 3px;
+  height: calc(3px + var(--kt-net-i) * 3px);
+  border-radius: 1px;
+  background: rgb(255 255 255 / 0.22);
+  transform-origin: center bottom;
+  transition: background-color 260ms ease;
+  transition-delay: calc(var(--kt-net-i) * 45ms);
+}
+
+/* A bar that lights rises into place, one after another. */
+.kt-net__bar[data-on="true"] {
+  background: var(--kt-net-tone);
+  animation: kt-net-bar-rise 340ms var(--kt-ease-emphasized, cubic-bezier(0.2, 0, 0, 1)) both;
+  animation-delay: calc(var(--kt-net-i) * 45ms);
+}
+
+/* While the first reading comes in, a light runs along the bars. */
+.kt-net[data-level="checking"] .kt-net__bar {
+  animation: kt-net-bar-scan 1100ms ease-in-out infinite;
+  animation-delay: calc(var(--kt-net-i) * 120ms);
+}
+
+/* Offline: a slash through the empty bars. */
+.kt-net__cross {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 2px;
+  height: 15px;
+  border-radius: 1px;
+  background: var(--kt-net-tone);
+  transform: translate(-50%, -50%) rotate(-45deg);
+}
+
+.kt-net__label {
+  color: var(--kt-net-tone);
+  transition: color 260ms ease;
+}
+
+.kt-net[data-level="checking"] .kt-net__label {
+  color: rgb(255 255 255 / 0.75);
+}
+
+/* The connection got worse: one ring pulse in the new colour. */
+.kt-net__chip[data-alerting="true"] {
+  animation: kt-net-alert 850ms ease-out 2;
+}
+
+.kt-net__dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 999px;
+  background: var(--kt-net-tone);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--kt-net-tone) 25%, transparent);
+}
+
+.kt-net__card {
+  transform-origin: top right;
+  animation: kt-net-card-in 200ms var(--kt-ease-standard, cubic-bezier(0.2, 0.8, 0.2, 1)) both;
+}
+
+@keyframes kt-net-bar-rise {
+  from {
+    transform: scaleY(0.35);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes kt-net-bar-scan {
+  0%,
+  100% {
+    background: rgb(255 255 255 / 0.22);
+  }
+  40% {
+    background: rgb(255 255 255 / 0.75);
+  }
+}
+
+@keyframes kt-net-alert {
+  from {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--kt-net-tone) 70%, transparent), 0 20px 25px -5px rgb(0 0 0 / 0.1);
+  }
+  to {
+    box-shadow: 0 0 0 10px transparent, 0 20px 25px -5px rgb(0 0 0 / 0.1);
+  }
+}
+
+@keyframes kt-net-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kt-net__bar,
+  .kt-net__bar[data-on="true"],
+  .kt-net[data-level="checking"] .kt-net__bar,
+  .kt-net__chip[data-alerting="true"],
+  .kt-net__card {
+    animation: none;
+  }
+}

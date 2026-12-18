@@ -4,6 +4,12 @@ import { AtSign, Hash, MapPin, Megaphone } from "lucide-react";
 
 import { useBrowserBack } from "../../../../../../Backend/hooks/useBrowserBack";
 import {
+  feedPostHeight,
+  feedPostShownBefore,
+  rememberFeedPostShown,
+  watchFeedPostHeight,
+} from "../../../../../../Backend/services/explore/shownFeedPosts";
+import {
   createExploreNotification,
   getExploreAdvertReason,
   recordExploreAdvertEvent,
@@ -82,6 +88,16 @@ export default function FeedPost({
   profile,
 }) {
   const { t, locale } = useI18n();
+  // Grows in only the first time this session draws it, not each time
+  // Explore is built again, and starts at the height it had last time
+  // (shownFeedPosts.js).
+  const [entering] = useState(() => !feedPostShownBefore(post.id));
+  const [knownHeight] = useState(() => feedPostHeight(post.id));
+  const articleRef = useRef(null);
+  useEffect(() => {
+    rememberFeedPostShown(post.id);
+    return watchFeedPostHeight(articleRef.current, post.id);
+  }, [post.id]);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [optionsClosing, setOptionsClosing] = useState(false);
   const [repostOpen, setRepostOpen] = useState(false);
@@ -288,8 +304,10 @@ export default function FeedPost({
 
   return (
     <article
+      ref={articleRef}
       id={`post-${post.id}`}
-      className={`kt-feed-card kt-toast-expand-in relative w-full max-w-full min-w-0 overflow-hidden rounded-[24px] border border-slate-200 bg-white shadow-sm transition-shadow duration-200 hover:shadow-md ${deleting ? "kt-post-wipe-out" : ""}`}
+      style={knownHeight ? { containIntrinsicSize: `auto ${knownHeight}px` } : undefined}
+      className={`kt-feed-card ${entering ? "kt-toast-expand-in" : ""} relative w-full max-w-full min-w-0 overflow-hidden rounded-[24px] border border-slate-200 bg-white shadow-sm transition-shadow duration-200 hover:shadow-md ${deleting ? "kt-post-wipe-out" : ""}`}
     >
       <PostHeader
         post={post}

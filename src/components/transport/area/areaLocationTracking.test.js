@@ -155,11 +155,52 @@ test("off the drawn route reads as checking until no other route exists", () => 
   assert.equal(displayedRouteStatus("wrong", { rerouteFailed: true }), "wrong");
 });
 
-test("a moving traveller is led a little ahead, never when slow, and never far", async () => {
-  const { routeLeadMeters, AREA_ROUTE_MOTION } = await import("./areaLocationTracking.js");
-  assert.equal(routeLeadMeters({ speedMps: 1, elapsedMs: 1000 }), 0);
-  assert.ok(Math.abs(routeLeadMeters({ speedMps: 10, elapsedMs: 1000 }) - 8.5) < 1e-9);
-  assert.equal(routeLeadMeters({ speedMps: 40, elapsedMs: 1500 }), AREA_ROUTE_MOTION.leadMaxMeters);
+test("a moving traveller is led to where they are now, never when slow, and never far", async () => {
+  const { motionLeadMeters, AREA_MOTION_LEAD } = await import("./areaLocationTracking.js");
+  assert.equal(motionLeadMeters({ speedMps: 1, fixAgeMs: 300, glideMs: 1000 }), 0);
+  // 10 m/s, a fix 300 ms old, a 1 s glide: 13 m on from the fix.
+  assert.ok(Math.abs(motionLeadMeters({ speedMps: 10, fixAgeMs: 300, glideMs: 1000 }) - 13) < 1e-9);
+  assert.equal(motionLeadMeters({ speedMps: 40, fixAgeMs: 1000, glideMs: 1400, onRoute: true }), AREA_MOTION_LEAD.maxRouteLeadMeters);
+  assert.equal(motionLeadMeters({ speedMps: 40, fixAgeMs: 1000, glideMs: 1400 }), AREA_MOTION_LEAD.maxFreeLeadMeters);
+});
+
+test("a fix's age is only trusted when it makes sense", async () => {
+  const { fixAgeMs, AREA_MOTION_LEAD } = await import("./areaLocationTracking.js");
+  assert.equal(fixAgeMs(9_700, 10_000), 300);
+  assert.equal(fixAgeMs(8_000, 10_000), AREA_MOTION_LEAD.maxFixAgeMs);
+  // A phone clock that is off: from the future, or minutes old.
+  assert.equal(fixAgeMs(10_400, 10_000), 0);
+  assert.equal(fixAgeMs(-120_000, 10_000), 0);
+  assert.equal(fixAgeMs(undefined, 10_000), 0);
+});
+
+test("the point ahead is the given distance along the bearing", async () => {
+  const { pointAhead, areaLocationDistanceMeters } = await import("./areaLocationTracking.js");
+  const start = { lat: 8.45, lng: -13.27, accuracy: 5 };
+  const north = pointAhead(start, 0, 20);
+  assert.ok(Math.abs(areaLocationDistanceMeters(start, north) - 20) < 0.05);
+  assert.ok(north.lat > start.lat && Math.abs(north.lng - start.lng) < 1e-9);
+  const east = pointAhead(start, 90, 20);
+  assert.ok(Math.abs(areaLocationDistanceMeters(start, east) - 20) < 0.05);
+  assert.ok(east.lng > start.lng);
+  assert.equal(east.accuracy, 5);
+  assert.equal(pointAhead(start, null, 20), start);
+  assert.equal(pointAhead(start, 90, 0), start);
+});
+
+test("a fix without a speed reading is not taken for standing still", async () => {
+  const { fixSpeedMps, pointAhead } = await import("./areaLocationTracking.js");
+  const previous = { lat: 8.45, lng: -13.27, accuracy: 8 };
+  // The phone's own reading wins, 0 included.
+  assert.equal(fixSpeedMps({ reportedSpeed: 3.2, previous, next: pointAhead(previous, 0, 50) }), 3.2);
+  assert.equal(fixSpeedMps({ reportedSpeed: 0, previous, next: pointAhead(previous, 0, 50) }), 0);
+  // No reading (null): 12 m in 1 s on 8 m fixes is real movement.
+  assert.ok(Math.abs(fixSpeedMps({ reportedSpeed: null, previous, next: pointAhead(previous, 0, 12), elapsedMs: 1000 }) - 12) < 0.05);
+  // ...but 3 m on 8 m fixes is within their uncertainty.
+  assert.equal(fixSpeedMps({ reportedSpeed: null, previous, next: pointAhead(previous, 0, 3), elapsedMs: 1000 }), 0);
+  // Rough network fixes jumping 60 m are noise too.
+  const rough = { ...previous, accuracy: 400 };
+  assert.equal(fixSpeedMps({ reportedSpeed: null, previous: rough, next: { ...pointAhead(rough, 0, 60), accuracy: 400 }, elapsedMs: 5000 }), 0);
 });
 
 test("the icon glides along the route's corners instead of cutting across", async () => {

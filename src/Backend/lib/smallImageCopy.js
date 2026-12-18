@@ -22,7 +22,10 @@ function readMissing() {
   }
 }
 
-function rememberMissing(original) {
+// Notes an original whose small copy failed to load: it is shown as the
+// original from then on (also used by photos loaded ahead, imageMemory.js).
+export function noteMissingSmallCopy(original) {
+  if (!original || missingSmallCopies.has(original)) return;
   missingSmallCopies.add(original);
   try {
     localStorage.setItem(MISSING_KEY, JSON.stringify([...missingSmallCopies].slice(-MISSING_MAX)));
@@ -71,6 +74,10 @@ export async function uploadSmallCopy(bucket, path, file) {
 
 // A small copy that fails to load is swapped for its original in place, and
 // remembered so it is not asked for again. Installed once from main.jsx.
+// The failed small copy is not reported to the picture's own error handler:
+// the swap is not a failure, and screens that showed "Photo unavailable" or
+// the initials on that error hid photos whose original was fine. Only the
+// original failing too reaches them.
 export function installSmallCopyFallback() {
   if (typeof document === "undefined") return;
   document.addEventListener("error", (event) => {
@@ -79,7 +86,8 @@ export function installSmallCopyFallback() {
     const original = originalOfSmallCopy(image.currentSrc || image.src);
     if (!original) return;
     image.dataset.ktSmallCopyFailed = "1";
-    rememberMissing(original);
+    noteMissingSmallCopy(original);
+    event.stopImmediatePropagation();
     image.src = original;
   }, true);
 }
