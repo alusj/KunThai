@@ -23,6 +23,16 @@ export function notifyNativeAppReady() {
   KunThaiLaunch.ready().catch(() => {});
 }
 
+// The iPhone's logo waits for the screen's content before it leaves
+// (launchContentWait.js); Android keeps its own timing.
+export function nativeLaunchWaitsForContent() {
+  try {
+    return Capacitor.isNativePlatform() && Capacitor.getPlatform() === "ios";
+  } catch {
+    return false;
+  }
+}
+
 // While a chat is open the native page keeps its full height and the web app
 // moves the message box with the keyboard (chatKeyboardGlide.js).
 export function setNativeChatKeyboard(active) {

@@ -2,7 +2,8 @@ import { Suspense, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import { HiOutlineCamera, HiOutlineLightBulb, HiOutlineXMark } from "react-icons/hi2";
 
 import { useAuth } from "./Backend/hooks/useAuth";
-import { notifyNativeAppReady, setNativeReturning, setNativeSignedIn } from "./Backend/services/nativeLaunch";
+import { nativeLaunchWaitsForContent, notifyNativeAppReady, setNativeReturning, setNativeSignedIn } from "./Backend/services/nativeLaunch";
+import { waitForLaunchContent } from "./Backend/services/launchContentWait";
 import { MAIN_SCREEN_MOUNTED_EVENT, screenHasMounted } from "./Backend/services/lifecycleAudit";
 import { installProfileAppLinks, openSharedProfile, parseProfileLinkHash, PROFILE_LINK_EVENT, takePendingProfileLink } from "./Backend/services/profileShareService";
 import { NAV_TRANSITION_MS } from "./components/shared/navigationMotion";
@@ -479,18 +480,26 @@ export default function App() {
 
   // Explore and UrMall already paint their layout during auth restoration.
   // UrRide's startup fallback is empty, so wait for its screen to mount.
+  // On an iPhone the logo then waits (up to a few seconds) until the screen
+  // shows its content rather than its skeleton (launchContentWait.js).
   useEffect(() => {
     const frames = [];
     let timer = 0;
     let done = false;
+    let cancelled = false;
+    const notifyAfterFrames = () => {
+      if (cancelled) return;
+      frames.push(window.requestAnimationFrame(() => {
+        frames.push(window.requestAnimationFrame(() => notifyNativeAppReady()));
+      }));
+    };
     const notifyAfterPaint = () => {
       if (done) return;
       done = true;
       window.clearTimeout(timer);
       window.removeEventListener(MAIN_SCREEN_MOUNTED_EVENT, notifyAfterPaint);
-      frames.push(window.requestAnimationFrame(() => {
-        frames.push(window.requestAnimationFrame(() => notifyNativeAppReady()));
-      }));
+      if (nativeLaunchWaitsForContent()) waitForLaunchContent().then(notifyAfterFrames);
+      else notifyAfterFrames();
     };
     if (page !== "transport" || !startupLikelySignedIn || screenHasMounted()) {
       notifyAfterPaint();
@@ -499,6 +508,7 @@ export default function App() {
       timer = window.setTimeout(notifyAfterPaint, 3000);
     }
     return () => {
+      cancelled = true;
       window.clearTimeout(timer);
       window.removeEventListener(MAIN_SCREEN_MOUNTED_EVENT, notifyAfterPaint);
       frames.forEach((frame) => window.cancelAnimationFrame(frame));
