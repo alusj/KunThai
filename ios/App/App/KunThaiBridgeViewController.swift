@@ -66,8 +66,9 @@ class KunThaiBridgeViewController: CAPBridgeViewController {
         view.backgroundColor = appBackground
         webView?.backgroundColor = appBackground
         webView?.scrollView.backgroundColor = appBackground
+        // The cover is the launch screen again, logo included, so the logo
+        // is on screen from the first frame and nothing fades in.
         showSplash()
-        splashView?.fadeInMark()
 
         // KunThai's own picker for videos (see KunThaiVideoPickCoordinator).
         if let webView {
@@ -451,15 +452,15 @@ class KunThaiBridgeViewController: CAPBridgeViewController {
     }
 }
 
-// Continues the launch screen (LaunchScreen.storyboard): the welcome
-// screen's gradient with "FROM KAFT" at the bottom, both in exactly the same
-// place. A new user's welcome opening starts on it (WelcomeIntro.css
-// "is-start" draws the same). A returning user's logo sits in the middle.
+// Continues the launch screen (LaunchScreen.storyboard) pixel for pixel: the
+// welcome screen's gradient, the logo in the middle and "FROM KAFT" at the
+// bottom, all in exactly the same place, for every user. A new user's cover
+// fades into the welcome opening (WelcomeIntro.css "is-start"); a returning
+// user's slides down into the app.
 final class KunThaiLaunchCover: UIView {
     // The launch screen's colour, #08342B.
     static let plainBackground = UIColor(red: 8 / 255, green: 52 / 255, blue: 43 / 255, alpha: 1)
     let isFirstVisit: Bool
-    private var mark: UIImageView?
 
     init(frame: CGRect, isFirstVisit: Bool) {
         self.isFirstVisit = isFirstVisit
@@ -484,8 +485,9 @@ final class KunThaiLaunchCover: UIView {
             credit.centerXAnchor.constraint(equalTo: centerXAnchor),
             credit.bottomAnchor.constraint(equalTo: safeAreaLayoutGuide.bottomAnchor, constant: -16),
         ])
-        guard !isFirstVisit else { return }
 
+        // 136pt, centred on the whole screen (not the safe area), as on the
+        // launch screen.
         let mark = UIImageView(image: UIImage(named: "Splash"))
         mark.contentMode = .scaleAspectFit
         mark.translatesAutoresizingMaskIntoConstraints = false
@@ -496,15 +498,6 @@ final class KunThaiLaunchCover: UIView {
             mark.centerXAnchor.constraint(equalTo: centerXAnchor),
             mark.centerYAnchor.constraint(equalTo: centerYAnchor)
         ])
-        self.mark = mark
-    }
-
-    // At a fresh start the logo comes in over the launch screen, which has
-    // none (it is the same for new users, who go straight into the welcome).
-    func fadeInMark() {
-        guard let mark else { return }
-        mark.alpha = 0
-        UIView.animate(withDuration: 0.22, delay: 0, options: [.curveEaseOut]) { mark.alpha = 1 }
     }
 
     func offerRetry(_ retry: @escaping () -> Void) {

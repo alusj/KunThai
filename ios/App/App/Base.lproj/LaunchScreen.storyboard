@@ -13,16 +13,25 @@
             <objects>
                 <viewController id="01J-lp-oVM" sceneMemberID="viewController">
                     <!-- SpringBoard draws this before KunThai runs, the same for every
-                         user: the welcome screen's gradient and "FROM KAFT", no logo.
-                         A new user's welcome opening plays on it; a returning user's
-                         logo appears in the middle (KunThaiLaunchCover) while
-                         "FROM KAFT" stays where it is. -->
+                         user: the welcome screen's gradient, the logo in the middle
+                         (136pt, centred on the whole screen, not the safe area) and
+                         "FROM KAFT". KunThaiLaunchCover draws exactly the same, so the
+                         logo is there from the first frame, as on Android. A new
+                         user's cover then fades into the welcome opening; a returning
+                         user's slides down into the app. -->
                     <view key="view" contentMode="scaleToFill" id="snD-IY-ifK">
                         <rect key="frame" x="0.0" y="0.0" width="375" height="667"/>
                         <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
                         <subviews>
                             <imageView userInteractionEnabled="NO" contentMode="scaleToFill" image="LaunchGradient" translatesAutoresizingMaskIntoConstraints="NO" id="Kt-Gr-Img">
                                 <rect key="frame" x="0.0" y="0.0" width="375" height="667"/>
+                            </imageView>
+                            <imageView userInteractionEnabled="NO" contentMode="scaleAspectFit" image="Splash" translatesAutoresizingMaskIntoConstraints="NO" id="Kt-Mk-Img">
+                                <rect key="frame" x="119.5" y="265.5" width="136" height="136"/>
+                                <constraints>
+                                    <constraint firstAttribute="width" constant="136" id="Kt-Mk-Width"/>
+                                    <constraint firstAttribute="height" constant="136" id="Kt-Mk-Height"/>
+                                </constraints>
                             </imageView>
                             <imageView userInteractionEnabled="NO" contentMode="scaleToFill" image="KunThaiCredit" translatesAutoresizingMaskIntoConstraints="NO" id="Kt-Cr-Img">
                                 <rect key="frame" x="145.5" y="635" width="84" height="16"/>
@@ -39,6 +48,8 @@
                             <constraint firstItem="Kt-Gr-Img" firstAttribute="bottom" secondItem="snD-IY-ifK" secondAttribute="bottom" id="Kt-Gr-Bottom"/>
                             <constraint firstItem="Kt-Gr-Img" firstAttribute="leading" secondItem="snD-IY-ifK" secondAttribute="leading" id="Kt-Gr-Leading"/>
                             <constraint firstItem="Kt-Gr-Img" firstAttribute="trailing" secondItem="snD-IY-ifK" secondAttribute="trailing" id="Kt-Gr-Trailing"/>
+                            <constraint firstItem="Kt-Mk-Img" firstAttribute="centerX" secondItem="snD-IY-ifK" secondAttribute="centerX" id="Kt-Mk-CenterX"/>
+                            <constraint firstItem="Kt-Mk-Img" firstAttribute="centerY" secondItem="snD-IY-ifK" secondAttribute="centerY" id="Kt-Mk-CenterY"/>
                             <constraint firstItem="Kt-Cr-Img" firstAttribute="centerX" secondItem="snD-IY-ifK" secondAttribute="centerX" id="Kt-Cr-CenterX"/>
                             <!-- 16pt above the safe area, as in the app; held within 16-50pt
                                  of the bottom edge, since the launch snapshot can be drawn
@@ -57,5 +68,6 @@
     <resources>
         <image name="KunThaiCredit" width="252" height="48"/>
         <image name="LaunchGradient" width="300" height="600"/>
+        <image name="Splash" width="600" height="600"/>
     </resources>
 </document>
