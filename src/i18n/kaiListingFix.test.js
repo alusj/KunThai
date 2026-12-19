@@ -18,7 +18,7 @@ function flatten(node, prefix = "", result = {}) {
 test("every locale carries every KAI listing fix key with the same placeholders", () => {
   assert.deepEqual(Object.keys(KAI_LISTING_FIX).sort(), [...LOCALES].sort());
   const english = flatten(KAI_LISTING_FIX.en);
-  assert.equal(Object.keys(english).length, 15);
+  assert.equal(Object.keys(english).length, 16);
   for (const locale of LOCALES) {
     const entries = flatten(KAI_LISTING_FIX[locale]);
     assert.deepEqual(Object.keys(entries).sort(), Object.keys(english).sort(), locale);

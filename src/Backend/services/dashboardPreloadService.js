@@ -11,6 +11,7 @@ const FEED_PHOTOS_AHEAD = 8;
 const FEED_AUTHOR_PICTURES_AHEAD = 6;
 const PRODUCT_PHOTOS_AHEAD = 12;
 const SPONSORED_PHOTOS_AHEAD = 3;
+const PEOPLE_PHOTOS_AHEAD = 6;
 
 const preloadedScopes = new Set();
 const preloadPromises = new Map();
@@ -74,10 +75,36 @@ async function preloadMarketplaceDashboard() {
   // The same key Browse reads (with the market), so UrMall's first visit
   // paints this catalogue instead of its loading cards.
   writeBrowseCatalogSnapshot(browseCatalogKey(MARKETPLACE_DEFAULT_FILTERS, getActiveCountryProfile().iso2), catalog);
+  const people = await preloadPeopleLists().catch(() => ({ listings: [], providers: [] }));
   await keepPhotosAheadOf([
     { urls: (promoted || []).map((product) => product?.imageUrl), limit: SPONSORED_PHOTOS_AHEAD },
     { urls: (catalog?.newProducts || []).map((product) => product?.imageUrl), limit: PRODUCT_PHOTOS_AHEAD },
+    { urls: people.listings.map((listing) => listing?.imageUrl), limit: PEOPLE_PHOTOS_AHEAD },
   ]);
+}
+
+// "From people" items and "Services near you", kept the way the screens keep
+// them (peopleListCache.js), so they appear with the products on the first
+// visit instead of a moment after.
+async function preloadPeopleLists() {
+  const [
+    { fetchPeopleListings, fetchServicesNear },
+    { keepPeopleList, peopleListKey },
+    { readCachedBuyerLocation },
+  ] = await Promise.all([
+    import("./marketplace/peopleMarketService"),
+    import("./marketplace/peopleListCache.js"),
+    import("../utils/buyerLocationContext"),
+  ]);
+  const market = getActiveCountryProfile().iso2;
+  const place = readCachedBuyerLocation();
+  const [listings, providers] = await Promise.all([
+    fetchPeopleListings({}).catch(() => null),
+    place ? fetchServicesNear({ latitude: place.latitude, longitude: place.longitude }).catch(() => []) : Promise.resolve([]),
+  ]);
+  if (listings) keepPeopleList(peopleListKey("people", market, "", ""), listings);
+  if (place && providers.length) keepPeopleList(peopleListKey("services", market, ""), providers, { place });
+  return { listings: listings || [], providers };
 }
 
 async function preloadTransportDashboard(userId) {

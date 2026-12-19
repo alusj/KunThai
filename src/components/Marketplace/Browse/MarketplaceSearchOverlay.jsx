@@ -20,6 +20,8 @@ import { detectPublicCodeKind, openPublicCodeResult } from "../../../Backend/ser
 import { usePublicCodeLookup } from "../../../Backend/hooks/usePublicCodeLookup";
 import PublicCodeResultCard from "../../shared/PublicCodeResultCard";
 import PhotoSearchPanel from "./PhotoSearchPanel";
+import { openPeopleScreen } from "../people/peopleEvents";
+import { openExploreResult } from "../../../Backend/services/ai/aiEntityNavigation";
 import { useI18n } from "../../../i18n";
 import { useAiAvailability } from "../../../Backend/hooks/useAiTask";
 import { openAiChat } from "../../../Backend/services/ai/aiSurfaceService";
@@ -286,8 +288,12 @@ export default function MarketplaceSearchOverlay({
     photoInputRef.current?.click();
   }
   function openPhotoResult(product) {
-    // Meals, hotels and property carry their original listing.
+    // Meals, hotels and property carry their original listing; items people
+    // sell open their UrMall page, business posts open in Explore.
     if (product?.vertical) onOpenVertical?.(product.vertical.type, product.vertical.item);
+    else if (product?.peopleListing) openPeopleScreen("people-listing", { listing: product.peopleListing });
+    else if (product?.peopleListingId) openPeopleScreen("people-listing", { listingId: product.peopleListingId });
+    else if (product?.explorePost) openExploreResult({ type: product.explorePost.type, postId: product.explorePost.postId });
     else onOpenProduct?.(product);
     close();
   }

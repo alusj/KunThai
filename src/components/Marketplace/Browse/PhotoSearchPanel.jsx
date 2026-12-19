@@ -15,13 +15,16 @@ import {
   rankPhotoCandidates,
 } from "../../../Backend/services/marketplace/photoSearch";
 import { fetchBuyerMarketplaceProducts } from "../../../Backend/services/marketplace/buyerMarketplaceService";
+import { recallExploreBusinessListings, recallPeoplePhotoListings } from "../../../Backend/services/marketplace/photoSearchRecall";
 import { verticalAsPhotoCandidate } from "../../../Backend/services/marketplace/verticalSearch";
 import { isConnectionFailure } from "../../../Backend/services/friendlyErrorService";
 import { announceConnectionTrouble } from "../../../Backend/services/networkService";
 import { resizedImageUrl } from "../../../Backend/lib/imageProxy";
 import { useI18n } from "../../../i18n";
 
-function productPriceLabel(product) {
+function productPriceLabel(product, t) {
+  // A business post in Explore has no price: say where it is and who posted it.
+  if (product?.explorePost) return t("kaiListingFix.photoExplorePost", { name: product.explorePost.author || "KunThai" });
   const discount = Number(product?.discountPrice);
   const price = Number.isFinite(discount) && discount > 0 && discount < Number(product?.price || 0) ? discount : Number(product?.price || 0);
   return moneyLabel(price, product?.currency || product?.seller?.currency || "");
@@ -29,19 +32,30 @@ function productPriceLabel(product) {
 
 const RECALL_TIMEOUT_MS = 6_000;
 
-// Server searches for KAI's words, so listings the preloaded catalogue does
-// not hold (older listings past the first page, a slow or failed catalogue
-// load) can still be found. Never blocks the photo search for long.
-function recallPhotoListings(queries) {
-  if (!queries.length) return Promise.resolve([]);
-  const searches = Promise.all(
-    queries.map((search) => fetchBuyerMarketplaceProducts({ search }).then((result) => result?.newProducts || []).catch(() => [])),
-  ).then((lists) => lists.flat());
+function withinRecallTime(promise) {
   let timer;
   const timeout = new Promise((resolve) => {
     timer = setTimeout(() => resolve([]), RECALL_TIMEOUT_MS);
   });
-  return Promise.race([searches, timeout]).finally(() => clearTimeout(timer));
+  return Promise.race([promise.catch(() => []), timeout]).finally(() => clearTimeout(timer));
+}
+
+// Server searches for KAI's words, so listings the preloaded catalogue does
+// not hold (older listings past the first page, a slow or failed catalogue
+// load) can still be found, plus the items people sell and the business posts
+// in Explore (adverts, "For sale on UrMall" posts). Each source has its own
+// time limit, and never blocks the photo search for long.
+function recallPhotoListings(queries) {
+  const shop = queries.length
+    ? Promise.all(
+      queries.map((search) => fetchBuyerMarketplaceProducts({ search }).then((result) => result?.newProducts || []).catch(() => [])),
+    ).then((lists) => lists.flat())
+    : Promise.resolve([]);
+  return Promise.all([
+    withinRecallTime(shop),
+    withinRecallTime(recallPeoplePhotoListings(queries)),
+    withinRecallTime(recallExploreBusinessListings()),
+  ]).then(([products, people, posts]) => ({ products, people, posts }));
 }
 
 /**
@@ -123,10 +137,11 @@ export default function PhotoSearchPanel({ file, products = [], verticalEntries 
       const recalled = await recallPhotoListings(photoRecallQueries(identified, terms));
       if (cancelled) return;
       // Everything a buyer can find: shop and vendor products (loaded and
-      // recalled) plus meals, hotels and property (a photographed burger must
-      // be able to match a menu item).
+      // recalled), meals, hotels and property (a photographed burger must be
+      // able to match a menu item), items people sell, and business posts in
+      // Explore. A "For sale on UrMall" post merges with its item.
       const ranked = rankPhotoCandidates(
-        mergeListings(products, recalled, verticalEntries.map(verticalAsPhotoCandidate)),
+        mergeListings(products, recalled.products, recalled.people, verticalEntries.map(verticalAsPhotoCandidate), recalled.posts),
         terms,
       );
       if (!ranked.length) {
@@ -245,7 +260,7 @@ export default function PhotoSearchPanel({ file, products = [], verticalEntries 
                     {level === "exact" ? t("ai.urmall.photoExact") : t("ai.urmall.photoSimilar")}
                   </span>
                 </span>
-                <span className="mt-0.5 block text-xs font-black text-gray-700">{productPriceLabel(product)}</span>
+                <span className="mt-0.5 block text-xs font-black text-gray-700">{productPriceLabel(product, t)}</span>
                 {reason ? <span className="mt-0.5 block text-xs font-medium leading-4 text-gray-500">{reason}</span> : null}
               </span>
             </button>

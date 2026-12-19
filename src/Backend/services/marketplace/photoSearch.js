@@ -4,9 +4,10 @@
 // returns search words; those words — expanded with synonyms and category
 // aliases here, so a laptop photo also finds a listing titled "Computer" in
 // "Electricals" — run through the SAME scorer as typed search over the loaded
-// catalogue (shop and vendor products, meals, hotels and property) plus a
-// server recall; KAI then ranks only those real listings (urmall.image_match).
-// Nothing here talks to the network.
+// catalogue (shop and vendor products, meals, hotels and property, items
+// people sell, and business posts in Explore) plus a server recall; KAI then
+// ranks only those real listings (urmall.image_match). Nothing here talks to
+// the network (photoSearchRecall.js does).
 
 import { moneyLabel } from "../ai/urmallAiModels.js";
 import { normalizeSearchQuery, scoreProduct, SCORE } from "./productSearch.js";
@@ -241,9 +242,84 @@ export function photoMatchListing(product) {
     model: clip(product.model, 60) || undefined,
     condition: product.condition || undefined,
     priceLabel: moneyLabel(price, currency) || undefined,
-    listingKind: product.vertical?.type || (product.seller?.businessKind === "vendor" ? "vendor product" : "shop product"),
+    listingKind: product.photoKind || product.vertical?.type || (product.seller?.businessKind === "vendor" ? "vendor product" : "shop product"),
     keywords: clip([product.details?.tags, product.details?.keywords].flat().filter((value) => typeof value === "string").join(", "), 60) || undefined,
     description: clip(product.description, 130) || undefined,
+  };
+}
+
+/**
+ * An item a person sells in UrMall ("From people", often posted from
+ * Explore's "Sell an item") as a photo-search listing.
+ */
+export function peopleListingAsPhotoCandidate(listing) {
+  if (!listing?.id) return null;
+  return {
+    id: `people:${listing.id}`,
+    name: listing.title || "",
+    description: listing.description || "",
+    category: listing.category || "",
+    condition: listing.condition || "",
+    price: Number(listing.price) || 0,
+    currency: listing.currency || "",
+    imageUrl: listing.imageUrl || "",
+    seller: { name: listing.seller?.name || "" },
+    photoKind: "item a person sells",
+    peopleListing: listing,
+  };
+}
+
+const POST_NAME_MAX = 80;
+
+function firstLine(text) {
+  const line = String(text || "").split(/\n|(?<=[.!?])\s/)[0] || "";
+  return clip(line, POST_NAME_MAX);
+}
+
+/**
+ * A business post in Explore as a photo-search listing: an advert, or a post
+ * carrying a "For sale on UrMall" item card (that one stands for the item
+ * itself, so it opens, and merges with, the UrMall listing). Ordinary posts,
+ * posts without a picture and shared Service cards are not products: null.
+ */
+export function explorePostAsPhotoCandidate(post) {
+  if (!post?.id) return null;
+  const meta = post.media_meta && typeof post.media_meta === "object" ? post.media_meta : {};
+  const card = meta.urmallCard && typeof meta.urmallCard === "object" ? meta.urmallCard : null;
+  const advert = meta.advert && typeof meta.advert === "object" ? meta.advert : null;
+  const body = String(post.body || "").trim();
+
+  if (card) {
+    if (card.kind !== "item" || !card.id) return null;
+    return {
+      id: `people:${card.id}`,
+      name: clip(card.title, POST_NAME_MAX) || firstLine(body),
+      description: body,
+      price: Number(card.price) || 0,
+      currency: card.currency || "",
+      imageUrl: card.imageUrl || post.image_url || "",
+      seller: { name: post.author_name || "" },
+      photoKind: "item a person sells",
+      peopleListingId: String(card.id),
+    };
+  }
+
+  const isAdvert = post.post_type === "advert" || Boolean(advert);
+  if (!isAdvert) return null;
+  const imageUrl = post.image_url || "";
+  if (!imageUrl) return null;
+  const hashtags = (Array.isArray(post.hashtags) ? post.hashtags : []).filter((tag) => typeof tag === "string");
+  return {
+    id: `post:${post.id}`,
+    name: clip(advert?.title || meta.title, POST_NAME_MAX) || firstLine(body),
+    description: [body, advert?.address].filter(Boolean).join(" "),
+    details: { keywords: hashtags.join(" ") },
+    price: 0,
+    currency: advert?.currency || "",
+    imageUrl,
+    seller: { name: post.author_name || "" },
+    photoKind: "business post in Explore",
+    explorePost: { postId: String(post.id), type: post.post_type === "video" ? "swip" : "feed", author: post.author_name || "" },
   };
 }
 

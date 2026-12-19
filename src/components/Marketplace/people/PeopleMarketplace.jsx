@@ -5,6 +5,8 @@ import { useEffect, useMemo, useState } from "react";
 import { Plus, UserRound } from "lucide-react";
 
 import { PEOPLE_LISTINGS_CHANGED_EVENT, fetchPeopleListings } from "../../../Backend/services/marketplace/peopleMarketService";
+import { keepPeopleList, peopleListKey, recallPeopleList } from "../../../Backend/services/marketplace/peopleListCache.js";
+import { getActiveCountryProfile } from "../../../data/globalCountryProfiles";
 import { PEOPLE_CATEGORIES } from "../../../Backend/services/marketplace/peopleMarketRules.js";
 import { useI18n } from "../../../i18n";
 import { t } from "../../../i18n/index.js";
@@ -12,27 +14,31 @@ import PeopleListingCard from "./PeopleListingCard";
 import { openPeopleScreen } from "./peopleEvents";
 import { ChoiceChips, EmptyNote, primaryButtonClass } from "./peopleUi";
 
-const MEMORY = { key: "", rows: [], at: 0 };
 const FRESH_MS = 60_000;
 
+// Items people sell (often from Explore's "Sell an item"). Kept between
+// visits and saved on the phone (peopleListCache.js), so UrMall draws them
+// with the shop products instead of fetching them again each time.
 function usePeopleListings({ search = "", category = "" } = {}) {
-  const key = `${search}|${category}`;
-  const [rows, setRows] = useState(() => (MEMORY.key === key ? MEMORY.rows : []));
-  const [loading, setLoading] = useState(() => MEMORY.key !== key);
+  const key = peopleListKey("people", getActiveCountryProfile()?.iso2, search, category);
+  const [rows, setRows] = useState(() => recallPeopleList(key)?.rows || []);
+  const [loading, setLoading] = useState(() => !recallPeopleList(key));
 
   useEffect(() => {
     let alive = true;
     async function load(force = false) {
-      if (!force && MEMORY.key === key && Date.now() - MEMORY.at < FRESH_MS) {
-        setRows(MEMORY.rows);
+      const kept = recallPeopleList(key);
+      if (kept) {
+        setRows(kept.rows);
         setLoading(false);
-        return;
+        if (!force && Date.now() - kept.at < FRESH_MS) return;
+      } else {
+        setRows([]);
+        setLoading(true);
       }
       try {
         const next = await fetchPeopleListings({ search, category });
-        MEMORY.key = key;
-        MEMORY.rows = next;
-        MEMORY.at = Date.now();
+        keepPeopleList(key, next);
         if (alive) setRows(next);
       } catch {
         // The rest of UrMall keeps working without these cards.

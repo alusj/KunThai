@@ -18,6 +18,7 @@ export const KAI_LISTING_FIX = {
     vendorMeta: "Vendor supply · {category} | {seller}",
     photoUnreadable: "KAI couldn't open this photo format. Take a new photo or choose a JPG or PNG.",
     photoBestGuess: "KAI wasn't sure this is a product, so these listings match its best guess.",
+    photoExplorePost: "Explore post · {name}",
   },
   fr: {
     titleMeal: "KAI pour ce plat",
@@ -35,6 +36,7 @@ export const KAI_LISTING_FIX = {
     vendorMeta: "Approvisionnement fournisseur · {category} | {seller}",
     photoUnreadable: "KAI n’a pas pu ouvrir ce format de photo. Prenez une nouvelle photo ou choisissez un JPG ou un PNG.",
     photoBestGuess: "KAI n’était pas sûr qu’il s’agisse d’un produit : ces annonces correspondent à sa meilleure hypothèse.",
+    photoExplorePost: "Publication Explore · {name}",
   },
   es: {
     titleMeal: "KAI para este plato",
@@ -52,6 +54,7 @@ export const KAI_LISTING_FIX = {
     vendorMeta: "Suministro de proveedor · {category} | {seller}",
     photoUnreadable: "KAI no pudo abrir este formato de foto. Toma una foto nueva o elige un JPG o PNG.",
     photoBestGuess: "KAI no estaba seguro de que fuera un producto, así que estos anuncios coinciden con su mejor suposición.",
+    photoExplorePost: "Publicación de Explore · {name}",
   },
   zh: {
     titleMeal: "KAI 帮你了解这道餐点",
@@ -69,6 +72,7 @@ export const KAI_LISTING_FIX = {
     vendorMeta: "供应商供货 · {category} | {seller}",
     photoUnreadable: "KAI 无法打开这种照片格式。请重新拍照，或选择 JPG 或 PNG 图片。",
     photoBestGuess: "KAI 不确定这是商品，以下是与其最佳猜测相符的商品信息。",
+    photoExplorePost: "Explore 帖子 · {name}",
   },
   ar: {
     titleMeal: "KAI لهذه الوجبة",
@@ -86,6 +90,7 @@ export const KAI_LISTING_FIX = {
     vendorMeta: "توريد المورّد · {category} | {seller}",
     photoUnreadable: "تعذّر على KAI فتح صيغة هذه الصورة. التقط صورة جديدة أو اختر صورة JPG أو PNG.",
     photoBestGuess: "لم يكن KAI متأكدًا من أن هذا منتج، لذا تطابق هذه الإعلانات أفضل تخمين له.",
+    photoExplorePost: "منشور في Explore · {name}",
   },
   pt: {
     titleMeal: "KAI para esta refeição",
@@ -103,6 +108,7 @@ export const KAI_LISTING_FIX = {
     vendorMeta: "Fornecimento do fornecedor · {category} | {seller}",
     photoUnreadable: "O KAI não conseguiu abrir este formato de foto. Tire uma nova foto ou escolha um JPG ou PNG.",
     photoBestGuess: "O KAI não tinha certeza de que isto é um produto, então estes anúncios correspondem ao seu melhor palpite.",
+    photoExplorePost: "Publicação do Explore · {name}",
   },
   hi: {
     titleMeal: "इस भोजन के लिए KAI",
@@ -120,6 +126,7 @@ export const KAI_LISTING_FIX = {
     vendorMeta: "विक्रेता आपूर्ति · {category} | {seller}",
     photoUnreadable: "KAI इस फ़ोटो फ़ॉर्मेट को नहीं खोल सका। नई फ़ोटो लें या JPG या PNG चुनें।",
     photoBestGuess: "KAI को पक्का नहीं था कि यह कोई उत्पाद है, इसलिए ये लिस्टिंग उसके सबसे अच्छे अनुमान से मेल खाती हैं।",
+    photoExplorePost: "Explore पोस्ट · {name}",
   },
   bn: {
     titleMeal: "এই খাবারের জন্য KAI",
@@ -137,6 +144,7 @@ export const KAI_LISTING_FIX = {
     vendorMeta: "বিক্রেতা সরবরাহ · {category} | {seller}",
     photoUnreadable: "KAI এই ছবির ফরম্যাট খুলতে পারেনি। নতুন ছবি তুলুন বা JPG বা PNG বেছে নিন।",
     photoBestGuess: "KAI নিশ্চিত ছিল না এটি কোনো পণ্য কি না, তাই এই তালিকাগুলো তার সেরা অনুমানের সাথে মেলে।",
+    photoExplorePost: "Explore পোস্ট · {name}",
   },
   id: {
     titleMeal: "KAI untuk menu ini",
@@ -154,6 +162,7 @@ export const KAI_LISTING_FIX = {
     vendorMeta: "Pasokan vendor · {category} | {seller}",
     photoUnreadable: "KAI tidak dapat membuka format foto ini. Ambil foto baru atau pilih JPG atau PNG.",
     photoBestGuess: "KAI tidak yakin ini sebuah produk, jadi iklan-iklan ini cocok dengan tebakan terbaiknya.",
+    photoExplorePost: "Postingan Explore · {name}",
   },
   ur: {
     titleMeal: "اس کھانے کے لیے KAI",
@@ -171,6 +180,7 @@ export const KAI_LISTING_FIX = {
     vendorMeta: "وینڈر سپلائی · {category} | {seller}",
     photoUnreadable: "KAI اس تصویر کا فارمیٹ نہیں کھول سکا۔ نئی تصویر لیں یا JPG یا PNG منتخب کریں۔",
     photoBestGuess: "KAI کو یقین نہیں تھا کہ یہ کوئی پروڈکٹ ہے، اس لیے یہ لسٹنگز اس کے بہترین اندازے سے ملتی ہیں۔",
+    photoExplorePost: "Explore پوسٹ · {name}",
   },
   ru: {
     titleMeal: "KAI для этого блюда",
@@ -188,6 +198,7 @@ export const KAI_LISTING_FIX = {
     vendorMeta: "Оптовые поставки · {category} | {seller}",
     photoUnreadable: "KAI не смог открыть этот формат фото. Сделайте новое фото или выберите JPG или PNG.",
     photoBestGuess: "KAI не был уверен, что это товар, поэтому эти объявления соответствуют его лучшему предположению.",
+    photoExplorePost: "Публикация в Explore · {name}",
   },
   ja: {
     titleMeal: "この料理について KAI",
@@ -205,6 +216,7 @@ export const KAI_LISTING_FIX = {
     vendorMeta: "業者向け供給 · {category} | {seller}",
     photoUnreadable: "KAI はこの写真形式を開けませんでした。新しく撮影するか、JPG または PNG を選んでください。",
     photoBestGuess: "KAI は商品かどうか確信が持てなかったため、最も可能性の高い推測に合う掲載を表示しています。",
+    photoExplorePost: "Explore の投稿 · {name}",
   },
   mr: {
     titleMeal: "या जेवणासाठी KAI",
@@ -222,6 +234,7 @@ export const KAI_LISTING_FIX = {
     vendorMeta: "विक्रेता पुरवठा · {category} | {seller}",
     photoUnreadable: "KAI हा फोटो फॉरमॅट उघडू शकला नाही. नवीन फोटो काढा किंवा JPG किंवा PNG निवडा.",
     photoBestGuess: "हे उत्पादन आहे याची KAI ला खात्री नव्हती, म्हणून या लिस्टिंग त्याच्या सर्वोत्तम अंदाजाशी जुळतात.",
+    photoExplorePost: "Explore पोस्ट · {name}",
   },
   vi: {
     titleMeal: "KAI cho món ăn này",
@@ -239,6 +252,7 @@ export const KAI_LISTING_FIX = {
     vendorMeta: "Nhà cung cấp sỉ · {category} | {seller}",
     photoUnreadable: "KAI không mở được định dạng ảnh này. Hãy chụp ảnh mới hoặc chọn ảnh JPG hoặc PNG.",
     photoBestGuess: "KAI không chắc đây là sản phẩm, nên các tin đăng này khớp với phỏng đoán tốt nhất của KAI.",
+    photoExplorePost: "Bài đăng Explore · {name}",
   },
   de: {
     titleMeal: "KAI für dieses Gericht",
@@ -256,5 +270,6 @@ export const KAI_LISTING_FIX = {
     vendorMeta: "Lieferantenangebot · {category} | {seller}",
     photoUnreadable: "KAI konnte dieses Fotoformat nicht öffnen. Mach ein neues Foto oder wähle ein JPG oder PNG.",
     photoBestGuess: "KAI war nicht sicher, ob das ein Produkt ist – diese Inserate passen zu seiner besten Vermutung.",
+    photoExplorePost: "Explore-Beitrag · {name}",
   },
 };
