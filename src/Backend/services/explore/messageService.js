@@ -963,13 +963,19 @@ export async function fetchExploreMessages(conversationId, currentUserId = "") {
 // The seller / provider opens their chat with one buyer by passing
 // withUserId. owner: { name, username, avatarUrl } of the other person, shown
 // until their profile loads.
-export async function startUrMallTopicConversation(currentProfile, { kind, id, withUserId = "", owner = {} } = {}) {
+// otherUserId (optional): the person on the other side, when the caller
+// knows it; both profiles are then read while the chat is being made, not
+// after it (one network round trip less before the chat opens).
+export async function startUrMallTopicConversation(currentProfile, { kind, id, withUserId = "", owner = {}, otherUserId = "" } = {}) {
   const profileUserId = currentProfile?.userId || currentProfile?.id || "";
   const currentUserId = await getAuthenticatedUserId(profileUserId);
   if (!isUuid(currentUserId) || !isUuid(id) || !["item", "service"].includes(kind)) {
     throw new Error("Unable to start this chat right now.");
   }
 
+  const earlyProfiles = isUuid(otherUserId) && otherUserId !== currentUserId
+    ? fetchProfilesByIds([currentUserId, otherUserId]).catch(() => ({}))
+    : null;
   const { data, error } = await supabase
     .rpc("get_or_create_urmall_topic_conversation", { p_kind: kind, p_topic: id, p_with: isUuid(withUserId) ? withUserId : null })
     .maybeSingle();
@@ -978,7 +984,9 @@ export async function startUrMallTopicConversation(currentProfile, { kind, id, w
 
   const base = normalizeConversation(data);
   const otherId = base.participantIds.find((userId) => userId !== currentUserId) || base.topicOwnerId;
-  const profiles = await fetchProfilesByIds([currentUserId, otherId]).catch(() => ({}));
+  const profiles = earlyProfiles && otherId === otherUserId
+    ? await earlyProfiles
+    : await fetchProfilesByIds([currentUserId, otherId]).catch(() => ({}));
   const normalized = hydrateConversations([base], [
     { conversation_id: base.id, user_id: currentUserId },
     { conversation_id: base.id, user_id: otherId },

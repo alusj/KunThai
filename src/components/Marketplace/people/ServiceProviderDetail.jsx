@@ -2,7 +2,7 @@
 // area, work photos and reviews. "Request a quote" starts a job request.
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { BadgeCheck, CalendarDays, Camera, ClipboardList, ImagePlus, Languages, MapPin, MessageCircle, ShieldCheck, Star, X } from "lucide-react";
+import { BadgeCheck, CalendarDays, Camera, ClipboardList, ImagePlus, Languages, Loader2, MapPin, MessageCircle, ShieldCheck, Star, X } from "lucide-react";
 
 import { fetchServiceReviews, removePeopleMarketPhotos, requestServiceJob, uploadPeopleMarketPhoto } from "../../../Backend/services/marketplace/peopleMarketService";
 import { PEOPLE_RULES } from "../../../Backend/services/marketplace/peopleMarketRules";
@@ -13,6 +13,7 @@ import { showToast } from "../../../Backend/services/toastService";
 import { inlineErrorMessage, shortErrorToast } from "../../../Backend/services/friendlyErrorService";
 import useBodyScrollLock from "../../shared/useBodyScrollLock";
 import AppBackTab from "../../shared/AppBackTab";
+import MediaGalleryViewer from "../../shared/MediaGalleryViewer";
 import { useI18n } from "../../../i18n";
 import { t } from "../../../i18n/index.js";
 import { Avatar, ChoiceChips, FieldLabel, InlineError, PeopleSheet, inputClass, primaryButtonClass, secondaryButtonClass, textareaClass } from "./peopleUi";
@@ -33,6 +34,16 @@ export default function ServiceProviderDetail({ provider, onClose, currentUserId
   const previewsRef = useRef([]);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
+  // Message opens a drafted message to read and change before it is sent
+  // (it used to send a greeting at once). While the chat opens, the tapped
+  // button spins and further taps do nothing (each used to start another
+  // chat and greeting). openingChat: "send" | "open" | "".
+  const [messageOpen, setMessageOpen] = useState(false);
+  const [messageText, setMessageText] = useState("");
+  const [openingChat, setOpeningChat] = useState("");
+  const openingChatRef = useRef(false);
+  // The work photo shown full screen (-1: none).
+  const [workIndex, setWorkIndex] = useState(-1);
   // The fields KAI filled keep a gold outline and a "KAI" tag until changed.
   const kai = useKaiFilled();
   const { mark: markKai, drop: dropKai, clear: clearKai } = kai;
@@ -49,6 +60,8 @@ export default function ServiceProviderDetail({ provider, onClose, currentUserId
     previewsRef.current.forEach((url) => URL.revokeObjectURL(url));
     previewsRef.current = [];
     setRequest({ category: provider.categories[0] || "", description: "", preferredTime: "", areaLabel: cached?.city || "", photos: [] });
+    setMessageOpen(false);
+    setMessageText(t("urmallPeople.chat.defaultService", { trade: provider.categories[0] ? t(`urmallPeople.serviceCategories.${provider.categories[0]}`) : "" }));
     clearKai();
     return () => {
       alive = false;
@@ -176,17 +189,32 @@ export default function ServiceProviderDetail({ provider, onClose, currentUserId
     }
   }
 
-  async function message() {
+  // send: the message in the box goes out once the chat is open. Without it
+  // the chat only opens (nothing is sent).
+  async function openChat({ send }) {
+    if (openingChatRef.current) return;
     if (guardGuestAction("message", "provider")) return;
+    const text = send ? messageText.trim() : "";
+    if (send && !text) return;
+    openingChatRef.current = true;
+    setOpeningChat(send ? "send" : "open");
+    // A slow network: say what is happening while the chat is made.
+    const slowTimer = window.setTimeout(() => showToast(t("urmallPeople.provider.openingChat"), "info"), 1200);
     try {
       await startPeopleChat({
         recipient: provider.person,
         card: { kind: "service", id: provider.userId, title: trades.join(", "), imageUrl: provider.portfolioUrls[0] || "" },
-        text: t("urmallPeople.chat.defaultService", { trade: trades[0] || "" }),
+        text,
+        onSendError: (err) => showToast(shortErrorToast(err, t("urmallPeople.toast.chatFailed")), "danger"),
       });
+      setMessageOpen(false);
       onClose?.();
     } catch (err) {
       showToast(shortErrorToast(err, t("urmallPeople.toast.chatFailed")), "danger");
+    } finally {
+      window.clearTimeout(slowTimer);
+      openingChatRef.current = false;
+      setOpeningChat("");
     }
   }
 
@@ -253,14 +281,37 @@ export default function ServiceProviderDetail({ provider, onClose, currentUserId
               </div>
             ) : null}
 
-            {provider.portfolioUrls.length ? (
-              <div>
-                <h3 className="font-black text-gray-950">{t("urmallPeople.provider.work")}</h3>
+            {/* Always there: customers see the work photos (tap for full
+                screen) or that there are none yet; the provider gets a way to
+                add them. It used to vanish when empty. */}
+            <div>
+              <h3 className="font-black text-gray-950">{t("urmallPeople.provider.work")}</h3>
+              {provider.portfolioUrls.length ? (
                 <div className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-4">
-                  {provider.portfolioUrls.map((url) => <ProviderPortfolioThumb key={url} url={url} />)}
+                  {provider.portfolioUrls.map((url, index) => (
+                    <button
+                      key={url}
+                      type="button"
+                      onClick={() => setWorkIndex(index)}
+                      className="kt-pressable block overflow-hidden rounded-lg"
+                      aria-label={`${t("urmallPeople.provider.work")} ${index + 1}`}
+                    >
+                      <ProviderPortfolioThumb url={url} />
+                    </button>
+                  ))}
                 </div>
-              </div>
-            ) : null}
+              ) : mine ? (
+                <button
+                  type="button"
+                  onClick={() => { onClose?.(); onManage?.(); }}
+                  className="kt-pressable mt-2 flex w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-emerald-300 bg-emerald-50/60 px-3 py-4 text-sm font-black text-emerald-800"
+                >
+                  <ImagePlus size={18} /> {t("urmallPeople.provider.addWork")}
+                </button>
+              ) : (
+                <p className="mt-1.5 text-sm font-semibold text-gray-500">{t("urmallPeople.provider.noWork")}</p>
+              )}
+            </div>
 
             <div className="rounded-lg border border-gray-200 p-3">
               <h3 className="font-black text-gray-950">{t("urmallPeople.provider.reviews")}</h3>
@@ -298,7 +349,9 @@ export default function ServiceProviderDetail({ provider, onClose, currentUserId
             <button type="button" onClick={() => { onClose?.(); onManage?.(); }} className={`${secondaryButtonClass} w-full`}>{t("urmallPeople.service.myTitle")}</button>
           ) : (
             <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-2">
-              <button type="button" onClick={message} className={secondaryButtonClass}><MessageCircle size={17} /> {t("urmallPeople.provider.message")}</button>
+              <button type="button" onClick={() => { if (!guardGuestAction("message", "provider")) setMessageOpen(true); }} className={secondaryButtonClass}>
+                <MessageCircle size={17} /> {t("urmallPeople.provider.message")}
+              </button>
               <button type="button" onClick={() => { if (!guardGuestAction("request", "quote")) setRequestOpen(true); }} className={primaryButtonClass}>
                 <ClipboardList size={17} /> {t("urmallPeople.provider.requestQuote")}
               </button>
@@ -306,6 +359,45 @@ export default function ServiceProviderDetail({ provider, onClose, currentUserId
           )}
         </footer>
       </aside>
+
+      <PeopleSheet
+        open={messageOpen}
+        onClose={() => { if (!openingChat) setMessageOpen(false); }}
+        labelledBy="service-message-title"
+        eyebrow={t("urmallPeople.provider.message")}
+        title={name}
+      >
+        <p className="mt-3 text-xs font-semibold leading-5 text-gray-500">{t("urmallPeople.provider.messageHint")}</p>
+        <textarea
+          rows={4}
+          value={messageText}
+          maxLength={1000}
+          onChange={(event) => setMessageText(event.target.value)}
+          aria-label={t("urmallPeople.provider.message")}
+          className={`${textareaClass} mt-2`}
+        />
+        <p className="mt-2 text-xs font-semibold leading-5 text-gray-500">{t("urmallPeople.provider.chatNote", { name })}</p>
+        <button
+          type="button"
+          disabled={Boolean(openingChat) || !messageText.trim()}
+          aria-busy={openingChat === "send"}
+          onClick={() => openChat({ send: true })}
+          className={`${primaryButtonClass} mt-3 w-full ${openingChat === "send" ? "disabled:!opacity-100" : ""}`}
+        >
+          {openingChat === "send" ? <Loader2 size={17} className="animate-spin" aria-hidden="true" /> : <MessageCircle size={17} />}
+          {openingChat === "send" ? t("urmallPeople.common.sending") : t("urmallPeople.common.send")}
+        </button>
+        <button
+          type="button"
+          disabled={Boolean(openingChat)}
+          aria-busy={openingChat === "open"}
+          onClick={() => openChat({ send: false })}
+          className="kt-pressable mt-2 inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl text-sm font-black text-emerald-700 disabled:opacity-60"
+        >
+          {openingChat === "open" ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : null}
+          {t("urmallPeople.provider.openChatOnly")}
+        </button>
+      </PeopleSheet>
 
       <PeopleSheet open={requestOpen} onClose={() => setRequestOpen(false)} labelledBy="service-request-title" eyebrow={t("urmallPeople.provider.requestQuote")} title={name}>
         <div className="mt-4 space-y-3">
@@ -393,6 +485,20 @@ export default function ServiceProviderDetail({ provider, onClose, currentUserId
           </button>
         </div>
       </PeopleSheet>
+
+      <MediaGalleryViewer
+        activeIndex={workIndex}
+        images={provider.portfolioUrls}
+        onChange={setWorkIndex}
+        onClose={() => setWorkIndex(-1)}
+        backKey="urmall-service-work-photos"
+        labels={{
+          aria: t("urmallPeople.provider.work"),
+          close: t("urride.fleetProfile.closeMedia"),
+          counter: ({ index: position, total }) => t("urride.fleetProfile.imageCount", { index: position, total }),
+          zoomPrompt: t("urride.fleetProfile.pinchToZoom"),
+        }}
+      />
     </>,
     document.body,
   );

@@ -5,6 +5,8 @@ import { ClipboardList, PackagePlus, Store, Tag, Wrench } from "lucide-react";
 import { useI18n } from "../../../i18n";
 import { t } from "../../../i18n/index.js";
 import { PeopleSheet } from "./peopleUi";
+import { useMyServiceStatus } from "./peopleHooks";
+import ServiceStatusPill from "./ServiceStatusPill";
 
 const ACCENTS = {
   emerald: "border-emerald-200 bg-emerald-50/70 hover:border-emerald-300 [&_.kt-choice-icon]:text-emerald-700 [&_.kt-choice-icon]:ring-emerald-100",
@@ -13,7 +15,7 @@ const ACCENTS = {
   slate: "border-gray-200 bg-white hover:border-gray-300 [&_.kt-choice-icon]:text-gray-700 [&_.kt-choice-icon]:ring-gray-100",
 };
 
-function ChoiceRow({ icon: Icon, accent = "slate", title, body, badge = 0, onClick }) {
+function ChoiceRow({ icon: Icon, accent = "slate", title, body, extra = null, badge = 0, onClick }) {
   return (
     <button
       type="button"
@@ -26,6 +28,7 @@ function ChoiceRow({ icon: Icon, accent = "slate", title, body, badge = 0, onCli
       <span className="min-w-0 flex-1">
         <span className="block text-base font-black text-slate-950">{title}</span>
         {body ? <span className="mt-0.5 block text-xs font-bold leading-5 text-slate-500">{body}</span> : null}
+        {extra}
       </span>
       {badge ? (
         <span className="inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-full bg-amber-500 px-1.5 text-xs font-black text-white">{badge}</span>
@@ -47,11 +50,21 @@ export default function SellChoiceSheet({
   jobsAttentionCount = 0,
 }) {
   useI18n();
+  // With a Service profile already sent, the row is "My service" and says
+  // where it stands (waiting for approval, approved, verified...).
+  const myService = useMyServiceStatus();
   return (
     <PeopleSheet open={open} onClose={onClose} labelledBy="urmall-sell-choice-title" eyebrow="UrMall" title={t("urmallPeople.choice.title")}>
       <div className="mt-4 space-y-2">
         <ChoiceRow icon={PackagePlus} accent="emerald" title={t("urmallPeople.choice.sellItem")} body={t("urmallPeople.choice.sellItemBody")} onClick={onSellItem} />
-        <ChoiceRow icon={Wrench} accent="sky" title={t("urmallPeople.choice.offerService")} body={t("urmallPeople.choice.offerServiceBody")} onClick={onOfferService} />
+        <ChoiceRow
+          icon={Wrench}
+          accent="sky"
+          title={myService ? t("urmallPeople.choice.myService") : t("urmallPeople.choice.offerService")}
+          body={myService ? t("urmallPeople.choice.myServiceBody") : t("urmallPeople.choice.offerServiceBody")}
+          extra={myService ? <ServiceStatusPill service={myService} className="mt-1.5" /> : null}
+          onClick={onOfferService}
+        />
         {canRegisterBusiness ? (
           <ChoiceRow icon={Store} accent="amber" title={t("urmall.header.registerBusiness")} body={t("urmallPeople.choice.registerBody")} onClick={onRegisterBusiness} />
         ) : null}

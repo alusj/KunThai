@@ -12,7 +12,7 @@ import {
 import { ITEM_CONDITIONS, PEOPLE_CATEGORIES, PEOPLE_RULES, validateListingDraft } from "../../../Backend/services/marketplace/peopleMarketRules.js";
 import { ensureBuyerLocation, readCachedBuyerLocation } from "../../../Backend/utils/buyerLocationContext";
 import { showToast } from "../../../Backend/services/toastService";
-import { inlineErrorMessage, shortErrorToast } from "../../../Backend/services/friendlyErrorService";
+import { inlineErrorMessage } from "../../../Backend/services/friendlyErrorService";
 import { useI18n } from "../../../i18n";
 import { t } from "../../../i18n/index.js";
 import {
@@ -26,7 +26,7 @@ import {
   secondaryButtonClass,
   textareaClass,
 } from "./peopleUi";
-import { shareCardToExplore } from "./shareToExplore";
+import ShareToExploreSheet from "./ShareToExploreSheet";
 import { useListingCautionGate } from "../shared/useListingCautionGate";
 
 function locationDefaults() {
@@ -65,6 +65,8 @@ export default function SellItemScreen({ open, onClose, listing = null, onOpenMy
   const [error, setError] = useState("");
   const [problems, setProblems] = useState([]);
   const [published, setPublished] = useState(null);
+  // Share to Explore opens a preview of the post first.
+  const [shareOpen, setShareOpen] = useState(false);
   const fileRef = useRef(null);
   const previewsRef = useRef([]);
 
@@ -163,24 +165,9 @@ export default function SellItemScreen({ open, onClose, listing = null, onOpenMy
     }
   }
 
-  async function share() {
-    if (!published) return;
-    try {
-      await shareCardToExplore({
-        kind: "item",
-        id: published.id,
-        title: published.title,
-        price: published.price,
-        currency: published.currency,
-        imageUrl: published.imageUrl,
-        text: t("urmallPeople.share.itemText", { title: published.title }),
-      });
-      showToast(t("urmallPeople.share.done"), "success");
-      onClose?.();
-    } catch (err) {
-      showToast(shortErrorToast(err, t("urmallPeople.toast.shareFailed")), "danger");
-    }
-  }
+  const shareCard = published
+    ? { kind: "item", id: published.id, title: published.title, price: published.price, currency: published.currency, imageUrl: published.imageUrl, imageUrls: (published.imageUrls || []).slice(0, 4) }
+    : null;
 
   const invalid = (key) => problems.includes(key);
 
@@ -202,7 +189,7 @@ export default function SellItemScreen({ open, onClose, listing = null, onOpenMy
               {t("urmallPeople.sell.publishedBody", { days: PEOPLE_RULES.listingDays })}
             </p>
           </div>
-          <button type="button" onClick={share} className={`${primaryButtonClass} w-full`}>
+          <button type="button" onClick={() => setShareOpen(true)} className={`${primaryButtonClass} w-full`}>
             <Share2 size={17} /> {t("urmallPeople.share.toExplore")}
           </button>
           <div className="grid grid-cols-2 gap-2">
@@ -345,6 +332,16 @@ export default function SellItemScreen({ open, onClose, listing = null, onOpenMy
           <p className="text-center text-xs font-semibold leading-5 text-gray-500">{t("urmallPeople.sell.rulesNote")}</p>
         </form>
       )}
+      <ShareToExploreSheet
+        open={shareOpen}
+        onClose={() => setShareOpen(false)}
+        card={shareCard}
+        defaultText={published ? t("urmallPeople.share.itemText", { title: published.title }) : ""}
+        onShared={() => {
+          setShareOpen(false);
+          onClose?.();
+        }}
+      />
       {listingCaution}
     </PeoplePanel>
   );

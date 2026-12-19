@@ -7,6 +7,7 @@ import {
   SERVICE_PROFILE_CHANGED_EVENT,
   countMyListingsNeedingAnswer,
   countServiceJobsNeedingAction,
+  fetchMyServiceStatus,
   countPeopleListings,
   fetchServicesAreaSummary,
 } from "../../../Backend/services/marketplace/peopleMarketService";
@@ -151,4 +152,43 @@ export function useServiceJobsAttentionCount() {
     };
   }, []);
   return count;
+}
+
+// My own Service profile's status ({ status, verified } or null), for the
+// "Offer a service" buttons: "Waiting for approval", "Approved", "Verified".
+// Kept between screens so a button never flashes back to "Offer a service".
+let myServiceStatusMemory = { userKnown: false, value: null };
+export function useMyServiceStatus() {
+  const [value, setValue] = useState(myServiceStatusMemory.value);
+  useEffect(() => {
+    let alive = true;
+    async function load() {
+      if (isGuestMode()) {
+        myServiceStatusMemory = { userKnown: true, value: null };
+        if (alive) setValue(null);
+        return;
+      }
+      const next = await fetchMyServiceStatus().catch(() => myServiceStatusMemory.value);
+      myServiceStatusMemory = { userKnown: true, value: next };
+      if (alive) setValue(next);
+    }
+    function onPush(event) {
+      const route = String(event?.detail?.route || "");
+      if (route.startsWith("urmall:service-profile")) load();
+    }
+    function onVisible() {
+      if (document.visibilityState === "visible") load();
+    }
+    load();
+    window.addEventListener(SERVICE_PROFILE_CHANGED_EVENT, load);
+    window.addEventListener(NATIVE_PUSH_RECEIVED_EVENT, onPush);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      alive = false;
+      window.removeEventListener(SERVICE_PROFILE_CHANGED_EVENT, load);
+      window.removeEventListener(NATIVE_PUSH_RECEIVED_EVENT, onPush);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, []);
+  return value;
 }

@@ -265,6 +265,21 @@ export async function sessionUserId() {
   }
 }
 
+// Where my own Service profile stands, for the "Offer a service" buttons:
+// { status, verified } (verified: at least one certified service), or null
+// when I have none.
+export async function fetchMyServiceStatus() {
+  const userId = await sessionUserId();
+  if (!userId) return null;
+  const { data, error } = await supabase
+    .from("service_profiles")
+    .select("status,certified_categories")
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (error || !data) return null;
+  return { status: data.status || "draft", verified: (data.certified_categories || []).length > 0 };
+}
+
 // How many of my listings wait for a "Still for sale?" answer (header badge).
 export async function countMyListingsNeedingAnswer() {
   const userId = await sessionUserId();
@@ -494,7 +509,10 @@ export async function fetchServicesNear({ latitude, longitude, category = "", li
     p_limit: limit,
   });
   if (error) return [];
-  return (data || []).map((row) => mapServiceProfile(row));
+  // The list holds live providers only and has no status column: without
+  // this every row read as a draft, and opening one said "Provider not
+  // available" to everyone but the provider.
+  return (data || []).map((row) => mapServiceProfile({ ...row, status: row.status || "live" }));
 }
 
 // One live provider (chat cards and notifications carry only the id).

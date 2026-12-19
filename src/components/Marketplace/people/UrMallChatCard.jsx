@@ -7,12 +7,36 @@ import { requestMarketplaceScreen } from "../../../Backend/services/notification
 import { formatCurrency } from "../../../Backend/utils/formatCurrency";
 import { t } from "../../../i18n/index.js";
 
+const PHOTO_COLUMNS = { 2: "grid-cols-2", 3: "grid-cols-3", 4: "grid-cols-4" };
+
 export default function UrMallChatCard({ card, mine = false, variant = "chat" }) {
   if (!card?.id) return null;
   const service = card.kind === "service";
   const Icon = service ? Wrench : Store;
   const post = variant === "post";
+  // A shared post can carry up to 4 photos: a row of them above the card.
+  const photos = post && Array.isArray(card.imageUrls) ? card.imageUrls.filter(Boolean).slice(0, 4) : [];
+  const row = renderRow();
+  if (photos.length < 2) return row;
   return (
+    <div className="overflow-hidden rounded-2xl border border-emerald-100 bg-emerald-50/60">
+      <div className={`grid ${PHOTO_COLUMNS[photos.length]} gap-1 p-1`}>
+        {photos.map((url) => (
+          <img
+            key={url}
+            src={resizedImageUrl(url, { width: 320, quality: 70 })}
+            alt=""
+            loading="lazy"
+            className="aspect-square w-full rounded-xl bg-white object-cover"
+          />
+        ))}
+      </div>
+      {row}
+    </div>
+  );
+
+  function renderRow() {
+    return (
     <button
       type="button"
       onClick={(event) => {
@@ -21,7 +45,9 @@ export default function UrMallChatCard({ card, mine = false, variant = "chat" })
       }}
       className={`flex w-full min-w-0 items-center gap-2.5 text-left ${
         post
-          ? "rounded-2xl border border-emerald-100 bg-emerald-50/60 p-2.5 transition hover:border-emerald-200"
+          ? photos.length > 1
+          ? "p-2.5"
+          : "rounded-2xl border border-emerald-100 bg-emerald-50/60 p-2.5 transition hover:border-emerald-200"
           : `mb-2 rounded-2xl p-2 ${mine ? "bg-white/10" : "bg-white"}`
       }`}
     >
@@ -44,5 +70,6 @@ export default function UrMallChatCard({ card, mine = false, variant = "chat" })
         </span>
       ) : null}
     </button>
-  );
+    );
+  }
 }

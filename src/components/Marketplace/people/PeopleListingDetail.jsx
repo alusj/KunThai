@@ -69,6 +69,8 @@ export default function PeopleListingDetail({ listing, onClose, onOpenListing, c
         recipient: listing.seller,
         card: { kind: "item", id: listing.id, title: listing.title, price: listing.price, currency: listing.currency, imageUrl: listing.imageUrl },
         text: messageText,
+        // The chat opens first; the message is sent from inside it.
+        onSendError: (err) => showToast(shortErrorToast(err, t("urmallPeople.toast.chatFailed")), "danger"),
       });
       setMessageOpen(false);
       onClose?.();

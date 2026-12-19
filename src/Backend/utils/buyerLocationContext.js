@@ -70,8 +70,23 @@ async function reverseGeocodeCity(latitude, longitude) {
   }
 }
 
+// The Android app: the WebView uses the app's own location permission, but its
+// Permissions API answers "prompt" even when that is allowed, so a Samsung never
+// had a buyer location (no "Services near you", no distances on cards). Ask the
+// app itself, as UrRide does (passengerPosition.js).
+async function androidAppHasLocation() {
+  try {
+    const { readLocationAccuracy } = await import("../../components/services/preciseLocationAccess.js");
+    const native = await readLocationAccuracy();
+    return native.platform === "android" && ["whenInUse", "always"].includes(native.authorization);
+  } catch {
+    return false;
+  }
+}
+
 async function shouldAutoResolve() {
   if (typeof navigator === "undefined" || !navigator.geolocation) return false;
+  if (await androidAppHasLocation()) return true;
   // When the Permissions API is available, only resolve on an already-granted
   // permission — never provoke a prompt just to label cards.
   if (navigator.permissions?.query) {

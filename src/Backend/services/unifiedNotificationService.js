@@ -413,6 +413,13 @@ export function openUnifiedNotification(item) {
       // A service job request, quote or update: open that job.
       const jobId = item?.actionData?.jobId || target.slice("urmall:service-jobs:".length) || "";
       requestMarketplaceScreen("service-jobs", { jobId });
+    } else if (target === "urmall:service-profile") {
+      // Service profile approved, certified or needing changes.
+      requestMarketplaceScreen("service-profile");
+    } else if (target.startsWith("urmall:my-listings")) {
+      // A "From people" listing: still for sale?, taken down, removed.
+      const listingId = item?.actionData?.listingId || target.slice("urmall:my-listings:".length) || "";
+      requestMarketplaceScreen("my-listings", { listingId });
     } else if (target.startsWith("urmall:messages")) {
       requestMarketplaceScreen("messages", { conversationId: item?.conversationId || item?.actionData?.conversationId || item?.rawId || "" });
     } else if (target.startsWith("urmall:orders")) requestMarketplaceScreen("orders", { orderId: item?.orderId || item?.rawId || "" });

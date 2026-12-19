@@ -48,8 +48,9 @@ import {
   secondaryButtonClass,
   textareaClass,
 } from "./peopleUi";
-import { shareCardToExplore } from "./shareToExplore";
+import ShareToExploreSheet from "./ShareToExploreSheet";
 import { serviceCategoryIcon } from "./serviceIcons";
+import { ProviderPortfolioThumb } from "./ServicesMarketplace";
 import { useListingCautionGate } from "../shared/useListingCautionGate";
 import { serviceProfileNeedsCaution } from "../shared/listingCaution";
 
@@ -106,7 +107,11 @@ export default function ServiceProfileScreen({ open, onClose, onOpenJobs }) {
   const [problems, setProblems] = useState([]);
   const [area, setArea] = useState(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // Share to Explore opens a preview of the post first.
+  const [shareOpen, setShareOpen] = useState(false);
   const portfolioRef = useRef(null);
+  // The "Photos of your work" field, scrolled to from "Add photos".
+  const portfolioSectionRef = useRef(null);
   const idRef = useRef(null);
   const certRef = useRef(null);
   const [certCategory, setCertCategory] = useState("");
@@ -259,23 +264,13 @@ export default function ServiceProfileScreen({ open, onClose, onOpenJobs }) {
     }
   }
 
-  async function share() {
-    try {
-      await shareCardToExplore({
-        kind: "service",
-        id: profile.userId,
-        title: profile.categories.map((key) => t(`urmallPeople.serviceCategories.${key}`)).join(", "),
-        imageUrl: profile.portfolioUrls[0] || "",
-        text: t("urmallPeople.share.serviceText", {
-          trade: profile.categories.map((key) => t(`urmallPeople.serviceCategories.${key}`)).join(", "),
-          area: profile.areaLabel || t("urmallPeople.service.yourArea"),
-        }),
-      });
-      showToast(t("urmallPeople.share.done"), "success");
-    } catch (err) {
-      showToast(shortErrorToast(err, t("urmallPeople.toast.shareFailed")), "danger");
-    }
-  }
+  const profileTrades = profile ? profile.categories.map((key) => t(`urmallPeople.serviceCategories.${key}`)).join(", ") : "";
+  const shareCard = profile
+    ? { kind: "service", id: profile.userId, title: profileTrades, imageUrl: profile.portfolioUrls[0] || "", imageUrls: profile.portfolioUrls.slice(0, 4) }
+    : null;
+  const shareText = profile
+    ? t("urmallPeople.share.serviceText", { trade: profileTrades, area: profile.areaLabel || t("urmallPeople.service.yourArea") })
+    : "";
 
   const invalid = (key) => problems.includes(key);
 
@@ -293,9 +288,37 @@ export default function ServiceProfileScreen({ open, onClose, onOpenJobs }) {
           <div className="space-y-3">{[1, 2, 3].map((key) => <div key={key} className="h-24 animate-pulse rounded-2xl bg-gray-200" />)}</div>
         ) : (
           <>
-            {profile ? <StatusCard profile={profile} onPause={togglePause} onShare={share} onJobs={onOpenJobs} onEdit={() => setEditing(true)} editing={editing} /> : (
+            {profile ? <StatusCard profile={profile} onPause={togglePause} onShare={() => setShareOpen(true)} onJobs={onOpenJobs} onEdit={() => setEditing(true)} editing={editing} /> : (
               <p className="rounded-2xl border border-emerald-100 bg-white p-3 text-sm font-semibold leading-6 text-gray-600">{t("urmallPeople.service.intro")}</p>
             )}
+
+            {/* The provider sees the work photos customers see, or a nudge to
+                add some (none showed here, so a profile without any went
+                unnoticed). */}
+            {profile && !editing ? (
+              <section className="rounded-2xl border border-gray-200 bg-white p-3">
+                <p className="text-sm font-black text-gray-950">{t("urmallPeople.service.portfolio")}</p>
+                {profile.portfolioUrls.length ? (
+                  <div className="mt-2 grid grid-cols-4 gap-2">
+                    {profile.portfolioUrls.map((url) => <ProviderPortfolioThumb key={url} url={url} />)}
+                  </div>
+                ) : (
+                  <p className="mt-1 text-xs font-semibold leading-5 text-gray-500">{t("urmallPeople.service.workNudge")}</p>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditing(true);
+                    window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
+                      portfolioSectionRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+                    }));
+                  }}
+                  className={`${secondaryButtonClass} mt-3 w-full`}
+                >
+                  <ImagePlus size={16} /> {profile.portfolioUrls.length ? t("urmallPeople.service.changeWork") : t("urmallPeople.provider.addWork")}
+                </button>
+              </section>
+            ) : null}
 
             {area && isEarlyProviderArea(area) && (!profile || editing) ? (
               <p className="rounded-2xl border border-teal-200 bg-teal-50 px-4 py-3 text-sm font-semibold leading-6 text-teal-950">
@@ -353,7 +376,7 @@ export default function ServiceProfileScreen({ open, onClose, onOpenJobs }) {
                   <input value={draft.languages} onChange={(event) => patch({ languages: event.target.value })} placeholder={t("urmallPeople.service.languagesPlaceholder")} className={inputClass} />
                 </label>
 
-                <section>
+                <section ref={portfolioSectionRef}>
                   <FieldLabel hint={t("urmallPeople.service.portfolioHint", { count: MAX_PORTFOLIO })}>{t("urmallPeople.service.portfolio")}</FieldLabel>
                   <div className="grid grid-cols-4 gap-2">
                     {draft.portfolio.map((photo) => (
@@ -446,6 +469,13 @@ export default function ServiceProfileScreen({ open, onClose, onOpenJobs }) {
           </button>
         </div>
       </PeopleSheet>
+      <ShareToExploreSheet
+        open={shareOpen}
+        onClose={() => setShareOpen(false)}
+        card={shareCard}
+        defaultText={shareText}
+        onShared={() => setShareOpen(false)}
+      />
       {listingCaution}
     </PeoplePanel>
   );

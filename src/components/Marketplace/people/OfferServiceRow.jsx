@@ -6,9 +6,12 @@ import { requestMarketplaceScreen } from "../../../Backend/services/notification
 import { guardGuestAction } from "../../../Backend/services/guestModeService";
 import { useI18n } from "../../../i18n";
 import { t } from "../../../i18n/index.js";
+import { useMyServiceStatus } from "./peopleHooks";
+import ServiceStatusPill from "./ServiceStatusPill";
 
 export default function OfferServiceRow() {
   useI18n();
+  const myService = useMyServiceStatus();
   return (
     <button
       type="button"
@@ -22,8 +25,12 @@ export default function OfferServiceRow() {
         <Wrench size={18} />
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-black text-gray-950">{t("urmallPeople.profileRow.title")}</span>
-        <span className="block truncate text-xs font-semibold text-gray-500">{t("urmallPeople.profileRow.body")}</span>
+        <span className="block truncate text-sm font-black text-gray-950">{myService ? t("urmallPeople.choice.myService") : t("urmallPeople.profileRow.title")}</span>
+        {myService ? (
+          <ServiceStatusPill service={myService} className="mt-1" />
+        ) : (
+          <span className="block truncate text-xs font-semibold text-gray-500">{t("urmallPeople.profileRow.body")}</span>
+        )}
       </span>
       <ChevronRight size={18} className="shrink-0 text-gray-400" />
     </button>
