@@ -1,10 +1,11 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import MessageActionMenu from "./MessageActionMenu";
 import { ReportSheet } from "./MessageActionParts";
 import { prepareImageForActions, runImageAction, submitReport } from "./messageActionDom.js";
 import { useMessageLongPress } from "./useMessageLongPress";
 import { haptics } from "../../../Backend/services/feedbackService";
+import { useBrowserBack } from "../../../Backend/hooks/useBrowserBack";
 
 const PUBLIC_STORAGE = "/storage/v1/object/public/";
 
@@ -16,11 +17,25 @@ const PUBLIC_STORAGE = "/storage/v1/object/public/";
 // photo: { url, reportedUserId, context }.
 // allowSave false (a post whose owner turned downloads off) leaves out Save
 // image and Copy image; Report stays.
-export function usePhotoActions({ url, reportedUserId = null, context = "photo", allowSave = true } = {}) {
+// onHold runs the moment a hold opens the card: a viewer stops moving the
+// photo under the finger then (useImageViewerGestures' releaseGesture). Give
+// cancelHold to the viewer's onDragStart, so dragging the photo is never also
+// a hold.
+export function usePhotoActions({ url, reportedUserId = null, context = "photo", allowSave = true, onHold } = {}) {
   const [menu, setMenu] = useState(null);
   const [reportOpen, setReportOpen] = useState(false);
   const reportable = /^https:\/\//i.test(String(url || "")) && String(url).includes(PUBLIC_STORAGE);
   const closeMenu = useCallback(() => setMenu(null), []);
+  // Back (Android's button, an edge swipe) closes the card, not the photo
+  // under it. Closing it any other way also takes its step off the history.
+  const requestCloseMenu = useBrowserBack(Boolean(menu), closeMenu, "photo-actions-menu");
+
+  // The photo closed or changed: its card and Report sheet go with it, so
+  // they never come back the next time a photo opens.
+  useEffect(() => {
+    setMenu(null);
+    setReportOpen(false);
+  }, [url]);
 
   const keys = [...(allowSave ? ["saveImage", "copyImage"] : []), ...(reportable ? ["report"] : [])];
 
@@ -41,6 +56,7 @@ export function usePhotoActions({ url, reportedUserId = null, context = "photo",
   }
 
   const press = useMessageLongPress((element, point) => {
+    onHold?.();
     prepareImageForActions(url);
     const x = point?.x ?? window.innerWidth / 2;
     const y = point?.y ?? window.innerHeight / 2;
@@ -60,7 +76,7 @@ export function usePhotoActions({ url, reportedUserId = null, context = "photo",
 
   const layer = (
     <>
-      <MessageActionMenu state={menu} onClose={closeMenu} onSelect={select} />
+      <MessageActionMenu state={menu} onClose={requestCloseMenu} onSelect={select} />
       <ReportSheet
         open={reportOpen}
         onClose={() => setReportOpen(false)}
@@ -71,5 +87,5 @@ export function usePhotoActions({ url, reportedUserId = null, context = "photo",
       />
     </>
   );
-  return { handlers: press.handlers, openFromButton, layer, hasActions: keys.length > 0 };
+  return { handlers: press.handlers, cancelHold: press.cancel, openFromButton, layer, hasActions: keys.length > 0 };
 }

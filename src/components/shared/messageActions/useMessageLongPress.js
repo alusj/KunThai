@@ -13,6 +13,8 @@ const LIFT_CLICK_MS = 400;
 // completes. A second finger (a pinch) cancels the hold. A right click
 // (desktop) opens it too. The click that ends a hold is swallowed, so holding
 // a photo or a voice note's play button does not also open or play it.
+// cancel() drops a hold that is building up (a photo viewer calls it once the
+// finger starts dragging the photo).
 export function useMessageLongPress(onLongPress, { disabled = false } = {}) {
   const [pressing, setPressing] = useState(false);
   const timerRef = useRef(null);
@@ -58,10 +60,11 @@ export function useMessageLongPress(onLongPress, { disabled = false } = {}) {
     clear();
   }
 
-  if (disabled) return { pressing: false, handlers: {} };
+  if (disabled) return { pressing: false, handlers: {}, cancel: () => {} };
 
   return {
     pressing,
+    cancel: clear,
     handlers: {
       onPointerDown(event) {
         if (event.pointerType === "mouse" && event.button !== 0) return;

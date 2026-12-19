@@ -76,16 +76,26 @@ export default function MediaGalleryViewer({
     onChangeRef.current?.((indexRef.current + direction + total) % total);
   }, [items.length]);
 
+  // Long-press the photo: Save image, Copy image, Report. While the card is
+  // up the photo stays still under the finger; a drag is never a hold.
+  const releaseGestureRef = useRef(null);
+  const photo = usePhotoActions({
+    url: open ? items[activeIndex]?.url : "",
+    context: "gallery",
+    onHold: () => releaseGestureRef.current?.(),
+  });
   const gestures = useImageViewerGestures({
     enabled: open,
     onClose: requestClose,
+    onDragStart: photo.cancelHold,
     onSwipe: hasMultiple ? move : undefined,
     resetKey: activeIndex,
   });
+  useEffect(() => {
+    releaseGestureRef.current = gestures.releaseGesture;
+  }, [gestures.releaseGesture]);
   useBrowserBack(open, requestClose, backKey);
   useBodyScrollLock(open);
-  // Long-press the photo: Save image, Copy image, Report.
-  const photo = usePhotoActions({ url: open ? items[activeIndex]?.url : "", context: "gallery" });
 
   useEffect(() => {
     if (open) setClosing(false);

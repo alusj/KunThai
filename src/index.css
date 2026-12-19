@@ -1631,6 +1631,52 @@
   transform-origin: top center;
 }
 
+/* Swip's play button over a clip paused by a tap. It used to borrow the
+   toast's entrance (dropping 16 px from above, blurred, overshooting), which
+   read as the button shaking. Now it only fades in and grows a little from
+   its own centre, with no bounce, and fades away when the clip plays. */
+@keyframes kt-swip-play-in {
+  from {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes kt-swip-play-out {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+.kt-swip-play-in,
+.kt-swip-play-out {
+  transform-origin: center;
+}
+
+.kt-swip-play-in {
+  animation: kt-swip-play-in 180ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+.kt-swip-play-out {
+  animation: kt-swip-play-out 140ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kt-swip-play-in,
+  .kt-swip-play-out {
+    animation-duration: 1ms;
+  }
+}
+
 .kt-toast-collapse-out,
 .kt-toast-collapse-notification {
   animation: kt-toast-collapse-out 280ms var(--kt-ease-emphasized) both;
@@ -1936,6 +1982,18 @@
 
 .kt-image-viewer-controls {
   transition: opacity 220ms var(--kt-ease-standard);
+}
+
+/* Opening and closing a photo: an even ease-in-out, photo and dark backdrop
+   together. The sharp ease-out below did ~60% of the move in the first 50 ms
+   (often on a dropped frame) and then crawled, so the close read as a snap. */
+.kt-image-viewer-flight .kt-image-viewer-shared {
+  transition-duration: 320ms;
+  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.kt-image-viewer-flight .kt-image-viewer-backdrop {
+  transition: opacity 320ms cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .kt-image-viewer-shared {

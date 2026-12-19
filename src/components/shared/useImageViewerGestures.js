@@ -25,6 +25,9 @@ export default function useImageViewerGestures({
   // into swipe-down-to-dismiss. The marketplace viewer keeps the old defaults.
   tapToClose = true,
   dismissible = false,
+  // Runs once when the finger clearly starts dragging (a photo's hold menu
+  // is cancelled then: usePhotoActions' cancelHold).
+  onDragStart,
 }) {
   const [scale, setScale] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
@@ -44,11 +47,13 @@ export default function useImageViewerGestures({
   const singleTapTimerRef = useRef(null);
   const onCloseRef = useRef(onClose);
   const onSwipeRef = useRef(onSwipe);
+  const onDragStartRef = useRef(onDragStart);
 
   useEffect(() => {
     onCloseRef.current = onClose;
     onSwipeRef.current = onSwipe;
-  }, [onClose, onSwipe]);
+    onDragStartRef.current = onDragStart;
+  }, [onClose, onDragStart, onSwipe]);
 
   const updatePan = useCallback((nextPan) => {
     panRef.current = nextPan;
@@ -226,7 +231,10 @@ export default function useImageViewerGestures({
     if (!gesture || gesture.pointerId !== event.pointerId) return;
     const deltaX = event.clientX - gesture.startX;
     const deltaY = event.clientY - gesture.startY;
-    if (Math.hypot(deltaX, deltaY) >= DRAG_THRESHOLD_PX) gesture.moved = true;
+    if (!gesture.moved && Math.hypot(deltaX, deltaY) >= DRAG_THRESHOLD_PX) {
+      gesture.moved = true;
+      onDragStartRef.current?.();
+    }
 
     // Panning a zoomed-in image always wins over dismiss/swipe handling.
     if (scaleRef.current > 1) {
@@ -379,6 +387,20 @@ export default function useImageViewerGestures({
     suppressNavigationGestures(380);
   }, [constrainPan, dismissible, updateDrag, updatePan, updateScale]);
 
+  // A hold opened the photo's menu: the finger still resting on the glass
+  // moves nothing any more (it used to drag and shrink the photo a little
+  // under the menu with every tremble), and its lift is not a tap. Pointer
+  // capture stays, so the lift cannot land on the menu.
+  const releaseGesture = useCallback(() => {
+    window.clearTimeout(singleTapTimerRef.current);
+    lastTapRef.current = 0;
+    pointersRef.current.clear();
+    pinchRef.current = null;
+    gestureRef.current = null;
+    setIsDragging(false);
+    if (dismissible) updateDrag({ x: 0, y: 0 });
+  }, [dismissible, updateDrag]);
+
   const handleWheel = useCallback((event) => {
     if (!enabled) return;
     event.preventDefault();
@@ -397,6 +419,7 @@ export default function useImageViewerGestures({
     imageRef,
     isDragging,
     pan,
+    releaseGesture,
     resetTransform,
     scale,
     stageHandlers: {

@@ -19,8 +19,9 @@ export default function ImageViewer({ src, alt = "", onClose }) {
   const [failed, setFailed] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const cancelReloadRef = useRef(null);
-  // Long-press the photo: Save image, Copy image, Report.
-  const photo = usePhotoActions({ url: src, context: "viewer" });
+  // Long-press the photo: Save image, Copy image, Report. Once the card is
+  // up, the finger still on the photo no longer pulls it down to close.
+  const photo = usePhotoActions({ url: src, context: "viewer", onHold: () => { gesture.current = null; } });
   const hold = photo.handlers;
   useEffect(() => () => cancelReloadRef.current?.(), []);
 

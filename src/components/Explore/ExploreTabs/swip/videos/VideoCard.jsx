@@ -1214,15 +1214,7 @@ export default function VideoCard({
 
       {/* Paused by a tap: the play button, so it is clear the clip is paused
           and a tap starts it again. Taps pass through to the clip. */}
-      {pausedByTap && active && !mediaError ? (
-        <div className="pointer-events-none absolute inset-0 z-[2] flex items-center justify-center" aria-hidden="true">
-          <div className="kt-toast-expand-in flex h-[72px] w-[72px] items-center justify-center rounded-full bg-black/45">
-            <svg viewBox="0 0 24 24" className="ml-1 h-9 w-9 text-white" fill="currentColor">
-              <path d="M8 5.14v13.72a1 1 0 0 0 1.52.86l11.14-6.86a1 1 0 0 0 0-1.72L9.52 4.28A1 1 0 0 0 8 5.14z" />
-            </svg>
-          </div>
-        </div>
-      ) : null}
+      <PausedPlayButton shown={pausedByTap && active && !mediaError} />
 
       {ownLifecycle !== "live" ? (
         <p className={`pointer-events-none absolute left-4 top-4 z-20 rounded-full px-3 py-1.5 text-xs font-black shadow-lg ${ownLifecycle === "scheduled" ? "bg-sky-600 text-white" : "bg-slate-800 text-white"}`}>
@@ -1463,6 +1455,28 @@ export default function VideoCard({
       ) : null}
       {analyticsOpen ? <PostAnalyticsPanel post={post} onClose={() => setAnalyticsOpen(false)} /> : null}
     </article>
+  );
+}
+
+// The play button over a paused clip: fades in calmly from its centre, and
+// fades out (instead of vanishing) when the clip plays again.
+function PausedPlayButton({ shown }) {
+  const [mounted, setMounted] = useState(shown);
+  if (shown && !mounted) setMounted(true);
+  if (!mounted) return null;
+  return (
+    <div className="pointer-events-none absolute inset-0 z-[2] flex items-center justify-center" aria-hidden="true">
+      <div
+        className={`${shown ? "kt-swip-play-in" : "kt-swip-play-out"} flex h-[72px] w-[72px] items-center justify-center rounded-full bg-black/45`}
+        onAnimationEnd={() => {
+          if (!shown) setMounted(false);
+        }}
+      >
+        <svg viewBox="0 0 24 24" className="ml-1 h-9 w-9 text-white" fill="currentColor">
+          <path d="M8 5.14v13.72a1 1 0 0 0 1.52.86l11.14-6.86a1 1 0 0 0 0-1.72L9.52 4.28A1 1 0 0 0 8 5.14z" />
+        </svg>
+      </div>
+    </div>
   );
 }
 

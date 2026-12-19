@@ -16,7 +16,7 @@ import { uiText as translateUi, useI18n as useUiLocale } from "../../../i18n/ind
 // Keep the portal mounted slightly longer than the CSS shared-image transition.
 // Unmounting at 340ms while the 360ms zoom-back is still running cuts the final
 // frame and exposes the feed's scroll-lock correction underneath.
-const VIEWER_TRANSITION_MS = 390;
+const VIEWER_TRANSITION_MS = 340;
 // The same window as Swip's double tap to like.
 const DOUBLE_TAP_MS = 260;
 
@@ -104,6 +104,9 @@ export default function ZoomableImage({
   const { t } = useI18n();
   const [imagePreviewOpen, setImagePreviewOpen] = useState(false);
   const [viewerPhase, setViewerPhase] = useState("closed");
+  // False while the photo flies between the post and full screen (open and
+  // close use the calmer flight curve); true once it has landed.
+  const [viewerSettled, setViewerSettled] = useState(false);
   const [viewerOrigin, setViewerOrigin] = useState(null);
   const [viewerTarget, setViewerTarget] = useState(null);
   // A photo this session has already shown is drawn at once when its post is
@@ -137,6 +140,7 @@ export default function ZoomableImage({
     // Fly back to where the post is now (the feed may have moved).
     const currentOrigin = readElementRect(thumbnailButtonRef.current);
     if (currentOrigin && currentOrigin.width > 0) setViewerOrigin(currentOrigin);
+    setViewerSettled(false);
     setViewerPhase("exiting");
     viewerTimerRef.current = window.setTimeout(() => {
       setImagePreviewOpen(false);
@@ -146,19 +150,32 @@ export default function ZoomableImage({
     }, VIEWER_TRANSITION_MS);
   }, [imagePreviewOpen, viewerPhase]);
 
-  // Long-press the opened photo: Save image, Copy image, Report.
-  const photo = usePhotoActions({ url: imagePreviewOpen ? src : "", context: "post", allowSave });
+  // The arrow, Escape and a pull down close through Back, so the photo's
+  // step leaves the history too (Back did nothing once after a photo closed).
+  const requestCloseImagePreview = useBrowserBack(imagePreviewOpen, closeImagePreview, `image-preview-${idKey}`);
+
+  // Long-press the opened photo: Save image, Copy image, Report. While the
+  // card is up the photo stays still under the finger; a drag is never a hold.
+  const releaseViewerGestureRef = useRef(null);
+  const photo = usePhotoActions({
+    url: imagePreviewOpen ? src : "",
+    context: "post",
+    allowSave,
+    onHold: () => releaseViewerGestureRef.current?.(),
+  });
   const viewerGestures = useImageViewerGestures({
     enabled: imagePreviewOpen && viewerPhase === "open",
-    onClose: closeImagePreview,
+    onClose: requestCloseImagePreview,
+    onDragStart: photo.cancelHold,
     resetKey: src,
     // A plain tap should never close the viewer — the reader dismisses it by
     // pulling the image down toward the feed (or with the back button).
     tapToClose: false,
     dismissible: true,
   });
-
-  useBrowserBack(imagePreviewOpen, closeImagePreview, `image-preview-${idKey}`);
+  useEffect(() => {
+    releaseViewerGestureRef.current = viewerGestures.releaseGesture;
+  }, [viewerGestures.releaseGesture]);
 
   useEffect(() => () => {
     window.clearTimeout(viewerTimerRef.current);
@@ -198,7 +215,7 @@ export default function ZoomableImage({
     }
 
     function handleKeyDown(event) {
-      if (event.key === "Escape") closeImagePreview();
+      if (event.key === "Escape") requestCloseImagePreview();
     }
 
     window.addEventListener("resize", updateViewerTarget);
@@ -209,7 +226,7 @@ export default function ZoomableImage({
       window.removeEventListener("orientationchange", updateViewerTarget);
       document.removeEventListener("keydown", handleKeyDown);
     };
-  }, [closeImagePreview, imagePreviewOpen]);
+  }, [imagePreviewOpen, requestCloseImagePreview]);
 
   function openImagePreview() {
     if (!interactive || imageStatus !== "loaded" || !thumbnailButtonRef.current || !thumbnailImageRef.current) return;
@@ -222,6 +239,7 @@ export default function ZoomableImage({
     setViewerTarget(getContainedImageRect(thumbnailImageRef.current));
     setFullImageLoaded(false);
     setFullImageFailed(false);
+    setViewerSettled(false);
     setViewerPhase("entering");
     setImagePreviewOpen(true);
   }
@@ -299,7 +317,7 @@ export default function ZoomableImage({
         ? createPortal(
             <div
               ref={viewerGestures.viewportRef}
-              className="fixed inset-0 z-[1500] h-dvh w-full overflow-hidden overscroll-none [contain:strict]"
+              className={`${viewerSettled ? "" : "kt-image-viewer-flight "}fixed inset-0 z-[1500] h-dvh w-full overflow-hidden overscroll-none [contain:strict]`}
               role="dialog"
               aria-modal="true"
               aria-label={t("post.fullScreenViewer")}
@@ -332,7 +350,7 @@ export default function ZoomableImage({
               >
                 <button
                   type="button"
-                  onClick={closeImagePreview}
+                  onClick={requestCloseImagePreview}
                   onPointerDown={(event) => event.stopPropagation()}
                   onPointerUp={(event) => event.stopPropagation()}
                   className="pointer-events-auto grid h-11 w-11 place-items-center rounded-full border border-white/15 bg-black/35 text-2xl text-white shadow-xl backdrop-blur-md"
@@ -360,6 +378,12 @@ export default function ZoomableImage({
                   <div
                     ref={viewerGestures.imageRef}
                     className="kt-image-viewer-shared fixed z-10 select-none overflow-hidden shadow-2xl"
+                    onTransitionEnd={(event) => {
+                      if (event.target === event.currentTarget && event.propertyName === "transform" && open) setViewerSettled(true);
+                    }}
+                    onTransitionCancel={(event) => {
+                      if (event.target === event.currentTarget && event.propertyName === "transform" && open) setViewerSettled(true);
+                    }}
                     style={{
                       left: `${viewerTarget.left}px`,
                       top: `${viewerTarget.top}px`,
