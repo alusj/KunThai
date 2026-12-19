@@ -31,6 +31,7 @@ import { fleetFocusBounds, operatorsWithinFleetRadius } from "./area/fleetFocus"
 import { toLngLatArray, toMapPoint } from "./area/mapCoordinates";
 import { useTransportPassengerSetting } from "./shared/useTransportPassengerSetting";
 import { formatPlaceDistance, resolveAddressLocation, searchLocations, withDistancesFrom } from "../../Backend/services/locationSearchService";
+import { findNearbyPlacesOfType, isRoadResult, placeTypeForSearch } from "../../Backend/services/nearbyPlacesByType";
 import { getRoadDistancesFrom, getRouteBetweenPoints } from "../../Backend/services/routeService";
 import {
   getActiveAreaReports,
@@ -54,7 +55,7 @@ import {
   storeDetectedCountryContext,
 } from "../../data/globalCountryProfiles";
 import { getEmergencyContacts } from "../../data/emergencyContacts";
-import { ADD_LOCATION_CATEGORIES, approvedPlaceToSearchResult, matchApprovedPlaces } from "../../Backend/services/nearbyPlaceTypes";
+import { ADD_LOCATION_CATEGORIES, NEARBY_PLACE_TYPES, approvedPlaceToSearchResult, matchApprovedPlaces, placeIconSvg } from "../../Backend/services/nearbyPlaceTypes";
 import { ADD_CATEGORY_ACTION_KEYS, addCategoryForPlace } from "./area/addCategoryForPlace";
 import { isMapFleetTypeVisible } from "../../data/globalTransportCapabilities";
 import { haptics, sounds } from "../../Backend/services/feedbackService";
@@ -782,6 +783,30 @@ function normalizePosition(position) {
   const lng = Number(position?.lng);
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
   return { ...position, lat, lng };
+}
+
+// "Hospital", "Clinic", "Bank": the label of a place found by its kind.
+function placeKindLabel(kind) {
+  const key = String(kind || "");
+  return key ? t(`nearbyPlaces.kind${key[0].toUpperCase()}${key.slice(1)}`) : "";
+}
+
+// Places of one kind (an emergency button, or "hospital" typed): every place
+// OpenStreetMap has tagged as that kind around the person, nearest first,
+// instead of the word search's addresses ("Hospital Road"). When no server
+// answers, or none is near, the word search runs without its roads.
+async function searchPlacesOfKind(placeType, text, around, searchCenter, sortByDistance) {
+  const places = await findNearbyPlacesOfType(placeType, around, { labelFor: placeKindLabel }).catch(() => null);
+  if (places?.length) return places;
+  const words = await searchLocations(text, searchCenter, { sortByDistance }).catch(() => []);
+  return (words || []).filter((place) => !isRoadResult(place));
+}
+
+function nearestByRoadFirst(places) {
+  const distanceOf = (place) => (Number.isFinite(place.distanceMeters) ? place.distanceMeters : Infinity);
+  const approved = places.filter((place) => place.verifiedPlace);
+  const others = places.filter((place) => !place.verifiedPlace).sort((left, right) => distanceOf(left) - distanceOf(right));
+  return [...approved, ...others];
 }
 
 function getShortAddress(result) {
@@ -1907,7 +1932,10 @@ function NearbyAreaScreenContent({
 
       try {
         const searchCenter = mapCenterRef.current || userLocationRef.current;
-        const mapResults = await searchLocations(text, searchCenter, { sortByDistance: searchSortByDistance }).catch(() => []);
+        const placeType = placeTypeForSearch(text);
+        const mapResults = placeType
+          ? await searchPlacesOfKind(placeType, text, userLocationRef.current || searchCenter, searchCenter, searchSortByDistance)
+          : await searchLocations(text, searchCenter, { sortByDistance: searchSortByDistance }).catch(() => []);
         if (searchRequestRef.current !== requestId) return;
         // Places approved on KunThai come first, so a verified garage is not
         // buried under map results (or lost when map search is unavailable).
@@ -1925,12 +1953,17 @@ function NearbyAreaScreenContent({
           getRoadDistancesFrom(origin, measured).then((meters) => {
             if (searchRequestRef.current !== requestId) return;
             const roadById = new Map(measured.map((place, index) => [place.id, meters[index]]));
-            setSearchResults((current) => current.map((place) => {
-              const road = roadById.get(place.id);
-              return Number.isFinite(road)
-                ? { ...place, distanceMeters: road, distance: formatPlaceDistance(road), distanceIsRoad: true }
-                : place;
-            }));
+            setSearchResults((current) => {
+              const updated = current.map((place) => {
+                const road = roadById.get(place.id);
+                return Number.isFinite(road)
+                  ? { ...place, distanceMeters: road, distance: formatPlaceDistance(road), distanceIsRoad: true }
+                  : place;
+              });
+              // "Nearest hospital" means nearest by road: re-order once road
+              // distances are known (approved KunThai places stay on top).
+              return placeType ? nearestByRoadFirst(updated) : updated;
+            });
           });
         }
       } catch {
@@ -3155,6 +3188,27 @@ function BusinessLocationPickerChrome({
   );
 }
 
+// A place found by its kind wears that kind's map pin (red cross for a
+// hospital, blue shield for police); anything else the usual pin.
+function SearchResultIcon({ result }) {
+  const kind = result?.placeType ? NEARBY_PLACE_TYPES.find((place) => place.icon === result.placeType) : null;
+  if (!kind) {
+    return (
+      <span className="mt-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-rose-500 text-white">
+        <FiMapPin size={21} />
+      </span>
+    );
+  }
+  return (
+    <span
+      className="mt-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-white"
+      style={{ backgroundColor: kind.color }}
+      // Fixed icon shapes from nearbyPlaceTypes.js, never user text.
+      dangerouslySetInnerHTML={{ __html: placeIconSvg(kind, 21) }}
+    />
+  );
+}
+
 function SearchOverlay({
   query,
   setQuery,
@@ -3288,9 +3342,7 @@ function SearchOverlay({
                   onClick={() => onSelect(result)}
                   className="flex w-full gap-4 border-b border-slate-100 px-2 py-4 text-left hover:bg-slate-50"
                 >
-                  <span className="mt-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-rose-500 text-white">
-                    <FiMapPin size={21} />
-                  </span>
+                  <SearchResultIcon result={result} />
 
                   <span className="min-w-0 flex-1">
                     <span className="block break-words text-base font-black leading-5 text-slate-950 sm:text-lg">
