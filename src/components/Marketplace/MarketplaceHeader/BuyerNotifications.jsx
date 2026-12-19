@@ -11,6 +11,7 @@ import {
 import { useI18n, t } from "../../../i18n";
 import AppBackTab from "../../shared/AppBackTab";
 import AppPortal from "../../shared/AppPortal";
+import { useBrowserBack } from "../../../Backend/hooks/useBrowserBack";
 import { PremiumHeaderButton } from "../../shared/PremiumHeader";
 import useBodyScrollLock from "../../shared/useBodyScrollLock";
 import {
@@ -42,6 +43,10 @@ function formatNotificationTime(value) {
 export default function BuyerNotifications({ onOpenChange, onUnreadCountChange, onViewOrders }) {
   useI18n();
   const [open, setOpen] = useState(false);
+  // Back (Android's button, an edge swipe) closes the panel; before, it went
+  // past it. Transient: a notice that opens a screen leaves no dead Back step.
+  const closePanel = useCallback(() => setOpen(false), []);
+  const requestClose = useBrowserBack(open, closePanel, "urmall-buyer-notifications", { transient: true });
   const [notifications, setNotifications] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -128,11 +133,11 @@ export default function BuyerNotifications({ onOpenChange, onUnreadCountChange, 
   useEffect(() => {
     if (!open) return undefined;
     function handleKeyDown(event) {
-      if (event.key === "Escape") setOpen(false);
+      if (event.key === "Escape") requestClose();
     }
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [open]);
+  }, [open, requestClose]);
 
   function markRead(notification) {
     if (!notification || notification.read) return;
@@ -184,7 +189,7 @@ export default function BuyerNotifications({ onOpenChange, onUnreadCountChange, 
           <button
             type="button"
             aria-label={t("urmall.notifications.close")}
-            onClick={() => setOpen(false)}
+            onClick={requestClose}
             tabIndex={open ? 0 : -1}
             className={`absolute inset-0 border-0 bg-slate-950/45 p-0 backdrop-blur-sm transition-opacity duration-300 ${open ? "opacity-100" : "opacity-0"}`}
           />
@@ -194,7 +199,7 @@ export default function BuyerNotifications({ onOpenChange, onUnreadCountChange, 
           >
             <header className="kt-header-glass flex items-start gap-3 px-4 py-4">
               <AppBackTab
-                onBack={() => setOpen(false)}
+                onBack={requestClose}
                 label={t("urmall.shell.backToUrMall")}
                 historyKey="urmall-buyer-notifications"
                 iconSize={30}

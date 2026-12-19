@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, Check, ChevronDown, ChevronUp, LoaderCircle } from "lucide-react";
+import { AlertTriangle, Check, ChevronDown, ChevronUp, Clock, LoaderCircle, X } from "lucide-react";
 import {
   fetchUrMallRetention,
   notifyUrMallRetentionUpdated,
@@ -19,6 +19,9 @@ export default function UrMallExpiryNotice({ businessId, businessKind = "retail"
   const [state, setState] = useState(EMPTY_RETENTION);
   const [selected, setSelected] = useState([]);
   const [expanded, setExpanded] = useState(false);
+  // The notice is a small bar (title + deadline) until it is tapped open; X
+  // or Done folds it back. It used to fill the top of the dashboard always.
+  const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
@@ -29,6 +32,7 @@ export default function UrMallExpiryNotice({ businessId, businessKind = "retail"
     let previousVersion = "";
     setState(EMPTY_RETENTION);
     setExpanded(false);
+    setOpen(false);
     setError("");
     const refresh = () => load().then((next) => {
       if (!active) return;
@@ -91,16 +95,42 @@ export default function UrMallExpiryNotice({ businessId, businessKind = "retail"
     }
   };
 
+  const fold = () => {
+    setOpen(false);
+    setExpanded(false);
+  };
+
+  if (!open) {
+    return (
+      <section aria-label={i18nText("ui.literals.kb25dd737be27")} className="rounded-2xl border border-amber-400 bg-amber-50 text-slate-950 shadow-sm dark:border-amber-400 dark:bg-slate-900 dark:text-slate-50">
+        <button type="button" onClick={() => setOpen(true)} aria-expanded="false" className="kt-pressable flex w-full items-center gap-3 px-4 py-3 text-left">
+          <AlertTriangle size={20} className="flex-none text-amber-700 dark:text-amber-300" />
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-sm font-black">{i18nText("ui.literals.k842bd9eb008b")}</span>
+            <span className="mt-0.5 flex items-center gap-1 text-xs font-bold text-amber-800 dark:text-amber-200">
+              <Clock size={12} className="flex-none" aria-hidden="true" />
+              <span className="truncate">{deadline}</span>
+            </span>
+          </span>
+          <ChevronDown size={18} className="flex-none text-amber-800 dark:text-amber-200" aria-hidden="true" />
+        </button>
+      </section>
+    );
+  }
+
   return (
     <section aria-label={i18nText("ui.literals.kb25dd737be27")} className="rounded-3xl border border-amber-400 bg-amber-50 p-4 text-slate-950 shadow-sm dark:border-amber-400 dark:bg-slate-900 dark:text-slate-50">
       <div className="flex items-start gap-3">
         <AlertTriangle size={23} className="mt-0.5 flex-none text-amber-700 dark:text-amber-300" />
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <h2 className="text-base font-black">{i18nText("ui.literals.k842bd9eb008b")}</h2>
           <p className="mt-2 text-sm font-semibold leading-6">{i18nText("ui.literals.ke269d18e749b")} {required} {noun} {i18nText("ui.literals.kfa6f14bfa878")} {excess > 0 ? i18nText("ui.literals.k23e52f50de03", { value0: excess, value1: deadline }) : i18nText("ui.literals.k9bd433be9209", { value0: deadline })}</p>
           <p className="mt-2 text-sm leading-6">{i18nText("ui.literals.k0a2eb61c2d44")} {noun} {i18nText("ui.literals.k99e6d9732f3a")}</p>
           {(businessKind === "retail" || businessKind === "vendor") && <p className="mt-2 text-sm leading-6">{i18nText("ui.literals.k5e0d5c4be9d4")}</p>}
         </div>
+        <button type="button" onClick={fold} aria-label={i18nText("ui.literals.kbbfa773e5a63")} className="kt-pressable -mr-1 -mt-1 grid h-9 w-9 flex-none place-items-center rounded-xl text-amber-900 hover:bg-amber-100 dark:text-amber-100 dark:hover:bg-slate-800">
+          <X size={18} />
+        </button>
       </div>
       <div className="mt-4 flex flex-wrap gap-2">
         {onOpenPlans && <button type="button" onClick={onOpenPlans} className="rounded-xl bg-slate-950 px-4 py-3 text-sm font-black text-white">{i18nText("ui.literals.k596aae65b3fe")}</button>}
@@ -125,6 +155,11 @@ export default function UrMallExpiryNotice({ businessId, businessKind = "retail"
           {saved && <p role="status" className="mt-2 text-sm font-bold text-emerald-800 dark:text-emerald-300">{i18nText("ui.literals.k7678507511e3")}</p>}
         </div>
       )}
+      <div className="mt-4 flex justify-end border-t border-amber-300 pt-3 dark:border-slate-600">
+        <button type="button" onClick={fold} className="kt-pressable inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-sm font-black text-amber-900 hover:bg-amber-100 dark:text-amber-100 dark:hover:bg-slate-800">
+          <ChevronUp size={16} /> {i18nText("ui.literals.ke9b450d14bc2")}
+        </button>
+      </div>
     </section>
   );
 }

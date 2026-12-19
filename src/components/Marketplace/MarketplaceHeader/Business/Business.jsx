@@ -98,9 +98,14 @@ function SellerFullScreen({ animation = "stack", children, hideHeader = false, e
 
   return (
     <AppPortal>
+      {/* data-gesture-layer: a sideways drag here no longer pulls the screen
+          toward Explore / UrRide (the caution card slid off with the finger);
+          a left-edge swipe goes back like the back button. */}
       <section
         aria-hidden={!open}
         inert={open ? undefined : "true"}
+        data-back-swipe-scope
+        data-gesture-layer={open ? "active" : undefined}
         className={`kt-urmall-screen-panel fixed inset-0 z-[1150] flex w-screen flex-col overflow-hidden bg-gray-50 shadow-2xl ${
           animationClass
         }`}

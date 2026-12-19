@@ -8,6 +8,8 @@ import AppBackTab from "../../shared/AppBackTab";
 import AppPortal from "../../shared/AppPortal";
 import useBodyScrollLock from "../../shared/useBodyScrollLock";
 import { resizedImageUrl } from "../../../Backend/lib/imageProxy";
+import { wasImageShown } from "../../../Backend/lib/imageMemory";
+import { useBrowserBack } from "../../../Backend/hooks/useBrowserBack";
 import { t } from "../../../i18n/index.js";
 
 export const inputClass = "h-11 w-full min-w-0 rounded-lg border border-gray-200 bg-white px-3 text-sm font-semibold text-gray-950 outline-none focus:border-emerald-500";
@@ -54,6 +56,10 @@ export function PeoplePanel({ open, onClose, title, subtitle = "", historyKey, c
 
 // Bottom sheet (same as UrMall's order / review sheets).
 export function PeopleSheet({ open, onClose, labelledBy, title, eyebrow = "", children, maxWidth = "max-w-lg" }) {
+  // Back (Android's button) closes the sheet; before, it sent KunThai to the
+  // background. Transient: picking something that opens a screen leaves no
+  // dead Back step behind.
+  const requestClose = useBrowserBack(open, onClose, `people-sheet-${labelledBy || "sheet"}`, { transient: true });
   return (
     <AppPortal>
       <div
@@ -64,7 +70,7 @@ export function PeopleSheet({ open, onClose, labelledBy, title, eyebrow = "", ch
         <button
           type="button"
           aria-label={t("urmall.detail.closeAction")}
-          onClick={onClose}
+          onClick={requestClose}
           tabIndex={open ? 0 : -1}
           className={`absolute inset-0 border-0 bg-slate-950/35 p-0 backdrop-blur-sm transition-opacity duration-300 ${open ? "opacity-100" : "opacity-0"}`}
         />
@@ -82,7 +88,7 @@ export function PeopleSheet({ open, onClose, labelledBy, title, eyebrow = "", ch
               </div>
               <button
                 type="button"
-                onClick={onClose}
+                onClick={requestClose}
                 className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-gray-100 text-gray-600 hover:bg-gray-200"
                 aria-label={t("urmall.detail.closeAction")}
               >
@@ -99,6 +105,13 @@ export function PeopleSheet({ open, onClose, labelledBy, title, eyebrow = "", ch
 
 // Grid card shell: identical to the retail and vertical cards so the new cards
 // line up beside them in the mixed UrMall grid.
+// A photo already shown this session (coming back to UrMall) is drawn in the
+// first frame, like the shop products' photos, not a frame later on an empty
+// card.
+function ShownImage({ src, ...props }) {
+  return <img src={src} decoding={wasImageShown(src) ? "sync" : "async"} {...props} />;
+}
+
 export function GridCardShell({ image, imageAlt, badges, children, onClick }) {
   return (
     <article
@@ -115,7 +128,7 @@ export function GridCardShell({ image, imageAlt, badges, children, onClick }) {
     >
       <div className="relative aspect-[4/3] overflow-hidden bg-gray-100">
         {image ? (
-          <img src={resizedImageUrl(image, { width: 480, quality: 70 })} alt={imageAlt} loading="lazy" decoding="async" className="h-full w-full object-cover transition duration-300 group-hover:scale-105" />
+          <ShownImage src={resizedImageUrl(image, { width: 480, quality: 70 })} alt={imageAlt} loading="lazy" className="h-full w-full object-cover transition duration-300 group-hover:scale-105" />
         ) : (
           <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-gray-100 via-white to-emerald-50 text-gray-400">
             <PackageSearch size={34} strokeWidth={1.8} />
@@ -144,7 +157,7 @@ export function Avatar({ person, size = "h-10 w-10" }) {
   return (
     <span className={`flex ${size} shrink-0 items-center justify-center overflow-hidden rounded-lg bg-gray-950 text-sm font-black text-white`}>
       {person?.avatarUrl ? (
-        <img src={resizedImageUrl(person.avatarUrl, { width: 96, quality: 70 })} alt="" className="h-full w-full object-cover" />
+        <ShownImage src={resizedImageUrl(person.avatarUrl, { width: 96, quality: 70 })} alt="" className="h-full w-full object-cover" />
       ) : (
         name.slice(0, 2).toUpperCase() || "KT"
       )}

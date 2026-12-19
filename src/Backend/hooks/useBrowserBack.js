@@ -16,6 +16,14 @@ function readLayerDepth(state = window.history.state) {
   return Number(state?.kuntaiBackDepth) || 0;
 }
 
+// The current entry belongs to a transient layer (a sheet) that has already
+// closed: nothing answers Back there any more.
+function currentEntryIsClosedTransient(state = window.history.state) {
+  if (!state?.kuntaiBackTransient) return false;
+  const key = readLayerKey(state);
+  return Boolean(key) && !Array.from(browserBackLayers).some((entry) => entry.stateKey === key);
+}
+
 function handleSharedPopState(event) {
   const exitedLayerKey = currentBrowserLayerKey;
   currentBrowserLayerKey = readLayerKey(event.state);
@@ -45,7 +53,13 @@ function stopBrowserBackCoordinatorIfIdle() {
   window.removeEventListener("popstate", handleSharedPopState);
 }
 
-export function useBrowserBack(active, onBack, key = "kuntai-layer") {
+// transient: a sheet or panel that often closes because the person picked
+// something in it. Its step is never left behind as a dead Back press:
+//   - a screen opened from it takes over its step (replaceState) instead of
+//     stacking on top of it;
+//   - closed any other way than Back, with nothing opened from it, its step
+//     is taken off the history.
+export function useBrowserBack(active, onBack, key = "kuntai-layer", { transient = false } = {}) {
   const onBackRef = useRef(onBack);
   const stateKeyRef = useRef(null);
 
@@ -57,22 +71,36 @@ export function useBrowserBack(active, onBack, key = "kuntai-layer") {
     const stateKey = `${key}-${Date.now()}-${nextBrowserLayerId++}`;
     stateKeyRef.current = stateKey;
     const entry = { handled: false, onBackRef, stateKey };
+    // Read before this layer registers: a closed sheet's step is taken over.
+    const takeOver = currentEntryIsClosedTransient();
     browserBackLayers.add(entry);
     startBrowserBackCoordinator();
-    window.history.pushState(
-      { kuntaiBackLayer: stateKey, kuntaiBackDepth: readLayerDepth() + 1 },
-      "",
-      window.location.href,
-    );
+    const state = {
+      kuntaiBackLayer: stateKey,
+      kuntaiBackDepth: takeOver ? readLayerDepth() : readLayerDepth() + 1,
+      ...(transient ? { kuntaiBackTransient: true } : {}),
+    };
+    if (takeOver) window.history.replaceState(state, "", window.location.href);
+    else window.history.pushState(state, "", window.location.href);
     currentBrowserLayerKey = stateKey;
     return () => {
       browserBackLayers.delete(entry);
       if (stateKeyRef.current === stateKey) {
         stateKeyRef.current = null;
       }
+      if (transient && !entry.handled) {
+        // Closed by a tap, not by Back. After this commit (where a screen
+        // opened from the sheet may take the step over), a step still ours
+        // is removed.
+        window.setTimeout(() => {
+          if (readLayerKey() !== stateKey) return;
+          entry.handled = true;
+          window.history.back();
+        }, 0);
+      }
       stopBrowserBackCoordinatorIfIdle();
     };
-  }, [active, key]);
+  }, [active, key, transient]);
 
   return useCallback(() => {
     if (!active || !stateKeyRef.current) {
