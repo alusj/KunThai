@@ -19,7 +19,7 @@ import supabase from "../lib/supabaseClient";
 import { describeOAuthFailure } from "./oauthErrors";
 import { emitOAuthReturning } from "./oauthProgress";
 import { canUseNativeAppleSignIn, signInWithNativeApple } from "./appleNativeSignIn";
-import { canUseNativeFacebookSignIn, shouldFallBackToWeb, signInWithNativeFacebook } from "./facebookNativeSignIn";
+import { canUseNativeFacebookSignIn, openPrivateFacebookSignIn, shouldFallBackToWeb, signInWithNativeFacebook } from "./facebookNativeSignIn";
 
 // Custom scheme registered in iOS Info.plist and the Android manifest, and
 // allow-listed in Supabase Redirect URLs (app.kunthai.mobile://**).
@@ -276,6 +276,45 @@ export async function startNativeOAuth({ provider, intent = "signin" }) {
   if (!data?.url) throw new Error("Could not start sign-in. Please try again.");
 
   await Browser.open({ url: data.url });
+}
+
+// "Use another Facebook account" (iPhone): the browser sign-in in a private
+// sheet that shares no logins, so the account logged in to Safari is not
+// offered and the person signs in to the one they want. The sheet hands the
+// callback back directly; it goes through the same handler as a deep link.
+export async function startOtherFacebookAccount({ intent = "signin" } = {}) {
+  sawCallback = false;
+  activeProvider = "facebook";
+  devLog("start Facebook in a private sheet", { intent });
+
+  const { data, error } = await supabase.auth.signInWithOAuth({
+    provider: "facebook",
+    options: {
+      redirectTo: NATIVE_AUTH_REDIRECT,
+      skipBrowserRedirect: true,
+      queryParams: providerQueryParams("facebook", intent),
+    },
+  });
+  if (error) throw error;
+  if (!data?.url) throw new Error("Could not start sign-in. Please try again.");
+
+  let callbackUrl = "";
+  try {
+    callbackUrl = await openPrivateFacebookSignIn(data.url, NATIVE_AUTH_REDIRECT.split("://")[0]);
+  } catch (err) {
+    // An app build without the private sheet: the in-app browser instead.
+    if (err?.code === "UNIMPLEMENTED") {
+      await Browser.open({ url: data.url });
+      return;
+    }
+    throw err;
+  }
+  if (!callbackUrl) {
+    devLog("private sheet closed (treated as cancel)");
+    emitSettled({ status: "cancelled" });
+    return;
+  }
+  await handleCallbackUrl(callbackUrl);
 }
 
 // Link an additional provider to the CURRENTLY signed-in KunThai user. Works on

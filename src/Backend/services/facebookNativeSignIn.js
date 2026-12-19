@@ -32,6 +32,32 @@ export function canUseNativeFacebookSignIn() {
   }
 }
 
+// iPhone only: "Use another Facebook account". The SDK's page shares Safari's
+// Facebook login, so it always offered the account logged in there; this opens
+// the browser sign-in in a private sheet that shares no logins
+// (FacebookLoginPlugin.swift, privateSignIn).
+export function canUsePrivateFacebookSignIn() {
+  try {
+    return Capacitor.isNativePlatform()
+      && Capacitor.getPlatform() === "ios"
+      && Capacitor.isPluginAvailable("KunThaiFacebookLogin");
+  } catch {
+    return false;
+  }
+}
+
+// Resolves with the address the private sheet ended on ("" when it was
+// closed). An app build without the method rejects with UNIMPLEMENTED.
+export async function openPrivateFacebookSignIn(url, callbackScheme) {
+  try {
+    const result = await KunThaiFacebookLogin.privateSignIn({ url, callbackScheme });
+    return String(result?.url || "");
+  } catch (error) {
+    if (error?.code === "cancelled") return "";
+    throw error;
+  }
+}
+
 function randomNonce(length = 32) {
   const bytes = new Uint8Array(length);
   crypto.getRandomValues(bytes);

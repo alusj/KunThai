@@ -1,5 +1,6 @@
 import Foundation
 import AppTrackingTransparency
+import AuthenticationServices
 import Capacitor
 import FacebookCore
 import FacebookLogin
@@ -18,16 +19,24 @@ import FacebookLogin
 // handed to the web layer of this app; nothing is logged.
 //
 // App ID, Client Token and the fb<app id> URL scheme are in Info.plist.
+//
+// privateSignIn ("Use another Facebook account"): the SDK's page shares
+// Safari's Facebook login, so it always offered the account logged in there.
+// This opens KunThai's browser sign-in in a private sheet instead, which
+// shares no logins: the person signs in to whichever account they want.
 @objc(KunThaiFacebookLoginPlugin)
 public class KunThaiFacebookLoginPlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "KunThaiFacebookLoginPlugin"
     public let jsName = "KunThaiFacebookLogin"
     public let pluginMethods: [CAPPluginMethod] = [
-        CAPPluginMethod(name: "login", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "login", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "privateSignIn", returnType: CAPPluginReturnPromise),
     ]
 
     private let manager = LoginManager()
     private var inProgress = false
+    // Held while the private sheet is open (the system does not keep it).
+    private var privateSession: ASWebAuthenticationSession?
 
     override public func load() {
         ApplicationDelegate.shared.initializeSDK()
@@ -47,6 +56,43 @@ public class KunThaiFacebookLoginPlugin: CAPPlugin, CAPBridgedPlugin {
                 sourceApplication: options[.sourceApplication] as? String,
                 annotation: options[.annotation]
             )
+        }
+    }
+
+    // Opens url (the sign-in page, https only) in a private sheet and resolves
+    // with the address it ends on (callbackScheme://...), which the JS side
+    // turns into a session. Rejects "cancelled" when the sheet is closed.
+    @objc func privateSignIn(_ call: CAPPluginCall) {
+        guard let raw = call.getString("url"), let url = URL(string: raw), url.scheme == "https",
+              let callbackScheme = call.getString("callbackScheme"), !callbackScheme.isEmpty else {
+            call.reject("A sign-in address is required.", "bad_request")
+            return
+        }
+        DispatchQueue.main.async {
+            if self.inProgress || self.privateSession != nil {
+                call.reject("Facebook sign-in is already in progress.", "in_progress")
+                return
+            }
+            let session = ASWebAuthenticationSession(url: url, callbackURLScheme: callbackScheme) { [weak self] callbackURL, error in
+                DispatchQueue.main.async {
+                    self?.privateSession = nil
+                    if let callbackURL {
+                        call.resolve(["url": callbackURL.absoluteString])
+                    } else if let error = error as? ASWebAuthenticationSessionError, error.code == .canceledLogin {
+                        call.reject("Facebook sign-in was cancelled.", "cancelled")
+                    } else {
+                        call.reject(error?.localizedDescription ?? "Facebook sign-in failed.", "failed")
+                    }
+                }
+            }
+            // No shared cookies: Safari's Facebook login is not offered.
+            session.prefersEphemeralWebBrowserSession = true
+            session.presentationContextProvider = self
+            self.privateSession = session
+            if !session.start() {
+                self.privateSession = nil
+                call.reject("Could not open Facebook sign-in.", "failed")
+            }
         }
     }
 
@@ -143,14 +189,14 @@ public class KunThaiFacebookLoginPlugin: CAPPlugin, CAPBridgedPlugin {
             self.manager.logOut()
             #if DEBUG
             // Debug builds only: why the SDK does or does not switch to the Facebook app.
-            var tracking = "n/a"
-            if #available(iOS 14, *) { tracking = String(ATTrackingManager.trackingAuthorizationStatus.rawValue) }
+            var attStatus = "n/a"
+            if #available(iOS 14, *) { attStatus = String(ATTrackingManager.trackingAuthorizationStatus.rawValue) }
             var token: NSObjectProtocol?
             token = NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
                 print("[kt-facebook] left KunThai for another app")
                 if let token = token { NotificationCenter.default.removeObserver(token) }
             }
-            print("[kt-facebook] att=\(tracking) sdkTracking=\(Settings.shared.isAdvertiserTrackingEnabled) fbauth2=\(UIApplication.shared.canOpenURL(URL(string: "fbauth2://")!)) fbapi=\(UIApplication.shared.canOpenURL(URL(string: "fbapi://")!))")
+            print("[kt-facebook] att=\(attStatus) mode=\(tracking == .limited ? "limited" : "classic") sdkTracking=\(Settings.shared.isAdvertiserTrackingEnabled) fbauth2=\(UIApplication.shared.canOpenURL(URL(string: "fbauth2://")!)) fbapi=\(UIApplication.shared.canOpenURL(URL(string: "fbapi://")!))")
             #endif
 
             self.manager.logIn(viewController: self.bridge?.viewController, configuration: configuration) { result in
@@ -179,5 +225,12 @@ public class KunThaiFacebookLoginPlugin: CAPPlugin, CAPBridgedPlugin {
                 }
             }
         }
+    }
+}
+
+extension KunThaiFacebookLoginPlugin: ASWebAuthenticationPresentationContextProviding {
+    // The private sheet opens over KunThai's own window.
+    public func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+        bridge?.viewController?.view.window ?? ASPresentationAnchor()
     }
 }

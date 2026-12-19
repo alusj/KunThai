@@ -59,7 +59,9 @@ import {
   OAUTH_SETTLED_EVENT,
   providerQueryParams,
   startNativeOAuth,
+  startOtherFacebookAccount,
 } from "./Backend/services/nativeOAuthService";
+import { canUsePrivateFacebookSignIn } from "./Backend/services/facebookNativeSignIn";
 import FindAccountModal from "./components/auth/FindAccountModal";
 import CountrySheet from "./components/auth/CountrySheet";
 import "./components/auth/AuthDoor.css";
@@ -562,7 +564,9 @@ export default function Login({ finishingSignIn = false, covered = false }) {
     scrollAuthToTop();
   }
 
-  async function handleOAuth(provider, intent = "signin") {
+  // otherAccount: "Use another Facebook account" (iPhone), a private sheet
+  // that does not offer the account logged in to Safari.
+  async function handleOAuth(provider, intent = "signin", { otherAccount = false } = {}) {
     try {
       resetMessages();
       setProviderLoading(provider);
@@ -572,7 +576,8 @@ export default function Login({ finishingSignIn = false, covered = false }) {
         // Native: open the provider in the system browser. The deep-link
         // callback establishes the session; the settled-event listener above
         // clears this loading state (success, cancel, or error).
-        await startNativeOAuth({ provider, intent });
+        if (otherAccount) await startOtherFacebookAccount({ intent });
+        else await startNativeOAuth({ provider, intent });
         return;
       }
 
@@ -932,6 +937,16 @@ export default function Login({ finishingSignIn = false, covered = false }) {
         isLoading={isLoading}
         onOAuth={(provider) => handleOAuth(provider, intent)}
       />
+      {canUsePrivateFacebookSignIn() ? (
+        <button
+          type="button"
+          className="kt-door__link kt-door__link--center kt-door__other-account"
+          disabled={isLoading}
+          onClick={() => handleOAuth("facebook", intent, { otherAccount: true })}
+        >
+          {t("authScreen.otherFacebookAccount")}
+        </button>
+      ) : null}
     </>
   );
 
