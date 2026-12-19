@@ -13,7 +13,7 @@ import { isTranslatableText } from "../../../../../../Backend/services/ai/explor
 import { useI18n, t as translate } from "../../../../../../i18n";
 import Avatar from "../../../../shared/Avatar";
 import LinkifiedText from "../../../../shared/LinkifiedText";
-import VoiceNotePlayer from "../../../../../shared/voice/VoiceNotePlayer";
+import { VoiceNoteWithSpeed } from "../../../../../shared/voice/VoiceNotePlayer";
 import { uiText as translateUi } from "../../../../../../i18n/index.js";
 
 function isPlaceholderName(value) {
@@ -115,12 +115,13 @@ export default function CommentItem({
             </p>
           ) : null}
           {comment.audio_url ? (
-            <VoiceNotePlayer
+            <VoiceNoteWithSpeed
               src={comment.audio_url}
               seed={comment.id}
               durationHint={Number(comment.audio_duration_seconds) || 0}
               fluid
               className="mt-3 rounded-2xl bg-slate-50 p-2"
+              speedClassName="end-2 top-2"
             />
           ) : null}
 

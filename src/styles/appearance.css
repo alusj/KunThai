@@ -784,6 +784,29 @@ html.dark .kt-voice-light {
 .kt-voice-time {
   color: var(--kt-voice-time);
 }
+/* The 1× / 1.5× / 2× button on voice note cards: quiet at normal speed,
+   filled while the note plays faster. */
+.kt-voice-speed {
+  border-color: #cbd5e1;
+  background-color: #ffffff;
+  color: #0f172a;
+  transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease;
+}
+.kt-voice-speed[data-active="true"] {
+  border-color: #0f172a;
+  background-color: #0f172a;
+  color: #ffffff;
+}
+html.dark .kt-voice-speed {
+  border-color: #475569;
+  background-color: #1e293b;
+  color: #e2e8f0;
+}
+html.dark .kt-voice-speed[data-active="true"] {
+  border-color: #e2e8f0;
+  background-color: #e2e8f0;
+  color: #0f172a;
+}
 
 /* Notification cards, the same in Explore, UrMall and UrRide:
    - not seen yet: counted in the bell badge (the badge clears when the list

@@ -9,7 +9,7 @@ import ZoomableImage from "./ZoomableImage";
 import { t } from "../../../i18n";
 import { t as i18nText } from "../../../i18n/index";
 import { useI18n as useUiLocale } from "../../../i18n/index.js";
-import VoiceNotePlayer from "../../shared/voice/VoiceNotePlayer";
+import { VoiceNoteWithSpeed } from "../../shared/voice/VoiceNotePlayer";
 
 export default function RepostPreview({ post, sourcePost = null, compact = false }) {
   useUiLocale();
@@ -91,9 +91,7 @@ export default function RepostPreview({ post, sourcePost = null, compact = false
       ) : null}
       {source.videoUrl ? <RepostSwipVideo compact={compact} source={source} /> : null}
       {source.audioUrl ? (
-        <div className="p-4">
-          <VoiceNotePlayer src={source.audioUrl} seed={source.audioUrl} fluid />
-        </div>
+        <VoiceNoteWithSpeed src={source.audioUrl} seed={source.audioUrl} fluid className="p-4" speedClassName="end-4 top-4" />
       ) : null}
     </section>
   );

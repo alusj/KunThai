@@ -17,6 +17,38 @@ function stop(event) {
   event.stopPropagation();
 }
 
+// Playback speeds, in the order the speed button steps through them.
+const VOICE_RATES = [1, 1.5, 2];
+
+function rateLabel(rate) {
+  return `${rate}×`;
+}
+
+/**
+ * The speed button of a voice note card (top right corner): 1× → 1.5× → 2×.
+ * The card keeps the speed and hands it to VoiceNotePlayer as `rate`; it
+ * changes a note that is playing without stopping it.
+ */
+export function VoiceSpeedButton({ rate = 1, onChange, className = "" }) {
+  const { t } = useI18n();
+  const label = rateLabel(rate);
+  return (
+    <button
+      type="button"
+      onClick={(event) => {
+        event.stopPropagation();
+        const index = VOICE_RATES.indexOf(rate);
+        onChange?.(VOICE_RATES[(index + 1) % VOICE_RATES.length]);
+      }}
+      aria-label={t("voiceNotes.speed", { speed: label })}
+      data-active={rate !== 1 ? "true" : "false"}
+      className={`kt-pressable kt-voice-speed inline-flex h-7 min-w-[2.75rem] flex-none items-center justify-center rounded-full border px-2 text-xs font-black tabular-nums ${className}`}
+    >
+      {label}
+    </button>
+  );
+}
+
 /**
  * The voice note bubble content used by every chat: a play button, a waveform
  * that fills as it plays (tap or drag it to seek), and the time. It fixes what
@@ -24,7 +56,7 @@ function stop(event) {
  * taps reaching the message menu, and WebM notes on phones that cannot play
  * them (decoded through Web Audio where possible, otherwise "Open file").
  */
-export default function VoiceNotePlayer({ src = "", seed = "", durationHint = 0, tone = "light", loading = false, fluid = false, preload = "metadata", className = "" }) {
+export default function VoiceNotePlayer({ src = "", seed = "", durationHint = 0, tone = "light", loading = false, fluid = false, preload = "metadata", rate = 1, className = "" }) {
   const { t } = useI18n();
   const toneClass = `kt-voice kt-voice-${TONES.has(tone) ? tone : "light"}`;
   const bars = useMemo(() => voiceWaveform(seed || src, 30), [seed, src]);
@@ -35,6 +67,7 @@ export default function VoiceNotePlayer({ src = "", seed = "", durationHint = 0,
   const [duration, setDuration] = useState(Number(durationHint) || 0);
   const [failed, setFailed] = useState(false);
   const [decoding, setDecoding] = useState(false);
+  const rateRef = useRef(rate);
 
   useEffect(() => {
     setPlaying(false);
@@ -44,6 +77,23 @@ export default function VoiceNotePlayer({ src = "", seed = "", durationHint = 0,
     fallbackRef.current?.stop?.();
     fallbackRef.current = null;
   }, [src, durationHint]);
+
+  // The speed reaches the <audio> element (the default too: loading a file
+  // resets the speed to it) or the Web Audio note that is playing. Voices
+  // keep their pitch (browsers preserve it by default).
+  useEffect(() => {
+    rateRef.current = rate;
+    const audio = audioRef.current;
+    if (audio) {
+      // Said out loud, not left to the default: a faster note keeps the
+      // speaker's own voice instead of going high and thin.
+      audio.preservesPitch = true;
+      audio.webkitPreservesPitch = true;
+      audio.defaultPlaybackRate = rate;
+      audio.playbackRate = rate;
+    }
+    fallbackRef.current?.setRate?.(rate);
+  }, [rate, src]);
 
   useEffect(() => () => {
     fallbackRef.current?.stop?.();
@@ -114,10 +164,19 @@ export default function VoiceNotePlayer({ src = "", seed = "", durationHint = 0,
       source.buffer = decoded;
       source.connect(context.destination);
       const startedAt = context.currentTime - from;
+      // Where the note is: from the last speed change on, at that speed.
+      const timing = { offset: from, at: context.currentTime, rate: rateRef.current };
+      source.playbackRate.value = timing.rate;
+      const positionNow = () => Math.min(decoded.duration, timing.offset + (context.currentTime - timing.at) * timing.rate);
+      const setRate = (next) => {
+        timing.offset = positionNow();
+        timing.at = context.currentTime;
+        timing.rate = next;
+        source.playbackRate.value = next;
+      };
       let frame = 0;
       const tick = () => {
-        const position = Math.min(decoded.duration, context.currentTime - startedAt);
-        setCurrent(position);
+        setCurrent(positionNow());
         frame = window.requestAnimationFrame(tick);
       };
       const halt = () => {
@@ -140,7 +199,7 @@ export default function VoiceNotePlayer({ src = "", seed = "", durationHint = 0,
       // the <audio> element.
       duckExploreVideos(source, "playback");
       source.start(0, from);
-      fallbackRef.current = { context, buffer: decoded, stop: halt, startedAt };
+      fallbackRef.current = { context, buffer: decoded, stop: halt, startedAt, setRate };
       stopActiveFallback = halt;
       setDuration(decoded.duration);
       setPlaying(true);
@@ -281,6 +340,22 @@ export default function VoiceNotePlayer({ src = "", seed = "", durationHint = 0,
           }}
         />
       ) : null}
+    </div>
+  );
+}
+
+/**
+ * A voice note in a box with the speed button in its top right corner
+ * (comments, reposts). className styles the box; speedClassName places the
+ * button inside it (match the box's padding).
+ */
+export function VoiceNoteWithSpeed({ className = "", speedClassName = "end-2 top-2", ...playerProps }) {
+  const [rate, setRate] = useState(1);
+  return (
+    <div className={`relative ${className}`}>
+      {/* Room on the right so the waveform never runs under the button. */}
+      <VoiceNotePlayer {...playerProps} rate={rate} className="pe-12" />
+      <VoiceSpeedButton rate={rate} onChange={setRate} className={`absolute ${speedClassName}`} />
     </div>
   );
 }
