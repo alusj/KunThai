@@ -74,6 +74,11 @@ public class KunThaiFacebookLoginPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
+    private func isTrackingAllowed() -> Bool {
+        guard #available(iOS 14, *) else { return true }
+        return ATTrackingManager.trackingAuthorizationStatus == .authorized
+    }
+
     private func requestTrackingIfUndecided(_ done: @escaping () -> Void) {
         guard #available(iOS 14, *), ATTrackingManager.trackingAuthorizationStatus == .notDetermined else {
             done()
@@ -119,7 +124,17 @@ public class KunThaiFacebookLoginPlugin: CAPPlugin, CAPBridgedPlugin {
             // screen and never came back, so sign-in was stuck. The SDK's own
             // sign-in sheet does return; with tracking allowed it uses the
             // person's Facebook session and offers the Facebook app itself.
-            guard let configuration = LoginConfiguration(permissions: permissions, tracking: .enabled, nonce: hashedNonce, appSwitch: .disabled) else {
+            //
+            // Without tracking permission Meta only offers Limited Login (its
+            // page on limited.facebook.com, in a browser sheet). Asking for the
+            // classic mode anyway made that page show Meta's developer warning
+            // ("If you are not using Limited Login ... the access token will
+            // not be valid"). So ask for Limited Login outright in that case:
+            // the same one-tap "Continue as <name>" page, without the warning.
+            // It returns the OIDC authentication token (name, email and photo),
+            // which the JS side signs in with; there is no access token.
+            let tracking: LoginTracking = self.isTrackingAllowed() ? .enabled : .limited
+            guard let configuration = LoginConfiguration(permissions: permissions, tracking: tracking, nonce: hashedNonce, appSwitch: .disabled) else {
                 self.inProgress = false
                 call.reject("Could not start Facebook sign-in.", "bad_configuration")
                 return
