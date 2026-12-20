@@ -1045,10 +1045,11 @@ export default function Transport({
         // Having no vehicle or company is not an error (the account is
         // simply empty, no warning). This shows only when it could not be
         // read: the reason, and Retry where trying again can help.
-        if (getNetworkStatus().online) {
+        // A lost connection is said once, by the app's own network notice.
+        if (getNetworkStatus().online && !isConnectionFailure(error)) {
           const signIn = isOperatorSignInError(error);
           showToast(
-            signIn ? t("urride.transport.accountSignIn") : isConnectionFailure(error) ? t("common.networkLost") : t("urride.transport.accountLoadFailed"),
+            signIn ? t("urride.transport.accountSignIn") : t("urride.transport.accountLoadFailed"),
             "warning",
             {
               title: t("urride.transport.accountTitle"),
