@@ -559,10 +559,25 @@ export default function All({ active = true, standby = false, placeRef, currentU
     );
   }
 
-  // No loading cards: the first page and clips are fetched at app start
-  // (swipStartupPrefetch), so this is only ever a plain dark moment.
+  // The first page and clips are fetched at app start (swipStartupPrefetch),
+  // but on a slow connection that can take seconds: show the same dark
+  // loader as the startup screen (with a spinner) rather than a blank one.
   if ((feed.loading || feed.hasMore) && !videos.length) {
-    return <div className="h-full min-h-0 w-full bg-slate-950" />;
+    return (
+      <div className="relative h-full min-h-0 w-full overflow-hidden bg-slate-950" role="status" aria-busy="true" data-loading-region="explore-swip">
+        <div className="absolute inset-0 animate-pulse bg-gradient-to-b from-slate-900 via-slate-800 to-slate-950" />
+        <div className="absolute inset-0 flex items-center justify-center">
+          <div className="flex h-14 w-14 items-center justify-center rounded-full bg-black/35">
+            <span className="h-7 w-7 animate-spin rounded-full border-2 border-white/35 border-t-white" />
+          </div>
+        </div>
+        <div className="absolute bottom-28 left-4 right-24 space-y-3">
+          <div className="h-12 w-12 animate-pulse rounded-full bg-white/20" />
+          <div className="h-5 w-48 animate-pulse rounded-full bg-white/20" />
+          <div className="h-4 w-32 animate-pulse rounded-full bg-white/15" />
+        </div>
+      </div>
+    );
   }
 
   if (!videos.length) {

@@ -125,6 +125,10 @@ export default function VideoCard({
   const [message, setMessage] = useState("");
   const [needsSoundUnlock, setNeedsSoundUnlock] = useState(false);
   const [videoLoading, setVideoLoading] = useState(true);
+  // Until the clip has drawn its first picture the card shows a soft
+  // placeholder instead of a black screen (a slow first load after a restart
+  // used to look like an empty Swip).
+  const [firstFrameReady, setFirstFrameReady] = useState(false);
   // A video its author has just posted plays from the file on their phone
   // (postedVideoPlayback), so it starts at once; otherwise the uploaded copy.
   const [localCopyFailed, setLocalCopyFailed] = useState(false);
@@ -468,6 +472,7 @@ export default function VideoCard({
     setMediaError("");
     setNeedsSoundUnlock(false);
     setVideoLoading(true);
+    setFirstFrameReady(false);
     setActionMenuOpen(false);
     setActionMenuClosing(false);
     setQuickDeckOpen(false);
@@ -1170,6 +1175,7 @@ export default function VideoCard({
         onLoadStart={() => setVideoLoading(true)}
         onPlaying={() => {
           setVideoLoading(false);
+          setFirstFrameReady(true);
           if (!primingRef.current) setPausedByTap(false);
           if (!primingRef.current) markPlaybackViewed();
           if (!primingRef.current && (activeRef.current || active)) notifyPostedVideoPlaying(post.id);
@@ -1184,7 +1190,10 @@ export default function VideoCard({
           readVideoSize(event.currentTarget);
           updateVideoProgress(event.currentTarget);
         }}
-        onLoadedData={(event) => drawBackdrop(event.currentTarget, true)}
+        onLoadedData={(event) => {
+          setFirstFrameReady(true);
+          drawBackdrop(event.currentTarget, true);
+        }}
         onSeeked={(event) => drawBackdrop(event.currentTarget, true)}
         onPlay={(event) => {
           if (primingRef.current) return;
@@ -1203,6 +1212,12 @@ export default function VideoCard({
         </div>
       ) : null}
       <div className={`absolute inset-0 ${fullscreen ? "bg-transparent" : "bg-slate-950/10"}`} />
+
+      {!firstFrameReady && !mediaError ? (
+        <div className="pointer-events-none absolute inset-0 z-[1] bg-slate-950" aria-hidden="true">
+          <div className="absolute inset-0 animate-pulse bg-gradient-to-b from-slate-900 via-slate-800 to-slate-950" />
+        </div>
+      ) : null}
 
       {videoLoading && showSpinner && !mediaError ? (
         <div className="pointer-events-none absolute inset-0 z-[2] flex items-center justify-center">
