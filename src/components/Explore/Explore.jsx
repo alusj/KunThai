@@ -24,6 +24,7 @@ import { fetchSpaceCreditWallet, setActiveSpaceInviteCode } from "../../Backend/
 import { guardGuestAction } from "../../Backend/services/guestModeService";
 import { consumePendingExploreScreen, OPEN_EXPLORE_SCREEN_EVENT } from "../../Backend/services/notificationBannerService";
 import { mapSurfacePlatformNotification, markSurfacePlatformNotificationRead } from "../../Backend/services/surfaceNotificationService";
+import { PLATFORM_NOTIFICATIONS_CHANGED_EVENT } from "../../Backend/services/surfaceNotificationModels";
 import { openUnifiedNotification } from "../../Backend/services/unifiedNotificationService";
 import { shareKunThaiLink } from "../../Backend/services/shareCtaService";
 import {
@@ -161,7 +162,9 @@ const COMMENT_TARGET_NOTIFICATION_TYPES = new Set(["comment", "reply", "creator_
 export default function Explore({ active = true, onNavigateMain, onScreenModeChange, user = null, authLoading = false }) {
   useLifecycleAudit("screen", "Explore");
   const [profileOverride, setProfileOverride] = useState(null);
-  const [spaceProfiles, setSpaceProfiles] = useState([]);
+  // Start from the remembered Spaces so a saved Space identity paints on the
+  // first render instead of the personal profile flashing first.
+  const [spaceProfiles, setSpaceProfiles] = useState(() => readCachedExploreSpaces(user?.id || ""));
   const [activeIdentity, setActiveIdentity] = useState(() => readActiveExploreIdentity());
   const [profileLoading, setProfileLoading] = useState(true);
   const [profileError, setProfileError] = useState("");
@@ -763,6 +766,64 @@ export default function Explore({ active = true, onNavigateMain, onScreenModeCha
     };
   }, []);
 
+  // Loads this account's Spaces (joined and invited) and checks the saved
+  // Space identity against them. A failed load keeps what is on screen and
+  // the saved Space: only a successful answer that no longer lists the Space
+  // (or still lists it as an invitation) switches back to the personal profile.
+  const loadMySpaces = useCallback(({ isAlive = () => true } = {}) => fetchMyExploreSpaces()
+    .then((spaces) => {
+      if (!isAlive()) return;
+      setSpaceProfiles((current) => (spaces || []).map((space) => {
+        const latest = current.find((entry) => entry.spaceId === space.spaceId);
+        return isNewerProfileVersion(latest, space)
+          ? {
+            ...latest,
+            memberRole: space.memberRole,
+            membershipId: space.membershipId,
+            membershipStatus: space.membershipStatus,
+            responsibilities: space.responsibilities,
+          }
+          : space;
+      }));
+      const savedIdentity = readActiveExploreIdentity();
+      if (savedIdentity.type === "space" && !(spaces || []).some((space) => space.spaceId === savedIdentity.id && space.membershipStatus !== "pending")) {
+        writeActiveExploreIdentity({ type: "profile" });
+        setActiveIdentity({ type: "profile", id: "", key: "" });
+      } else {
+        setActiveIdentity(savedIdentity);
+      }
+    })
+    .catch(() => {
+      if (!isAlive()) return;
+      setActiveIdentity(readActiveExploreIdentity());
+    }), []);
+
+  // A Space invitation (or an answer to one) arrives as a platform
+  // notification; reload the Space list then and when the app comes back, so
+  // Accept / Decline shows without leaving Explore.
+  useEffect(() => {
+    if (!user?.id) return undefined;
+    let timer = 0;
+    const scheduleReload = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => loadMySpaces(), 400);
+    };
+    const handleNotification = (event) => {
+      const type = String(event?.detail?.type || "");
+      if (!type || type.startsWith("explore_space_")) scheduleReload();
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") scheduleReload();
+    };
+    window.addEventListener(PLATFORM_NOTIFICATIONS_CHANGED_EVENT, handleNotification);
+    document.addEventListener("visibilitychange", handleVisibility);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener(PLATFORM_NOTIFICATIONS_CHANGED_EVENT, handleNotification);
+      document.removeEventListener("visibilitychange", handleVisibility);
+    };
+  }, [loadMySpaces, user?.id]);
+
   useEffect(() => {
     const authenticatedUser = authenticatedUserRef.current;
 
@@ -798,32 +859,14 @@ export default function Explore({ active = true, onNavigateMain, onScreenModeCha
     setProfileFetched(false);
     setProfileError("");
 
-    Promise.all([
-      ensureExploreProfile(authenticatedUser),
-      fetchMyExploreSpaces().catch(() => []),
-    ])
-      .then(([profileData, spaces]) => {
+    // The Space list loads on its own, so invitations and the saved Space do
+    // not wait for the profile call.
+    loadMySpaces({ isAlive: () => alive });
+
+    ensureExploreProfile(authenticatedUser)
+      .then((profileData) => {
         if (alive) {
           setProfileOverride((current) => isNewerProfileVersion(current, profileData) ? current : profileData);
-          setSpaceProfiles((current) => (spaces || []).map((space) => {
-            const latest = current.find((entry) => entry.spaceId === space.spaceId);
-            return isNewerProfileVersion(latest, space)
-              ? {
-                ...latest,
-                memberRole: space.memberRole,
-                membershipId: space.membershipId,
-                membershipStatus: space.membershipStatus,
-                responsibilities: space.responsibilities,
-              }
-              : space;
-          }));
-          const savedIdentity = readActiveExploreIdentity();
-          if (savedIdentity.type === "space" && !(spaces || []).some((space) => space.spaceId === savedIdentity.id && space.membershipStatus !== "pending")) {
-            writeActiveExploreIdentity({ type: "profile" });
-            setActiveIdentity({ type: "profile", id: "", key: "" });
-          } else {
-            setActiveIdentity(savedIdentity);
-          }
           setProfileFetched(true);
         }
       })
@@ -843,7 +886,7 @@ export default function Explore({ active = true, onNavigateMain, onScreenModeCha
     return () => {
       alive = false;
     };
-  }, [authLoading, t, user?.id]);
+  }, [authLoading, loadMySpaces, t, user?.id]);
 
   useEffect(() => {
     function handleOpenTab(event) {

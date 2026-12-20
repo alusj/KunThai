@@ -501,7 +501,8 @@ export default function CrossServiceActivityHost({
             const sector = String(payload.new?.sector || payload.old?.sector || "");
             if (sector === "marketplace") refreshMarketplace();
             if (sector === "transport") refreshTransport();
-            window.dispatchEvent(new CustomEvent(PLATFORM_NOTIFICATIONS_CHANGED_EVENT, { detail: { sector } }));
+            const type = String(payload.new?.notification_type || payload.old?.notification_type || "");
+            window.dispatchEvent(new CustomEvent(PLATFORM_NOTIFICATIONS_CHANGED_EVENT, { detail: { sector, type } }));
           },
         )
         .on(

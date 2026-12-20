@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { inlineErrorMessage } from "../services/friendlyErrorService";
 
 import supabase from "../lib/supabaseClient";
+import { savedSessionUserId } from "../services/notificationListCache";
+import { PLATFORM_NOTIFICATIONS_CHANGED_EVENT } from "../services/surfaceNotificationModels";
 import {
   cacheExploreNotifications,
   fetchExploreNotifications,
@@ -146,10 +148,19 @@ export function useExploreNotifications(requestedUserId = "") {
       setLoading(true);
     }
 
+    // Whose notifications: the account asked for, else the session saved on
+    // this phone (no round trip to the auth server, which on an iPhone resume
+    // waited behind a token refresh), else the auth server.
+    async function resolveUserId() {
+      const knownUserId = requestedUserId || savedSessionUserId();
+      if (knownUserId) return knownUserId;
+      const { data: authData } = await supabase.auth.getUser();
+      return authData?.user?.id || "";
+    }
+
     async function load() {
       try {
-        const { data: authData } = await supabase.auth.getUser();
-        const loadUserId = requestedUserId || authData?.user?.id || "";
+        const loadUserId = await resolveUserId();
         currentUserId = loadUserId;
         const persistedItems = readCachedExploreNotifications(loadUserId);
         const hasCachedItems = hasCachedExploreNotifications(loadUserId) || Boolean(persistedItems.length) || (
@@ -168,7 +179,7 @@ export function useExploreNotifications(requestedUserId = "") {
           setLoading(true);
         }
         setError("");
-        const nextItems = await fetchExploreNotifications({ limit: PAGE_SIZE });
+        const nextItems = await fetchExploreNotifications({ limit: PAGE_SIZE, userId: loadUserId });
         if (active) {
           const storedItems = storeNotificationMemory(nextItems, loadUserId);
           setNotifications(visibleNotifications(storedItems));
@@ -189,12 +200,12 @@ export function useExploreNotifications(requestedUserId = "") {
 
     load();
 
-    supabase.auth.getUser().then(({ data }) => {
-      if (!active || !data?.user?.id) {
+    resolveUserId().then((resolvedUserId) => {
+      if (!active || !resolvedUserId) {
         return;
       }
 
-      currentUserId = requestedUserId || data.user.id;
+      currentUserId = resolvedUserId;
       notificationChannelSequence += 1;
       channel = supabase
         .channel(notificationChannelTopic(currentUserId, notificationChannelSequence))
@@ -298,13 +309,30 @@ export function useExploreNotifications(requestedUserId = "") {
       setNotifications(visibleNotifications());
     }
 
+    // Back in the app: notifications sent while it was away never came live,
+    // so the saved list is refreshed quietly before the person opens it.
+    let returnTimer = 0;
+    function handleAppReturn(event) {
+      if (!active) return;
+      const sector = String(event?.detail?.sector || "");
+      if (sector && sector !== "all") return;
+      window.clearTimeout(returnTimer);
+      returnTimer = window.setTimeout(() => {
+        servingCachedItems = true;
+        load();
+      }, 250);
+    }
+
     window.addEventListener(NOTIFICATION_EVENT, handleNotificationCreated);
     window.addEventListener(EXPLORE_SETTINGS_EVENT, handleSettingsUpdated);
+    window.addEventListener(PLATFORM_NOTIFICATIONS_CHANGED_EVENT, handleAppReturn);
 
     return () => {
       active = false;
+      window.clearTimeout(returnTimer);
       window.removeEventListener(NOTIFICATION_EVENT, handleNotificationCreated);
       window.removeEventListener(EXPLORE_SETTINGS_EVENT, handleSettingsUpdated);
+      window.removeEventListener(PLATFORM_NOTIFICATIONS_CHANGED_EVENT, handleAppReturn);
       if (channel) {
         supabase.removeChannel(channel);
       }

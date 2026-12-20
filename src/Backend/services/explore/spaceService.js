@@ -179,6 +179,12 @@ function toSpaceProfile(row = {}, membership = {}, fallbackUserId = "") {
 }
 
 async function getAuthUser() {
+  // The saved session answers without a network round trip (every Space
+  // call used to wait for the auth server first). The database still checks
+  // the token on each request, so this only decides who is asking.
+  const { data: sessionData } = await supabase.auth.getSession();
+  if (sessionData?.session?.user?.id) return sessionData.session.user;
+
   const {
     data: { user },
     error,
@@ -741,17 +747,22 @@ export async function inviteExploreSpaceMember(spaceId, input = {}) {
     throw error;
   }
 
-  const space = await fetchExploreSpace(spaceId).catch(() => null);
-  createSpaceTeamNotification({
-    user_id: resolved.userId,
-    type: "system",
-    actor_type: SPACE_IDENTITY_TYPE,
-    actor_id: spaceId,
-    actor_space_id: spaceId,
-    actor_name: space?.displayName || "Space",
-    actor_avatar_url: space?.avatarUrl || "",
-    message: `${space?.displayName || "A Space"} invited you to join its Explore team. Open your profile to respond.`,
-  }).catch(() => null);
+  // The invite is saved (and the database has already notified the person).
+  // The Explore notification needs the Space's name; it is sent in the
+  // background so "Invitation sent" shows as soon as the insert returns.
+  const knownSpace = input.space?.spaceId === spaceId ? input.space : null;
+  Promise.resolve(knownSpace || fetchExploreSpace(spaceId).catch(() => null))
+    .then((space) => createSpaceTeamNotification({
+      user_id: resolved.userId,
+      type: "system",
+      actor_type: SPACE_IDENTITY_TYPE,
+      actor_id: spaceId,
+      actor_space_id: spaceId,
+      actor_name: space?.displayName || "Space",
+      actor_avatar_url: space?.avatarUrl || "",
+      message: `${space?.displayName || "A Space"} invited you to join its Explore team. Open your profile to respond.`,
+    }))
+    .catch(() => null);
 
   return mapMemberRow(data, { display_name: resolved.title || "KunThai member" });
 }

@@ -46,6 +46,7 @@ import KunThaiAccountSearchField from "../../../shared/KunThaiAccountSearchField
 import { t as i18nText } from "../../../../i18n/index";
 import { t } from "../../../../i18n";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../../../i18n/index.js";
+import { PLATFORM_NOTIFICATIONS_CHANGED_EVENT } from "../../../../Backend/services/surfaceNotificationModels";
 
 const INVITE_INITIAL = {
   kunthaiId: "",
@@ -119,6 +120,37 @@ export default function SpaceDashboardScreen({
     load();
     return () => {
       alive = false;
+    };
+  }, [space?.spaceId]);
+
+  // When someone accepts or declines an invitation (a platform notification
+  // for the Space team), reload the member list so "Pending" updates here.
+  useEffect(() => {
+    if (!space?.spaceId) return undefined;
+    let alive = true;
+    let timer = 0;
+    const reloadMembers = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        fetchExploreSpaceMembers(space.spaceId)
+          .then((rows) => { if (alive) setMembers(rows); })
+          .catch(() => null);
+      }, 400);
+    };
+    const handleNotification = (event) => {
+      const type = String(event?.detail?.type || "");
+      if (type.startsWith("explore_space_")) reloadMembers();
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") reloadMembers();
+    };
+    window.addEventListener(PLATFORM_NOTIFICATIONS_CHANGED_EVENT, handleNotification);
+    document.addEventListener("visibilitychange", handleVisibility);
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+      window.removeEventListener(PLATFORM_NOTIFICATIONS_CHANGED_EVENT, handleNotification);
+      document.removeEventListener("visibilitychange", handleVisibility);
     };
   }, [space?.spaceId]);
 
@@ -283,7 +315,7 @@ export default function SpaceDashboardScreen({
     setSavingInvite(true);
     setFeedback("");
     try {
-      const created = await inviteExploreSpaceMember(space.spaceId, invite);
+      const created = await inviteExploreSpaceMember(space.spaceId, { ...invite, space });
       setMembers((current) => [created, ...current.filter((member) => member.id !== created.id)]);
       setInvite(INVITE_INITIAL);
       setInviteOpen(false);

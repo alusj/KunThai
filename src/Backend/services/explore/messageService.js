@@ -173,10 +173,20 @@ function readConversations(userId = "") {
   return dedupeExploreConversations(readArray(CONVERSATIONS_KEY, userId));
 }
 
+// Sent (same page) when a fresh personal inbox has been saved, whoever loaded
+// it (the badge, a resume, the screen itself), so an open Messages screen
+// shows it at once instead of fetching it again.
+export const EXPLORE_INBOX_SAVED_EVENT = "kunthai-explore-inbox-saved";
+
 function writeConversations(conversations, userId = "") {
   const next = dedupeExploreConversations(conversations);
   writeArray(CONVERSATIONS_KEY, next, userId);
   return next;
+}
+
+function announceInboxSaved(conversations, userId) {
+  if (typeof window === "undefined" || !userId) return;
+  window.dispatchEvent(new CustomEvent(EXPLORE_INBOX_SAVED_EVENT, { detail: { userId, conversations } }));
 }
 
 // Replaces the saved copy of the same chat: the same pair of people and, for
@@ -672,6 +682,7 @@ export async function fetchExploreConversations(currentUserId) {
       attachSpaceCounterparts(hydrateConversations(inboxRows, memberRows, profiles), spacesById),
     );
     writeConversations(nextConversations, currentUserId);
+    announceInboxSaved(nextConversations, currentUserId);
     return nextConversations;
   }
 
@@ -733,6 +744,7 @@ export async function fetchExploreConversations(currentUserId) {
       return { ...conversation, lastMessage, unreadCount };
     }));
   writeConversations(nextConversations, currentUserId);
+  announceInboxSaved(nextConversations, currentUserId);
   return nextConversations;
 }
 

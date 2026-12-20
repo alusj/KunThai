@@ -25,6 +25,7 @@ import { useAiScreen } from "../../Backend/services/ai/aiScreenContext";
 import { t as i18nText } from "../../i18n/index";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../i18n/index.js";
 import { NAV_TRANSITION_MS } from "../shared/navigationMotion";
+import { invalidateCache } from "../../Backend/lib/queryCache";
 import { useMarketplaceMessageActions } from "../../Backend/hooks/useMarketplaceMessageActions";
 import { ComposerContextBar } from "../shared/messageActions/MessageActionParts";
 import MarketplaceChatMessages from "./MarketplaceChatMessages";
@@ -144,6 +145,9 @@ export default function Messages({ initialConversationId = "", onBack, onInitial
   messagesRef.current = messages;
   useAppReturn(() => {
     setLiveEpoch((current) => current + 1);
+    // Live updates that would have cleared the 15 s query cache were missed
+    // while the app was away, so the reload must not get the old copy back.
+    invalidateCache("buyer-messages");
     loadMessages({ silent: true });
   });
 

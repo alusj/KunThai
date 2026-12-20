@@ -151,6 +151,8 @@ export default function Transport({
     () => (TRANSPORT_ACCOUNT_MEMORY.operatorLoaded ? TRANSPORT_ACCOUNT_MEMORY.operatorAccount : getLegacyOperatorAccount()),
   );
   const [operatorLoading, setOperatorLoading] = useState(() => !TRANSPORT_ACCOUNT_MEMORY.operatorLoaded);
+  // { mode, companyId } while the operator switches between solo and company dashboards.
+  const [operatorSwitching, setOperatorSwitching] = useState(null);
   const [companyAccount, setCompanyAccount] = useState(() => TRANSPORT_ACCOUNT_MEMORY.companyAccount);
   const [companyAccounts, setCompanyAccounts] = useState(() => TRANSPORT_ACCOUNT_MEMORY.companyAccounts);
   const [companyOperationBadgeCount, setCompanyOperationBadgeCount] = useState(0);
@@ -1079,17 +1081,35 @@ export default function Transport({
   }, [refreshOperatorCompanyInvites]);
 
   useEffect(() => {
-    const refreshInvites = () => {
+    let accountReloadTimer = 0;
+    const operatorId = operatorAccount?.id || "";
+    // A company can take its vehicle back from this operator or remove them
+    // from the team. Reload the operator account when such a change names
+    // them, so the dashboard stops offering that vehicle (and Go online).
+    const concernsThisOperator = (payload) => {
+      const table = payload?.table || "";
+      if (!["transport_company_operator_invites", "transport_company_members", "transport_company_fleets"].includes(table)) return false;
+      return [payload?.new, payload?.old].some((row) => row && (
+        (operatorId && row.operator_id === operatorId)
+        || (userId && (row.operator_user_id === userId || row.user_id === userId))
+      ));
+    };
+    const refreshInvites = (payload) => {
       refreshOperatorCompanyInvites(operatorAccount);
+      if (operatorId && concernsThisOperator(payload)) {
+        window.clearTimeout(accountReloadTimer);
+        accountReloadTimer = window.setTimeout(() => setOperatorLoadKey((value) => value + 1), 800);
+      }
     };
 
     const unsubscribe = subscribeTransportCompanyUpdates(refreshInvites);
     window.addEventListener("storage", refreshInvites);
     return () => {
+      window.clearTimeout(accountReloadTimer);
       unsubscribe?.();
       window.removeEventListener("storage", refreshInvites);
     };
-  }, [operatorAccount, refreshOperatorCompanyInvites]);
+  }, [operatorAccount, refreshOperatorCompanyInvites, userId]);
 
   useEffect(() => {
     let alive = true;
@@ -1880,15 +1900,22 @@ export default function Transport({
             showToast(t("urrideDeleteCompany.leaveDone"), "success");
           }}
           onRegisterCompany={() => openCompanyRegistration("operator-dashboard")}
+          switching={operatorSwitching}
           onSwitchWorkMode={async (mode, companyId = "") => {
+            if (operatorSwitching) return;
             // Remembered on this device (company included) until they switch again.
             writeOperatorWorkMode(userId, mode, companyId);
+            // Show the switch at once (skeleton over the old dashboard) instead
+            // of leaving the previous dashboard on screen while it reloads.
+            setOperatorSwitching({ mode, companyId });
             try {
               const nextAccount = await getOperatorAccount();
               if (nextAccount) setOperatorAccount(nextAccount);
               showToast(mode === "company" ? t("urride.opDash.switchedCompany") : t("urride.opDash.switchedSolo"), "success");
             } catch (error) {
               showToast(shortErrorToast(error, "Fleet account not loaded"), "warning");
+            } finally {
+              setOperatorSwitching(null);
             }
           }}
           onStartSoloFleet={() => {

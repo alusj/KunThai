@@ -3,6 +3,7 @@ import { cachedQuery, invalidateCache } from "../../Backend/lib/queryCache";
 import { formatCountryMoney, getCountryCurrencyCode } from "../../data/globalCountryProfiles";
 import { fetchTransportFleetById } from "./transportFleetService";
 import { collapseOpenBookingTrips } from "./openBookingModels";
+import { savedSessionUserId } from "../../Backend/services/notificationListCache";
 
 const TRANSPORT_SAVED_PLACES_KEY = "kuntai.transport.savedPlaces";
 const TRANSPORT_ACTIVE_PLACE_KEY = "kuntai.transport.activePlace";
@@ -388,13 +389,24 @@ export async function fetchPassengerTrips() {
 export function subscribePassengerTrips(onChange) {
   if (typeof onChange !== "function") return () => {};
 
-  const channel = supabase
-    .channel(`transport-passenger-trips-${Date.now()}`)
-    .on("postgres_changes", { event: "*", schema: "public", table: "transport_trips" }, onChange)
-    .subscribe();
+  // Only this passenger's trips: the channel used to listen to every trip in
+  // KunThai, so any booking anywhere made every passenger's phone reload.
+  let channel = null;
+  let closed = false;
+  const passengerId = savedSessionUserId();
+  const open = (id) => {
+    if (closed || !id) return;
+    channel = supabase
+      .channel(`transport-passenger-trips-${id}-${Date.now()}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "transport_trips", filter: `passenger_id=eq.${id}` }, onChange)
+      .subscribe();
+  };
+  if (passengerId) open(passengerId);
+  else getCurrentPassengerId().then(open).catch(() => {});
 
   return () => {
-    supabase.removeChannel(channel);
+    closed = true;
+    if (channel) supabase.removeChannel(channel);
   };
 }
 

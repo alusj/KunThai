@@ -633,7 +633,7 @@ export async function syncExploreReaction(postId, reactionType, active) {
 }
 
 export async function fetchExploreNotifications(options = {}) {
-  const currentUserId = await getCurrentUserId();
+  const currentUserId = options.userId || await getCurrentUserId();
   const limit = Number.isFinite(options.limit) ? options.limit : 100;
   const before = options.before || "";
   // No age cutoff: Explore notifications stay until removed, like UrMall and
