@@ -1,0 +1,83 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { createRequestScheduler, requestPriority } from "./requestScheduler.js";
+
+const API = "https://example.supabase.co";
+
+function controlledFetch() {
+  const started = [];
+  const pending = new Map();
+  const fetch = (input) => new Promise((resolve, reject) => {
+    const url = typeof input === "string" ? input : input.url;
+    started.push(url);
+    pending.set(url, { resolve, reject });
+  });
+  return { fetch, started, finish: (url) => pending.get(url).resolve({ ok: true, url }) };
+}
+
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+test("only database requests wait; sign-in and files go straight through", async () => {
+  const base = controlledFetch();
+  const scheduled = createRequestScheduler(base.fetch, { maxInFlight: 1 });
+  scheduled(`${API}/rest/v1/a`);
+  scheduled(`${API}/auth/v1/user`);
+  scheduled(`${API}/storage/v1/object/x`);
+  await tick();
+  assert.deepEqual([...base.started].sort(), [`${API}/auth/v1/user`, `${API}/rest/v1/a`, `${API}/storage/v1/object/x`]);
+});
+
+test("no more than the limit run at once, and the feed jumps the line", async () => {
+  const base = controlledFetch();
+  const scheduled = createRequestScheduler(base.fetch, { maxInFlight: 2 });
+  const background = [1, 2, 3, 4].map((n) => scheduled(`${API}/rest/v1/platform_notifications?n=${n}`));
+  const feed = scheduled(`${API}/rest/v1/rpc/get_recommended_feed_v2`, { method: "POST" });
+  await tick();
+  assert.equal(base.started.length, 2);
+  base.finish(`${API}/rest/v1/platform_notifications?n=1`);
+  await tick();
+  assert.equal(base.started[2], `${API}/rest/v1/rpc/get_recommended_feed_v2`);
+  base.finish(`${API}/rest/v1/rpc/get_recommended_feed_v2`);
+  assert.equal((await feed).ok, true);
+  for (let round = 0; round < 4; round += 1) {
+    await tick();
+    base.started.filter((url) => url.includes("platform_notifications")).forEach((url) => base.finish(url));
+  }
+  const results = await Promise.all(background);
+  assert.equal(results.length, 4);
+});
+
+test("a failed request frees its place", async () => {
+  let calls = 0;
+  const scheduled = createRequestScheduler(async () => {
+    calls += 1;
+    if (calls === 1) throw new TypeError("Load failed");
+    return { ok: true };
+  }, { maxInFlight: 1 });
+  await assert.rejects(scheduled(`${API}/rest/v1/a`), /Load failed/);
+  assert.equal((await scheduled(`${API}/rest/v1/b`)).ok, true);
+});
+
+test("a request given up while waiting leaves the line", async () => {
+  const base = controlledFetch();
+  const scheduled = createRequestScheduler(base.fetch, { maxInFlight: 1 });
+  scheduled(`${API}/rest/v1/first`);
+  const controller = new AbortController();
+  const waiting = scheduled(`${API}/rest/v1/second`, { signal: controller.signal });
+  controller.abort();
+  await assert.rejects(waiting, (error) => error.name === "AbortError");
+  base.finish(`${API}/rest/v1/first`);
+  await tick();
+  assert.deepEqual(base.started, [`${API}/rest/v1/first`]);
+});
+
+test("what counts as first", () => {
+  assert.equal(requestPriority(`${API}/rest/v1/rpc/get_recommended_swip_v2`, { method: "POST" }), "high");
+  assert.equal(requestPriority(`${API}/rest/v1/explore_posts?select=*`), "high");
+  assert.equal(requestPriority(`${API}/rest/v1/explore_post_likes`, { method: "POST" }), "high");
+  assert.equal(requestPriority(`${API}/rest/v1/marketplace_orders`, { method: "PATCH" }), "high");
+  assert.equal(requestPriority(`${API}/rest/v1/rpc/mark_explore_messages_delivered`, { method: "POST" }), "normal");
+  assert.equal(requestPriority(`${API}/rest/v1/user_notification_preferences?select=*`), "normal");
+  assert.equal(requestPriority(`${API}/rest/v1/explore_posts_archive?select=*`), "normal");
+});

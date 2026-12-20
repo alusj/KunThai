@@ -1,0 +1,121 @@
+// How many database requests this device has open at once, and which go first.
+//
+// Opening the app (or signing in) used to send about 45 database requests in
+// the same second: badges, settings, UrRide and UrMall accounts, messages and
+// the Explore feed. The server answered them all together, slowly: on
+// 2026-12-20 a fresh sign-in waited 13-18 s for each, the Explore feed included
+// (17 s on the loading cards). With at most a few open at a time, each is
+// answered quickly, and the requests that fill the screen being looked at (the
+// Explore feed, its posts and reactions, and anything the person just did) go
+// to the front of the line instead of waiting behind the background ones.
+//
+// Only the database API (/rest/v1/) is scheduled. Sign-in, file uploads and
+// downloads, server functions and live updates go straight through.
+
+export const MAX_IN_FLIGHT = 6;
+
+// Reads that fill Explore's first screen.
+const FIRST_SCREEN_PATHS = [
+  /\/rest\/v1\/rpc\/get_recommended_(feed|swip)(_v2)?(\?|$)/,
+  /\/rest\/v1\/rpc\/get_recommended_explore_ads(\?|$)/,
+  /\/rest\/v1\/explore_posts(\?|$)/,
+  /\/rest\/v1\/explore_post_likes(\?|$)/,
+  /\/rest\/v1\/explore_post_saves(\?|$)/,
+  /\/rest\/v1\/explore_profiles(\?|$)/,
+];
+
+function requestUrl(input) {
+  return typeof input === "string" ? input : input?.url || String(input || "");
+}
+
+function requestMethod(input, init) {
+  return String(init?.method || input?.method || "GET").toUpperCase();
+}
+
+export function isScheduledRequest(input) {
+  return /\/rest\/v1\//.test(requestUrl(input));
+}
+
+// "high" goes ahead of "normal". A change the person made (a like, a save, an
+// edit, a delete) is high too, so it never waits behind background reads; an
+// RPC is a POST either way, so only the ones listed above are high.
+export function requestPriority(input, init = {}) {
+  const url = requestUrl(input);
+  const method = requestMethod(input, init);
+  if (FIRST_SCREEN_PATHS.some((pattern) => pattern.test(url))) return "high";
+  if (["PATCH", "PUT", "DELETE"].includes(method)) return "high";
+  if (method === "POST" && !/\/rest\/v1\/rpc\//.test(url)) return "high";
+  return "normal";
+}
+
+function abortError(signal) {
+  if (signal?.reason !== undefined) return signal.reason;
+  try {
+    return new DOMException("The operation was aborted.", "AbortError");
+  } catch {
+    const error = new Error("The operation was aborted.");
+    error.name = "AbortError";
+    return error;
+  }
+}
+
+export function createRequestScheduler(baseFetch, { maxInFlight = MAX_IN_FLIGHT, priorityOf = requestPriority } = {}) {
+  let inFlight = 0;
+  const queues = { high: [], normal: [] };
+
+  function next() {
+    while (inFlight < maxInFlight) {
+      const job = queues.high.shift() || queues.normal.shift();
+      if (!job) return;
+      job.start();
+    }
+  }
+
+  function scheduledFetch(input, init = {}) {
+    if (!isScheduledRequest(input)) return baseFetch(input, init);
+    const signal = init?.signal;
+    if (signal?.aborted) return Promise.reject(abortError(signal));
+
+    return new Promise((resolve, reject) => {
+      const priority = priorityOf(input, init) === "high" ? "high" : "normal";
+      const job = {
+        start() {
+          signal?.removeEventListener?.("abort", onAbortWhileQueued);
+          inFlight += 1;
+          let settled = false;
+          const done = () => {
+            if (settled) return;
+            settled = true;
+            inFlight -= 1;
+            next();
+          };
+          Promise.resolve()
+            .then(() => baseFetch(input, init))
+            .then(
+              (response) => {
+                done();
+                resolve(response);
+              },
+              (error) => {
+                done();
+                reject(error);
+              },
+            );
+        },
+      };
+      // A request given up while still waiting leaves the line at once.
+      function onAbortWhileQueued() {
+        const queue = queues[priority];
+        const index = queue.indexOf(job);
+        if (index >= 0) queue.splice(index, 1);
+        reject(abortError(signal));
+      }
+      signal?.addEventListener?.("abort", onAbortWhileQueued, { once: true });
+      queues[priority].push(job);
+      next();
+    });
+  }
+
+  scheduledFetch.stats = () => ({ inFlight, queued: queues.high.length + queues.normal.length });
+  return scheduledFetch;
+}

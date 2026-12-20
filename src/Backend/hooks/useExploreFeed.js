@@ -665,12 +665,14 @@ export function useExploreFeed(scope = "feed") {
       return;
     }
 
+    let skeletonShownAt = 0;
     if (hasCachedPosts) {
       setLoading(false);
       setRefreshing(true);
     } else {
       // Nothing saved to show: the loading cards are visible.
       recordLifecycle("section-skeleton", scope);
+      skeletonShownAt = Date.now();
       setLoading(true);
       setRefreshing(false);
     }
@@ -678,12 +680,31 @@ export function useExploreFeed(scope = "feed") {
     let keepLoading = false;
     try {
       setError("");
-      const [page, reactions, currentProfile, ownRecentPosts] = await Promise.all([
-        firstFeedPage(scope),
+      const pagePromise = firstFeedPage(scope);
+      const extrasPromise = Promise.all([
         fetchCurrentUserReactions(),
         getCurrentUserProfile(),
         fetchCurrentUserRecentExplorePosts(scope, { limit: 12 }).catch(() => []),
       ]);
+      // With only the loading cards up (a new account, a fresh sign-in), the
+      // posts show the moment they arrive. Likes, saves and the person's own
+      // newest posts follow when they come; before, the cards stayed up until
+      // the slowest of the four requests had answered.
+      if (!hasCachedPosts && !background) {
+        pagePromise
+          .then((firstPage) => {
+            if (loadId !== loadIdRef.current || postsRef.current.length) return;
+            const firstPosts = (firstPage?.posts || [])
+              .filter((post) => postBelongsInScope(post, scope))
+              .filter(isLocallyVisiblePost);
+            if (!firstPosts.length) return;
+            recordLifecycle("section-first-posts", scope, `${Date.now() - skeletonShownAt} ms`);
+            setPosts(firstPosts);
+            setLoading(false);
+          })
+          .catch(() => {});
+      }
+      const [page, [reactions, currentProfile, ownRecentPosts]] = await Promise.all([pagePromise, extrasPromise]);
       if (loadId !== loadIdRef.current) {
         return;
       }

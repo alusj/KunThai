@@ -3,8 +3,10 @@
 //   playing a voice comment  the video drops to 5%
 //   recording one            the video is silenced (muted), so the mic hears
 //                            only the voice; muting works everywhere, iOS too
-// iOS ignores video.volume, so while a voice comment plays there the video
-// pauses and resumes once it ends.
+// iPhones and iPads ignore video.volume (some report the new value and still
+// play at full volume), so there the video is silenced while a voice comment
+// plays too, and keeps moving. It used to pause, or on those iPhones stay as
+// loud as the voice. The volume comes back gently, not in one jump.
 const DUCK_VOLUME = { playback: 0.05, recording: 0 };
 const duckSources = new Map(); // source key/element -> "playback" | "recording"
 // video -> { volume, target, muted? } | { paused: true }
@@ -16,6 +18,35 @@ function duckTarget() {
     target = Math.min(target, DUCK_VOLUME[kind] ?? DUCK_VOLUME.playback);
   });
   return target;
+}
+
+// iPhone, iPad (iPadOS reports a Mac with a touch screen) and the iOS app.
+function volumeIsFixed() {
+  if (typeof navigator === "undefined") return false;
+  const agent = String(navigator.userAgent || "");
+  return /iPad|iPhone|iPod/.test(agent) || (/Macintosh/.test(agent) && Number(navigator.maxTouchPoints) > 1);
+}
+
+const RESTORE_MS = 450;
+
+// From the ducked level back to `to` over RESTORE_MS; at once where there is
+// no animation frame (tests, a page in the background).
+function rampVolume(video, from, to) {
+  if (typeof window === "undefined" || typeof window.requestAnimationFrame !== "function") {
+    setVolume(video, to);
+    return;
+  }
+  const startedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
+  const step = (now) => {
+    // Something else changed the volume meanwhile: leave it.
+    if (!video.isConnected || Math.abs(video.volume - expected) > 0.02) return;
+    const progress = Math.min(1, (now - startedAt) / RESTORE_MS);
+    expected = from + (to - from) * progress;
+    setVolume(video, expected);
+    if (progress < 1) window.requestAnimationFrame(step);
+  };
+  let expected = from;
+  window.requestAnimationFrame(step);
 }
 
 function isAudible(video) {
@@ -56,26 +87,27 @@ function duckVideo(video) {
   if (known?.paused) return;
   if (!known && !isAudible(video)) return;
 
-  if (duckTarget() === 0) {
+  if (duckTarget() === 0 || volumeIsFixed()) {
     if (!known?.muted) silence(video, known);
     return;
   }
   if (lowerVolume(video, known)) return;
 
-  // Volume is fixed by the platform (iOS): pause now, resume on release.
-  if (known?.muted && video.muted) video.muted = false;
-  video.pause();
-  duckedVideos.set(video, { paused: true });
+  // The volume did not change (fixed by the platform): silence it instead,
+  // so the voice is heard and the video keeps moving.
+  if (!known?.muted) silence(video, known);
 }
 
 // Duck for a video the person just started. Never pauses it.
 function duckVideoVolumeOnly(video) {
   if (video.muted || video.volume === 0) return true;
-  if (duckTarget() === 0) {
+  if (duckTarget() === 0 || volumeIsFixed()) {
     silence(video, null);
     return true;
   }
-  return lowerVolume(video, null);
+  if (lowerVolume(video, null)) return true;
+  silence(video, null);
+  return true;
 }
 
 function duckAllVideos() {
@@ -93,13 +125,7 @@ function restoreVideos() {
     }
     if (state.muted && video.muted) video.muted = false;
     // Leave the volume alone if something else changed it meanwhile.
-    if (Math.abs(video.volume - state.target) < 0.01) {
-      try {
-        video.volume = state.volume;
-      } catch {
-        // Ignore.
-      }
-    }
+    if (Math.abs(video.volume - state.target) < 0.01) rampVolume(video, state.target, state.volume);
   });
   duckedVideos.clear();
 }

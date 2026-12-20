@@ -4,6 +4,7 @@ import { createReadRetryingFetch, setConnectivityProbeUrl } from "../services/ne
 import { captureOAuthReturn } from "../services/oauthReturnService";
 import { hidePlaceholderEmail } from "../services/placeholderEmail";
 import { isRetryableSupabaseRead } from "./supabaseReadRequests";
+import { createRequestScheduler } from "./requestScheduler";
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
@@ -38,7 +39,9 @@ const supabase = createClient(supabaseUrl, supabaseAnonKey, {
     // has to show its own "no internet" state or clear what it already loaded;
     // the global network toast is the one offline notice. Writes still fail
     // at once. The browser fetch is looked up per call so tests can stub it.
-    fetch: createReadRetryingFetch((...args) => fetch(...args), { isRead: isRetryableSupabaseRead }),
+    // A few database requests at a time, the visible screen's first
+    // (requestScheduler.js).
+    fetch: createReadRetryingFetch(createRequestScheduler((...args) => fetch(...args)), { isRead: isRetryableSupabaseRead }),
   },
 });
 

@@ -63,11 +63,26 @@ async function attachPostActors(posts = []) {
   });
 }
 
-async function attachDedicatedAdvertisements(posts, scope, userId) {
+// The first page does not wait long for its sponsored posts: they are added
+// to the page when they come in time, and the next page brings its own.
+const FIRST_PAGE_ADS_WAIT_MS = 1500;
+
+function adsInTime(promise, waitMs) {
+  if (!waitMs) return promise;
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((resolve) => {
+      timer = setTimeout(() => resolve([]), waitMs);
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
+
+async function attachDedicatedAdvertisements(posts, scope, userId, { adsWaitMs = 0 } = {}) {
   try {
     const [hydratedPosts, adverts] = await Promise.all([
       hydrateOwnedExploreAdverts(posts, userId),
-      fetchRecommendedExploreAds(scope === "swip" ? "swip" : "urfeed", { limit: scope === "swip" ? 5 : 6 }),
+      adsInTime(fetchRecommendedExploreAds(scope === "swip" ? "swip" : "urfeed", { limit: scope === "swip" ? 5 : 6 }), adsWaitMs),
     ]);
     // A null result means the advertising migration is not installed yet.
     // Keep legacy adverts visible rather than breaking an older deployment.
@@ -125,7 +140,8 @@ export async function fetchRecommendedExplorePage(scope = "feed", options = {}) 
 
   if (!error) {
     const recommended = await hydrateLiveReposts(await attachPostActors((data || []).map((post) => markRecommendedPost(post, scope))));
-    return feedPage(await attachDedicatedAdvertisements(recommended, scope, userId), "ranked", offset, data?.length || 0, limit);
+    const adsWaitMs = offset === 0 ? FIRST_PAGE_ADS_WAIT_MS : 0;
+    return feedPage(await attachDedicatedAdvertisements(recommended, scope, userId, { adsWaitMs }), "ranked", offset, data?.length || 0, limit);
   }
 
   if (import.meta.env.DEV) {

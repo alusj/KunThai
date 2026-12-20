@@ -67,13 +67,32 @@ test("recording during a playing voice comment: silenced, then back to 5%, then 
   assert.equal(video.volume, 1);
 });
 
-test("where the volume is fixed (iOS), a voice comment pauses the video and resumes it", () => {
+test("where the volume is fixed, a voice comment silences the video, which keeps playing", () => {
   const video = fakeVideo({ fixedVolume: true });
   videos = [video];
   const release = duckExploreVideos("voice-c", "playback");
-  assert.equal(video.paused, true);
+  assert.equal(video.paused, false);
+  assert.equal(video.muted, true);
   release();
   assert.equal(video.paused, false);
+  assert.equal(video.muted, false);
+});
+
+test("on an iPhone a voice comment silences the video even where volume writes seem to work", () => {
+  const before = globalThis.navigator;
+  Object.defineProperty(globalThis, "navigator", { value: { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X)", maxTouchPoints: 5 }, configurable: true });
+  try {
+    const video = fakeVideo({ volume: 1 });
+    videos = [video];
+    const release = duckExploreVideos("voice-d", "playback");
+    assert.equal(video.muted, true);
+    assert.equal(video.paused, false);
+    release();
+    assert.equal(video.muted, false);
+    assert.equal(video.volume, 1);
+  } finally {
+    Object.defineProperty(globalThis, "navigator", { value: before, configurable: true });
+  }
 });
 
 test("where the volume is fixed (iOS), recording mutes rather than pauses", () => {

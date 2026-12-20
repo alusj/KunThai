@@ -195,7 +195,7 @@ export default function VoiceNotePlayer({ src = "", seed = "", durationHint = 0,
         halt();
         setCurrent(0);
       };
-      // Videos drop to 5% (or pause, on iOS) while the note plays, as with
+      // Videos drop to 5% (silenced on iPhone) while the note plays, as with
       // the <audio> element.
       duckExploreVideos(source, "playback");
       source.start(0, from);

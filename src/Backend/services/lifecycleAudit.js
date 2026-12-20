@@ -6,6 +6,8 @@ import { useEffect } from "react";
 //   screen-mount     a main screen (Explore, UrMall, UrRide) was built again
 //   section-mount    a section (UrFeed, Swip, Connections) was built again
 //   section-skeleton a feed had nothing saved and showed its loading cards
+//   section-first-posts  its first posts replaced those cards (note: how long
+//                    the cards were up)
 // plus resume (back from the background) with how long it was away.
 //
 // Each event is one console line ("[kt-life] ...", visible in Xcode / the
