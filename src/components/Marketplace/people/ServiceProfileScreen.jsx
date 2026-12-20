@@ -22,15 +22,19 @@ import {
   deleteMyServiceProfile,
   fetchMyServiceProfile,
   fetchServiceCategories,
+  fetchMyDefaultServicePhone,
   fetchServicesAreaSummary,
   removePeopleMarketPhotos,
   removeServiceDocument,
   saveMyServiceProfile,
+  serviceTradeLabels,
   setMyServiceProfilePaused,
   uploadPeopleMarketPhoto,
   uploadServiceDocument,
 } from "../../../Backend/services/marketplace/peopleMarketService";
-import { PRICING_TYPES, WEEK_DAYS, isEarlyProviderArea, validateServiceDraft } from "../../../Backend/services/marketplace/peopleMarketRules.js";
+import { OTHER_SKILL_KEY, PEOPLE_MAX_SERVICE_TRADES, PRICING_TYPES, WEEK_DAYS, isEarlyProviderArea, validateServiceDraft } from "../../../Backend/services/marketplace/peopleMarketRules.js";
+import { getCountryPhoneHint, validateInternationalPhone } from "../../../data/globalCountryProfiles";
+import DialCodeInput from "../../shared/DialCodeInput";
 import { ensureBuyerLocation, readCachedBuyerLocation } from "../../../Backend/utils/buyerLocationContext";
 import { showToast } from "../../../Backend/services/toastService";
 import { inlineErrorMessage, shortErrorToast } from "../../../Backend/services/friendlyErrorService";
@@ -60,6 +64,8 @@ function emptyDraft() {
   const cached = readCachedBuyerLocation();
   return {
     categories: [],
+    otherSkills: "",
+    phone: "",
     bio: "",
     pricingType: "quote",
     rate: "",
@@ -78,6 +84,8 @@ function draftFromProfile(profile) {
   if (!profile) return emptyDraft();
   return {
     categories: profile.categories,
+    otherSkills: profile.otherSkills || "",
+    phone: profile.phone || "",
     bio: profile.bio,
     pricingType: profile.pricingType,
     rate: profile.rate == null ? "" : String(profile.rate),
@@ -115,6 +123,9 @@ export default function ServiceProfileScreen({ open, onClose, onOpenJobs }) {
   const idRef = useRef(null);
   const certRef = useRef(null);
   const [certCategory, setCertCategory] = useState("");
+  // The phone field starts with the number the person signed up with, in
+  // that number's country, as in the business and transport company forms.
+  const [phoneCountry, setPhoneCountry] = useState("");
 
   async function load() {
     setLoading(true);
@@ -123,7 +134,16 @@ export default function ServiceProfileScreen({ open, onClose, onOpenJobs }) {
       setProfile(mine.profile);
       setDocuments(mine.documents);
       setCategories(cats);
-      setDraft(draftFromProfile(mine.profile));
+      const nextDraft = draftFromProfile(mine.profile);
+      setDraft(nextDraft);
+      if (!nextDraft.phone) {
+        fetchMyDefaultServicePhone()
+          .then(({ phone, countryIso }) => {
+            if (countryIso) setPhoneCountry((current) => current || countryIso);
+            if (phone) setDraft((current) => (current.phone ? current : { ...current, phone }));
+          })
+          .catch(() => {});
+      }
       setEditing(!mine.profile || ["draft", "rejected"].includes(mine.profile.status));
       setError("");
       setLoadFailed(false);
@@ -201,6 +221,7 @@ export default function ServiceProfileScreen({ open, onClose, onOpenJobs }) {
       currency: profile?.currency || activeCurrencyCode(),
     };
     const found = validateServiceDraft(payload);
+    if (!validateInternationalPhone(draft.phone, phoneCountry).valid) found.push("phone");
     setProblems(found);
     if (found.length) {
       setError(t(`urmallPeople.service.problem.${found[0]}`));
@@ -264,7 +285,7 @@ export default function ServiceProfileScreen({ open, onClose, onOpenJobs }) {
     }
   }
 
-  const profileTrades = profile ? profile.categories.map((key) => t(`urmallPeople.serviceCategories.${key}`)).join(", ") : "";
+  const profileTrades = profile ? serviceTradeLabels(profile).join(", ") : "";
   const shareCard = profile
     ? { kind: "service", id: profile.userId, title: profileTrades, imageUrl: profile.portfolioUrls[0] || "", imageUrls: profile.portfolioUrls.slice(0, 4) }
     : null;
@@ -331,8 +352,34 @@ export default function ServiceProfileScreen({ open, onClose, onOpenJobs }) {
                 <section>
                   <FieldLabel hint={t("urmallPeople.service.tradesHint")}>{t("urmallPeople.service.trades")}</FieldLabel>
                   <div className={invalid("categories") ? "rounded-2xl ring-2 ring-red-300 ring-offset-2" : ""}>
-                    <ChoiceChips options={categoryOptions} value={draft.categories} multiple max={3} onChange={(value) => patch({ categories: value })} />
+                    <ChoiceChips options={categoryOptions} value={draft.categories} multiple max={PEOPLE_MAX_SERVICE_TRADES} onChange={(value) => patch({ categories: value })} />
                   </div>
+                  {draft.categories.includes(OTHER_SKILL_KEY) ? (
+                    <label className="mt-3 block">
+                      <FieldLabel>{t("urmallPeople.service.otherSkills")}</FieldLabel>
+                      <input
+                        value={draft.otherSkills}
+                        maxLength={120}
+                        autoFocus={!draft.otherSkills}
+                        onChange={(event) => patch({ otherSkills: event.target.value })}
+                        placeholder={t("urmallPeople.service.otherSkillsPlaceholder")}
+                        className={`${inputClass} ${invalid("otherSkills") ? "border-red-300" : ""}`}
+                      />
+                    </label>
+                  ) : null}
+                </section>
+
+                <section>
+                  <FieldLabel hint={t("urmallPeople.service.phoneHint")}>{t("urmallPeople.service.phone")}</FieldLabel>
+                  <DialCodeInput
+                    type="tel"
+                    dialCountry={phoneCountry}
+                    value={draft.phone}
+                    onChange={(event) => patch({ phone: event.target.value })}
+                    placeholder={getCountryPhoneHint(phoneCountry)}
+                    aria-invalid={invalid("phone") ? "true" : undefined}
+                    className={`${inputClass} ${invalid("phone") ? "border-red-300" : ""}`}
+                  />
                 </section>
 
                 <section>

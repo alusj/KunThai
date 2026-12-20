@@ -52,11 +52,30 @@ export default function All({ active = true, standby = false, placeRef, currentU
     };
   }, []);
   const savedIds = new Set(savedFirst.map((post) => String(post.id)));
+  // The saved clips and an opened clip (focusPost) are copies taken when
+  // Swip opened. Likes, saves and comments change the feed's own copy of a
+  // post, so those copies show the feed's counts: before, a like on them lit
+  // the thumb but its number stayed the same.
+  const feedById = new Map(feed.posts.map((post) => [String(post.id), post]));
+  const withLatestCounts = (post) => {
+    const latest = post?.id ? feedById.get(String(post.id)) : null;
+    if (!latest || latest === post) return post;
+    return { ...post, likes_count: latest.likes_count, comments_count: latest.comments_count, saves_count: latest.saves_count };
+  };
   const feedVideos = getSwipVideos(
-    savedFirst.length ? [...savedFirst, ...feed.posts.filter((post) => !savedIds.has(String(post.id)))] : feed.posts,
+    savedFirst.length ? [...savedFirst.map(withLatestCounts), ...feed.posts.filter((post) => !savedIds.has(String(post.id)))] : feed.posts,
     onlyUserId,
   ).filter(isRenderableSwipPost).filter(stillListed);
-  const focusedVideos = getSwipVideos(focusPost ? [focusPost] : [], onlyUserId).filter(isRenderableSwipPost).filter(stillListed);
+  const focusedVideos = getSwipVideos(focusPost ? [withLatestCounts(focusPost)] : [], onlyUserId).filter(isRenderableSwipPost).filter(stillListed);
+  // A clip that is only one of those copies joins the feed before it is
+  // liked, saved or commented on, so its count changes, is synced and is
+  // corrected from the server like any other.
+  function ensureInFeed(postId) {
+    const id = String(postId || "");
+    if (!id || feedById.has(id)) return;
+    const copy = savedFirst.find((post) => String(post?.id) === id) || (String(focusPost?.id || "") === id ? focusPost : null);
+    if (copy) feed.includePost(copy);
+  }
   // A post opened from a notification or a reaction (focusRequest) goes
   // first and Swip opens straight on it, instead of scrolling past the clips
   // before it. Until the post has arrived its place is a plain dark card.
@@ -677,9 +696,18 @@ export default function All({ active = true, standby = false, placeRef, currentU
             liked={feed.likedPosts.has(post.id)}
             saved={feed.savedPosts.has(post.id)}
             isOwner={Boolean(currentUserId && post.user_id === currentUserId)}
-            onLike={() => feed.toggleLike(post.id)}
-            onSave={() => feed.toggleSave(post.id)}
-            onComment={(delta) => feed.bumpCommentCount(post.id, delta)}
+            onLike={() => {
+              ensureInFeed(post.id);
+              feed.toggleLike(post.id);
+            }}
+            onSave={() => {
+              ensureInFeed(post.id);
+              feed.toggleSave(post.id);
+            }}
+            onComment={(delta) => {
+              ensureInFeed(post.id);
+              feed.bumpCommentCount(post.id, delta);
+            }}
             onDelete={() => deleteClip(post.id)}
             onMediaUnavailable={() => {
               markRemoved(post.id);

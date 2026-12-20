@@ -75,7 +75,10 @@ test("a service draft needs trades, a price rule, an area and days", () => {
   const good = { categories: ["plumbing"], pricingType: "quote", latitude: 8.48, longitude: -13.23, radiusKm: 15, availableDays: ["mon"] };
   assert.deepEqual(validateServiceDraft(good), []);
   assert.deepEqual(validateServiceDraft({ ...good, pricingType: "hourly", rate: "" }), ["rate"]);
-  assert.deepEqual(validateServiceDraft({ ...good, categories: ["a", "b", "c", "d"] }), ["categoriesMany"]);
+  assert.deepEqual(validateServiceDraft({ ...good, categories: ["a", "b", "c", "d"] }), []);
+  assert.deepEqual(validateServiceDraft({ ...good, categories: ["a", "b", "c", "d", "e"] }), ["categoriesMany"]);
+  assert.deepEqual(validateServiceDraft({ ...good, categories: ["plumbing", "other_skill"] }), ["otherSkills"]);
+  assert.deepEqual(validateServiceDraft({ ...good, categories: ["plumbing", "other_skill"], otherSkills: "Catering" }), []);
   assert.deepEqual(validateServiceDraft({ ...good, latitude: null }), ["area"]);
   assert.deepEqual(validateServiceDraft({ ...good, availableDays: [] }), ["days"]);
 });

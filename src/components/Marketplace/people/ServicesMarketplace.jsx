@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { BadgeCheck, ChevronRight, MapPin, Star, Wrench } from "lucide-react";
 
-import { fetchServiceCategories, fetchServicesAreaSummary, fetchServicesNear, SERVICE_PROFILE_CHANGED_EVENT } from "../../../Backend/services/marketplace/peopleMarketService";
+import { fetchServiceCategories, fetchServicesAreaSummary, fetchServicesNear, SERVICE_PROFILE_CHANGED_EVENT, serviceTradeLabels } from "../../../Backend/services/marketplace/peopleMarketService";
 import { visibleServiceCategories } from "../../../Backend/services/marketplace/peopleMarketRules.js";
 import { keepPeopleList, peopleListKey, recallPeopleList } from "../../../Backend/services/marketplace/peopleListCache.js";
 import { getActiveCountryProfile } from "../../../data/globalCountryProfiles";
@@ -81,7 +81,7 @@ function openProvider(provider) {
 
 export function ServiceProviderCard({ provider, compact = false }) {
   const Icon = serviceCategoryIcon(provider.categories[0]);
-  const trades = provider.categories.map((key) => t(`urmallPeople.serviceCategories.${key}`)).join(" · ");
+  const trades = serviceTradeLabels(provider).join(" · ");
   return (
     <button
       type="button"

@@ -107,10 +107,11 @@ import "../kaiTheme.css";
 // real KunThai records under each answer. Nothing it shows is actioned without
 // the person pressing a button.
 
-// The panel opens at 75% of the screen height. Dragging the header (or its
-// handle) snaps to one of these; dragging it below CLOSE_BELOW closes KAI.
-const HEIGHT_STEPS = [25, 50, 75];
-const DEFAULT_HEIGHT = 75;
+// The panel opens at 90% of the screen height (75% left too little room for
+// the conversation on phones). Dragging the header (or its handle) snaps to
+// one of these; dragging it below CLOSE_BELOW closes KAI.
+const HEIGHT_STEPS = [25, 50, 90];
+const DEFAULT_HEIGHT = 90;
 const CLOSE_BELOW = 15;
 const DRAG_SLOP = 6;
 
@@ -169,9 +170,9 @@ export default function AiChatPanel({ open, request, onClose }) {
   const [draft, setDraft] = useState("");
   const [selection, setSelection] = useState([]);
   const [copiedId, setCopiedId] = useState("");
-  // The panel opens at 75% of the screen. Dragging the header follows the
-  // finger and snaps to 25, 50 or 75% on release; tapping the handle switches
-  // between 75 and 50%, and the arrow keys step through the sizes. The
+  // The panel opens at 90% of the screen. Dragging the header follows the
+  // finger and snaps to 25, 50 or 90% on release; tapping the handle switches
+  // between 90 and 50%, and the arrow keys step through the sizes. The
   // conversation stays visible at every size.
   const [heightStep, setHeightStep] = useState(HEIGHT_STEPS.indexOf(DEFAULT_HEIGHT));
   const heightPercent = HEIGHT_STEPS[heightStep];
@@ -495,7 +496,7 @@ export default function AiChatPanel({ open, request, onClose }) {
     if (!drag.moved && Math.abs(dy) < DRAG_SLOP) return;
     drag.moved = true;
     const viewport = window.innerHeight || 1;
-    setDragHeight(Math.min(viewport * 0.92, Math.max(0, drag.startHeight - dy)));
+    setDragHeight(Math.min(viewport * 0.94, Math.max(0, drag.startHeight - dy)));
   }
 
   function onHeaderPointerUp(event) {

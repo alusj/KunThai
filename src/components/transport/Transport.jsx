@@ -59,7 +59,7 @@ import { showToast } from "../../Backend/services/toastService";
 import { fetchOperatorRequestState } from "../../Backend/services/pushAnswerButtons";
 import { useI18n, t } from "../../i18n";
 import { uiText as translateUi } from "../../i18n/index.js";
-import { inlineErrorMessage, shortErrorToast } from "../../Backend/services/friendlyErrorService";
+import { inlineErrorMessage, isConnectionFailure, shortErrorToast } from "../../Backend/services/friendlyErrorService";
 import AppPortal from "../shared/AppPortal";
 import PhoneCountryField from "../shared/PhoneCountryField";
 import {
@@ -1028,17 +1028,35 @@ export default function Transport({
 
     async function loadOperatorAccount() {
       try {
-        const account = await getOperatorAccount();
+        let account;
+        try {
+          account = await getOperatorAccount();
+        } catch (firstError) {
+          // One quiet second try: a request cut off for a moment (the server
+          // busy or briefly restarting) is not worth a warning.
+          if (!alive || !getNetworkStatus().online || isOperatorSignInError(firstError)) throw firstError;
+          await new Promise((resolve) => window.setTimeout(resolve, 1500));
+          if (!alive) return;
+          account = await getOperatorAccount();
+        }
         if (alive) setOperatorAccount(account);
       } catch (error) {
         if (!alive) return;
+        // Having no vehicle or company is not an error (the account is
+        // simply empty, no warning). This shows only when it could not be
+        // read: the reason, and Retry where trying again can help.
         if (getNetworkStatus().online) {
-          showToast(shortErrorToast(error, "Fleet account not loaded"), "warning", {
-            duration: 5000,
-            origin: false,
-            actionLabel: t("urride.transport.retry"),
-            onAction: () => setOperatorLoadKey((value) => value + 1),
-          });
+          const signIn = isOperatorSignInError(error);
+          showToast(
+            signIn ? t("urride.transport.accountSignIn") : isConnectionFailure(error) ? shortErrorToast(error, "") : t("urride.transport.accountLoadFailed"),
+            "warning",
+            {
+              title: t("urride.transport.accountTitle"),
+              duration: 5000,
+              origin: false,
+              ...(signIn ? {} : { actionLabel: t("urride.transport.retry"), onAction: () => setOperatorLoadKey((value) => value + 1) }),
+            },
+          );
         }
       } finally {
         if (alive) setOperatorLoading(false);
@@ -1910,7 +1928,7 @@ export default function Transport({
               if (nextAccount) setOperatorAccount(nextAccount);
               showToast(mode === "company" ? t("urride.opDash.switchedCompany") : t("urride.opDash.switchedSolo"), "success");
             } catch (error) {
-              showToast(shortErrorToast(error, "Fleet account not loaded"), "warning");
+              showToast(shortErrorToast(error, t("urride.transport.switchFailed")), "warning", { title: t("urride.transport.switchTitle") });
             } finally {
               setOperatorSwitching(null);
             }
@@ -2286,6 +2304,11 @@ export default function Transport({
       />
     </div>
   );
+}
+
+// getOperatorAccount's "not signed in" refusal (getCurrentUserId).
+function isOperatorSignInError(error) {
+  return /^sign in\b/i.test(String(error?.message || ""));
 }
 
 function hasSubmittedOperatorDocuments(account) {

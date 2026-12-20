@@ -834,7 +834,11 @@ export async function getOperatorAccount() {
     if (!account.form.operatingArea) account.form.operatingArea = companyAssignment.operating_area || "";
     if (!account.form.homeBaseLocation) account.form.homeBaseLocation = companyAssignment.home_base_location || "";
   }
-  localStorage.setItem(LEGACY_ACCOUNT_KEY, JSON.stringify(account));
+  try {
+    localStorage.setItem(LEGACY_ACCOUNT_KEY, JSON.stringify(account));
+  } catch {
+    // A full phone storage must not make the account fail to load.
+  }
   return account;
 }
 

@@ -14,6 +14,7 @@ import {
   adminRemoveServiceReview,
   adminReviewServiceProvider,
   fetchServiceReviews,
+  serviceTradeLabels,
 } from "../../Backend/services/marketplace/peopleMarketService";
 import { canAccess, formatDateTime } from "../adminConfig";
 import { parseHashQuery } from "../operationsConfig";
@@ -212,7 +213,7 @@ function ProviderCard({ provider, canVerify, canModerate, onDone, onReviewChange
         <span className="rounded-md bg-zinc-100 px-2 py-1 text-xs font-black text-zinc-700">{t(`urmallPeople.service.status.${provider.status}`)}</span>
       </div>
       <p className="mt-2 text-xs font-black uppercase tracking-wide text-sky-700">
-        {provider.categories.map((key) => t(`urmallPeople.serviceCategories.${key}`)).join(" · ")}
+        {serviceTradeLabels(provider).join(" · ")}
       </p>
       {provider.bio ? <p className="mt-2 whitespace-pre-line text-sm font-medium leading-6 text-zinc-700">{provider.bio}</p> : null}
 

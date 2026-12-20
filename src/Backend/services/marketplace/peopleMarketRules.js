@@ -181,11 +181,16 @@ export function isEarlyProviderArea(summary) {
   return providers < count(settings.show_at_providers);
 }
 
+// A Service profile offers up to 4 trades; "Other skills" asks what they are.
+export const PEOPLE_MAX_SERVICE_TRADES = 4;
+export const OTHER_SKILL_KEY = "other_skill";
+
 export function validateServiceDraft(draft = {}) {
   const problems = [];
   const categories = Array.isArray(draft.categories) ? draft.categories : [];
   if (categories.length < 1) problems.push("categories");
-  if (categories.length > 3) problems.push("categoriesMany");
+  if (categories.length > PEOPLE_MAX_SERVICE_TRADES) problems.push("categoriesMany");
+  if (categories.includes(OTHER_SKILL_KEY) && !String(draft.otherSkills || "").trim()) problems.push("otherSkills");
   if (!PRICING_TYPES.includes(draft.pricingType)) problems.push("pricing");
   if (draft.pricingType !== "quote") {
     const rate = Number(draft.rate);

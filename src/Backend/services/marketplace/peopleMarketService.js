@@ -3,12 +3,13 @@
 import supabase from "../../lib/supabaseClient";
 import { uploadSmallCopy } from "../../lib/smallImageCopy";
 import { smallCopyPath } from "../../lib/smallImageCopyModel.js";
-import { getActiveCountryProfile } from "../../../data/globalCountryProfiles";
+import { getActiveCountryProfile, getCountryFromInternationalPhone } from "../../../data/globalCountryProfiles";
+import { getOnboardingProfile } from "../onboardingService";
 import { t } from "../../../i18n/index.js";
 import { isMissingTable } from "../explore/errors";
 import { isNetworkError } from "../friendlyErrorService";
 import { optimizeImageFile } from "./imageOptimization";
-import { LIVE_LISTING_STATUSES, PEOPLE_RULES, normalizeServiceSummary, peopleErrorKey } from "./peopleMarketRules.js";
+import { LIVE_LISTING_STATUSES, OTHER_SKILL_KEY, PEOPLE_MAX_SERVICE_TRADES, PEOPLE_RULES, normalizeServiceSummary, peopleErrorKey } from "./peopleMarketRules.js";
 
 const MEDIA_BUCKET = "marketplace-business-media";
 const LISTING_COLUMNS = "id,seller_id,title,description,category,condition,price,currency,negotiable,image_urls,location_label,latitude,longitude,country_iso,status,published_at,expires_at,check_sent_at,expired_at,sold_at,sold_on_kunthai,removed_reason,purge_after,views,created_at,updated_at";
@@ -389,6 +390,7 @@ function mapServiceProfile(row = {}, person = null) {
     userId: row.user_id,
     person: person || personFrom({ display_name: row.display_name, username: row.username, avatar_url: row.avatar_url, user_id: row.user_id }),
     categories: row.categories || [],
+    otherSkills: row.other_skills || "",
     bio: row.bio || "",
     pricingType: row.pricing_type || "quote",
     rate: row.rate == null ? null : Number(row.rate),
@@ -416,20 +418,23 @@ function mapServiceProfile(row = {}, person = null) {
 
 export async function fetchMyServiceProfile() {
   const userId = await currentUserId();
-  const [{ data, error }, { data: docs }] = await Promise.all([
+  const [{ data, error }, { data: docs }, { data: contact }] = await Promise.all([
     supabase.from("service_profiles").select("*").eq("user_id", userId).maybeSingle(),
     supabase.from("service_profile_documents").select("id,kind,category_key,file_name,status,note,created_at").eq("user_id", userId).order("created_at", { ascending: false }),
+    supabase.from("service_profile_contacts").select("phone").eq("user_id", userId).maybeSingle(),
   ]);
   if (error) {
     if (isMissingTable(error)) return { profile: null, documents: [] };
     throw friendly(error, "load");
   }
-  return { profile: data ? mapServiceProfile(data) : null, documents: docs || [] };
+  return { profile: data ? { ...mapServiceProfile(data), phone: contact?.phone || "" } : null, documents: docs || [] };
 }
 
 function servicePayload(draft = {}) {
   return {
-    categories: (draft.categories || []).slice(0, 3),
+    categories: (draft.categories || []).slice(0, PEOPLE_MAX_SERVICE_TRADES),
+    // The skills typed under "Other skills"; kept only while it is chosen.
+    other_skills: (draft.categories || []).includes(OTHER_SKILL_KEY) ? String(draft.otherSkills || "").trim().slice(0, 120) : "",
     bio: String(draft.bio || "").trim().slice(0, 600),
     pricing_type: draft.pricingType || "quote",
     rate: draft.pricingType === "quote" || draft.rate === "" || draft.rate == null ? null : Number(draft.rate),
@@ -455,8 +460,32 @@ export async function saveMyServiceProfile(draft, { submit = false, existingStat
   const row = { ...payload, user_id: userId, ...(status ? { status } : {}) };
   const { data, error } = await supabase.from("service_profiles").upsert(row, { onConflict: "user_id" }).select("*").single();
   if (error) throw friendly(error, "save");
+  // The contact phone has its own table, read only by the person and admins.
+  const phone = String(draft.phone || "").trim();
+  if (phone) {
+    const { error: phoneError } = await supabase
+      .from("service_profile_contacts")
+      .upsert({ user_id: userId, phone, updated_at: new Date().toISOString() }, { onConflict: "user_id" });
+    if (phoneError && !isMissingTable(phoneError)) throw friendly(phoneError, "save");
+  }
   emit(SERVICE_PROFILE_CHANGED_EVENT);
-  return mapServiceProfile(data);
+  return { ...mapServiceProfile(data), phone };
+}
+
+// The number the person signed up with (or saved at onboarding) and the
+// country it is dialled from, to start the profile's phone field with, as the
+// business and transport company forms do.
+export async function fetchMyDefaultServicePhone() {
+  const { data } = await supabase.auth.getUser();
+  const user = data?.user || null;
+  if (!user) return { phone: "", countryIso: countryIso() };
+  const profile = await getOnboardingProfile(user).catch(() => null);
+  const metadata = user.user_metadata || {};
+  const authPhone = String(user.phone || "").replace(/\D/g, "");
+  const phone = String(profile?.phone || profile?.phone_number || metadata.phone_number || (authPhone ? `+${authPhone}` : "")).trim();
+  const home = profile?.countryCode || metadata.country_code || profile?.country || metadata.country || "";
+  const country = getCountryFromInternationalPhone(phone, home) || getActiveCountryProfile(home);
+  return { phone, countryIso: country?.iso2 || countryIso() };
 }
 
 export async function setMyServiceProfilePaused(paused) {
@@ -732,4 +761,14 @@ export async function adminReviewServiceProvider(userId, decision, { note = "", 
   });
   if (error) throw friendly(error, "save");
   emit(PEOPLE_ADMIN_CHANGED_EVENT);
+}
+
+// The names of a provider's trades, with the skills they typed in place of
+// the words "Other skills".
+export function serviceTradeLabels(provider = {}) {
+  return (provider?.categories || []).map((key) => (
+    key === OTHER_SKILL_KEY && String(provider.otherSkills || "").trim()
+      ? String(provider.otherSkills).trim()
+      : t(`urmallPeople.serviceCategories.${key}`)
+  ));
 }

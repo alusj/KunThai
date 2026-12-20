@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { BadgeCheck, CalendarDays, Camera, ClipboardList, ImagePlus, Languages, Loader2, MapPin, MessageCircle, ShieldCheck, Star, X } from "lucide-react";
 
-import { fetchServiceReviews, removePeopleMarketPhotos, requestServiceJob, uploadPeopleMarketPhoto } from "../../../Backend/services/marketplace/peopleMarketService";
+import { fetchServiceReviews, removePeopleMarketPhotos, requestServiceJob, serviceTradeLabels, uploadPeopleMarketPhoto } from "../../../Backend/services/marketplace/peopleMarketService";
 import { PEOPLE_RULES } from "../../../Backend/services/marketplace/peopleMarketRules";
 import { startPeopleChat } from "../../../Backend/services/marketplace/peopleChat";
 import { guardGuestAction } from "../../../Backend/services/guestModeService";
@@ -153,7 +153,7 @@ export default function ServiceProviderDetail({ provider, onClose, currentUserId
   }
 
   const name = provider.businessName || provider.person.name;
-  const trades = provider.categories.map((key) => t(`urmallPeople.serviceCategories.${key}`));
+  const trades = serviceTradeLabels(provider);
 
   async function sendRequest() {
     if (guardGuestAction("request", "quote")) return;

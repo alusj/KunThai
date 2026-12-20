@@ -1103,6 +1103,24 @@ export function useExploreFeed(scope = "feed") {
         if (memory?.posts?.some((post) => post?.id === detail.postId)) writeFeedMemory(scope, { posts: merge(memory.posts) });
         return;
       }
+      // A like, save or comment count changed: take only that post's counts.
+      // Reloading the whole list from storage cut it to the 50 posts kept
+      // there, so a post further down vanished as it was liked.
+      if (detail.scope === scope && detail.postId && /-(count|rollback)$/.test(String(detail.type || ""))) {
+        const stored = readStoredPosts(scope).find((post) => post?.id === detail.postId);
+        if (!stored) return;
+        setPosts((current) => current.map((post) => (
+          post.id === detail.postId
+            ? {
+                ...post,
+                likes_count: stored.likes_count ?? post.likes_count,
+                comments_count: stored.comments_count ?? post.comments_count,
+                saves_count: stored.saves_count ?? post.saves_count,
+              }
+            : post
+        )));
+        return;
+      }
       if (detail.key === getPostsStorageKey(scope) || detail.scope === scope) {
         setPosts(readStoredPosts(scope).filter((post) => postBelongsInScope(post, scope)).filter(isLocallyVisiblePost));
       }
