@@ -161,7 +161,7 @@ export const TRANSLATIONS = {
     },
     postCard: {
       cautionTitle: "Posting rules",
-      caution: "Upload a video of up to 15 seconds and 50 MB, or a photo.",
+      caution: "Upload a video of up to 15 seconds, or a photo.",
       addMedia: "Add photo or video",
       trim: "Trim",
       remove: "Remove media",
@@ -4113,7 +4113,7 @@ export const TRANSLATIONS = {
     },
     postCard: {
       cautionTitle: "Règles de publication",
-      caution: "Ajoutez une vidéo de 15 secondes et 50 Mo maximum, ou une photo.",
+      caution: "Ajoutez une vidéo de 15 secondes maximum, ou une photo.",
       addMedia: "Ajouter photo ou vidéo",
       trim: "Couper",
       remove: "Retirer le média",
@@ -8068,7 +8068,7 @@ export const TRANSLATIONS = {
     },
     postCard: {
       cautionTitle: "Reglas para publicar",
-      caution: "Sube un video de hasta 15 segundos y 50 MB, o una foto.",
+      caution: "Sube un video de hasta 15 segundos, o una foto.",
       addMedia: "Añadir foto o video",
       trim: "Recortar",
       remove: "Quitar archivo",
@@ -12055,7 +12055,7 @@ export const TRANSLATIONS = {
     },
     postCard: {
       cautionTitle: "发布规则",
-      caution: "上传不超过 15 秒、50 MB 的视频，或一张照片。",
+      caution: "上传不超过 15 秒的视频，或一张照片。",
       addMedia: "添加照片或视频",
       trim: "剪辑",
       remove: "移除媒体",
@@ -16043,7 +16043,7 @@ export const TRANSLATIONS = {
     },
     postCard: {
       cautionTitle: "قواعد النشر",
-      caution: "ارفع فيديو لا تتجاوز مدته 15 ثانية وحجمه 50 ميغابايت، أو صورة.",
+      caution: "ارفع فيديو لا تتجاوز مدته 15 ثانية، أو صورة.",
       addMedia: "إضافة صورة أو فيديو",
       trim: "قص",
       remove: "إزالة الوسائط",
@@ -20078,7 +20078,7 @@ export const TRANSLATIONS = {
     },
     postCard: {
       cautionTitle: "Regras para publicar",
-      caution: "Envie um vídeo de até 15 segundos e 50 MB, ou uma foto.",
+      caution: "Envie um vídeo de até 15 segundos, ou uma foto.",
       addMedia: "Adicionar foto ou vídeo",
       trim: "Cortar",
       remove: "Remover mídia",
@@ -24061,7 +24061,7 @@ export const TRANSLATIONS = {
     },
     postCard: {
       cautionTitle: "पोस्ट करने के नियम",
-      caution: "15 सेकंड और 50 MB तक का वीडियो, या एक फ़ोटो अपलोड करें।",
+      caution: "15 सेकंड तक का वीडियो, या एक फ़ोटो अपलोड करें।",
       addMedia: "फ़ोटो या वीडियो जोड़ें",
       trim: "ट्रिम",
       remove: "मीडिया हटाएँ",
@@ -32027,7 +32027,7 @@ export const TRANSLATIONS = {
     },
     postCard: {
       cautionTitle: "Aturan posting",
-      caution: "Unggah video maksimal 15 detik dan 50 MB, atau sebuah foto.",
+      caution: "Unggah video maksimal 15 detik, atau sebuah foto.",
       addMedia: "Tambah foto atau video",
       trim: "Potong",
       remove: "Hapus media",
@@ -36010,7 +36010,7 @@ export const TRANSLATIONS = {
     },
     postCard: {
       cautionTitle: "پوسٹ کرنے کے اصول",
-      caution: "زیادہ سے زیادہ 15 سیکنڈ اور 50 MB کی ویڈیو، یا ایک تصویر اپ لوڈ کریں۔",
+      caution: "زیادہ سے زیادہ 15 سیکنڈ کی ویڈیو، یا ایک تصویر اپ لوڈ کریں۔",
       addMedia: "تصویر یا ویڈیو شامل کریں",
       trim: "ٹرم",
       remove: "میڈیا ہٹائیں",
@@ -39993,7 +39993,7 @@ export const TRANSLATIONS = {
     },
     postCard: {
       cautionTitle: "Правила публикации",
-      caution: "Загрузите видео до 15 секунд и 50 МБ или фото.",
+      caution: "Загрузите видео до 15 секунд или фото.",
       addMedia: "Добавить фото или видео",
       trim: "Обрезать",
       remove: "Убрать медиа",
@@ -43977,7 +43977,7 @@ export const TRANSLATIONS = {
     },
     postCard: {
       cautionTitle: "投稿のルール",
-      caution: "15秒・50MB以内の動画、または写真をアップロードしてください。",
+      caution: "15秒以内の動画、または写真をアップロードしてください。",
       addMedia: "写真・動画を追加",
       trim: "トリミング",
       remove: "メディアを削除",
@@ -47960,7 +47960,7 @@ export const TRANSLATIONS = {
     },
     postCard: {
       cautionTitle: "पोस्ट करण्याचे नियम",
-      caution: "15 सेकंद आणि 50 MB पर्यंतचा व्हिडिओ, किंवा एक फोटो अपलोड करा.",
+      caution: "15 सेकंदांपर्यंतचा व्हिडिओ, किंवा एक फोटो अपलोड करा.",
       addMedia: "फोटो किंवा व्हिडिओ जोडा",
       trim: "ट्रिम",
       remove: "मीडिया काढा",
@@ -51943,7 +51943,7 @@ export const TRANSLATIONS = {
     },
     postCard: {
       cautionTitle: "Quy tắc đăng bài",
-      caution: "Tải lên video tối đa 15 giây và 50 MB, hoặc một ảnh.",
+      caution: "Tải lên video tối đa 15 giây, hoặc một ảnh.",
       addMedia: "Thêm ảnh hoặc video",
       trim: "Cắt",
       remove: "Gỡ tệp",
@@ -55926,7 +55926,7 @@ export const TRANSLATIONS = {
     },
     postCard: {
       cautionTitle: "Regeln zum Posten",
-      caution: "Lade ein Video mit höchstens 15 Sekunden und 50 MB oder ein Foto hoch.",
+      caution: "Lade ein Video mit höchstens 15 Sekunden oder ein Foto hoch.",
       addMedia: "Foto oder Video hinzufügen",
       trim: "Kürzen",
       remove: "Medium entfernen",

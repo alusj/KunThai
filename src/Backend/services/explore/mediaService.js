@@ -12,7 +12,10 @@ import {
   isStoredObjectResponse,
 } from "./uploadWatchdog";
 
-export const MAX_EXPLORE_VIDEO_BYTES = 50 * 1024 * 1024;
+// A 15 second clip shrunk on the phone (720p, mediaProfiles "post") is about
+// 3 MB, so 10 MB leaves room while keeping storage small. A pick over this is
+// shrunk first (in the app) or sent through the trimmer (on the website).
+export const MAX_EXPLORE_VIDEO_BYTES = 10 * 1024 * 1024;
 const RESUMABLE_UPLOAD_THRESHOLD_BYTES = 6 * 1024 * 1024;
 const RESUMABLE_CHUNK_BYTES = 6 * 1024 * 1024;
 // No bytes moving for UPLOAD_STALL_MS while the app is on screen means the
