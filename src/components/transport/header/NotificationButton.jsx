@@ -1,7 +1,7 @@
 // NotificationButton.jsx
 // Displays operator or passenger transport notifications.
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Bell, BellRing, Truck } from "lucide-react";
 
 import AppBackTab from "../../shared/AppBackTab.jsx";
@@ -31,15 +31,25 @@ import { uiText as translateUi, useI18n as useUiLocale } from "../../../i18n/ind
 import { inlineErrorMessage } from "../../../Backend/services/friendlyErrorService";
 import { notificationDisplayText } from "../../../Backend/services/notificationText";
 import ExpandableText from "../../shared/ExpandableText";
+import { readNotificationList, savedSessionUserId, writeNotificationList } from "../../../Backend/services/notificationListCache";
+import { PLATFORM_NOTIFICATIONS_CHANGED_EVENT } from "../../../Backend/services/surfaceNotificationModels";
 
 export default function NotificationButton({ companyAccount, openRequest = 0, operatorAccount, onOpenChange, onUnreadCountChange, onViewFleet, onViewTrip }) {
   useI18n();
   const [open, setOpen] = useState(false);
-  const [notifications, setNotifications] = useState([]);
+  // Opening the bell must not rebuild the live channels or wait for the
+  // network: the list starts from the copy saved on this phone and the
+  // refresh reads "open" from a ref.
+  const openRef = useRef(open);
+  openRef.current = open;
+  const [notifications, setNotifications] = useState(() => readNotificationList("urride-passenger"));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const seenScope = "transport:passenger";
   const readScope = `${seenScope}:read`;
+
+  const notificationsRef = useRef(notifications);
+  notificationsRef.current = notifications;
 
   const unreadCount = useMemo(
     () => notifications.filter((notification) => notification.unread).length,
@@ -48,6 +58,7 @@ export default function NotificationButton({ companyAccount, openRequest = 0, op
 
   const refreshNotifications = useCallback(({ quiet = false } = {}) => {
     let alive = true;
+    const open = openRef.current;
     if (open && !quiet) setLoading(true);
     setError("");
 
@@ -57,7 +68,7 @@ export default function NotificationButton({ companyAccount, openRequest = 0, op
         includeOperator: false,
         includePassenger: true,
       }).catch(() => []),
-      fetchSurfacePlatformNotifications("transport").catch(() => []),
+      fetchSurfacePlatformNotifications("transport", { userId: savedSessionUserId() }).catch(() => []),
     ])
       .then(([transportItems, platformItems]) => {
         if (!alive) return;
@@ -73,12 +84,14 @@ export default function NotificationButton({ companyAccount, openRequest = 0, op
         }));
         if (open) markNotificationsSeen(seenScope, items);
         setNotifications(nextItems);
+        writeNotificationList("urride-passenger", nextItems);
 
       })
       .catch((err) => {
         if (alive) {
-          setError(inlineErrorMessage(err, t("urride.notifications.loadError")));
-          setNotifications([]);
+          // Keep what is on screen (the saved list); only an empty bell
+          // shows the error.
+          if (!notificationsRef.current.length) setError(inlineErrorMessage(err, t("urride.notifications.loadError")));
         }
       })
       .finally(() => {
@@ -88,7 +101,7 @@ export default function NotificationButton({ companyAccount, openRequest = 0, op
     return () => {
       alive = false;
     };
-    }, [companyAccount, open, operatorAccount, readScope, seenScope]);
+    }, [companyAccount, operatorAccount, readScope, seenScope]);
 
   useEffect(() => {
     onUnreadCountChange?.(unreadCount);
@@ -119,9 +132,21 @@ export default function NotificationButton({ companyAccount, openRequest = 0, op
     markSurfacePlatformNotificationRead(notification, { actioned: true }).catch(() => {});
   }
 
+  // Opening shows the saved list at once; the spinner only shows when there
+  // is nothing to show yet.
   useEffect(() => {
-    return refreshNotifications({ quiet: !open });
+    return refreshNotifications({ quiet: !open || notificationsRef.current.length > 0 });
   }, [open, refreshNotifications]);
+
+  // Back in the app: alerts sent while it was away never came live.
+  useEffect(() => {
+    const refreshQuietly = (event) => {
+      const sector = String(event?.detail?.sector || "");
+      if (!sector || sector === "all") refreshNotifications({ quiet: true });
+    };
+    window.addEventListener(PLATFORM_NOTIFICATIONS_CHANGED_EVENT, refreshQuietly);
+    return () => window.removeEventListener(PLATFORM_NOTIFICATIONS_CHANGED_EVENT, refreshQuietly);
+  }, [refreshNotifications]);
 
   useEffect(() => {
     const refreshQuietly = () => refreshNotifications({ quiet: true });

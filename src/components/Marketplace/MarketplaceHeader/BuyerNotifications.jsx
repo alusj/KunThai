@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Bell, BellRing, PackageCheck } from "lucide-react";
 
 import { fetchBuyerOrders } from "../../../Backend/services/marketplace/buyerMarketplaceService";
@@ -26,6 +26,8 @@ import { uiText as translateUi, useI18n as useUiLocale } from "../../../i18n/ind
 import { inlineErrorMessage } from "../../../Backend/services/friendlyErrorService";
 import { notificationDisplayText } from "../../../Backend/services/notificationText";
 import ExpandableText from "../../shared/ExpandableText";
+import { readNotificationList, savedSessionUserId, writeNotificationList } from "../../../Backend/services/notificationListCache";
+import { PLATFORM_NOTIFICATIONS_CHANGED_EVENT } from "../../../Backend/services/surfaceNotificationModels";
 
 const BUYER_NOTIFICATION_SCOPE = "urmall:buyer:notifications";
 const BUYER_NOTIFICATION_READ_SCOPE = `${BUYER_NOTIFICATION_SCOPE}:read`;
@@ -47,7 +49,11 @@ export default function BuyerNotifications({ onOpenChange, onUnreadCountChange, 
   // past it. Transient: a notice that opens a screen leaves no dead Back step.
   const closePanel = useCallback(() => setOpen(false), []);
   const requestClose = useBrowserBack(open, closePanel, "urmall-buyer-notifications", { transient: true });
-  const [notifications, setNotifications] = useState([]);
+  // Starts from the list saved on this phone (cold start and iOS page
+  // reloads included); the network copy replaces it quietly.
+  const [notifications, setNotifications] = useState(() => readNotificationList("urmall-buyer"));
+  const notificationsRef = useRef(notifications);
+  notificationsRef.current = notifications;
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -57,41 +63,54 @@ export default function BuyerNotifications({ onOpenChange, onUnreadCountChange, 
   );
 
   const refreshNotifications = useCallback(async ({ quiet = false } = {}) => {
-    if (!quiet) setLoading(true);
+    const showSpinner = !quiet && !notificationsRef.current.length;
+    if (showSpinner) setLoading(true);
     setError("");
 
     try {
       const [orders, platformItems] = await Promise.all([
         fetchBuyerOrders().catch(() => []),
-        fetchSurfacePlatformNotifications("marketplace").catch(() => []),
+        fetchSurfacePlatformNotifications("marketplace", { userId: savedSessionUserId() }).catch(() => []),
       ]);
       const items = [...buildBuyerOrderNotifications(orders), ...platformItems]
         .sort((first, second) => new Date(second.createdAt || 0) - new Date(first.createdAt || 0));
       const badgeItems = applySeenNotificationState(BUYER_NOTIFICATION_SCOPE, items);
       const readItems = applySeenNotificationState(BUYER_NOTIFICATION_READ_SCOPE, items);
-      setNotifications(badgeItems.map((item, index) => ({
+      const nextItems = badgeItems.map((item, index) => ({
         ...item,
         read: readItems[index]?.unread === false,
-      })));
+      }));
+      setNotifications(nextItems);
+      writeNotificationList("urmall-buyer", nextItems);
     } catch (err) {
-      setError(inlineErrorMessage(err, t("urmall.notifications.loadError")));
-      setNotifications([]);
+      // Keep the saved list on screen; only an empty bell shows the error.
+      if (!notificationsRef.current.length) setError(inlineErrorMessage(err, t("urmall.notifications.loadError")));
     } finally {
-      if (!quiet) setLoading(false);
+      if (showSpinner) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
     refreshNotifications().catch(() => {});
     // Events below refresh on real order changes; this poll is only a backstop.
-    const intervalId = window.setInterval(() => refreshNotifications({ quiet: true }).catch(() => {}), 60000);
+    const intervalId = window.setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      refreshNotifications({ quiet: true }).catch(() => {});
+    }, 60000);
     const refresh = () => refreshNotifications({ quiet: true }).catch(() => {});
+    // Back in the app: notices sent while it was away never came live.
+    const refreshOnReturn = (event) => {
+      const sector = String(event?.detail?.sector || "");
+      if (!sector || sector === "all") refresh();
+    };
     window.addEventListener("marketplace-orders-updated", refresh);
+    window.addEventListener(PLATFORM_NOTIFICATIONS_CHANGED_EVENT, refreshOnReturn);
     const unsubscribeSeen = subscribeNotificationSeen(refresh);
 
     return () => {
       window.clearInterval(intervalId);
       window.removeEventListener("marketplace-orders-updated", refresh);
+      window.removeEventListener(PLATFORM_NOTIFICATIONS_CHANGED_EVENT, refreshOnReturn);
       unsubscribeSeen?.();
     };
   }, [refreshNotifications]);

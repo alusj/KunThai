@@ -8,6 +8,7 @@ import {
 } from "./surfaceNotificationModels";
 import { platformRowBelongsInInbox } from "./campaigns/campaignDeliveryService";
 import { isCampaignDelivery } from "./campaigns/campaignModel";
+import { savedSessionUserId } from "./notificationListCache";
 
 // Admin campaigns aimed at the seller, operator or company dashboards have
 // their own inboxes there; these surface lists are the buyer bell, the UrRide
@@ -22,6 +23,11 @@ export {
 
 async function resolveUserId(userId = "") {
   if (userId) return userId;
+  // The saved session answers without a round trip to the auth server (on an
+  // iPhone resume that check waited behind a token refresh). The database
+  // still only returns this account's rows.
+  const savedUserId = savedSessionUserId();
+  if (savedUserId) return savedUserId;
   const { data } = await supabase.auth.getUser();
   return data?.user?.id || "";
 }

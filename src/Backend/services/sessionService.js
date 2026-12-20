@@ -3,6 +3,7 @@ import { clearExploreMessageCache } from "./explore/messageService";
 import { claimExploreAccountCache, clearExploreAccountCache } from "./explore/accountCache.js";
 import { forgetNativePushDevice } from "./pushService";
 import { setNativeSignedIn } from "./nativeLaunch";
+import { clearNotificationLists } from "./notificationListCache";
 
 const SOCIAL_CACHE_KEYS = [
   "explore-liked-posts",
@@ -178,6 +179,7 @@ function clearSocialSessionCache() {
       localStorage.removeItem(key);
     }
   }
+  clearNotificationLists();
 }
 
 const SESSION_CONTINUITY_KEY = "kuntai-session-continuity";

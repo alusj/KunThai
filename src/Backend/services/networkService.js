@@ -335,15 +335,19 @@ function abortReason(signal) {
 // Resolves when it is worth trying again: at once on the browser's `online`
 // event, otherwise after a pause. While the device reports itself offline only
 // the event can help, so the pause is long; while it reports itself online but
-// requests still fail (captive portal, dead Wi-Fi) the pause grows from 2s to
-// 30s. Rejects with an AbortError if the caller aborts.
+// requests still fail (captive portal, dead Wi-Fi) the first retry comes
+// after 300 ms, then the pause grows from 2s to 30s. Rejects with an AbortError if the caller aborts.
 export function waitForConnection({ signal, attempt = 0 } = {}) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
       reject(abortReason(signal));
       return;
     }
-    const delay = isOnline() ? Math.min(30_000, 2000 * 2 ** attempt) : 30_000;
+    // The first retry while the device says it is online comes after 300 ms:
+    // right after an iPhone resume the web view's first requests often fail
+    // with "Load failed" and succeed at once on a second try, and a 2 s pause
+    // there was most of the wait before messages and notifications appeared.
+    const delay = isOnline() ? (attempt === 0 ? 300 : Math.min(30_000, 2000 * 2 ** (attempt - 1))) : 30_000;
     let timer = 0;
     const cleanup = () => {
       window.clearTimeout(timer);

@@ -29,6 +29,7 @@ import {
   subscribeToExploreInstantDelivery,
   takePrefetchedMessagePage,
   subscribeToExploreMessages,
+  EXPLORE_INBOX_SAVED_EVENT,
 } from "../services/explore/messageService";
 import { setBannerContext } from "../services/notificationBannerService";
 import { readExploreSettings } from "../services/explore/preferencesService";
@@ -488,6 +489,21 @@ export function useExploreMessages(currentProfile, initialRecipient) {
     // full inbox loader here would duplicate the message request.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cacheKey]);
+
+  // The personal inbox loaded elsewhere (the message badge on resume, a
+  // push) shows here at once, without a second request.
+  useEffect(() => {
+    if (spaceId || !currentUserId) return undefined;
+    const handleInboxSaved = (event) => {
+      if (event?.detail?.userId !== currentUserId || !Array.isArray(event.detail.conversations)) return;
+      setConversationList(event.detail.conversations);
+      setLoading(false);
+    };
+    window.addEventListener(EXPLORE_INBOX_SAVED_EVENT, handleInboxSaved);
+    return () => window.removeEventListener(EXPLORE_INBOX_SAVED_EVENT, handleInboxSaved);
+    // setConversationList only writes state and a ref.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentUserId, spaceId]);
 
   useEffect(() => {
     const recipientSpaceId = initialRecipient?.identityType === "space" || initialRecipient?.accountType === "space"
