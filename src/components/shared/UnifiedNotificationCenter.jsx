@@ -180,7 +180,13 @@ export default function UnifiedNotificationCenter({ onCountChange, onOpenChange,
       "transport-trip-updated",
     ];
     events.forEach((eventName) => window.addEventListener(eventName, refreshQuietly));
-    const interval = window.setInterval(refreshQuietly, REFRESH_MS);
+    const refreshVisible = () => {
+      if (document.visibilityState === "hidden" || navigator.onLine === false) return;
+      refreshQuietly();
+    };
+    const interval = window.setInterval(refreshVisible, REFRESH_MS);
+    document.addEventListener("visibilitychange", refreshVisible);
+    window.addEventListener("online", refreshVisible);
     // Whatever arrived while KunThai was closed or in the background is on
     // this phone now.
     const stampDelivered = () => {
@@ -204,6 +210,8 @@ export default function UnifiedNotificationCenter({ onCountChange, onOpenChange,
       .subscribe();
     return () => {
       window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", refreshVisible);
+      window.removeEventListener("online", refreshVisible);
       document.removeEventListener("visibilitychange", stampDelivered);
       events.forEach((eventName) => window.removeEventListener(eventName, refreshQuietly));
       supabase.removeChannel(channel);

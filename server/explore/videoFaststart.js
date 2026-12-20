@@ -49,7 +49,8 @@ export function faststartPath(path) {
 
 async function fetchRange(fetchImpl, url, start, end) {
   const response = await fetchImpl(url, { headers: { Range: `bytes=${start}-${end}` } });
-  if (response.status !== 206 && !response.ok) {
+  if (response.status !== 206) {
+    await response.body?.cancel?.().catch(() => {});
     throw Object.assign(new Error(`range ${response.status}`), { status: response.status });
   }
   return new Uint8Array(await response.arrayBuffer());
@@ -65,16 +66,25 @@ export async function remoteSize(fetchImpl, url) {
 
 /** Layout of a public file, read from its top-level box headers only. */
 export async function remoteLayout(fetchImpl, url, size) {
+  let rangeError;
   const blob = {
     size,
     slice: (start, end) => ({
       arrayBuffer: async () => {
-        const bytes = await fetchRange(fetchImpl, url, start, end - 1);
+        let bytes;
+        try {
+          bytes = await fetchRange(fetchImpl, url, start, end - 1);
+        } catch (error) {
+          rangeError = error;
+          throw error;
+        }
         return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
       },
     }),
   };
-  return (await readMp4Layout(blob)).layout;
+  const { layout } = await readMp4Layout(blob);
+  if (rangeError) throw rangeError;
+  return layout;
 }
 
 let ffmpegBinary = "";
@@ -160,12 +170,14 @@ export async function ensurePostVideoFaststart({ post, supabaseUrl, admin, fetch
 
     // Only if the post still shows the file that was checked (it may have
     // been edited or removed meanwhile).
-    const { error: updateError } = await admin
+    const { data: updated, error: updateError } = await admin
       .from("explore_posts")
       .update({ video_url: newUrl })
       .eq("id", post.id)
-      .eq("video_url", videoUrl);
+      .eq("video_url", videoUrl)
+      .select("id");
     if (updateError) throw new Error(`update: ${updateError.message || updateError}`);
+    if (!updated?.length) return { status: "skipped", layout };
     return { status: "fixed", layout, videoUrl: newUrl };
   } finally {
     rmSync(work, { recursive: true, force: true });
