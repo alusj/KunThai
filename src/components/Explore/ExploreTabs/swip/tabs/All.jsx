@@ -16,7 +16,7 @@ import { getSwipContext, getVideoCategoryLabel, getSwipVideos, isRenderableSwipP
 import { uiText as translateUi } from "../../../../../i18n/index.js";
 import { isOnline } from "../../../../../Backend/services/networkService";
 import { subscribeSwipStreamCalm, swipStreamIsCalm, whenSwipStreamCalm } from "../../../../../Backend/services/explore/swipStreamPriority";
-import { SAVED_CLIPS_AHEAD, keepSwipClips, savedSwipClipsReady, savedSwipPosts } from "../../../../../Backend/services/explore/swipSavedClips";
+import { SAVED_CLIPS_AHEAD, isSavedSwipClipWatched, keepSwipClips, savedSwipClipsReady, savedSwipPosts } from "../../../../../Backend/services/explore/swipSavedClips";
 
 const WHEEL_THRESHOLD_PX = 70;
 const WHEEL_LOCK_MS = 720;
@@ -33,10 +33,14 @@ export default function All({ active = true, standby = false, placeRef, currentU
   const streamCalm = useSyncExternalStore(subscribeSwipStreamCalm, swipStreamIsCalm, swipStreamIsCalm);
   const [removedIds, setRemovedIds] = useState(() => new Set());
   const stillListed = (post) => !removedIds.has(post.id);
-  // Opened with no internet: the clips saved on the phone (swipSavedClips)
-  // come first, as they are the ones that can play. Decided as Swip opens
-  // and kept, so the list never reorders under the person.
-  const [savedFirst, setSavedFirst] = useState(() => (isOnline() ? [] : savedSwipPosts()));
+  // The clips saved on the phone (swipSavedClips) come first as Swip opens:
+  // with no internet all of them, as they are the ones that can play; online
+  // the ones not watched yet, so Swip starts at once from the phone even on a
+  // weak signal while the rest streams. Decided as Swip opens and kept, so
+  // the list never reorders under the person.
+  const [savedFirst, setSavedFirst] = useState(() => (
+    isOnline() ? savedSwipPosts().filter((post) => !isSavedSwipClipWatched(post?.id)) : savedSwipPosts()
+  ));
   useEffect(() => {
     if (isOnline()) return undefined;
     let alive = true;

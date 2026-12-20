@@ -7,15 +7,17 @@ import { whenSwipStreamCalm } from "./swipStreamPriority";
 // A few Swip clips kept as files on the phone, so Swip still has something
 // to play with no internet (and the next clips start at once with it).
 //
-// iPhone only. Android's WebView keeps the video it has streamed in its own
-// disk cache and plays it again offline; the iPhone's web view keeps nothing
-// of a streamed video, so without these files Swip was empty offline.
+// iPhone and Android apps (not the website). The iPhone's web view keeps
+// nothing of a streamed video, so without these files Swip was empty offline.
+// Android's web view cache was relied on before (2026-12-20), but it keeps
+// streamed video only sometimes and drops it under storage pressure, so
+// Android now keeps the same files, to be sure of at least three clips.
 //
 // The files are downloaded by the phone itself (not into the page's memory:
 // that got the page ended by iOS, see swipStartupPrefetch.js) and played
 // straight from disk.
 
-const ENABLED = Capacitor.getPlatform() === "ios";
+const ENABLED = ["ios", "android"].includes(Capacitor.getPlatform());
 const INDEX_KEY = "kt-swip-saved-clips";
 const FOLDER = "swip-clips";
 // Clips kept ready ahead of the one being watched.
@@ -105,6 +107,10 @@ export function savedSwipPosts() {
     .sort((first, second) => Number(first.watched) - Number(second.watched) || first.savedAt - second.savedAt)
     .map((entry) => entry.post)
     .filter(Boolean);
+}
+
+export function isSavedSwipClipWatched(postId) {
+  return Boolean(entries.find((item) => item.id === String(postId))?.watched);
 }
 
 export function markSavedSwipClipWatched(postId) {
