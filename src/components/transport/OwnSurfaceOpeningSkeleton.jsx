@@ -64,7 +64,7 @@ function CompanyOutline() {
   );
 }
 
-function OperatorOutline() {
+export function OperatorOutline() {
   return (
     <main className="w-full space-y-4 px-3 py-4">
       <Block className="h-11 w-full rounded-2xl" />

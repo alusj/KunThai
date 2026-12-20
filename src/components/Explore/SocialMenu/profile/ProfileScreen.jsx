@@ -78,6 +78,9 @@ export default function ProfileScreen({
   const feed = useExploreFeed("feed");
   const profileIdentity = getProfileIdentity(values);
   const isSpace = profileIdentity.type === SPACE_IDENTITY_TYPE;
+  // spaceId -> "accept" | "decline" while an invitation answer is saving.
+  const [respondingSpaces, setRespondingSpaces] = useState({});
+  const spaceChips = isSpace ? spaces.filter((space) => space.membershipStatus === "pending") : spaces;
   const displayedValues = useProfilePhotoPreview(values);
   const shareTarget = profileShareTarget(displayedValues);
   const followStats = useExploreFollowStats(profileIdentity);
@@ -318,6 +321,10 @@ export default function ProfileScreen({
   }
 
   async function respondToSpaceInvite(space, accept) {
+    // The buttons answer at once ("Joining…" / "Declining…") and ignore more
+    // taps until the server has replied.
+    if (respondingSpaces[space.spaceId]) return;
+    setRespondingSpaces((current) => ({ ...current, [space.spaceId]: accept ? "accept" : "decline" }));
     try {
       const result = await respondExploreSpaceInvite(space, accept);
       onSpaceInviteResponse?.(space, result, accept);
@@ -328,6 +335,12 @@ export default function ProfileScreen({
       const message = error.message || t("profile.unableRespondSpaceInvite");
       setFeedback(message);
       showToast(shortErrorToast(error, "Couldn't answer invite"), "danger");
+    } finally {
+      setRespondingSpaces((current) => {
+        const next = { ...current };
+        delete next[space.spaceId];
+        return next;
+      });
     }
   }
 
@@ -425,10 +438,12 @@ export default function ProfileScreen({
           </section>
         ) : null}
         {/* One slim row: each Space is a chip that opens it. */}
-        {editable && !isSpace && spaces.length ? (
+        {/* Invitations stay visible while acting as a Space, so Accept / Decline
+            is never hidden behind the identity that happens to be active. */}
+        {editable && spaceChips.length ? (
           <section className="flex items-center gap-2 overflow-x-auto kuntai-scrollbar-none">
             <p className="flex-none text-xs font-bold text-slate-500">{t("profile.yourSpaces")}</p>
-            {spaces.map((space) => (
+            {spaceChips.map((space) => (
               <div key={space.spaceId} className="flex flex-none items-center gap-1.5 rounded-full border border-slate-200 bg-white py-1 pl-1 pr-2 shadow-sm">
                 <button
                   type="button"
@@ -444,11 +459,11 @@ export default function ProfileScreen({
                 </button>
                 {space.membershipStatus === "pending" ? (
                   <>
-                    <button type="button" onClick={() => respondToSpaceInvite(space, true)} className="h-7 rounded-full bg-sky-700 px-2.5 text-[11px] font-black text-white">
-                      {t("profile.accept")}
+                    <button type="button" disabled={Boolean(respondingSpaces[space.spaceId])} aria-busy={respondingSpaces[space.spaceId] === "accept" || undefined} onClick={() => respondToSpaceInvite(space, true)} className="h-7 rounded-full bg-sky-700 px-2.5 text-[11px] font-black text-white disabled:opacity-70">
+                      {respondingSpaces[space.spaceId] === "accept" ? t("prelaunchFixes.spaceJoining") : t("profile.accept")}
                     </button>
-                    <button type="button" onClick={() => respondToSpaceInvite(space, false)} className="h-7 rounded-full bg-slate-100 px-2.5 text-[11px] font-black text-slate-600">
-                      {t("profile.decline")}
+                    <button type="button" disabled={Boolean(respondingSpaces[space.spaceId])} aria-busy={respondingSpaces[space.spaceId] === "decline" || undefined} onClick={() => respondToSpaceInvite(space, false)} className="h-7 rounded-full bg-slate-100 px-2.5 text-[11px] font-black text-slate-600 disabled:opacity-70">
+                      {respondingSpaces[space.spaceId] === "decline" ? t("prelaunchFixes.spaceDeclining") : t("profile.decline")}
                     </button>
                   </>
                 ) : (

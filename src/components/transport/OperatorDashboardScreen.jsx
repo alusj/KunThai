@@ -38,6 +38,7 @@ import {
 import { HiOutlineCheckCircle } from "react-icons/hi2";
 import TransportGroupSwitcher from "./TransportGroupSwitcher";
 import OperatorDashboardSwitcher from "./OperatorDashboardSwitcher";
+import { OperatorOutline } from "./OwnSurfaceOpeningSkeleton";
 import OnlineElsewhereCard from "./OnlineElsewhereCard";
 import GoingOnlineNoticeCard from "./GoingOnlineNoticeCard";
 import OperatorVisibilityStatus from "./OperatorVisibilityStatus";
@@ -190,6 +191,8 @@ export default function OperatorDashboardScreen({
   onEditRegistration,
   onSwitchWorkMode,
   onStartSoloFleet,
+  // { mode, companyId } while Transport reloads the account for the other dashboard.
+  switching = null,
   readOnly = false,
   readOnlyReason,
 }) {
@@ -629,7 +632,7 @@ export default function OperatorDashboardScreen({
       setDashboardError(dashboardReadOnlyReason);
       return;
     }
-    if (availabilityInFlightRef.current) return;
+    if (availabilityInFlightRef.current || switching) return;
     // A company member waiting for a vehicle has nothing to put online yet.
     if (!account?.fleetId && !account?.companyFleetId) {
       setDashboardError(t("urride.companyFix.noVehicleBody"));
@@ -811,6 +814,27 @@ export default function OperatorDashboardScreen({
 
   return (
     <div className="kt-mobile-screen kt-safe-screen flex flex-col overflow-hidden bg-gray-50" data-back-swipe-scope>
+      {switching ? (
+        <div
+          className="kt-mobile-viewport kt-safe-screen fixed inset-0 z-[70] flex flex-col bg-gray-50"
+          role="status"
+          aria-live="polite"
+          aria-busy="true"
+          data-loading-region="operator-dashboard-switch"
+        >
+          <header className="shrink-0 border-b border-gray-100 bg-white px-3 py-3 shadow-sm sm:px-4">
+            <div className="flex items-center gap-3">
+              <span className="inline-block h-5 w-5 shrink-0 animate-spin rounded-full border-2 border-gray-300 border-t-gray-900" aria-hidden="true" />
+              <p className="truncate text-sm font-bold text-gray-900">
+                {switching.mode === "company" ? t("prelaunchFixes.switchingCompany") : t("prelaunchFixes.switchingSolo")}
+              </p>
+            </div>
+          </header>
+          <div className="min-h-0 flex-1 overflow-hidden">
+            <OperatorOutline />
+          </div>
+        </div>
+      ) : null}
       <header className="shrink-0 border-b border-gray-100 bg-white px-3 py-3 shadow-sm sm:px-4">
         <div className="flex w-full items-center gap-3">
           <AppBackTab
