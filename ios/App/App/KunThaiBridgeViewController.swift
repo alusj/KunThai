@@ -38,7 +38,8 @@ class KunThaiBridgeViewController: CAPBridgeViewController {
 
     private var splashView: KunThaiLaunchCover?
     private var webReady = false
-    private var loadingObservation: NSKeyValueObservation?
+    private var recoveryID: UUID?
+    private var retryButton: UIButton?
     private var chatScrollObservation: NSKeyValueObservation?
     private var chatKeyboardActive = false
     private var keyboardCovered: CGFloat = 0
@@ -81,16 +82,14 @@ class KunThaiBridgeViewController: CAPBridgeViewController {
         center.addObserver(self, selector: #selector(appWillResignActive), name: UIApplication.willResignActiveNotification, object: nil)
         center.addObserver(self, selector: #selector(appDidBecomeActive), name: UIApplication.didBecomeActiveNotification, object: nil)
         center.addObserver(self, selector: #selector(memoryWarning), name: UIApplication.didReceiveMemoryWarningNotification, object: nil)
-        // Sees iOS ending the page's process (Capacitor then reloads it under
-        // the splash), so the reload log can say why the app restarted.
+        // Capacitor already resets the bridge and reloads when WebKit dies.
+        // Only a cold launch or a long absence should put up the logo.
         if let webView, let original = webView.navigationDelegate {
             let proxy = KunThaiNavigationProxy(target: original) { [weak self] in
-                // The page is gone: hold the note until the reloaded page is
-                // ready. Sent at once, it went to the dead page and was lost
-                // whenever this happened while KunThai was in use.
-                self?.webReady = false
-                self?.showSplash()
-                self?.noteNative("webcontent-terminated")
+                guard let self else { return }
+                self.webReady = false
+                self.noteNative("webcontent-terminated")
+                self.scheduleLaunchRecovery()
             }
             navigationProxy = proxy
             webView.navigationDelegate = proxy
@@ -98,22 +97,9 @@ class KunThaiBridgeViewController: CAPBridgeViewController {
         center.addObserver(self, selector: #selector(webDidBecomeReady(_:)), name: Self.webReadyNotification, object: nil)
         center.addObserver(self, selector: #selector(appearanceDidChange), name: Self.appearanceNotification, object: nil)
         center.addObserver(self, selector: #selector(keyboardWillChangeFrame(_:)), name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
-
-        // iOS can clear the page of an app in the background; Capacitor then
-        // reloads it, at any moment, often just as KunThai returns. The splash
-        // covers every reload from its first instant until the app has drawn
-        // again, so a blank page is never seen.
-        loadingObservation = webView?.observe(\.isLoading, options: [.new]) { [weak self] webView, _ in
-            DispatchQueue.main.async {
-                guard let self, webView.isLoading, self.webReady else { return }
-                self.webReady = false
-                self.showSplash()
-            }
-        }
     }
 
     deinit {
-        loadingObservation?.invalidate()
         chatScrollObservation?.invalidate()
         NotificationCenter.default.removeObserver(self)
     }
@@ -215,6 +201,8 @@ class KunThaiBridgeViewController: CAPBridgeViewController {
     // TikTok and Reels. This comes before the page learns it is hidden; the
     // page does the same on its own as a backup (singleMediaPlayback.js).
     @objc private func appWillResignActive() {
+        // Time spent locked or in another app is not a launch failure.
+        cancelLaunchRecovery()
         webView?.evaluateJavaScript("window.__ktReleaseMedia ? window.__ktReleaseMedia() : -1") { result, error in
             print("[kt-native] resign-active: released \(result ?? "nil") media\(error == nil ? "" : " (error \(error!.localizedDescription))")")
         }
@@ -256,6 +244,7 @@ class KunThaiBridgeViewController: CAPBridgeViewController {
     }
 
     @objc private func appDidBecomeActive() {
+        if !webReady { scheduleLaunchRecovery() }
         let restore = { [weak self] in
             _ = self?.webView?.evaluateJavaScript("window.__ktRestoreMedia && window.__ktRestoreMedia()", completionHandler: nil)
         }
@@ -268,70 +257,47 @@ class KunThaiBridgeViewController: CAPBridgeViewController {
     }
 
     @objc private func appDidEnterBackground() {
-        enteredBackgroundAt = Date()
+        if enteredBackgroundAt == nil { enteredBackgroundAt = Date() }
     }
 
     @objc private func appWillEnterForeground() {
-        let away = enteredBackgroundAt.map { Date().timeIntervalSince($0) } ?? 0
+        guard let leftAt = enteredBackgroundAt else { return }
         enteredBackgroundAt = nil
-        // A long time away: one logo, one fresh start under it.
-        if away >= Self.longAwayAfter, Self.memberSignedIn, !Self.longAwayHeld, let webView {
-            restartAfterLongAway(webView)
-            return
-        }
-        // Is the page still there? iOS may have cleared it in the background,
-        // in which case it reloads under the logo. A page still starting
-        // has its own ready signal pending. Let that navigation finish.
-        guard webReady, let webView else { return }
-        webView.evaluateJavaScript("window.__ktReady === true") { [weak self] result, error in
-            guard let self else { return }
-            let alive = (result as? Bool) == true && error == nil
-            if alive {
-                self.hideSplashIfReady()
-                return
-            }
-            self.webReady = false
-            self.showSplash()
-            // The logo is up: the app reloads under it. iOS may already be
-            // reloading the cleared page; otherwise it would sit on the old one.
-            if !webView.isLoading { webView.reload() }
-        }
+        // A healthy page needs no probe on resume. A failed JavaScript call
+        // while WebKit wakes up used to force a reload even on a short break.
+        guard Date().timeIntervalSince(leftAt) >= Self.longAwayAfter,
+              Self.memberSignedIn, !Self.longAwayHeld, let webView else { return }
+
+        showSplash()
+        // A cold launch or Capacitor recovery already has a first frame due.
+        guard webReady else { return }
+        restartAfterLongAway(webView)
     }
 
-    // The logo goes up before KunThai shows, and the page is started fresh
-    // under it (src/Backend/services/longAwayRestart.js). It stays until the
-    // fresh page reports its first screen. Before (2026-12-18) the logo went
-    // up over the old page, which was still "ready", so it left at once (a
-    // flash) and the old page's stuck requests could leave the feed loading.
     private func restartAfterLongAway(_ webView: WKWebView) {
         webReady = false
-        showSplash()
-        webView.evaluateJavaScript("window.__ktLongAwayRestart ? window.__ktLongAwayRestart() : 'missing'") { [weak self] result, error in
-            guard let self else { return }
-            let answer = error == nil ? (result as? String) ?? "" : ""
-            if answer == "restarting" { return }
-            if answer == "held" {
-                // A trip started just now: carry on where it was.
-                self.webReady = true
-                self.hideSplash()
-                return
-            }
-            // An older page, or one iOS cleared: reload it under the logo.
-            if !webView.isLoading { webView.reload() }
+        let cover = splashView
+        // A missing hook or a failed call can mean WebKit is replacing the
+        // document. Let that navigation finish without a second reload.
+        webView.evaluateJavaScript("window.__ktLongAwayRestart?.()") { [weak self, weak cover] result, _ in
+            guard let self, let cover, self.splashView === cover,
+                  result as? String == "held" else { return }
+            // A trip started just now: carry on where it was.
+            self.webReady = true
+            self.hideSplash()
         }
     }
 
     @objc private func webDidBecomeReady(_ note: Notification) {
         webReady = true
         flushNativeNotes()
-        hideSplashIfReady()
+        hideSplash()
     }
 
     // The welcome screen can be visible before the rest of the app is ready.
     // A returning user's logo too: the welcome on screen means KunThai's
     // storage was cleared, and the logo should not wait for the main screen.
     func welcomeDidShow() {
-        guard splashView != nil else { return }
         hideSplash()
     }
 
@@ -349,19 +315,22 @@ class KunThaiBridgeViewController: CAPBridgeViewController {
         splashView = cover
         setNeedsStatusBarAppearanceUpdate()
 
-        scheduleLaunchRecovery(for: cover)
+        scheduleLaunchRecovery()
     }
 
-    private func scheduleLaunchRecovery(for cover: KunThaiLaunchCover) {
+    private func scheduleLaunchRecovery() {
+        guard UIApplication.shared.applicationState == .active, retryButton == nil else { return }
+        let id = UUID()
+        recoveryID = id
         // A lost bridge reply can leave an already drawn page behind the mark.
         // Check once after a slow start. Elapsed time alone says nothing about
         // whether WebKit has presented a frame.
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.checkLaunchAfter) { [weak self, weak cover] in
-            guard let self, let cover, self.splashView === cover, let webView = self.webView else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.checkLaunchAfter) { [weak self] in
+            guard let self, self.recoveryID == id, let webView = self.webView else { return }
             webView.callAsyncJavaScript("""
                 function hasPage() {
                     if (window.__ktReady === true) return true;
-                    if (firstVisit && document.querySelector('.kt-intro-boot .kt-intro')) return true;
+                    if (document.querySelector('.kt-intro-boot .kt-intro')) return true;
                     // Public routes and the React error screen do not send app ready.
                     const root = document.getElementById('root');
                     return Array.from(root?.children || []).some(element => {
@@ -381,27 +350,47 @@ class KunThaiBridgeViewController: CAPBridgeViewController {
                 }
                 await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
                 // A new user's welcome opening plays as the cover lifts.
-                if (firstVisit) window.__ktBootIntro?.play?.();
+                window.__ktBootIntro?.play?.();
                 return hasPage();
-                """, arguments: ["firstVisit": cover.isFirstVisit], in: nil, in: .page) { [weak self, weak cover] result in
-                guard let self, let cover, self.splashView === cover,
+                """, arguments: [:], in: nil, in: .page) { [weak self] result in
+                guard let self, self.recoveryID == id,
                       case .success(let ready) = result, (ready as? Bool) == true else { return }
+                self.webReady = true
+                self.flushNativeNotes()
                 self.hideSplash()
             }
         }
         // A failed navigation can have neither a displayed page nor a working
         // JS bridge. Let the user retry from native UI even in that case.
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.offerRetryAfter) { [weak self, weak cover] in
-            guard let self, let cover, self.splashView === cover else { return }
-            cover.offerRetry { [weak self, weak cover] in
-                guard let self, let cover, self.splashView === cover else { return }
-                cover.removeFromSuperview()
-                self.splashView = nil
-                self.webReady = false
-                self.showSplash()
-                self.loadWebView()
-            }
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.offerRetryAfter) { [weak self] in
+            guard let self, self.recoveryID == id else { return }
+            self.offerRetry()
         }
+    }
+
+    // Only a stalled foreground launch gets a text action. Never draw a
+    // reload icon or replay the logo on a manual retry.
+    private func offerRetry() {
+        guard let host = splashView ?? view else { return }
+        let button = UIButton(type: .system)
+        button.setTitle(NSLocalizedString("Try Again", comment: "Retry a stalled app launch"), for: .normal)
+        if splashView != nil { button.tintColor = .white }
+        button.addAction(UIAction { [weak self] _ in
+            guard let self else { return }
+            self.retryButton?.removeFromSuperview()
+            self.retryButton = nil
+            self.scheduleLaunchRecovery()
+            self.loadWebView()
+        }, for: .touchUpInside)
+        button.translatesAutoresizingMaskIntoConstraints = false
+        host.isUserInteractionEnabled = true
+        host.addSubview(button)
+        NSLayoutConstraint.activate([
+            button.centerXAnchor.constraint(equalTo: host.centerXAnchor),
+            button.centerYAnchor.constraint(equalTo: host.centerYAnchor, constant: splashView == nil ? 0 : 106),
+            button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
+        ])
+        retryButton = button
     }
 
     // In Capacitor the view controller's view is the web view itself, which
@@ -426,12 +415,14 @@ class KunThaiBridgeViewController: CAPBridgeViewController {
         splashView != nil ? .lightContent : super.preferredStatusBarStyle
     }
 
-    private func hideSplashIfReady() {
-        guard webReady else { return }
-        hideSplash()
+    private func cancelLaunchRecovery() {
+        recoveryID = nil
+        retryButton?.removeFromSuperview()
+        retryButton = nil
     }
 
     private func hideSplash() {
+        cancelLaunchRecovery()
         guard let cover = splashView else { return }
         splashView = nil
         setNeedsStatusBarAppearanceUpdate()
@@ -498,23 +489,6 @@ final class KunThaiLaunchCover: UIView {
             mark.centerXAnchor.constraint(equalTo: centerXAnchor),
             mark.centerYAnchor.constraint(equalTo: centerYAnchor)
         ])
-    }
-
-    func offerRetry(_ retry: @escaping () -> Void) {
-        let button = UIButton(type: .system)
-        button.setImage(UIImage(systemName: "arrow.clockwise"), for: .normal)
-        button.tintColor = .white
-        button.accessibilityLabel = NSLocalizedString("Reload KunThai", comment: "Retry a stalled app launch")
-        button.addAction(UIAction { _ in retry() }, for: .touchUpInside)
-        button.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(button)
-        NSLayoutConstraint.activate([
-            button.centerXAnchor.constraint(equalTo: centerXAnchor),
-            button.topAnchor.constraint(equalTo: centerYAnchor, constant: 84),
-            button.widthAnchor.constraint(equalToConstant: 44),
-            button.heightAnchor.constraint(equalToConstant: 44),
-        ])
-        isUserInteractionEnabled = true
     }
 
     required init?(coder: NSCoder) {

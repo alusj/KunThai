@@ -1,11 +1,30 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
+import { buildSync } from "esbuild";
 
 // The welcome opening the start page draws before the app (welcomeIntroBoot.js).
 const boot = await import("./welcomeIntroBoot.js");
 const { WELCOME_SLIDES } = await import("../../i18n/welcomeSlides.js");
+
+test("only iOS leaves the launch logo to the native app on a page reload", () => {
+  const { outputFiles } = buildSync({
+    entryPoints: [fileURLToPath(new URL("./welcomeBoot.js", import.meta.url))],
+    bundle: true,
+    loader: { ".css": "text" },
+    write: false,
+  });
+  for (const platform of ["ios", "android", "web"]) {
+    let logoVisible = true;
+    const logo = { remove() { logoVisible = false; } };
+    const document = { querySelector: (selector) => selector === ".kt-launch" ? logo : null };
+    const window = { document, Capacitor: { getPlatform: () => platform }, localStorage: { getItem: () => "1" } };
+    runInNewContext(outputFiles[0].text, { document, window });
+    assert.equal(logoVisible, platform !== "ios", platform);
+  }
+});
 
 // i18n/index.js's own language choice, run on its own (as runtime.test.js does).
 function appLocale({ chosen = "", languages = [], language = "" } = {}) {
