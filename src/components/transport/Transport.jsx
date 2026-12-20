@@ -1048,7 +1048,7 @@ export default function Transport({
         if (getNetworkStatus().online) {
           const signIn = isOperatorSignInError(error);
           showToast(
-            signIn ? t("urride.transport.accountSignIn") : isConnectionFailure(error) ? shortErrorToast(error, "") : t("urride.transport.accountLoadFailed"),
+            signIn ? t("urride.transport.accountSignIn") : isConnectionFailure(error) ? t("common.networkLost") : t("urride.transport.accountLoadFailed"),
             "warning",
             {
               title: t("urride.transport.accountTitle"),
