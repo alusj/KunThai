@@ -1098,7 +1098,7 @@ html:is(:lang(zh), :lang(ja), :lang(ar), :lang(ur), :lang(hi), :lang(mr), :lang(
 
 .kt-loc__chip {
   position: absolute;
-  right: 0.7em;
+  left: 0.7em;
   top: 0.7em;
   display: inline-flex;
   align-items: center;

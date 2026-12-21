@@ -20,12 +20,13 @@ const STEPS = [
 
 // Shop pins on a 150 x 150 map; the third is the one the route reaches.
 export const LOCATE_PINS = [
-  { x: 36, y: 48, delay: 0 },
-  { x: 118, y: 104, delay: 150 },
-  { x: 108, y: 40, delay: 300, target: true },
+  { x: 36, y: 116, delay: 0 },
+  { x: 106, y: 104, delay: 150 },
+  { x: 100, y: 58, delay: 300, target: true },
 ];
 export const LOCATE_ME = { x: 70, y: 94 };
-export const LOCATE_ROUTE = "M70 94 C70 80 66 74 78 70 S98 66 100 56 S104 46 108 44";
+// Kept inside the card once the map zooms 1.55x around the blue dot.
+export const LOCATE_ROUTE = "M70 94 C70 82 68 76 78 72 S94 68 96 64 S99 60 100 58";
 
 // Steps run only while `run` is on; turning it off puts the shop art back.
 export function useLocateSteps(run) {
