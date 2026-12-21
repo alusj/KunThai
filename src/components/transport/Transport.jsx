@@ -168,6 +168,11 @@ export default function Transport({
   const [companyOperatorDashboardOpen, setCompanyOperatorDashboardOpen] = useState(false);
   const [companyOperatorAccount, setCompanyOperatorAccount] = useState(null);
   const [operatorDashboardOpen, setOperatorDashboardOpen] = useState(false);
+  // Read by the account load, which runs outside renders.
+  const operatorDashboardOpenRef = useRef(false);
+  useEffect(() => {
+    operatorDashboardOpenRef.current = operatorDashboardOpen;
+  }, [operatorDashboardOpen]);
   const [operatorDashboardClosing, setOperatorDashboardClosing] = useState(false);
   const [operatorDashboardView, setOperatorDashboardView] = useState("dashboard");
   // A push opened one of the operator's trips (Accept, or a tap): { tripId, key }.
@@ -264,6 +269,23 @@ export default function Transport({
 
   // The operator's own surface: their operator dashboard, else the company
   // workspace, else registration. Decided only on loaded accounts.
+  // Why the fleet account could not be read, with Retry where that can help.
+  // A lost connection is said once, by the app's own network notice.
+  function showOperatorLoadToast(error, retry) {
+    if (!getNetworkStatus().online || isConnectionFailure(error)) return;
+    const signIn = isOperatorSignInError(error);
+    showToast(
+      signIn ? t("urride.transport.accountSignIn") : t("urride.transport.accountLoadFailed"),
+      "warning",
+      {
+        title: t("urride.transport.accountTitle"),
+        duration: 5000,
+        origin: false,
+        ...(signIn || !retry ? {} : { actionLabel: t("urride.transport.retry"), onAction: retry }),
+      },
+    );
+  }
+
   function routeOwnSurface() {
     if (operatorAccount) {
       openOperatorDashboard("dashboard");
@@ -297,7 +319,14 @@ export default function Transport({
         openRegistrationChooser();
       }
     };
-    getOperatorAccount().then(settle, () => settle(null));
+    getOperatorAccount().then(settle, (error) => {
+      // A read that failed is not "no account": registration was offered to
+      // operators whose account simply did not load. Say why, and stay.
+      if (ownSurfaceRecheckRef.current !== check) return;
+      ownSurfaceRecheckRef.current = check + 1;
+      setOwnSurfaceRechecking(false);
+      showOperatorLoadToast(error, () => routeOwnSurface());
+    });
   }
 
   // Header "My fleet" / "Fleet HQ". Always answers the tap at once: the
@@ -1043,22 +1072,12 @@ export default function Transport({
       } catch (error) {
         if (!alive) return;
         // Having no vehicle or company is not an error (the account is
-        // simply empty, no warning). This shows only when it could not be
-        // read: the reason, and Retry where trying again can help.
-        // A lost connection is said once, by the app's own network notice.
-        if (getNetworkStatus().online && !isConnectionFailure(error)) {
-          const signIn = isOperatorSignInError(error);
-          showToast(
-            signIn ? t("urride.transport.accountSignIn") : t("urride.transport.accountLoadFailed"),
-            "warning",
-            {
-              title: t("urride.transport.accountTitle"),
-              duration: 5000,
-              origin: false,
-              ...(signIn ? {} : { actionLabel: t("urride.transport.retry"), onAction: () => setOperatorLoadKey((value) => value + 1) }),
-            },
-          );
-        }
+        // simply empty, no warning). A failed read is said only where the
+        // fleet account is in use: on an operator's own dashboard. UrRide is
+        // also opened for a passenger's ride or a route to a UrMall store,
+        // where a fleet message means nothing; there it is said if they then
+        // open My fleet (routeOwnSurface).
+        if (operatorDashboardOpenRef.current) showOperatorLoadToast(error, () => setOperatorLoadKey((value) => value + 1));
       } finally {
         if (alive) setOperatorLoading(false);
       }
