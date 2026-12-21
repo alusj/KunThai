@@ -16,6 +16,7 @@ import {
 
 import supabase from "../../Backend/lib/supabaseClient";
 import { markMarketplaceMessagesDelivered } from "../../Backend/services/marketplace/marketplaceMessageActionsService";
+import { backstopDue, createLiveStatusTracker } from "../../Backend/services/refreshBackstop";
 import {
   UNIFIED_NOTIFICATIONS_UPDATED_EVENT,
   fetchUnifiedNotificationPreferences,
@@ -169,7 +170,14 @@ export default function UnifiedNotificationCenter({ onCountChange, onOpenChange,
 
   useEffect(() => {
     if (!userId) return undefined;
-    const refreshQuietly = () => refresh({ quiet: true });
+    // Live updates reload the list at once; the timer below is only a backstop.
+    // The effect above has just loaded the list.
+    let lastRefreshAt = Date.now();
+    const refreshQuietly = () => {
+      lastRefreshAt = Date.now();
+      refresh({ quiet: true });
+    };
+    const live = createLiveStatusTracker({ onReconnected: refreshQuietly });
     const events = [
       UNIFIED_NOTIFICATIONS_UPDATED_EVENT,
       "marketplace-orders-updated",
@@ -184,7 +192,11 @@ export default function UnifiedNotificationCenter({ onCountChange, onOpenChange,
       if (document.visibilityState === "hidden" || navigator.onLine === false) return;
       refreshQuietly();
     };
-    const interval = window.setInterval(refreshVisible, REFRESH_MS);
+    const refreshIfDue = () => {
+      if (document.visibilityState === "hidden" || navigator.onLine === false) return;
+      if (backstopDue({ lastRefreshAt, liveConnected: live.isConnected() })) refreshQuietly();
+    };
+    const interval = window.setInterval(refreshIfDue, REFRESH_MS);
     document.addEventListener("visibilitychange", refreshVisible);
     window.addEventListener("online", refreshVisible);
     // Whatever arrived while KunThai was closed or in the background is on
@@ -207,7 +219,7 @@ export default function UnifiedNotificationCenter({ onCountChange, onOpenChange,
       .on("postgres_changes", { event: "*", schema: "public", table: "marketplace_orders" }, refreshQuietly)
       .on("postgres_changes", { event: "*", schema: "public", table: "transport_passenger_notifications", filter: `passenger_id=eq.${userId}` }, refreshQuietly)
       .on("postgres_changes", { event: "*", schema: "public", table: "transport_operator_alerts" }, refreshQuietly)
-      .subscribe();
+      .subscribe((status) => live.handleStatus(status));
     return () => {
       window.clearInterval(interval);
       document.removeEventListener("visibilitychange", refreshVisible);
