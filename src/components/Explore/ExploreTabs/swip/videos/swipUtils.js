@@ -144,3 +144,27 @@ export function rememberSwipVideoSize(postId, width, height) {
   if (!postId || !getSwipVideoFit(width, height)) return;
   swipVideoSizes.set(postId, { width, height });
 }
+
+// HAVE_FUTURE_DATA: enough of the clip is loaded to move past this frame.
+const SWIP_READY_TO_PLAY = 3;
+
+// A clip on screen that stands paused although nobody paused it (the phone
+// would not start it by itself) earns the play button only when it really
+// could play: enough loaded to move on, no start on its way, nothing loading.
+// A first frame alone (readyState 2) is still loading, so it keeps the spinner.
+export function swipClipStandsReady(video, { loading = false, playPending = false, userPaused = false, priming = false } = {}) {
+  if (!video || userPaused || priming || playPending || loading) return false;
+  if (!video.paused || video.ended) return false;
+  return Number(video.readyState) >= SWIP_READY_TO_PLAY;
+}
+
+// What sits over the clip in the middle: the play button, the spinner, or
+// nothing. Never both. The play button is for a clip waiting to be played
+// (paused by a tap, waiting for a tap because autoplay is off or the phone
+// refused it, or standing ready); the spinner is for a clip that is loading.
+export function swipCentreIndicator({ active = false, mediaError = false, loading = false, spinnerDue = false, pausedByTap = false, awaitingTap = false, standingReady = false } = {}) {
+  if (mediaError) return "none";
+  if (active && (pausedByTap || awaitingTap || (standingReady && !loading))) return "play";
+  if (loading && spinnerDue) return "spinner";
+  return "none";
+}
