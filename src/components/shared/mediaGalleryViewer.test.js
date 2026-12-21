@@ -65,9 +65,9 @@ test("a photo is on screen at once: the copy already drawn, then the full one ov
   // Only the photo on screen and its neighbours are drawn.
   assert.match(viewer, /const near = distance <= 1/);
   // A quick fade, not a 240 ms zoom.
-  assert.match(read2("../../index.css"), /\.kt-photo-viewer-enter \{\n  animation: kt-photo-viewer-enter 140ms/);
+  assert.match(read2("../../index.css"), /\.kt-photo-viewer-enter \{\n\s+animation: kt-photo-viewer-enter 140ms/);
   // Pull down to close everywhere; a plain tap leaves the photo up.
-  assert.match(viewer, /tapToClose: false,\n    dismissible: true,/);
+  assert.match(viewer, /tapToClose: false,\n\s+dismissible: true,/);
   assert.match(gestures, /gesture\.axis === "x" && onSwipeRef\.current/);
 });
 
@@ -115,7 +115,7 @@ test("only a profile's owner can change its photos from the viewer", () => {
 
 test("the Explore caution card opens on the tap", () => {
   const composer = read2("../Explore/ExploreTabs/urfeed/feed/components/FeedComposer.jsx");
-  assert.match(composer, /setCautionOpen\(true\);\n    \/\/ A deactivated account/);
+  assert.match(composer, /setCautionOpen\(true\);\n\s+\/\/ A deactivated account/);
   assert.doesNotMatch(read2("../Explore/shared/PostCautionDialog.jsx"), /type: "spring"/);
 });
 

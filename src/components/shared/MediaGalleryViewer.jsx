@@ -50,7 +50,7 @@ function canResize(url) {
   return /^https:\/\//i.test(String(url || ""));
 }
 
-export function normalizeViewerImages(images) {
+function normalizeViewerImages(images) {
   return (Array.isArray(images) ? images : [])
     .map((image) => (typeof image === "string" ? { url: image } : image || {}))
     .map((image) => {
