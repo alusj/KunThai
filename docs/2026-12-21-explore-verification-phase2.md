@@ -26,6 +26,9 @@ the settings permission opens them.
 4. `supabase/migrations/20261221130300_explore_verification_centre.sql` (Phase 4) — read-only
    functions for the admin Verification Centre: settings, officer list, appeals list, account
    summary and a fuller second-approval list. No tables or data changes.
+5. `supabase/migrations/20261221130400_explore_verification_direct.sql` (Phase 5) — read-only
+   functions for direct verification: account search (name, username or KunThai ID), the list of
+   direct decisions, and direct-grant details on second approvals. No tables or data changes.
 
 Each file is safe to run more than once. Test: `supabase/tests/explore_verification.sql`
 (disposable `explore_verification_test` database).

@@ -81,3 +81,29 @@ test("waiting days", () => {
   assert.equal(waitingDays("2026-12-18T00:00:00Z", Date.parse("2026-12-21T12:00:00Z")), 3);
   assert.equal(waitingDays(null), 0);
 });
+
+test("direct checklist and reasons match the database", async () => {
+  const { DIRECT_REASONS } = await import("./exploreVerificationRules.js");
+  assert.deepEqual(CHECKLISTS.direct.map(([key]) => key), sqlArray("direct"));
+  const block = /p_reason_code not in \(([^)]+)\)/.exec(sql)[1];
+  assert.deepEqual(DIRECT_REASONS.map(([key]) => key), [...block.matchAll(/'([a-z_]+)'/g)].map((item) => item[1]));
+});
+
+test("direct verification form rules", async () => {
+  const { cleanEvidenceLinks, directProblem, invalidEvidenceLinks } = await import("./exploreVerificationRules.js");
+  assert.deepEqual(cleanEvidenceLinks(["https://a.org/x", " https://a.org/x ", "http://b.org", "nope", ""]), ["https://a.org/x"]);
+  assert.deepEqual(invalidEvidenceLinks(["http://b.org", "https://ok.org"]), ["http://b.org"]);
+  const account = { userId: "u", standardStatus: null };
+  const checklist = Object.fromEntries(CHECKLISTS.direct.map(([key]) => [key, true]));
+  const form = { reasonCode: "authentic_account", links: ["https://news.example/profile"], notes: "", checklist, confirmed: true };
+  assert.equal(directProblem(account, form), "");
+  assert.match(directProblem({ ...account, isMe: true }, form), /own account/);
+  assert.match(directProblem({ ...account, standardStatus: "active" }, form), /already has standard/);
+  assert.match(directProblem({ ...account, professionalStatus: "active" }, form), /professional badge/);
+  assert.match(directProblem(account, { ...form, reasonCode: "other", reasonText: "short" }), /Explain/);
+  assert.match(directProblem(account, { ...form, links: [], notes: "too short" }), /evidence/);
+  assert.equal(directProblem(account, { ...form, links: [], notes: "Confirmed on her verified label website and press kit." }), "");
+  assert.match(directProblem(account, { ...form, links: ["http://insecure.example"] }), /https/);
+  assert.match(directProblem(account, { ...form, checklist: {} }), /checklist/);
+  assert.match(directProblem(account, { ...form, confirmed: false }), /Confirm/);
+});

@@ -126,6 +126,31 @@ export async function updateExploreVerificationSettings(enabled, changes) {
   return call("admin_explore_verification_update_settings", { p_enabled: enabled, p_changes: changes || {} }, "Unable to save settings.");
 }
 
+export async function searchExploreVerificationAccounts(query) {
+  if (isAdminPreview()) {
+    const text = String(query || "").trim().toLowerCase().replace(/^@/, "");
+    if (text.length < 2) return [];
+    return structuredClone(preview.accounts.filter((item) => `${item.displayName} ${item.username} ${item.publicUserId}`.toLowerCase().includes(text)));
+  }
+  return (await call("admin_explore_verification_search_accounts", { p_query: query }, "Unable to search accounts.")) || [];
+}
+
+export async function grantExploreDirectVerification({ userId, reasonCode, reasonText = "", links = [], notes = "", internalNote = "", checklist = {} }) {
+  if (isAdminPreview()) return { status: reasonCode === "public_figure" ? "pending_second_approval" : "granted" };
+  return call("admin_explore_verification_grant_direct", {
+    p_user_id: userId,
+    p_reason_code: reasonCode,
+    p_reason_text: reasonText,
+    p_evidence: { links, notes, internalNote },
+    p_checklist: checklist,
+  }, "Unable to verify this account.");
+}
+
+export async function getExploreDirectDecisions(limit = 50) {
+  if (isAdminPreview()) return structuredClone(preview.directDecisions);
+  return (await call("admin_explore_verification_direct_decisions", { p_limit: limit }, "Unable to load direct verifications.")) || [];
+}
+
 // Opens one evidence file. Nothing is cached: each view asks storage again,
 // and the link stops working after a few minutes.
 export async function exploreEvidenceUrl(storagePath) {
@@ -212,6 +237,22 @@ const preview = {
       credentialStatus: "suspended", credentialStatusReason: "Reported as possibly impersonating another person.", originalDecider: "Musa Kargbo", canDecide: true },
   ],
   user: { account: { userId: "u5", displayName: "Sahr Lebbie", username: "sahr", publicUserId: "KTU-5SA5-LE88" }, credentials: [], affiliations: [], applications: [], history: [] },
+  accounts: [
+    { userId: "u20", publicUserId: "KTU-4F2A-91BC-7D10", displayName: "Kadiatu Fofanah", username: "kadiatu", avatarUrl: "", createdAt: daysAgo(720),
+      deactivated: false, isMe: false, standardStatus: null, professionalStatus: null, pendingDirect: false, openApplication: null, restricted: false },
+    { userId: "u21", publicUserId: "KTU-88AA-12CD-0E31", displayName: "Kadiatu Fofanah", username: "kadiatu_fans", avatarUrl: "", createdAt: daysAgo(30),
+      deactivated: false, isMe: false, standardStatus: null, professionalStatus: null, pendingDirect: false, openApplication: null, restricted: true },
+    { userId: "u22", publicUserId: "KTU-1C0D-77EE-AB12", displayName: "Kemoh Sesay", username: "kemoh", avatarUrl: "", createdAt: daysAgo(400),
+      deactivated: false, isMe: false, standardStatus: "active", standardSource: "user_application", professionalStatus: null, pendingDirect: false, openApplication: null, restricted: false },
+  ],
+  directDecisions: [
+    { id: "d1", userId: "u30", displayName: "Emmerson Bockarie", username: "emmerson", publicUserId: "KTU-0A0B-0C0D-0E0F", reasonCode: "public_figure",
+      reasonText: "Award-winning musician.", evidence: { links: ["https://example.org/emmerson"] }, status: "granted", createdAt: daysAgo(5),
+      decidedBy: "Musa Kargbo", secondReviewer: "Fatmata Sesay", credentialStatus: "active" },
+    { id: "d2", userId: "u31", displayName: "Salone Daily", username: "salonedaily", publicUserId: "KTU-1111-2222-3333", reasonCode: "impersonation_protection",
+      reasonText: "", evidence: { notes: "Three look-alike accounts reported this month." }, status: "granted", createdAt: daysAgo(12),
+      decidedBy: "Fatmata Sesay", secondReviewer: "", credentialStatus: "active" },
+  ],
   officers: [{ userId: "preview-user", name: "You", isMe: true }, { userId: "o2", name: "Fatmata Sesay", isMe: false }],
   settings: { enabled: false, canEdit: true, positionWords: 3, positionChars: 20, institutionWords: 3, institutionChars: 18,
     professionalValidityMonths: 12, invitationBatchMax: 200, invitationCooldownDays: 30, identityEvidenceRetentionDays: 90,

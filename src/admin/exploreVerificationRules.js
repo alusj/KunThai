@@ -75,6 +75,15 @@ export const CHECKLISTS = {
     ["licence_confirmed_or_not_applicable", "Professional licence confirmed, or not required"],
     ["display_consent_obtained", "The applicant agreed to show these details publicly"],
   ],
+  direct: [
+    ["authenticity_confirmed", "The account is authentic: it is who it appears to be"],
+    ["ownership_established", "The real person or their team controls this account"],
+    ["evidence_recorded", "The supporting evidence is recorded below"],
+    ["reason_recorded", "The reason is recorded and is not popularity or follower count alone"],
+    ["impersonation_reviewed", "No impersonation or confusing look-alike concerns"],
+    ["adult_confirmed", "The person is 18 or older"],
+    ["security_checks_completed", "No restriction, fraud or account-security concerns"],
+  ],
 };
 
 export function checklistFor(application) {
@@ -191,4 +200,75 @@ export function formatBytes(bytes) {
   if (value < 1024) return `${value} B`;
   if (value < 1024 * 1024) return `${Math.round(value / 1024)} KB`;
   return `${(value / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+// --- Direct standard verification -------------------------------------------------
+
+// Must match admin_explore_verification_grant_direct() in the database.
+export const DIRECT_REASONS = [
+  ["public_figure", "Recognised public figure", "Musicians, entertainers, journalists, community and public leaders. A second officer must approve."],
+  ["content_creator", "Established content creator", "A creator or influencer with an established, independently confirmed presence."],
+  ["authentic_account", "Independently confirmed authentic account", "The account's authenticity was confirmed through independent sources."],
+  ["impersonation_protection", "Impersonation protection", "An authentic account at risk of being impersonated."],
+  ["other", "Other legitimate reason", "Explain the reason in a sentence."],
+];
+
+export const MAX_EVIDENCE_LINKS = 10;
+
+// Keeps https links only, trimmed and without duplicates.
+export function cleanEvidenceLinks(links = []) {
+  const seen = new Set();
+  const result = [];
+  for (const raw of links) {
+    const value = String(raw || "").trim();
+    if (!value) continue;
+    let url;
+    try {
+      url = new URL(value);
+    } catch {
+      continue;
+    }
+    if (url.protocol !== "https:" || seen.has(url.href)) continue;
+    seen.add(url.href);
+    result.push(url.href);
+  }
+  return result.slice(0, MAX_EVIDENCE_LINKS);
+}
+
+export function invalidEvidenceLinks(links = []) {
+  return links.map((item) => String(item || "").trim()).filter(Boolean).filter((value) => !cleanEvidenceLinks([value]).length);
+}
+
+// Why an account cannot be directly verified, or "".
+export function directEligibilityProblem(account) {
+  if (!account) return "Choose an account.";
+  if (account.isMe) return "Nobody can verify their own account.";
+  if (account.deactivated) return "This account is deactivated.";
+  if (account.standardStatus) return "This account already has standard verification.";
+  if (account.professionalStatus) return "This account has a professional badge; direct verification would not change it.";
+  if (account.pendingDirect) return "A direct verification for this account is already waiting for a second officer.";
+  return "";
+}
+
+// Why the direct verification form cannot be sent yet, or "".
+export function directProblem(account, form = {}) {
+  const eligibility = directEligibilityProblem(account);
+  if (eligibility) return eligibility;
+  if (!DIRECT_REASONS.some(([key]) => key === form.reasonCode)) return "Choose the reason for verification.";
+  if (form.reasonCode === "other" && String(form.reasonText || "").trim().length < 10) return "Explain the reason in a sentence.";
+  if (invalidEvidenceLinks(form.links).length) return "Evidence links must be full https:// addresses.";
+  if (!cleanEvidenceLinks(form.links).length && String(form.notes || "").trim().length < 20) {
+    return "Record the evidence: at least one link or a short description.";
+  }
+  if (!CHECKLISTS.direct.every(([key]) => form.checklist?.[key] === true)) return "Complete every checklist item first.";
+  if (!form.confirmed) return "Confirm the decision.";
+  return "";
+}
+
+export function directNeedsSecondApproval(reasonCode) {
+  return reasonCode === "public_figure";
+}
+
+export function directReasonLabel(code) {
+  return DIRECT_REASONS.find(([key]) => key === code)?.[1] || code;
 }

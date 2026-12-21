@@ -1,0 +1,166 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+
+import supabase from "../../../../Backend/lib/supabaseClient";
+import { requestExploreScreen } from "../../../../Backend/services/notificationBannerService";
+import { invalidateIdentities } from "../../../../Backend/services/explore/verifiedIdentityService";
+import { CELEBRATION_EVENT, CELEBRATION_TYPES, celebrationFirstName, isCelebrationNotification } from "../../../../Backend/services/explore/verificationCelebration";
+import { useI18n } from "../../../../i18n";
+import { VerificationBadgeIcon } from "./VerificationBadge";
+
+// The once-only congratulations card after KunThai verifies an account
+// directly. The badge is already live when this shows: the card is a
+// moment, never a step the person must accept. It waits until Explore is
+// on screen and the app is visible, then marks the notification as shown so
+// it never appears again; the Notification Centre keeps the entry.
+
+function markShown(id, extra = {}) {
+  const now = new Date().toISOString();
+  return supabase.from("platform_notifications").update({ displayed_at: now, seen_at: now, ...extra }).eq("id", id).then(() => {}, () => {});
+}
+
+export default function VerificationCelebrationHost({ userId, currentPage }) {
+  const { t } = useI18n();
+  const reduceMotion = useReducedMotion();
+  const [pending, setPending] = useState(null);
+  const [card, setCard] = useState(null);
+  const shownRef = useRef(new Set());
+  const dialogRef = useRef(null);
+
+  // A celebration that arrived while the person was away.
+  useEffect(() => {
+    if (!userId) return undefined;
+    let active = true;
+    supabase
+      .from("platform_notifications")
+      .select("id, notification_type, body, action_data, displayed_at, created_at")
+      .eq("user_id", userId)
+      .in("notification_type", CELEBRATION_TYPES)
+      .is("displayed_at", null)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .then(({ data }) => {
+        const row = data?.[0];
+        if (active && isCelebrationNotification(row)) setPending(row);
+      }, () => {});
+    return () => { active = false; };
+  }, [userId]);
+
+  // One that arrives now (NotificationBannerHost hands it over).
+  useEffect(() => {
+    function onCelebrate(event) {
+      const row = event.detail;
+      if (row?.user_id === userId && isCelebrationNotification(row)) setPending(row);
+    }
+    window.addEventListener(CELEBRATION_EVENT, onCelebrate);
+    return () => window.removeEventListener(CELEBRATION_EVENT, onCelebrate);
+  }, [userId]);
+
+  // Show at a calm moment: Explore on screen, app visible, after a pause.
+  useEffect(() => {
+    if (!pending || card || currentPage !== "explore" || shownRef.current.has(pending.id)) return undefined;
+    let timer = null;
+    function schedule() {
+      clearTimeout(timer);
+      if (document.visibilityState !== "visible") return;
+      timer = setTimeout(() => {
+        shownRef.current.add(pending.id);
+        invalidateIdentities([userId]);
+        markShown(pending.id);
+        setCard(pending);
+        setPending(null);
+      }, 1200);
+    }
+    schedule();
+    document.addEventListener("visibilitychange", schedule);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", schedule);
+    };
+  }, [card, currentPage, pending, userId]);
+
+  useEffect(() => {
+    if (!card) return undefined;
+    dialogRef.current?.focus({ preventScroll: true });
+    function onKey(event) { if (event.key === "Escape") setCard(null); }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [card]);
+
+  const viewProfile = useCallback(() => {
+    if (card) markShown(card.id, { status: "read", read_at: new Date().toISOString(), actioned_at: new Date().toISOString() });
+    setCard(null);
+    requestExploreScreen("Profile");
+  }, [card]);
+
+  if (typeof document === "undefined") return null;
+  const name = card ? celebrationFirstName(card.body) : "";
+
+  return createPortal(
+    <AnimatePresence>
+      {card ? (
+        <motion.div
+          key={card.id}
+          className="fixed inset-0 z-[1400] flex items-end justify-center bg-slate-950/40 px-4 pb-[calc(env(safe-area-inset-bottom)+1rem)] pt-10 backdrop-blur-[2px] sm:items-center"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          onClick={(event) => { if (event.target === event.currentTarget) setCard(null); }}
+        >
+          <motion.section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="kt-celebration-title"
+            data-verification-celebration
+            ref={dialogRef}
+            tabIndex={-1}
+            className="relative w-full max-w-[380px] overflow-hidden rounded-[28px] bg-white outline-none px-6 pb-6 pt-8 text-center shadow-[0_30px_80px_rgba(15,23,42,0.30)] dark:bg-slate-900"
+            initial={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 40, scale: 0.96 }}
+            animate={reduceMotion ? { opacity: 1 } : { opacity: 1, y: 0, scale: 1 }}
+            exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 24, scale: 0.98 }}
+            transition={{ type: "spring", stiffness: 260, damping: 26 }}
+          >
+            <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-36 bg-gradient-to-b from-sky-100/80 to-transparent dark:from-sky-500/15" />
+            <div className="relative mx-auto grid h-24 w-24 place-items-center">
+              {reduceMotion ? null : [0, 1].map((ring) => (
+                <motion.span
+                  key={ring}
+                  aria-hidden="true"
+                  className="absolute inset-2 rounded-full border-2 border-sky-400/60"
+                  initial={{ scale: 0.7, opacity: 0 }}
+                  animate={{ scale: [0.7, 1.35], opacity: [0.7, 0] }}
+                  transition={{ duration: 1.4, delay: 0.45 + ring * 0.5, ease: "easeOut" }}
+                />
+              ))}
+              <motion.span
+                className="relative grid h-[76px] w-[76px] place-items-center rounded-full bg-white shadow-[0_10px_30px_rgba(29,155,240,0.35)] dark:bg-slate-800"
+                initial={reduceMotion ? false : { scale: 0.4, rotate: -25, opacity: 0 }}
+                animate={{ scale: 1, rotate: 0, opacity: 1 }}
+                transition={{ type: "spring", stiffness: 220, damping: 14, delay: 0.15 }}
+              >
+                <VerificationBadgeIcon category="standard" size={56} title={t("exploreVerification.standard")} />
+              </motion.span>
+            </div>
+            <p className="relative mt-4 text-[12px] font-black uppercase tracking-[0.16em] text-sky-700 dark:text-sky-300">{t("exploreVerification.celebrateEyebrow")}</p>
+            <h2 id="kt-celebration-title" className="relative mt-1 text-[22px] font-black leading-7 text-slate-950 dark:text-white">{t("exploreVerification.celebrateTitle")}</h2>
+            <p className="relative mt-4 text-[15px] font-semibold text-slate-800 dark:text-slate-100">
+              {name ? t("exploreVerification.celebrateHello", { name }) : t("exploreVerification.celebrateHelloNoName")}
+            </p>
+            <p className="relative mt-1 text-[14px] font-medium leading-6 text-slate-600 dark:text-slate-300">{t("exploreVerification.celebrateBody")}</p>
+            <p className="relative mt-3 text-[13px] font-medium text-slate-500 dark:text-slate-400">{t("exploreVerification.celebrateThanks")}</p>
+            <div className="relative mt-6 flex flex-col gap-2">
+              <button type="button" onClick={viewProfile} className="kt-pressable h-12 rounded-2xl bg-[#2583EF] text-[15px] font-black text-white shadow-[0_8px_20px_rgba(37,131,239,0.35)] outline-none focus-visible:ring-2 focus-visible:ring-sky-300">
+                {t("exploreVerification.celebrateViewProfile")}
+              </button>
+              <button type="button" onClick={() => setCard(null)} className="kt-pressable h-11 rounded-2xl text-[14px] font-bold text-slate-600 dark:text-slate-300">
+                {t("exploreVerification.celebrateContinue")}
+              </button>
+            </div>
+          </motion.section>
+        </motion.div>
+      ) : null}
+    </AnimatePresence>,
+    document.body,
+  );
+}

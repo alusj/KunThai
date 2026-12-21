@@ -135,10 +135,12 @@ select id, initcap(split_part(email, '@', 1)) || ' Person', split_part(email, '@
 \i supabase/migrations/20261221130100_explore_verification_applicant.sql
 \i supabase/migrations/20261221130200_explore_verification_officers.sql
 \i supabase/migrations/20261221130300_explore_verification_centre.sql
+\i supabase/migrations/20261221130400_explore_verification_direct.sql
 \i supabase/migrations/20261221130000_explore_verification_foundation.sql
 \i supabase/migrations/20261221130100_explore_verification_applicant.sql
 \i supabase/migrations/20261221130200_explore_verification_officers.sql
 \i supabase/migrations/20261221130300_explore_verification_centre.sql
+\i supabase/migrations/20261221130400_explore_verification_direct.sql
 
 insert into public.admin_assignments(user_id, role_id)
 select v.uid::uuid, r.id from (values
@@ -608,5 +610,51 @@ do $$ begin
   if not (public.admin_explore_verification_pending_approvals() -> 0 ->> 'canReview')::boolean then raise exception 'another officer can review'; end if;
 end $$;
 reset role;
+
+-- 13. Direct verification screens ---------------------------------------------------------
+insert into auth.users(id, email) values
+  ('a1000000-0000-0000-0000-0000000000a1', 'z@x.test'),
+  ('a2000000-0000-0000-0000-0000000000a2', 'y@x.test');
+insert into public.explore_profiles(user_id, display_name, username) values
+  ('a1000000-0000-0000-0000-0000000000a1', 'Zainab Turay', 'zainab'),
+  ('a2000000-0000-0000-0000-0000000000a2', 'Yusuf Bah', 'yusufbah');
+set role authenticated;
+select pg_temp.as_user('99999999-0000-0000-0000-000000000007');
+select pg_temp.expect_error($$select public.admin_explore_verification_search_accounts('zainab')$$, 'Not authorized');
+select pg_temp.as_user('c0000000-0000-0000-0000-00000000000c');
+do $$ declare r jsonb; begin
+  if public.admin_explore_verification_search_accounts('z') <> '[]'::jsonb then raise exception 'one letter should not search'; end if;
+  r := public.admin_explore_verification_search_accounts('@zain');
+  if jsonb_array_length(r) <> 1 or r -> 0 ->> 'username' <> 'zainab' or r -> 0 ->> 'standardStatus' is not null then raise exception 'name search: %', r; end if;
+  r := public.admin_explore_verification_search_accounts('ktu-f000-0000-000f');
+  if jsonb_array_length(r) <> 1 or r -> 0 ->> 'userId' <> 'f0000000-0000-0000-0000-00000000000f' or r -> 0 ->> 'standardStatus' <> 'active'
+    then raise exception 'KunThai ID search: %', r; end if;
+  if r::text like '%@x.test%' then raise exception 'search must not show email addresses'; end if;
+end $$;
+select public.admin_explore_verification_grant_direct('a1000000-0000-0000-0000-0000000000a1', 'authentic_account', '',
+  '{"links":["https://example.org/zainab"],"notes":"","internalNote":"Checked with her label."}',
+  '{"authenticity_confirmed":true,"ownership_established":true,"evidence_recorded":true,"reason_recorded":true,"impersonation_reviewed":true,"adult_confirmed":true,"security_checks_completed":true}');
+select public.admin_explore_verification_grant_direct('a2000000-0000-0000-0000-0000000000a2', 'public_figure', 'Member of parliament for the area.',
+  '{"links":["https://example.org/yusuf"],"notes":""}',
+  '{"authenticity_confirmed":true,"ownership_established":true,"evidence_recorded":true,"reason_recorded":true,"impersonation_reviewed":true,"adult_confirmed":true,"security_checks_completed":true}');
+do $$ declare d jsonb := public.admin_explore_verification_direct_decisions(); p jsonb; r jsonb; begin
+  if d -> 0 ->> 'userId' <> 'a2000000-0000-0000-0000-0000000000a2' or d -> 0 ->> 'status' <> 'pending_second_approval'
+     or d -> 1 ->> 'status' <> 'granted' or d -> 1 ->> 'credentialStatus' <> 'active' or d -> 1 ->> 'decidedBy' = '' then raise exception 'direct list: %', d; end if;
+  select jsonb_agg(item) into p from jsonb_array_elements(public.admin_explore_verification_pending_approvals()) item where item ->> 'action' = 'direct_grant';
+  if p -> 0 ->> 'directReasonCode' <> 'public_figure' or p -> 0 -> 'directEvidence' -> 'links' ->> 0 <> 'https://example.org/yusuf' then raise exception 'direct approval detail: %', p; end if;
+  r := public.admin_explore_verification_search_accounts('yusuf');
+  if not (r -> 0 ->> 'pendingDirect')::boolean then raise exception 'search shows the pending direct grant: %', r; end if;
+end $$;
+reset role;
+do $$ begin
+  if not exists (select 1 from public.platform_notifications where user_id = 'a1000000-0000-0000-0000-0000000000a1'
+      and notification_type = 'verification_direct_granted' and presentation = 'floating' and (action_data ->> 'celebrate')::boolean
+      and body like 'Hello Zainab,%') then
+    raise exception 'direct grant should leave one celebration notification';
+  end if;
+  if exists (select 1 from public.platform_notifications where user_id = 'a2000000-0000-0000-0000-0000000000a2') then
+    raise exception 'nothing is sent before the second approval';
+  end if;
+end $$;
 
 select 'explore_verification: all assertions passed' as result;

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { LoaderCircle, RefreshCw, Search } from "lucide-react";
 
-import { formatDateTime, formatRelativeTime, titleCase } from "../adminConfig";
+import { canAccess, formatDateTime, formatRelativeTime, titleCase } from "../adminConfig";
 import {
   decideExploreVerificationAppeal,
   getExploreVerificationAppeals,
@@ -24,11 +24,13 @@ import {
   STATUS_LABELS,
   STATUS_TONES,
   categoryLabel,
+  directReasonLabel,
   settingsChanges,
   waitingDays,
 } from "../exploreVerificationRules";
 import { limitsFrom } from "../../Backend/services/explore/exploreVerificationModel";
 import ExploreVerificationDrawer from "../components/ExploreVerificationDrawer";
+import ExploreDirectVerificationPanel from "./ExploreDirectVerificationPanel";
 import { PageHeading } from "./AdminViews";
 import { inlineErrorMessage } from "../../Backend/services/friendlyErrorService";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../i18n/index.js";
@@ -219,6 +221,16 @@ function ApprovalCard({ approval, onAnswered, onOpenApplication }) {
         <span className="text-zinc-500"> · {approval.publicUserId}</span>
       </p>
       {approval.officialPosition ? <p className="text-xs font-semibold text-zinc-600">{approval.officialPosition} — {approval.officialInstitution}</p> : null}
+      {approval.directReasonCode ? (
+        <div className="mt-2 space-y-1 text-xs font-semibold text-zinc-700">
+          <p><span className="font-black">{translateUi("Reason")}:</span> {translateUi(directReasonLabel(approval.directReasonCode))}{approval.directReasonText ? ` — ${approval.directReasonText}` : ""}</p>
+          {(approval.directEvidence?.links || []).map((link) => (
+            <p key={link} className="truncate"><a href={link} target="_blank" rel="noopener noreferrer nofollow" className="text-emerald-700 underline">{link}</a></p>
+          ))}
+          {approval.directEvidence?.notes ? <p>{approval.directEvidence.notes}</p> : null}
+          {approval.directEvidence?.internalNote ? <p className="italic text-zinc-500">{translateUi("Internal")}: {approval.directEvidence.internalNote}</p> : null}
+        </div>
+      ) : null}
       {approval.request_note ? <p className="mt-2 rounded-md bg-zinc-50 px-3 py-2 text-xs font-semibold text-zinc-700">{approval.request_note}</p> : null}
       {sources.length ? (
         <ul className="mt-2 space-y-0.5">
@@ -448,6 +460,7 @@ export default function ExploreVerificationView({ access, currentUserId }) {
   const credentials = stats?.credentials || {};
   const tabs = [
     ["applications", "Applications", (applications.pending || 0) + (applications.underReview || 0)],
+    ["direct", "Direct verification", null],
     ["approvals", "Second approvals", approvals.length],
     ["appeals", "Appeals", stats?.openAppeals || 0],
     ["settings", "Settings", null],
@@ -478,7 +491,7 @@ export default function ExploreVerificationView({ access, currentUserId }) {
         <Metric label="In review" value={applications.underReview} detail={applications.infoRequested ? `${applications.infoRequested} ${translateUi("waiting for the applicant")}` : ""} />
         <Metric label="Second approval" value={approvals.length} />
         <Metric label="Open appeals" value={stats?.openAppeals} />
-        <Metric label="Active badges" value={credentials.active} detail={credentials.legacyToReconfirm ? `${credentials.legacyToReconfirm} ${translateUi("legacy to re-confirm")}` : ""} />
+        <Metric label="Active badges" value={credentials.active} detail={[credentials.directlyVerified ? `${credentials.directlyVerified} ${translateUi("direct")}` : "", credentials.legacyToReconfirm ? `${credentials.legacyToReconfirm} ${translateUi("legacy to re-confirm")}` : ""].filter(Boolean).join(" · ")} />
         <Metric label="Renewals due" value={credentials.renewalsDue30Days} detail="Next 30 days" />
       </div>
 
@@ -493,6 +506,7 @@ export default function ExploreVerificationView({ access, currentUserId }) {
       </div>
 
       {tab === "applications" ? <ApplicationsTab currentUserId={currentUserId} officers={officers} onOpen={setOpenId} reloadKey={reloadKey} /> : null}
+      {tab === "direct" ? <ExploreDirectVerificationPanel canGrant={canAccess(access, "explore_verification.direct_grant", "explore")} onChanged={loadSummary} /> : null}
       {tab === "approvals" ? <ApprovalsTab approvals={approvals} loading={approvalsLoading} onOpenApplication={setOpenId} onAnswered={refreshAll} /> : null}
       {tab === "appeals" ? <AppealsTab onOpenApplication={setOpenId} onChanged={loadSummary} reloadKey={reloadKey} /> : null}
       {tab === "settings" ? (settings ? <SettingsTab key={JSON.stringify(settings)} settings={settings} onSaved={(next) => { setSettings(next); loadSummary(); }} /> : <Loading />) : null}

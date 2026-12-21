@@ -31,6 +31,7 @@ import {
   notificationWorkspace,
 } from "../../Backend/services/surfaceNotificationModels";
 import { openUnifiedNotification } from "../../Backend/services/unifiedNotificationService";
+import { announceCelebration } from "../../Backend/services/explore/verificationCelebration";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../i18n/index.js";
 
 const BANNER_EXIT_MS = 280;
@@ -217,6 +218,8 @@ export default function NotificationBannerHost({ userId = "" }) {
       // Campaign rows have richer presentation, animation, frequency, snooze,
       // and dismiss rules handled by CampaignPresentationHost.
       if (row.campaign_id || row.notification_type === "admin_test") return;
+      // Direct verification gets its own congratulations card, not a banner.
+      if (announceCelebration(row)) return;
       const referralNotification = REFERRAL_NOTIFICATION_TYPES.has(row.notification_type);
 
       // Referral rewards are stored in the notification inbox by default. The

@@ -18,7 +18,7 @@ function flatten(node, prefix = "", result = {}) {
 test("every locale carries every Explore verification key with the same placeholders", () => {
   assert.deepEqual(Object.keys(EXPLORE_VERIFICATION).sort(), [...LOCALES].sort());
   const english = flatten(EXPLORE_VERIFICATION.en);
-  assert.equal(Object.keys(english).length, 23);
+  assert.equal(Object.keys(english).length, 31);
   for (const locale of LOCALES) {
     const entries = flatten(EXPLORE_VERIFICATION[locale]);
     assert.deepEqual(Object.keys(entries).sort(), Object.keys(english).sort(), locale);
