@@ -1,0 +1,566 @@
+-- Run ONLY against an isolated, disposable explore_verification_test database:
+-- createdb -h <host> -p <port> explore_verification_test
+-- psql -h <host> -p <port> -d explore_verification_test -v ON_ERROR_STOP=1 \
+--   -f supabase/tests/explore_verification.sql
+-- Stubs auth, storage and the admin/notification tables the verification
+-- migrations rely on, loads the three migrations twice, then walks every
+-- pathway: standard and professional applications, second-officer approval,
+-- direct grants, revocation and appeal, invitations, expiry, storage access
+-- and the guard on explore_profiles.verified.
+\set ON_ERROR_STOP on
+do $$ begin if current_database() <> 'explore_verification_test' then raise exception 'This fixture requires the disposable explore_verification_test database.'; end if; end $$;
+
+drop schema if exists public cascade;
+drop schema if exists auth cascade;
+drop schema if exists storage cascade;
+create schema public;
+create schema auth;
+create schema storage;
+do $$ begin create role authenticated; exception when duplicate_object then null; end $$;
+do $$ begin create role anon; exception when duplicate_object then null; end $$;
+do $$ begin create role service_role; exception when duplicate_object then null; end $$;
+grant usage on schema public, auth, storage to authenticated, service_role;
+create extension if not exists pgcrypto;
+
+-- auth -----------------------------------------------------------------------
+create table auth.users(
+  id uuid primary key, email text, created_at timestamptz not null default now(),
+  email_confirmed_at timestamptz, phone_confirmed_at timestamptz,
+  raw_user_meta_data jsonb not null default '{}'
+);
+create function auth.uid() returns uuid language sql stable as $$
+  select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
+$$;
+
+-- storage --------------------------------------------------------------------
+create table storage.buckets(id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
+create table storage.objects(id uuid primary key default gen_random_uuid(), bucket_id text, name text, owner uuid);
+create function storage.foldername(name text) returns text[] language sql immutable as $$
+  select (string_to_array(name, '/'))[1:greatest(array_length(string_to_array(name, '/'), 1) - 1, 0)]
+$$;
+alter table storage.objects enable row level security;
+grant select, insert, delete on storage.objects to authenticated;
+
+-- public stubs ---------------------------------------------------------------
+create table public.explore_profiles(
+  user_id uuid primary key references auth.users on delete cascade,
+  display_name text not null default '', username text, avatar_url text,
+  verified boolean not null default false, deactivated_at timestamptz
+);
+grant select, update on public.explore_profiles to authenticated;
+
+create table public.admin_roles(id uuid primary key default gen_random_uuid(), role_key text unique not null, name text not null,
+  description text not null default '', rank smallint not null default 10, is_system boolean not null default true,
+  created_at timestamptz not null default now(), updated_at timestamptz not null default now());
+create table public.admin_permissions(permission_key text primary key, name text not null, description text not null default '',
+  permission_group text not null default 'platform', created_at timestamptz not null default now());
+create table public.admin_role_permissions(role_id uuid references public.admin_roles on delete cascade,
+  permission_key text references public.admin_permissions on delete cascade, primary key (role_id, permission_key));
+create table public.admin_assignments(id uuid primary key default gen_random_uuid(), user_id uuid not null references auth.users on delete cascade,
+  role_id uuid not null references public.admin_roles, sector_scopes text[] not null default array['all'],
+  status text not null default 'active', expires_at timestamptz);
+create table public.admin_cases(id uuid primary key default gen_random_uuid());
+create table public.admin_approvals(id uuid primary key default gen_random_uuid(), case_id uuid references public.admin_cases,
+  action_type text not null, requested_by uuid references auth.users on delete set null, reviewed_by uuid references auth.users on delete set null,
+  status text not null default 'pending', request_note text not null default '', review_note text not null default '',
+  payload jsonb not null default '{}', created_at timestamptz not null default now(), reviewed_at timestamptz);
+create table public.admin_audit_logs(id uuid primary key default gen_random_uuid(), actor_user_id uuid, action_key text not null,
+  sector text, resource_type text, resource_id uuid, reason text not null default '', before_state jsonb, after_state jsonb,
+  metadata jsonb not null default '{}', created_at timestamptz not null default now());
+create table public.admin_feature_flags(flag_key text primary key, name text not null, description text not null default '',
+  sector text not null default 'platform', enabled boolean not null default false, configuration jsonb not null default '{}',
+  updated_by uuid, created_at timestamptz not null default now(), updated_at timestamptz not null default now());
+create table public.platform_notifications(id uuid primary key default gen_random_uuid(), user_id uuid not null references auth.users on delete cascade,
+  sector text, notification_type text, title text, body text, priority text, status text, category text, workspace text,
+  action_target text, action_data jsonb, channels text[], presentation text, dedupe_key text, created_at timestamptz default now());
+create unique index platform_notifications_user_dedupe_idx on public.platform_notifications(user_id, dedupe_key) where dedupe_key is not null;
+create table public.platform_account_controls(user_id uuid, status text, reason text, expires_at timestamptz);
+
+create function public.account_deletion_in_progress() returns boolean language sql stable as $$
+  select coalesce(current_setting('kunthai.account_deletion', true), '') = 'on'
+$$;
+create function public.admin_has_permission(requested_permission text, requested_sector text default null, user_uuid uuid default auth.uid())
+returns boolean language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.admin_assignments a join public.admin_role_permissions rp on rp.role_id = a.role_id
+    where a.user_id = user_uuid and a.status = 'active' and rp.permission_key = requested_permission
+      and (requested_sector is null or 'all' = any(a.sector_scopes) or requested_sector = any(a.sector_scopes)))
+$$;
+create function public.admin_log_action(action_key text, sector_key text default null, resource_kind text default null,
+  resource_uuid uuid default null, case_uuid uuid default null, action_reason text default '', previous_state jsonb default null,
+  next_state jsonb default null, action_metadata jsonb default '{}') returns uuid language plpgsql security definer set search_path = public as $$
+declare v uuid;
+begin
+  insert into public.admin_audit_logs(actor_user_id, action_key, sector, resource_type, resource_id, reason, before_state, after_state, metadata)
+  values (auth.uid(), action_key, sector_key, resource_kind, resource_uuid, coalesce(action_reason, ''), previous_state, next_state, coalesce(action_metadata, '{}'))
+  returning id into v;
+  return v;
+end $$;
+create function public.admin_like_pattern(p_search text) returns text language sql immutable as $$
+  select case when length(btrim(coalesce(p_search, ''))) = 0 then null else
+    '%' || replace(replace(replace(lower(btrim(p_search)), '\', '\\'), '%', '\%'), '_', '\_') || '%' end
+$$;
+create function public.kunthai_public_user_id_from_uuid(input_user_id uuid) returns text language sql stable as $$
+  select 'KTU-' || upper(left(replace(input_user_id::text, '-', ''), 4))
+$$;
+
+insert into public.admin_roles(role_key, name) values
+  ('super_admin', 'Super'), ('chief_admin', 'Chief'), ('explore_manager', 'Explore Manager'),
+  ('operations_lead', 'Ops'), ('auditor', 'Auditor'), ('analyst', 'Analyst'), ('support_officer', 'Support');
+
+-- People: A applicant, B and D officers, C chief, M explore manager, S support
+-- admin, E minor, F/G direct-grant subjects, H/I/J invitation and info cases,
+-- K already marked verified before the migration.
+insert into auth.users(id, email, raw_user_meta_data) values
+  ('a0000000-0000-0000-0000-00000000000a', 'a@x.test', '{"first_name":"Ama"}'),
+  ('b0000000-0000-0000-0000-00000000000b', 'b@x.test', '{}'),
+  ('c0000000-0000-0000-0000-00000000000c', 'c@x.test', '{}'),
+  ('d0000000-0000-0000-0000-00000000000d', 'd@x.test', '{}'),
+  ('e0000000-0000-0000-0000-00000000000e', 'e@x.test', '{}'),
+  ('f0000000-0000-0000-0000-00000000000f', 'f@x.test', '{}'),
+  ('99999999-0000-0000-0000-000000000001', 'g@x.test', '{}'),
+  ('99999999-0000-0000-0000-000000000002', 'h@x.test', '{}'),
+  ('99999999-0000-0000-0000-000000000003', 'i@x.test', '{}'),
+  ('99999999-0000-0000-0000-000000000004', 'j@x.test', '{}'),
+  ('99999999-0000-0000-0000-000000000005', 'k@x.test', '{}'),
+  ('99999999-0000-0000-0000-000000000006', 'm@x.test', '{}'),
+  ('99999999-0000-0000-0000-000000000007', 's@x.test', '{}');
+insert into public.explore_profiles(user_id, display_name, username, verified)
+select id, initcap(split_part(email, '@', 1)) || ' Person', split_part(email, '@', 1), email = 'k@x.test' from auth.users;
+
+\i supabase/migrations/20261221130000_explore_verification_foundation.sql
+\i supabase/migrations/20261221130100_explore_verification_applicant.sql
+\i supabase/migrations/20261221130200_explore_verification_officers.sql
+\i supabase/migrations/20261221130000_explore_verification_foundation.sql
+\i supabase/migrations/20261221130100_explore_verification_applicant.sql
+\i supabase/migrations/20261221130200_explore_verification_officers.sql
+
+insert into public.admin_assignments(user_id, role_id)
+select v.uid::uuid, r.id from (values
+  ('b0000000-0000-0000-0000-00000000000b', 'explore_verification_officer'),
+  ('d0000000-0000-0000-0000-00000000000d', 'explore_verification_officer'),
+  ('c0000000-0000-0000-0000-00000000000c', 'chief_admin'),
+  ('99999999-0000-0000-0000-000000000006', 'explore_manager'),
+  ('99999999-0000-0000-0000-000000000007', 'support_officer')
+) v(uid, role_key) join public.admin_roles r on r.role_key = v.role_key;
+
+create function pg_temp.as_user(p uuid) returns void language sql as $$ select set_config('request.jwt.claim.sub', coalesce(p::text, ''), false) $$;
+create function pg_temp.expect_error(p_sql text, p_fragment text) returns void language plpgsql as $$
+begin
+  begin execute p_sql;
+  exception when others then
+    if position(lower(p_fragment) in lower(sqlerrm)) = 0 then raise exception 'expected "%" got "%"', p_fragment, sqlerrm; end if;
+    return;
+  end;
+  raise exception 'expected error "%" but statement succeeded', p_fragment;
+end $$;
+create function pg_temp.upload(p_user uuid, p_app uuid, p_file text) returns text language plpgsql as $$
+declare v_path text := p_user::text || '/' || p_app::text || '/' || p_file;
+begin
+  insert into storage.objects(bucket_id, name, owner) values ('explore-verification-evidence', v_path, p_user);
+  return v_path;
+end $$;
+create table pg_temp.ids(k text primary key, v uuid);
+grant all on pg_temp.ids to authenticated;
+
+-- 0. Legacy profile K became a legacy standard credential -----------------------
+do $$ begin
+  if not exists (select 1 from public.explore_verification_credentials
+    where user_id = '99999999-0000-0000-0000-000000000005' and source = 'legacy' and status = 'active' and review_due_at is not null) then
+    raise exception 'legacy verified profile should become a legacy credential';
+  end if;
+  if (select count(*) from public.explore_verification_credentials) <> 1 then raise exception 'migration ran twice: duplicate legacy credential'; end if;
+end $$;
+
+set role authenticated;
+
+-- 1. Closed until an officer opens applications ----------------------------------
+select pg_temp.as_user('a0000000-0000-0000-0000-00000000000a');
+select pg_temp.expect_error($$select public.explore_verification_save_draft(null, 'standard')$$, 'not open yet');
+select pg_temp.expect_error($$select * from public.explore_verification_applications$$, 'permission denied');
+select pg_temp.expect_error($$update public.explore_profiles set verified = true where user_id = auth.uid()$$, 'Only KunThai verification');
+
+select pg_temp.as_user('99999999-0000-0000-0000-000000000007');
+select pg_temp.expect_error($$select public.admin_explore_verification_update_settings(true, '{}')$$, 'Not authorized');
+select pg_temp.expect_error($$update public.explore_profiles set verified = true where user_id = auth.uid()$$, 'Only KunThai verification');
+
+select pg_temp.as_user('c0000000-0000-0000-0000-00000000000c');
+select pg_temp.expect_error($$select public.admin_explore_verification_update_settings(true, '{"positionChars": 0}')$$, 'between 1 and 3650');
+select public.admin_explore_verification_update_settings(true, '{}');
+
+-- 2. Standard application by A ---------------------------------------------------
+select pg_temp.as_user('a0000000-0000-0000-0000-00000000000a');
+insert into pg_temp.ids select 'appA', (public.explore_verification_save_draft(null, 'standard', null,
+  '{"legalName":"Ama Kamara","countryIso":"sl","idDocumentType":"national_id"}') ->> 'id')::uuid;
+select pg_temp.expect_error($$select public.explore_verification_save_draft(null, 'standard')$$, 'already have an open');
+select pg_temp.expect_error($$select public.explore_verification_submit((select v from pg_temp.ids where k = 'appA'))$$, 'date of birth');
+select public.explore_verification_save_draft((select v from pg_temp.ids where k = 'appA'), 'standard', null, '{"dateOfBirth":"1990-05-01"}');
+select pg_temp.expect_error($$select public.explore_verification_submit((select v from pg_temp.ids where k = 'appA'))$$, 'photo of your identity document');
+-- Uploads: only into one's own open application folder.
+select pg_temp.expect_error($$insert into storage.objects(bucket_id, name) values ('explore-verification-evidence',
+  'b0000000-0000-0000-0000-00000000000b/' || (select v from pg_temp.ids where k = 'appA') || '/x.jpg')$$, 'row-level security');
+select public.explore_verification_register_evidence((select v from pg_temp.ids where k = 'appA'), 'id_front',
+  pg_temp.upload(auth.uid(), (select v from pg_temp.ids where k = 'appA'), 'id_front.jpg'), 'image/jpeg', 200000, 'abc123');
+select pg_temp.expect_error($$select public.explore_verification_register_evidence((select v from pg_temp.ids where k = 'appA'), 'selfie',
+  'a0000000-0000-0000-0000-00000000000a/other/selfie.jpg', 'image/jpeg', 100)$$, 'not in your application folder');
+select pg_temp.expect_error($$select public.explore_verification_register_evidence((select v from pg_temp.ids where k = 'appA'), 'selfie',
+  pg_temp.upload(auth.uid(), (select v from pg_temp.ids where k = 'appA'), 'selfie.pdf'), 'application/pdf', 100)$$, 'selfie must be a photo');
+select public.explore_verification_register_evidence((select v from pg_temp.ids where k = 'appA'), 'selfie',
+  pg_temp.upload(auth.uid(), (select v from pg_temp.ids where k = 'appA'), 'selfie.jpg'), 'image/jpeg', 150000);
+select pg_temp.expect_error($$select public.explore_verification_register_evidence((select v from pg_temp.ids where k = 'appA'), 'staff_id',
+  pg_temp.upload(auth.uid(), (select v from pg_temp.ids where k = 'appA'), 'staff.jpg'), 'image/jpeg', 100)$$, 'only needs an identity document');
+select public.explore_verification_submit((select v from pg_temp.ids where k = 'appA'));
+select pg_temp.expect_error($$select public.explore_verification_submit((select v from pg_temp.ids where k = 'appA'))$$, 'already been sent');
+
+-- Storage reads: owner yes, another user no.
+select pg_temp.as_user('f0000000-0000-0000-0000-00000000000f');
+do $$ begin
+  if exists (select 1 from storage.objects where name like 'a0000000-0000-0000-0000-00000000000a/%') then
+    raise exception 'another user must not see A''s evidence';
+  end if;
+end $$;
+
+-- 3. Officer review ---------------------------------------------------------------
+select pg_temp.as_user('99999999-0000-0000-0000-000000000007');
+select pg_temp.expect_error($$select public.admin_explore_verification_list()$$, 'Not authorized');
+
+select pg_temp.as_user('b0000000-0000-0000-0000-00000000000b');
+do $$ begin
+  if (select count(*) from public.admin_explore_verification_list()) <> 1 then raise exception 'officer list should show A''s application'; end if;
+  if (select count(*) from public.admin_explore_verification_list('ama')) <> 1 then raise exception 'search by name'; end if;
+  if (select count(*) from storage.objects where name like 'a0000000-0000-0000-0000-00000000000a/%' and name like '%id_front%') <> 1 then
+    raise exception 'officer with identity permission must read identity evidence';
+  end if;
+end $$;
+select public.admin_explore_verification_assign((select v from pg_temp.ids where k = 'appA'));
+select pg_temp.expect_error($$select public.admin_explore_verification_decide((select v from pg_temp.ids where k = 'appA'), 'approve',
+  '{"identity_document_reviewed":true}')$$, 'Complete every checklist item');
+select public.admin_explore_verification_decide((select v from pg_temp.ids where k = 'appA'), 'approve',
+  '{"identity_document_reviewed":true,"identity_information_confirmed":true,"selfie_compared":true,"account_ownership_confirmed":true,"security_checks_completed":true}',
+  '[]', 'Identity confirmed.');
+
+-- Explore manager has no identity-document permission.
+select pg_temp.as_user('99999999-0000-0000-0000-000000000006');
+do $$ begin
+  if exists (select 1 from storage.objects where name like 'a0000000-0000-0000-0000-00000000000a/%id_front%') then
+    raise exception 'explore manager must not open identity documents';
+  end if;
+end $$;
+
+reset role;
+do $$ begin
+  if not (select verified from public.explore_profiles where user_id = 'a0000000-0000-0000-0000-00000000000a') then
+    raise exception 'approval should mirror explore_profiles.verified';
+  end if;
+  if (select assurance_level from public.explore_verification_credentials
+      where user_id = 'a0000000-0000-0000-0000-00000000000a' and kind = 'standard' and status = 'active') <> 'A2' then
+    raise exception 'document-verified standard should be A2';
+  end if;
+  if not exists (select 1 from public.platform_notifications where user_id = 'a0000000-0000-0000-0000-00000000000a'
+                 and notification_type = 'verification_approved' and presentation = 'floating') then
+    raise exception 'approval notice missing';
+  end if;
+  if not exists (select 1 from public.explore_verification_evidence where application_id = (select v from pg_temp.ids where k = 'appA')
+                 and evidence_class = 'identity' and purge_after > now() + interval '89 days') then
+    raise exception 'identity evidence should be scheduled for deletion after 90 days';
+  end if;
+  if not exists (select 1 from public.admin_audit_logs where action_key = 'explore_verification.approved') then
+    raise exception 'approval must be audited';
+  end if;
+end $$;
+set role authenticated;
+
+select pg_temp.as_user('f0000000-0000-0000-0000-00000000000f');
+do $$ begin
+  if (select badge_category from public.explore_public_identities(array['a0000000-0000-0000-0000-00000000000a'::uuid])) <> 'standard' then
+    raise exception 'public identity should show a standard badge';
+  end if;
+  if (select public.explore_verification_badge_card('a0000000-0000-0000-0000-00000000000a') ->> 'assuranceLevel') <> 'A2' then
+    raise exception 'badge card assurance';
+  end if;
+end $$;
+select pg_temp.expect_error($$update public.explore_public_verification set standard_active = false$$, 'permission denied');
+
+-- 4. Professional (Government) application reusing A's identity --------------------
+select pg_temp.as_user('a0000000-0000-0000-0000-00000000000a');
+insert into pg_temp.ids select 'proA', (public.explore_verification_save_draft(null, 'professional', 'government', jsonb_build_object(
+  'reuseCredentialId', (select c ->> 'id' from jsonb_array_elements(public.explore_verification_my_overview() -> 'credentials') c
+    where c ->> 'kind' = 'standard' and c ->> 'status' = 'active'),
+  'profession', 'Tax administrator', 'officialPosition', 'Commissioner General',
+  'displayPosition', 'Commissioner General of Revenue', 'officialInstitution', 'National Revenue Authority',
+  'displayInstitution', 'NRA', 'institutionCountryIso', 'SL')) ->> 'id')::uuid;
+select public.explore_verification_register_evidence((select v from pg_temp.ids where k = 'proA'), 'appointment_letter',
+  pg_temp.upload(auth.uid(), (select v from pg_temp.ids where k = 'proA'), 'letter.pdf'), 'application/pdf', 300000);
+select pg_temp.expect_error($$select public.explore_verification_submit((select v from pg_temp.ids where k = 'proA'), true)$$, 'at most 3 words and 20 characters');
+select public.explore_verification_save_draft((select v from pg_temp.ids where k = 'proA'), 'professional', null, '{"displayPosition":"Commissioner General"}');
+select pg_temp.expect_error($$select public.explore_verification_submit((select v from pg_temp.ids where k = 'proA'), false)$$, 'show your approved position');
+select public.explore_verification_submit((select v from pg_temp.ids where k = 'proA'), true);
+
+select pg_temp.as_user('b0000000-0000-0000-0000-00000000000b');
+select pg_temp.expect_error($$select public.admin_explore_verification_decide((select v from pg_temp.ids where k = 'proA'), 'approve',
+  '{"identity_assurance_satisfied":true,"institution_confirmed":true,"affiliation_confirmed":true,"profession_confirmed":true,"position_confirmed":true,"sector_confirmed":true,"documents_reviewed":true,"display_position_approved":true,"display_institution_approved":true,"licence_confirmed_or_not_applicable":true,"display_consent_obtained":true}',
+  '[{"method":"other","detail":"looked at the letter"}]')$$, 'Documents alone are not enough');
+insert into pg_temp.ids select 'apr1', (public.admin_explore_verification_decide((select v from pg_temp.ids where k = 'proA'), 'approve',
+  '{"identity_assurance_satisfied":true,"institution_confirmed":true,"affiliation_confirmed":true,"profession_confirmed":true,"position_confirmed":true,"sector_confirmed":true,"documents_reviewed":true,"display_position_approved":true,"display_institution_approved":true,"licence_confirmed_or_not_applicable":true,"display_consent_obtained":true}',
+  '[{"method":"official_website","detail":"Listed on nra.gov.sl leadership page"}]', 'Position confirmed.') ->> 'approvalId')::uuid;
+select pg_temp.expect_error($$select public.admin_explore_verification_review_approval((select v from pg_temp.ids where k = 'apr1'), true, '')$$, 'different officer');
+select pg_temp.as_user('a0000000-0000-0000-0000-00000000000a');
+select pg_temp.expect_error($$select public.admin_explore_verification_review_approval((select v from pg_temp.ids where k = 'apr1'), true, '')$$, 'Not authorized');
+select pg_temp.as_user('d0000000-0000-0000-0000-00000000000d');
+select public.admin_explore_verification_review_approval((select v from pg_temp.ids where k = 'apr1'), true, 'Agree.');
+
+select pg_temp.as_user('f0000000-0000-0000-0000-00000000000f');
+do $$
+declare r record;
+begin
+  select * into r from public.explore_public_identities(array['a0000000-0000-0000-0000-00000000000a'::uuid]);
+  if r.badge_category <> 'government' or r.display_position <> 'Commissioner General' or r.display_institution <> 'NRA' then
+    raise exception 'professional header expected, got % / % / %', r.badge_category, r.display_position, r.display_institution;
+  end if;
+end $$;
+
+-- Hidden professional identity falls back to the standard badge.
+select pg_temp.as_user('a0000000-0000-0000-0000-00000000000a');
+select public.explore_verification_set_professional_visibility(
+  (select (a ->> 'id')::uuid from jsonb_array_elements(public.explore_verification_my_overview() -> 'affiliations') a limit 1), false);
+do $$ begin
+  if (select badge_category from public.explore_public_identities(array['a0000000-0000-0000-0000-00000000000a'::uuid])) <> 'standard' then
+    raise exception 'hidden professional should show the standard badge';
+  end if;
+end $$;
+select public.explore_verification_set_professional_visibility(
+  (select (a ->> 'id')::uuid from jsonb_array_elements(public.explore_verification_my_overview() -> 'affiliations') a limit 1), true);
+
+-- Expiry: the daily job restores the username (standard badge stays).
+reset role;
+update public.explore_verification_credentials set expires_at = now() - interval '1 minute'
+where user_id = 'a0000000-0000-0000-0000-00000000000a' and kind = 'professional';
+update public.explore_public_verification set professional_expires_at = now() - interval '1 minute'
+where user_id = 'a0000000-0000-0000-0000-00000000000a';
+do $$ declare r record; begin
+  -- Even before the job runs, the read applies expiry.
+  perform pg_temp.as_user('f0000000-0000-0000-0000-00000000000f');
+  select * into r from public.explore_public_identities(array['a0000000-0000-0000-0000-00000000000a'::uuid]);
+  if r.badge_category <> 'standard' then raise exception 'expired professional must not show before the job runs'; end if;
+end $$;
+select public.explore_verification_daily_tick();
+do $$ begin
+  if (select status from public.explore_verification_credentials
+      where user_id = 'a0000000-0000-0000-0000-00000000000a' and kind = 'professional') <> 'expired' then
+    raise exception 'professional credential should expire';
+  end if;
+  if not exists (select 1 from public.platform_notifications where notification_type = 'verification_expired') then
+    raise exception 'expiry notice missing';
+  end if;
+end $$;
+set role authenticated;
+
+-- 5. Direct grants -----------------------------------------------------------------
+select pg_temp.as_user('b0000000-0000-0000-0000-00000000000b');
+select pg_temp.expect_error($$select public.admin_explore_verification_grant_direct('f0000000-0000-0000-0000-00000000000f', 'content_creator', '',
+  '{"notes":"Large audience, confirmed on two platforms."}', '{}')$$, 'Not authorized');
+select pg_temp.as_user('99999999-0000-0000-0000-000000000006');
+select pg_temp.expect_error($$select public.admin_explore_verification_grant_direct('99999999-0000-0000-0000-000000000006', 'content_creator', '',
+  '{"notes":"Large audience, confirmed on two platforms."}',
+  '{"authenticity_confirmed":true,"ownership_established":true,"evidence_recorded":true,"reason_recorded":true,"impersonation_reviewed":true,"adult_confirmed":true,"security_checks_completed":true}')$$,
+  'own account');
+select pg_temp.expect_error($$select public.admin_explore_verification_grant_direct('f0000000-0000-0000-0000-00000000000f', 'content_creator', '',
+  '{}', '{"authenticity_confirmed":true,"ownership_established":true,"evidence_recorded":true,"reason_recorded":true,"impersonation_reviewed":true,"adult_confirmed":true,"security_checks_completed":true}')$$,
+  'Record the evidence');
+select public.admin_explore_verification_grant_direct('f0000000-0000-0000-0000-00000000000f', 'content_creator', '',
+  '{"notes":"Large audience, confirmed on two platforms.","links":["https://example.com/f"]}',
+  '{"authenticity_confirmed":true,"ownership_established":true,"evidence_recorded":true,"reason_recorded":true,"impersonation_reviewed":true,"adult_confirmed":true,"security_checks_completed":true}');
+select pg_temp.expect_error($$select public.admin_explore_verification_grant_direct('f0000000-0000-0000-0000-00000000000f', 'content_creator', '',
+  '{"notes":"Large audience, confirmed on two platforms."}',
+  '{"authenticity_confirmed":true,"ownership_established":true,"evidence_recorded":true,"reason_recorded":true,"impersonation_reviewed":true,"adult_confirmed":true,"security_checks_completed":true}')$$,
+  'already has standard verification');
+select pg_temp.expect_error($$select public.admin_explore_verification_grant_direct('a0000000-0000-0000-0000-00000000000a', 'content_creator', '',
+  '{"notes":"Large audience, confirmed on two platforms."}',
+  '{"authenticity_confirmed":true,"ownership_established":true,"evidence_recorded":true,"reason_recorded":true,"impersonation_reviewed":true,"adult_confirmed":true,"security_checks_completed":true}')$$,
+  'already has standard verification');
+-- Public figure: needs a second officer.
+insert into pg_temp.ids select 'apr2', (public.admin_explore_verification_grant_direct('99999999-0000-0000-0000-000000000001', 'public_figure', '',
+  '{"notes":"National broadcaster, confirmed by station."}',
+  '{"authenticity_confirmed":true,"ownership_established":true,"evidence_recorded":true,"reason_recorded":true,"impersonation_reviewed":true,"adult_confirmed":true,"security_checks_completed":true}') ->> 'approvalId')::uuid;
+select pg_temp.as_user('c0000000-0000-0000-0000-00000000000c');
+select public.admin_explore_verification_review_approval((select v from pg_temp.ids where k = 'apr2'), true, 'Confirmed.');
+reset role;
+do $$ begin
+  if not exists (select 1 from public.explore_verification_credentials where user_id = 'f0000000-0000-0000-0000-00000000000f'
+                 and source = 'admin_direct' and assurance_level = 'A1' and status = 'active') then
+    raise exception 'direct grant should create an A1 standard credential';
+  end if;
+  if exists (select 1 from public.explore_verification_applications where user_id = 'f0000000-0000-0000-0000-00000000000f') then
+    raise exception 'direct grant must not create an application';
+  end if;
+  if not exists (select 1 from public.platform_notifications where user_id = 'f0000000-0000-0000-0000-00000000000f'
+                 and notification_type = 'verification_direct_granted' and presentation = 'floating') then
+    raise exception 'congratulation card missing';
+  end if;
+  if not (select verified from public.explore_profiles where user_id = '99999999-0000-0000-0000-000000000001') then
+    raise exception 'second-approved direct grant should be live';
+  end if;
+end $$;
+set role authenticated;
+
+-- 6. Revocation needs two officers; appeal decided by a third -----------------------
+reset role;
+insert into pg_temp.ids select 'credF', id from public.explore_verification_credentials
+where user_id = 'f0000000-0000-0000-0000-00000000000f' and status = 'active';
+set role authenticated;
+select pg_temp.as_user('c0000000-0000-0000-0000-00000000000c');
+insert into pg_temp.ids select 'apr3', (public.admin_explore_verification_set_credential_status(
+  (select v from pg_temp.ids where k = 'credF'), 'revoke', 'Account was handed to someone else.') ->> 'approvalId')::uuid;
+select pg_temp.expect_error($$select public.admin_explore_verification_review_approval((select v from pg_temp.ids where k = 'apr3'), true, '')$$, 'different officer');
+select pg_temp.as_user('d0000000-0000-0000-0000-00000000000d');
+select pg_temp.expect_error($$select public.admin_explore_verification_review_approval((select v from pg_temp.ids where k = 'apr3'), true, '')$$, 'Not authorized');
+select pg_temp.as_user('99999999-0000-0000-0000-000000000006');
+select public.admin_explore_verification_review_approval((select v from pg_temp.ids where k = 'apr3'), true, 'Agreed.');
+reset role;
+do $$ begin
+  if (select verified from public.explore_profiles where user_id = 'f0000000-0000-0000-0000-00000000000f') then
+    raise exception 'revoked badge must clear the profile mirror';
+  end if;
+end $$;
+set role authenticated;
+select pg_temp.as_user('f0000000-0000-0000-0000-00000000000f');
+select public.explore_verification_open_appeal(null, (select v from pg_temp.ids where k = 'credF'), 'I still run this account myself.');
+select pg_temp.expect_error($$select public.explore_verification_open_appeal(null, (select v from pg_temp.ids where k = 'credF'), 'Again please, it is mine.')$$, 'already open');
+reset role;
+insert into pg_temp.ids select 'appealF', id from public.explore_verification_appeals limit 1;
+set role authenticated;
+-- M approved the revocation, so M may not decide the appeal.
+select pg_temp.as_user('99999999-0000-0000-0000-000000000006');
+select pg_temp.expect_error($$select public.admin_explore_verification_decide_appeal(
+  (select v from pg_temp.ids where k = 'appealF'), true, 'Looks fine.')$$, 'different officer');
+select pg_temp.as_user('b0000000-0000-0000-0000-00000000000b');
+select public.admin_explore_verification_decide_appeal((select v from pg_temp.ids where k = 'appealF'), true, 'Ownership re-confirmed.');
+reset role;
+do $$ begin
+  if not (select verified from public.explore_profiles where user_id = 'f0000000-0000-0000-0000-00000000000f') then
+    raise exception 'upheld appeal should restore the badge';
+  end if;
+end $$;
+set role authenticated;
+
+-- 7. Invitations ---------------------------------------------------------------------
+select pg_temp.as_user('b0000000-0000-0000-0000-00000000000b');
+do $$ declare r jsonb; begin
+  r := public.admin_explore_verification_create_invitations(array[
+    'a0000000-0000-0000-0000-00000000000a', 'b0000000-0000-0000-0000-00000000000b',
+    'e0000000-0000-0000-0000-00000000000e', 'f0000000-0000-0000-0000-00000000000f',
+    '99999999-0000-0000-0000-000000000003']::uuid[], 'standard', null, 'Visit https://evil.example to claim!', 14);
+  if jsonb_array_length(r -> 'created') <> 2 or jsonb_array_length(r -> 'skipped') <> 3 then
+    raise exception 'expected 2 created (E, I) and 3 skipped (A, B, F): %', r;
+  end if;
+end $$;
+reset role;
+do $$ begin
+  if exists (select 1 from public.explore_verification_invitations where message like '%http%') then
+    raise exception 'links must be stripped from invitation messages';
+  end if;
+end $$;
+set role authenticated;
+select pg_temp.as_user('b0000000-0000-0000-0000-00000000000b');
+select pg_temp.expect_error($$select public.admin_explore_verification_create_invitations(array['99999999-0000-0000-0000-000000000002']::uuid[], 'professional', 'business', '', 5)$$, 'validity');
+select public.admin_explore_verification_create_invitations(array['99999999-0000-0000-0000-000000000002']::uuid[], 'professional', 'business', '', 7);
+
+-- Wrong person cannot answer; decline, then cooldown blocks a new invitation.
+select pg_temp.as_user('f0000000-0000-0000-0000-00000000000f');
+reset role;
+insert into pg_temp.ids select 'invH', id from public.explore_verification_invitations where recipient_user_id = '99999999-0000-0000-0000-000000000002';
+insert into pg_temp.ids select 'invE', id from public.explore_verification_invitations where recipient_user_id = 'e0000000-0000-0000-0000-00000000000e';
+insert into pg_temp.ids select 'invI', id from public.explore_verification_invitations where recipient_user_id = '99999999-0000-0000-0000-000000000003';
+set role authenticated;
+select pg_temp.as_user('f0000000-0000-0000-0000-00000000000f');
+select pg_temp.expect_error($$select public.explore_verification_respond_invitation((select v from pg_temp.ids where k = 'invH'), 'accept')$$, 'not found');
+select pg_temp.as_user('99999999-0000-0000-0000-000000000002');
+select public.explore_verification_respond_invitation((select v from pg_temp.ids where k = 'invH'), 'decline');
+select pg_temp.as_user('b0000000-0000-0000-0000-00000000000b');
+do $$ begin
+  if (public.admin_explore_verification_create_invitations(array['99999999-0000-0000-0000-000000000002']::uuid[], 'professional', 'business', '', 7)
+      -> 'skipped' -> 0 ->> 'reason') <> 'recently_declined' then
+    raise exception 'cooldown should skip a recent decline';
+  end if;
+end $$;
+-- Cancelled invitation cannot be accepted.
+select public.admin_explore_verification_manage_invitation((select v from pg_temp.ids where k = 'invI'), 'cancel', null, 'Sent by mistake');
+select pg_temp.as_user('99999999-0000-0000-0000-000000000003');
+select pg_temp.expect_error($$select public.explore_verification_respond_invitation((select v from pg_temp.ids where k = 'invI'), 'accept')$$, 'no longer open');
+
+-- 8. E accepts an invitation (works while applications are closed) but is a minor ----
+select pg_temp.as_user('c0000000-0000-0000-0000-00000000000c');
+select public.admin_explore_verification_update_settings(false, '{}');
+select pg_temp.as_user('e0000000-0000-0000-0000-00000000000e');
+insert into pg_temp.ids select 'appE', ((public.explore_verification_respond_invitation((select v from pg_temp.ids where k = 'invE'), 'accept'))
+  -> 'application' ->> 'id')::uuid;
+select public.explore_verification_save_draft((select v from pg_temp.ids where k = 'appE'), 'standard', null, jsonb_build_object(
+  'legalName', 'Esi Young', 'countryIso', 'SL', 'idDocumentType', 'passport',
+  'dateOfBirth', to_char(current_date - interval '15 years', 'YYYY-MM-DD')));
+select public.explore_verification_register_evidence((select v from pg_temp.ids where k = 'appE'), 'id_front',
+  pg_temp.upload(auth.uid(), (select v from pg_temp.ids where k = 'appE'), 'id.jpg'), 'image/jpeg', 1000);
+select public.explore_verification_register_evidence((select v from pg_temp.ids where k = 'appE'), 'selfie',
+  pg_temp.upload(auth.uid(), (select v from pg_temp.ids where k = 'appE'), 'me.jpg'), 'image/jpeg', 1000);
+select pg_temp.expect_error($$select public.explore_verification_submit((select v from pg_temp.ids where k = 'appE'))$$, 'at least 18');
+reset role;
+do $$ begin
+  if (select source from public.explore_verification_applications where id = (select v from pg_temp.ids where k = 'appE')) <> 'admin_invitation' then
+    raise exception 'invited application should record its source';
+  end if;
+end $$;
+set role authenticated;
+
+-- 9. Information request and resubmission (J) ------------------------------------------
+select pg_temp.as_user('c0000000-0000-0000-0000-00000000000c');
+select public.admin_explore_verification_update_settings(true, '{}');
+select pg_temp.as_user('99999999-0000-0000-0000-000000000004');
+insert into pg_temp.ids select 'appJ', (public.explore_verification_save_draft(null, 'standard', null,
+  '{"legalName":"Jo Bangura","countryIso":"SL","idDocumentType":"passport","dateOfBirth":"1985-01-02"}') ->> 'id')::uuid;
+select public.explore_verification_register_evidence((select v from pg_temp.ids where k = 'appJ'), 'id_front',
+  pg_temp.upload(auth.uid(), (select v from pg_temp.ids where k = 'appJ'), 'id.jpg'), 'image/jpeg', 1000);
+select public.explore_verification_register_evidence((select v from pg_temp.ids where k = 'appJ'), 'selfie',
+  pg_temp.upload(auth.uid(), (select v from pg_temp.ids where k = 'appJ'), 'me.jpg'), 'image/jpeg', 1000);
+select public.explore_verification_submit((select v from pg_temp.ids where k = 'appJ'));
+select pg_temp.expect_error($$insert into storage.objects(bucket_id, name) values ('explore-verification-evidence',
+  auth.uid() || '/' || (select v from pg_temp.ids where k = 'appJ') || '/late.jpg')$$, 'row-level security');
+select pg_temp.as_user('d0000000-0000-0000-0000-00000000000d');
+select public.admin_explore_verification_decide((select v from pg_temp.ids where k = 'appJ'), 'request_info', '{}', '[]',
+  'The document photo is blurred; add a clearer one.', '', '["id_front"]');
+select pg_temp.as_user('99999999-0000-0000-0000-000000000004');
+select public.explore_verification_register_evidence((select v from pg_temp.ids where k = 'appJ'), 'id_back',
+  pg_temp.upload(auth.uid(), (select v from pg_temp.ids where k = 'appJ'), 'id2.jpg'), 'image/jpeg', 1000);
+select public.explore_verification_submit((select v from pg_temp.ids where k = 'appJ'));
+reset role;
+do $$ begin
+  if (select status from public.explore_verification_applications where id = (select v from pg_temp.ids where k = 'appJ')) <> 'resubmitted' then
+    raise exception 'information request should lead to a resubmission';
+  end if;
+end $$;
+
+-- 10. History is append-only; stats add up --------------------------------------------
+select pg_temp.expect_error($$update public.explore_verification_history set event = 'x'$$, 'cannot be changed');
+select pg_temp.expect_error($$delete from public.explore_verification_reviews$$, 'cannot be changed');
+set role authenticated;
+select pg_temp.as_user('b0000000-0000-0000-0000-00000000000b');
+do $$ declare s jsonb := public.admin_explore_verification_stats(); begin
+  if (s -> 'credentials' ->> 'directlyVerified')::int <> 2 then raise exception 'stats: direct %', s; end if;
+  if (s -> 'applications' ->> 'approved')::int <> 2 then raise exception 'stats: approved %', s; end if;
+end $$;
+reset role;
+
+-- 11. Deleting accounts straight from auth.users (the Supabase dashboard) still works:
+-- an applicant's records go with them; an officer's past reviews stay, unsigned.
+delete from auth.users where id = '99999999-0000-0000-0000-000000000004';
+delete from auth.users where id = 'd0000000-0000-0000-0000-00000000000d';
+do $$ begin
+  if exists (select 1 from public.explore_verification_history where user_id = '99999999-0000-0000-0000-000000000004') then
+    raise exception 'deleted applicant history should go';
+  end if;
+  if not exists (select 1 from public.explore_verification_reviews where reviewer_id is null and decision = 'second_approved') then
+    raise exception 'a deleted officer''s review should stay with the name cleared';
+  end if;
+  if not (select verified from public.explore_profiles where user_id = 'a0000000-0000-0000-0000-00000000000a') then
+    raise exception 'other people''s badges are unaffected';
+  end if;
+end $$;
+
+select 'explore_verification: all assertions passed' as result;
