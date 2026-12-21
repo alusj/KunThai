@@ -20,6 +20,11 @@ do $$ begin create role authenticated; exception when duplicate_object then null
 do $$ begin create role anon; exception when duplicate_object then null; end $$;
 do $$ begin create role service_role; exception when duplicate_object then null; end $$;
 grant usage on schema public, auth, storage to authenticated, service_role;
+-- Like a real Supabase project: new functions and tables are granted to the API
+-- roles by default, so the migrations must revoke what anon may not use.
+grant usage on schema public to anon;
+alter default privileges in schema public grant execute on functions to anon, authenticated, service_role;
+alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
 create extension if not exists pgcrypto;
 
 -- auth -----------------------------------------------------------------------
@@ -822,6 +827,54 @@ do $$ begin
              and external_email = '') then raise exception 'unexpected'; end if;
   if exists (select 1 from public.admin_audit_logs where metadata::text like '%mariama@new.test%') then
     raise exception 'the audit log keeps only a masked email';
+  end if;
+end $$;
+
+-- 17. Security sweep (Phase 10) -------------------------------------------------------------
+do $$
+declare
+  user_facing text[] := array[
+    'explore_verification_badge_card', 'explore_verification_can_read_evidence', 'explore_verification_can_upload',
+    'explore_verification_claim_invitation', 'explore_verification_my_overview', 'explore_verification_open_appeal',
+    'explore_verification_public_settings', 'explore_verification_register_evidence', 'explore_verification_remove_credential',
+    'explore_verification_remove_evidence', 'explore_verification_respond_correction', 'explore_verification_respond_invitation',
+    'explore_verification_save_draft', 'explore_verification_set_primary_affiliation', 'explore_verification_set_professional_visibility',
+    'explore_verification_submit', 'explore_verification_withdraw'];
+  bad text;
+begin
+  select string_agg(c.relname, ', ') into bad from pg_class c join pg_namespace n on n.oid = c.relnamespace
+  where n.nspname = 'public' and c.relkind = 'r' and c.relname like 'explore_verification%' and not c.relrowsecurity;
+  if bad is not null then raise exception 'tables without row level security: %', bad; end if;
+
+  select string_agg(c.relname, ', ') into bad from pg_class c join pg_namespace n on n.oid = c.relnamespace
+  where n.nspname = 'public' and c.relkind = 'r' and c.relname like 'explore_verification%'
+    and (has_table_privilege('anon', c.oid, 'select') or has_table_privilege('anon', c.oid, 'insert')
+      or has_table_privilege('anon', c.oid, 'update') or has_table_privilege('anon', c.oid, 'delete'));
+  if bad is not null then raise exception 'anon can reach tables: %', bad; end if;
+
+  select string_agg(p.oid::regprocedure::text, ', ') into bad from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+  where n.nspname = 'public' and p.proname like '%explore_verification%' and p.prosecdef
+    and not exists (select 1 from unnest(coalesce(p.proconfig, '{}')) c where c like 'search_path=%');
+  if bad is not null then raise exception 'security definer functions without a fixed search_path: %', bad; end if;
+
+  select string_agg(p.oid::regprocedure::text, ', ') into bad from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+  where n.nspname = 'public' and p.proname like '%explore_verification%' and p.prosecdef and has_function_privilege('anon', p.oid, 'execute');
+  if bad is not null then raise exception 'anon can run privileged functions: %', bad; end if;
+
+  -- Internal helpers (logging, notifications, purge, payloads) stay server-side.
+  select string_agg(p.proname, ', ') into bad from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+  where n.nspname = 'public' and p.proname like 'explore_verification%' and p.prosecdef
+    and has_function_privilege('authenticated', p.oid, 'execute') and not p.proname = any(user_facing);
+  if bad is not null then raise exception 'signed-in users can run internal functions: %', bad; end if;
+
+  -- Every admin function checks an officer permission first.
+  select string_agg(p.proname, ', ') into bad from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+  where n.nspname = 'public' and p.proname like 'admin_explore_verification%'
+    and p.prosrc not like '%explore_verification_require(%';
+  if bad is not null then raise exception 'admin functions without a permission check: %', bad; end if;
+
+  if exists (select 1 from storage.buckets where id = 'explore-verification-evidence' and public) then
+    raise exception 'the evidence bucket must be private';
   end if;
 end $$;
 

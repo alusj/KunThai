@@ -12,6 +12,9 @@ the settings permission opens them.
 
 ## SQL to run in Supabase (once, in this order)
 
+For the full go-live order, checks and rollback plan, see
+`2026-12-21-explore-verification-go-live.md`.
+
 1. `supabase/migrations/20261221130000_explore_verification_foundation.sql` — tables, the officer
    role and `explore_verification.*` permissions, settings, the private
    `explore-verification-evidence` bucket, the public projection, and the guard that stops anyone
