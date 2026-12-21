@@ -51,7 +51,7 @@ export default function WelcomeLocateShop({ step }) {
         <span className="kt-loc__button">
           <span className="kt-loc__ripple" />
           <LocateFixed />
-          <span className="kt-loc__button-label">{t("addressBook.locateMe")}</span>
+          <span className="kt-loc__button-label">{t("welcomeSlides.locateShop")}</span>
         </span>
       </div>
     </div>
