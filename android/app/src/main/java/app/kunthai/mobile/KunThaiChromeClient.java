@@ -1,6 +1,13 @@
 package app.kunthai.mobile;
 
+import android.app.Activity;
+import android.content.Intent;
 import android.net.Uri;
+import android.os.Build;
+import android.provider.MediaStore;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
+import java.util.Arrays;
 import android.webkit.ValueCallback;
 import android.webkit.WebView;
 
@@ -12,14 +19,34 @@ import com.getcapacitor.BridgeWebChromeClient;
  * hands to the page are remembered (KunThaiVideoPlugin.rememberPicked), so a
  * picked video can be compressed straight from where it is instead of being
  * copied through the JavaScript bridge (19 s for 43 MB on a Galaxy A06).
- * Picking itself is unchanged.
+ * Image galleries pass their remaining slots to the system photo picker.
  */
 public class KunThaiChromeClient extends BridgeWebChromeClient {
     private final Bridge bridge;
 
+    private final ActivityResultLauncher<Intent> photos;
+    private ValueCallback<Uri[]> pendingPhotos;
+    private int photoLimit;
+
     public KunThaiChromeClient(Bridge bridge) {
         super(bridge);
         this.bridge = bridge;
+        photos = bridge.registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
+            ValueCallback<Uri[]> callback = pendingPhotos;
+            pendingPhotos = null;
+            if (callback == null) return;
+            Intent data = result.getData();
+            Uri[] picked = null;
+            if (result.getResultCode() == Activity.RESULT_OK && data != null) {
+                if (data.getClipData() != null) {
+                    picked = new Uri[Math.min(photoLimit, data.getClipData().getItemCount())];
+                    for (int i = 0; i < picked.length; i++) picked[i] = data.getClipData().getItemAt(i).getUri();
+                } else if (data.getData() != null) {
+                    picked = new Uri[] { data.getData() };
+                }
+            }
+            callback.onReceiveValue(picked);
+        });
     }
 
     @Override
@@ -28,6 +55,30 @@ public class KunThaiChromeClient extends BridgeWebChromeClient {
             KunThaiVideoPlugin.rememberPicked(bridge.getContext(), uris);
             filePathCallback.onReceiveValue(uris);
         };
+        if (Build.VERSION.SDK_INT >= 33 && fileChooserParams.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE
+                && Arrays.asList(fileChooserParams.getAcceptTypes()).contains("image/*")) {
+            webView.evaluateJavascript("(() => {const p=window.ktPhotoSelection; delete window.ktPhotoSelection; return p && p.expires>Date.now()?p.remaining:0})()", value -> {
+                int limit;
+                try { limit = Integer.parseInt(value); } catch (NumberFormatException ignored) { limit = 0; }
+                if (pendingPhotos != null) {
+                    filePathCallback.onReceiveValue(null);
+                    return;
+                }
+                if (limit > 1) {
+                    photoLimit = Math.min(limit, MediaStore.getPickImagesMaxLimit());
+                    pendingPhotos = filePathCallback;
+                    try {
+                        photos.launch(new Intent(MediaStore.ACTION_PICK_IMAGES).setType("image/*")
+                            .putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, photoLimit));
+                        return;
+                    } catch (android.content.ActivityNotFoundException unavailable) {
+                        pendingPhotos = null;
+                    }
+                }
+                if (!super.onShowFileChooser(webView, remembering, fileChooserParams)) remembering.onReceiveValue(null);
+            });
+            return true;
+        }
         return super.onShowFileChooser(webView, remembering, fileChooserParams);
     }
 }

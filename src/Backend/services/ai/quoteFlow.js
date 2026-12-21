@@ -312,7 +312,7 @@ function askWhere() {
 function askPhotos() {
   const count = (state.data.photos || []).length;
   const options = [
-    ...(count < MAX_PHOTOS ? [{ value: "add", label: quoteText(count ? "addMorePhotos" : "addPhotos"), file: true }] : []),
+    ...(count < MAX_PHOTOS ? [{ value: "add", label: quoteText(count ? "addMorePhotos" : "addPhotos"), file: true, remaining: MAX_PHOTOS - count }] : []),
     ...(count ? [{ value: "keep", label: quoteText("keepPhotos") }, { value: "remove", label: quoteText("removePhotos") }] : [{ value: "none", label: quoteText("noPhotos") }]),
   ];
   ask("photos", withCurrent(quoteText("askPhotos", { provider: providerName(), count: MAX_PHOTOS })), { options });

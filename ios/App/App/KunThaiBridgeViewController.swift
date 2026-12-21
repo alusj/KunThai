@@ -689,6 +689,7 @@ final class KunThaiVideoPickCoordinator: NSObject, WKScriptMessageHandler, WKUID
     private weak var webView: WKWebView?
     private weak var presenter: UIViewController?
     private weak var originalDelegate: WKUIDelegate?
+    private var photoLimit = 0
     private var armed = false
     private var disarmWork: DispatchWorkItem?
     private var completion: (([URL]?) -> Void)?
@@ -706,6 +707,7 @@ final class KunThaiVideoPickCoordinator: NSObject, WKScriptMessageHandler, WKUID
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard #available(iOS 18.4, *), let webView, completion == nil else { return }
+        photoLimit = (message.body as? [String: Any])?["photoLimit"] as? Int ?? 0
         if let body = message.body as? [String: Any], let sent = body["labels"] as? [String: String] {
             labels = sent
         }
@@ -755,6 +757,9 @@ final class KunThaiVideoPickCoordinator: NSObject, WKScriptMessageHandler, WKUID
             return
         }
         completion = { urls in completionHandler(urls) }
+        if photoLimit > 1 {
+            labels = ["camera": "Take Photo"]
+        }
 
         let sheet = UIAlertController(title: nil, message: nil, preferredStyle: .actionSheet)
         sheet.addAction(UIAlertAction(title: labels["library"] ?? "Photo Library", style: .default) { [weak self] _ in self?.openLibrary() })
@@ -824,11 +829,11 @@ final class KunThaiVideoPickCoordinator: NSObject, WKScriptMessageHandler, WKUID
 
     private func openLibrary() {
         var configuration = PHPickerConfiguration()
-        configuration.filter = .videos
-        configuration.selectionLimit = 1
+        configuration.filter = photoLimit > 1 ? .images : .videos
+        configuration.selectionLimit = max(1, photoLimit)
         // The video as it is, not a converted copy: this is what makes the
         // pick instant.
-        configuration.preferredAssetRepresentationMode = .current
+        configuration.preferredAssetRepresentationMode = photoLimit > 1 ? .compatible : .current
         let picker = PHPickerViewController(configuration: configuration)
         picker.delegate = self
         presenter?.present(picker, animated: true)
@@ -836,6 +841,11 @@ final class KunThaiVideoPickCoordinator: NSObject, WKScriptMessageHandler, WKUID
 
     func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
         picker.dismiss(animated: true)
+        if photoLimit > 1 {
+            if !results.isEmpty { showBusy() }
+            loadPhotos(Array(results.prefix(photoLimit))[...], kept: [])
+            return
+        }
         guard let provider = results.first?.itemProvider, provider.hasItemConformingToTypeIdentifier(UTType.movie.identifier) else {
             finish(nil)
             return
@@ -854,20 +864,59 @@ final class KunThaiVideoPickCoordinator: NSObject, WKScriptMessageHandler, WKUID
         }
     }
 
+    // Read one provider at a time to preserve order and bound peak memory.
+    private func loadPhotos(_ results: ArraySlice<PHPickerResult>, kept: [URL]) {
+        guard let provider = results.first?.itemProvider else {
+            finish(kept)
+            return
+        }
+        provider.loadFileRepresentation(forTypeIdentifier: UTType.image.identifier) { [weak self] source, _ in
+            guard let self else { return }
+            var next = kept
+            if let source {
+                let folder = KunThaiPickedVideos.folder.appendingPathComponent(UUID().uuidString)
+                let target = folder.appendingPathComponent(source.lastPathComponent)
+                do {
+                    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                    try FileManager.default.copyItem(at: source, to: target)
+                    next.append(target)
+                } catch {
+                    self.finish(nil)
+                    return
+                }
+            }
+            self.loadPhotos(results.dropFirst(), kept: next)
+        }
+    }
+
     // MARK: Camera
 
     private func openCamera() {
         let camera = UIImagePickerController()
         camera.sourceType = .camera
-        camera.mediaTypes = [UTType.movie.identifier]
-        camera.cameraCaptureMode = .video
-        camera.videoQuality = .typeHigh
+        camera.mediaTypes = [photoLimit > 1 ? UTType.image.identifier : UTType.movie.identifier]
+        if photoLimit <= 1 {
+            camera.cameraCaptureMode = .video
+            camera.videoQuality = .typeHigh
+        }
         camera.delegate = self
         presenter?.present(camera, animated: true)
     }
 
     func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
         picker.dismiss(animated: true)
+        if photoLimit > 1 {
+            guard let photo = info[.originalImage] as? UIImage else { finish(nil); return }
+            let folder = KunThaiPickedVideos.folder
+            let target = folder.appendingPathComponent(UUID().uuidString + ".jpg")
+            do {
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                guard let data = photo.jpegData(compressionQuality: 0.95) else { finish(nil); return }
+                try data.write(to: target)
+                finish([target])
+            } catch { finish(nil) }
+            return
+        }
         guard let url = info[.mediaURL] as? URL, let kept = keep(url, suggestedName: nil) else {
             finish(nil)
             return
@@ -883,13 +932,17 @@ final class KunThaiVideoPickCoordinator: NSObject, WKScriptMessageHandler, WKUID
     // MARK: Files
 
     private func openFiles() {
-        let files = UIDocumentPickerViewController(forOpeningContentTypes: [.movie], asCopy: true)
+        let files = UIDocumentPickerViewController(forOpeningContentTypes: [photoLimit > 1 ? .image : .movie], asCopy: true)
         files.allowsMultipleSelection = false
         files.delegate = self
         presenter?.present(files, animated: true)
     }
 
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        if photoLimit > 1 {
+            finish(Array(urls.prefix(1)))
+            return
+        }
         guard let url = urls.first, let kept = keep(url, suggestedName: nil) else {
             finish(nil)
             return

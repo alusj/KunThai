@@ -1,3 +1,6 @@
+import { optimizeImageFile } from "../../../Backend/services/marketplace/imageOptimization";
+import { serviceSkills } from "../../../Backend/services/marketplace/otherSkills";
+import { imageSelection } from "../../../Backend/services/media/imageSelection";
 // "Offer a service": a Service profile on the person's own account. No business
 // needed; an admin checks the ID document before the profile goes live.
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -7,6 +10,7 @@ import {
   Clock3,
   FileCheck2,
   ImagePlus,
+  LoaderCircle,
   MapPin,
   PauseCircle,
   PlayCircle,
@@ -118,8 +122,28 @@ export default function ServiceProfileScreen({ open, onClose, onOpenJobs }) {
   // Share to Explore opens a preview of the post first.
   const [shareOpen, setShareOpen] = useState(false);
   const portfolioRef = useRef(null);
+  const previews = useRef(new Set());
+  useEffect(() => {
+    const active = new Set(draft.portfolio.map((photo) => photo.url));
+    for (const url of previews.current) {
+      if (!active.has(url)) {
+        URL.revokeObjectURL(url);
+        previews.current.delete(url);
+      }
+    }
+  }, [draft.portfolio]);
+  useEffect(() => {
+    const urls = previews.current;
+    return () => urls.forEach((url) => URL.revokeObjectURL(url));
+  }, []);
   // The "Photos of your work" field, scrolled to from "Add photos".
   const portfolioSectionRef = useRef(null);
+  const [uploading, setUploading] = useState("");
+  const [preparing, setPreparing] = useState(false);
+  const [skill, setSkill] = useState("");
+  const skills = serviceSkills(draft.otherSkills);
+  const combined = serviceSkills(draft.otherSkills, skill);
+  const busy = saving || preparing || Boolean(uploading);
   const idRef = useRef(null);
   const certRef = useRef(null);
   const [certCategory, setCertCategory] = useState("");
@@ -135,6 +159,7 @@ export default function ServiceProfileScreen({ open, onClose, onOpenJobs }) {
       setDocuments(mine.documents);
       setCategories(cats);
       const nextDraft = draftFromProfile(mine.profile);
+      setSkill("");
       setDraft(nextDraft);
       if (!nextDraft.phone) {
         fetchMyDefaultServicePhone()
@@ -180,6 +205,15 @@ export default function ServiceProfileScreen({ open, onClose, onOpenJobs }) {
   const idDocument = documents.find((doc) => doc.kind === "id" && doc.status !== "rejected");
   const status = profile?.status || "new";
 
+  const canAddSkill = combined.length > skills.length && combined.join(", ").length <= 120;
+  function addSkill() {
+    if (!canAddSkill) return;
+    patch({ otherSkills: combined.join(", ") });
+    setSkill("");
+    setProblems((current) => current.filter((key) => key !== "otherSkills"));
+    setError("");
+  }
+
   function patch(next) {
     setDraft((current) => ({ ...current, ...next }));
   }
@@ -194,29 +228,49 @@ export default function ServiceProfileScreen({ open, onClose, onOpenJobs }) {
     patch({ areaLabel: cached.city || cached.region || draft.areaLabel, latitude: cached.latitude, longitude: cached.longitude });
   }
 
-  function addPortfolio(fileList) {
-    const files = Array.from(fileList || []).filter((file) => String(file.type || "").startsWith("image/"));
-    setDraft((current) => {
-      const room = MAX_PORTFOLIO - current.portfolio.length;
-      const added = files.slice(0, Math.max(0, room)).map((file) => ({ file, url: URL.createObjectURL(file), key: `${file.name}-${file.size}-${Math.random()}` }));
-      return { ...current, portfolio: [...current.portfolio, ...added] };
-    });
+  async function addPortfolio(fileList) {
+    if (busy) return;
+    const files = Array.from(fileList || []).filter((file) => file.type.startsWith("image/"))
+      .slice(0, Math.max(0, MAX_PORTFOLIO - draft.portfolio.length));
+    if (!files.length) return;
+    setPreparing(true);
+    try {
+      // Process sequentially so a full selection only decodes one original at a time.
+      for (const original of files) {
+        const file = await optimizeImageFile(original, "post");
+        if (!portfolioRef.current) break;
+        const url = URL.createObjectURL(file);
+        previews.current.add(url);
+        const added = { file, url, key: url };
+        setDraft((current) => ({ ...current, portfolio: [...current.portfolio, added] }));
+      }
+    } catch (err) {
+      showToast(shortErrorToast(err, t("urmallPeople.toast.uploadFailed")), "danger");
+    } finally {
+      setPreparing(false);
+    }
   }
 
   async function addDocument(file, kind) {
-    if (!file) return;
+    if (!file || busy || (kind === "id" && idDocument)) return;
+    setUploading(kind);
+    if (kind === "id") setError("");
     try {
       const doc = await uploadServiceDocument(file, { kind, categoryKey: kind === "certificate" ? certCategory : null });
       setDocuments((current) => [doc, ...current]);
-      showToast(t("urmallPeople.service.docAdded"), "success");
+      if (kind !== "id") showToast(t("urmallPeople.service.docAdded"), "success");
     } catch (err) {
       showToast(shortErrorToast(err, t("urmallPeople.toast.uploadFailed")), "danger");
+    } finally {
+      setUploading("");
     }
   }
 
   async function save(submit) {
+    if (busy) return;
     const payload = {
       ...draft,
+      otherSkills: combined.join(", "),
       languages: draft.languages.split(",").map((item) => item.trim()).filter(Boolean),
       currency: profile?.currency || activeCurrencyCode(),
     };
@@ -253,6 +307,7 @@ export default function ServiceProfileScreen({ open, onClose, onOpenJobs }) {
         await removePeopleMarketPhotos(profile.portfolioUrls.filter((url) => !kept.has(url)));
       }
       setProfile(saved);
+      setSkill("");
       setDraft(draftFromProfile(saved));
       setEditing(false);
       showToast(submit ? t("urmallPeople.toast.submitted") : t("urmallPeople.toast.saved"), "success");
@@ -355,17 +410,38 @@ export default function ServiceProfileScreen({ open, onClose, onOpenJobs }) {
                     <ChoiceChips options={categoryOptions} value={draft.categories} multiple max={PEOPLE_MAX_SERVICE_TRADES} onChange={(value) => patch({ categories: value })} />
                   </div>
                   {draft.categories.includes(OTHER_SKILL_KEY) ? (
-                    <label className="mt-3 block">
+                    <div className="mt-3">
                       <FieldLabel>{t("urmallPeople.service.otherSkills")}</FieldLabel>
-                      <input
-                        value={draft.otherSkills}
-                        maxLength={120}
-                        autoFocus={!draft.otherSkills}
-                        onChange={(event) => patch({ otherSkills: event.target.value })}
-                        placeholder={t("urmallPeople.service.otherSkillsPlaceholder")}
-                        className={`${inputClass} ${invalid("otherSkills") ? "border-red-300" : ""}`}
-                      />
-                    </label>
+                      <div className="flex gap-2">
+                        <input
+                          aria-label={t("urmallPeople.service.otherSkills")}
+                          value={skill}
+                          maxLength={Math.max(0, 120 - skills.join(", ").length - (skills.length ? 2 : 0))}
+                          autoFocus={!draft.otherSkills}
+                          onChange={(event) => setSkill(event.target.value)}
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+                              event.preventDefault();
+                              addSkill();
+                            }
+                          }}
+                          placeholder={t("urmallPeople.service.otherSkillsPlaceholder")}
+                          className={`${inputClass} min-w-0 ${invalid("otherSkills") ? "border-red-300" : ""}`}
+                        />
+                        <button type="button" disabled={!canAddSkill} onClick={addSkill} className={`${secondaryButtonClass} shrink-0 disabled:opacity-40`}>
+                          {t("urmallPeople.service.addSkill")}
+                        </button>
+                      </div>
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        {skills.map((item) => (
+                          <button key={item} type="button" aria-label={`${t("urmallPeople.admin.remove")} ${item}`}
+                            onClick={() => patch({ otherSkills: skills.filter((value) => value !== item).join(", ") })}
+                            className="inline-flex max-w-full items-center gap-1 rounded-full bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800">
+                            <span className="break-all">{item}</span><X size={14} />
+                          </button>
+                        ))}
+                      </div>
+                    </div>
                   ) : null}
                 </section>
 
@@ -435,24 +511,35 @@ export default function ServiceProfileScreen({ open, onClose, onOpenJobs }) {
                       </div>
                     ))}
                     {draft.portfolio.length < MAX_PORTFOLIO ? (
-                      <button type="button" onClick={() => portfolioRef.current?.click()} className="kt-pressable flex aspect-square flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-emerald-300 bg-emerald-50/60 text-emerald-700">
-                        {draft.portfolio.length ? <ImagePlus size={20} /> : <Camera size={20} />}
+                      <button type="button" disabled={busy} onClick={() => portfolioRef.current?.click()} className="kt-pressable flex aspect-square flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-emerald-300 bg-emerald-50/60 text-emerald-700">
+                        {preparing ? <LoaderCircle className="animate-spin" size={20} /> : draft.portfolio.length ? <ImagePlus size={20} /> : <Camera size={20} />}
                       </button>
                     ) : null}
                   </div>
-                  <input ref={portfolioRef} type="file" accept="image/*" multiple className="hidden" onChange={(event) => { addPortfolio(event.target.files); event.target.value = ""; }} />
+                  <input ref={portfolioRef} type="file" accept="image/*" {...imageSelection(MAX_PORTFOLIO, draft.portfolio.length, busy)} className="hidden" onChange={(event) => { addPortfolio(event.target.files); event.target.value = ""; }} />
                 </section>
 
                 <section className="rounded-2xl border border-gray-200 bg-white p-3">
                   <p className="flex items-center gap-2 text-sm font-black text-gray-950"><ShieldCheck size={16} className="text-emerald-700" /> {t("urmallPeople.service.idTitle")}</p>
                   <p className="mt-1 text-xs font-semibold leading-5 text-gray-500">{t("urmallPeople.service.idBody")}</p>
                   <DocumentList documents={documents.filter((doc) => doc.kind === "id")} onRemove={async (doc) => { await removeServiceDocument(doc.id).catch(() => {}); setDocuments((current) => current.filter((item) => item.id !== doc.id)); }} />
-                  {!idDocument ? (
-                    <button type="button" onClick={() => idRef.current?.click()} className={`${secondaryButtonClass} mt-3 w-full`}>
+                  <div role="status" aria-live="polite">
+                    {uploading === "id" ? (
+                      <p className="mt-3 flex items-center gap-2 text-sm font-bold text-gray-700">
+                        <LoaderCircle size={16} className="animate-spin" /> {t("urmallPeople.service.uploadingId")}
+                      </p>
+                    ) : idDocument ? (
+                      <p className="mt-3 flex items-center gap-2 text-sm font-bold text-emerald-700">
+                        <FileCheck2 size={16} /> {t("urmallPeople.service.idUploaded")}
+                      </p>
+                    ) : null}
+                  </div>
+                  {!idDocument && uploading !== "id" ? (
+                    <button type="button" disabled={busy} onClick={() => idRef.current?.click()} className={`${secondaryButtonClass} mt-3 w-full`}>
                       <Upload size={16} /> {t("urmallPeople.service.uploadId")}
                     </button>
                   ) : null}
-                  <input ref={idRef} type="file" accept="image/*,application/pdf" className="hidden" onChange={(event) => { addDocument(event.target.files?.[0], "id"); event.target.value = ""; }} />
+                  <input ref={idRef} disabled={busy || Boolean(idDocument)} type="file" accept="image/*,application/pdf" className="hidden" onChange={(event) => { addDocument(event.target.files?.[0], "id"); event.target.value = ""; }} />
                 </section>
 
                 {certCategories.length ? (
@@ -465,7 +552,7 @@ export default function ServiceProfileScreen({ open, onClose, onOpenJobs }) {
                         <option value="">{t("urmallPeople.service.certFor")}</option>
                         {certCategories.map((cat) => <option key={cat.key} value={cat.key}>{t(`urmallPeople.serviceCategories.${cat.key}`)}</option>)}
                       </select>
-                      <button type="button" disabled={!certCategory} onClick={() => certRef.current?.click()} className="kt-pressable inline-flex h-11 shrink-0 items-center gap-1.5 rounded-lg bg-gray-950 px-3 text-xs font-black text-white disabled:opacity-40">
+                      <button type="button" disabled={busy || !certCategory} onClick={() => certRef.current?.click()} className="kt-pressable inline-flex h-11 shrink-0 items-center gap-1.5 rounded-lg bg-gray-950 px-3 text-xs font-black text-white disabled:opacity-40">
                         <Upload size={14} /> {t("urmallPeople.service.uploadCert")}
                       </button>
                     </div>
@@ -482,13 +569,13 @@ export default function ServiceProfileScreen({ open, onClose, onOpenJobs }) {
                 <InlineError message={error} />
 
                 <div className="grid gap-2">
-                  <button type="submit" disabled={saving} className={`${primaryButtonClass} w-full`}>
+                  <button type="submit" disabled={busy} className={`${primaryButtonClass} w-full`}>
                     {saving ? t("urmallPeople.sell.publishing") : !profile || ["draft", "rejected"].includes(status) ? t("urmallPeople.service.submit") : t("urmallPeople.sell.save")}
                   </button>
                   {!profile || ["draft", "rejected"].includes(status) ? (
-                    <button type="button" disabled={saving} onClick={() => save(false)} className={`${secondaryButtonClass} w-full`}>{t("urmallPeople.service.saveDraft")}</button>
+                    <button type="button" disabled={busy} onClick={() => save(false)} className={`${secondaryButtonClass} w-full`}>{t("urmallPeople.service.saveDraft")}</button>
                   ) : (
-                    <button type="button" onClick={() => { setEditing(false); setDraft(draftFromProfile(profile)); setError(""); }} className={`${secondaryButtonClass} w-full`}>{t("urmallPeople.common.cancel")}</button>
+                    <button type="button" disabled={busy} onClick={() => { setEditing(false); setSkill(""); setDraft(draftFromProfile(profile)); setError(""); }} className={`${secondaryButtonClass} w-full`}>{t("urmallPeople.common.cancel")}</button>
                   )}
                 </div>
               </form>

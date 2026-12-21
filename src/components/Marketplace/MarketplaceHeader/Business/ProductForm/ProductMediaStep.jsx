@@ -1,3 +1,4 @@
+import { imageSelection } from "../../../../../Backend/services/media/imageSelection";
 import { useState } from "react";
 import { Scissors } from "lucide-react";
 
@@ -103,8 +104,7 @@ export default function ProductMediaStep({ productForm }) {
         <ProductFormInput
           type="file"
           accept="image/*"
-          multiple
-          disabled={extraImagesFull}
+          {...imageSelection(MAX_EXTRA_IMAGES, galleryCount)}
           onClick={(event) => {
             // Stop the picker from even opening once six are chosen.
             if (extraImagesFull) {

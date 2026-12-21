@@ -1,3 +1,4 @@
+import { imageSelection } from "../../../Backend/services/media/imageSelection";
 import { BadgeCheck, Camera, MapPin, MessageSquareQuote, ShieldCheck, Star } from "lucide-react";
 
 import {
@@ -193,7 +194,7 @@ export default function AiQuoteFlow() {
                   <input
                     type="file"
                     accept="image/*"
-                    multiple
+                    {...imageSelection(option.remaining)}
                     className="sr-only"
                     onChange={(event) => {
                       const files = Array.from(event.target.files || []);

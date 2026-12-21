@@ -1,3 +1,4 @@
+import { imageSelection } from "../../../../Backend/services/media/imageSelection";
 import { AlertTriangle, CheckCircle2, Film, ImagePlus, X } from "lucide-react";
 import { useState } from "react";
 
@@ -26,7 +27,10 @@ export default function VerticalMediaFields({ media, setMedia, accent = "emerald
   const [trimmerFile, setTrimmerFile] = useState(null);
   const accentClass = accent === "orange" ? "border-orange-200 bg-orange-50" : accent === "blue" ? "border-blue-200 bg-blue-50" : "border-violet-200 bg-violet-50";
   const extraImages = Array.from(media.extraImageFiles || []);
-  const extrasFull = extraImages.length >= MAX_EXTRA_IMAGE_COUNT;
+  // Properties store the cover first. Meals keep it in a separate field.
+  const savedCount = media.id ? (media.image_urls || []).slice(noun === "property" ? 1 : 0).filter(Boolean).length : 0;
+  const galleryCount = savedCount + extraImages.length;
+  const extrasFull = galleryCount >= MAX_EXTRA_IMAGE_COUNT;
 
   async function chooseVideo(file) {
     if (!file) return;
@@ -76,7 +80,7 @@ export default function VerticalMediaFields({ media, setMedia, accent = "emerald
     if (!incoming.length) return;
     setMedia((current) => {
       const existing = Array.from(current.extraImageFiles || []);
-      const room = MAX_EXTRA_IMAGE_COUNT - existing.length;
+      const room = MAX_EXTRA_IMAGE_COUNT - savedCount - existing.length;
       const accepted = incoming.slice(0, Math.max(room, 0));
       const combined = [...existing, ...accepted];
       // Extra images are optional now, so the only caution is the upper limit.
@@ -102,10 +106,10 @@ export default function VerticalMediaFields({ media, setMedia, accent = "emerald
         <MediaInput label={t("urmall.biz.vert.coverImageOne")} detail={media.coverImageFile?.name || (media.image_url || media.image_urls?.length ? t("urmall.biz.vert.currentCoverKept") : t("urmall.biz.vert.required"))} icon={ImagePlus} accept="image/*" onFiles={(files) => setMedia((current) => ({ ...current, coverImageFile: files[0] || null }))} />
         <MediaInput
           label={t("urmall.biz.vert.extraImagesRange", { min: REQUIRED_EXTRA_IMAGE_COUNT, max: MAX_EXTRA_IMAGE_COUNT })}
-          detail={extrasFull ? t("urmall.biz.vert.allImagesAdded", { max: MAX_EXTRA_IMAGE_COUNT }) : extraImages.length ? t("urmall.biz.vert.mediaNOfMSelected", { count: extraImages.length, max: MAX_EXTRA_IMAGE_COUNT }) : media.image_urls?.length ? t("urmall.biz.vert.currentGalleryKept") : t("urmall.biz.vert.fiveOrSix", { max: MAX_EXTRA_IMAGE_COUNT })}
+          detail={extrasFull ? t("urmall.biz.vert.allImagesAdded", { max: MAX_EXTRA_IMAGE_COUNT }) : extraImages.length ? t("urmall.biz.vert.mediaNOfMSelected", { count: galleryCount, max: MAX_EXTRA_IMAGE_COUNT }) : media.image_urls?.length ? t("urmall.biz.vert.currentGalleryKept") : t("urmall.biz.vert.fiveOrSix", { max: MAX_EXTRA_IMAGE_COUNT })}
           icon={extrasFull ? CheckCircle2 : ImagePlus}
           accept="image/*"
-          multiple
+          selection={imageSelection(MAX_EXTRA_IMAGE_COUNT, galleryCount)}
           disabled={extrasFull}
           onFiles={addExtraImages}
         />
@@ -156,7 +160,7 @@ export default function VerticalMediaFields({ media, setMedia, accent = "emerald
   );
 }
 
-function MediaInput({ accept, detail, disabled = false, icon: Icon, label, multiple = false, onFiles }) {
+function MediaInput({ accept, detail, disabled = false, icon: Icon, label, selection, onFiles }) {
   useUiLocale();
   return (
     <label className={`rounded-xl border border-white/80 bg-white p-3 shadow-sm ${disabled ? "cursor-not-allowed opacity-75" : "cursor-pointer"}`}>
@@ -165,8 +169,8 @@ function MediaInput({ accept, detail, disabled = false, icon: Icon, label, multi
       <input
         type="file"
         accept={accept}
-        multiple={multiple}
         disabled={disabled}
+        {...selection}
         // Not on the page at all (the label still opens it): a hidden-but-
         // focusable picker made Android scroll the sheet to it, pushing the
         // sheet's header and its Add button out of view.

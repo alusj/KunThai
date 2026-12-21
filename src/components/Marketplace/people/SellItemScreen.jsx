@@ -1,3 +1,4 @@
+import { imageSelection } from "../../../Backend/services/media/imageSelection";
 // "Sell an item" — one screen, no business needed. Also edits a listing.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Camera, CheckCircle2, ImagePlus, MapPin, Share2, X } from "lucide-react";
@@ -241,7 +242,7 @@ export default function SellItemScreen({ open, onClose, listing = null, onOpenMy
               ref={fileRef}
               type="file"
               accept="image/*"
-              multiple
+              {...imageSelection(PEOPLE_RULES.maxPhotos, draft.photos.length)}
               className="hidden"
               onChange={(event) => {
                 addPhotos(event.target.files);

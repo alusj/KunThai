@@ -1,3 +1,4 @@
+import { imageSelection } from "../../../Backend/services/media/imageSelection";
 // A service provider as a customer sees them: trades, labels, rating, price,
 // area, work photos and reviews. "Request a quote" starts a job request.
 import { useEffect, useRef, useState } from "react";
@@ -470,7 +471,7 @@ export default function ServiceProviderDetail({ provider, onClose, currentUserId
               ref={photoInputRef}
               type="file"
               accept="image/*"
-              multiple
+              {...imageSelection(PEOPLE_RULES.maxJobPhotos, request.photos.length)}
               className="hidden"
               onChange={(event) => {
                 addPhotos(event.target.files);

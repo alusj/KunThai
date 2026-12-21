@@ -57,7 +57,7 @@ export function activeCurrencyCode() {
 export async function uploadPeopleMarketPhoto(file, folder = "people") {
   if (!file) return "";
   const userId = await currentUserId();
-  const optimized = await optimizeImageFile(file, "product");
+  const optimized = await optimizeImageFile(file, folder === "services" ? "post" : "product");
   const extension = (optimized.name?.split(".").pop() || "jpg").replace(/[^a-z0-9]/gi, "").slice(0, 5) || "jpg";
   const path = `${userId}/${folder}/${Date.now()}-${crypto.randomUUID()}.${extension}`;
   const { error } = await supabase.storage.from(MEDIA_BUCKET).upload(path, optimized, {
