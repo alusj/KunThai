@@ -164,6 +164,9 @@ test("every route a push carries opens a known screen; malformed ones fall back"
   assert.equal(opens("messages"), "messages");
   assert.equal(opens("notifications"), "notifications");
   assert.equal(opens("explore:notifications"), "notifications");
+  assert.equal(opens("explore:verification"), "explore:verification");
+  assert.equal(opens("explore:profile"), "explore:profile");
+  assert.equal(opens("explore:somewhere"), "notifications");
   assert.equal(opens("orders"), "orders");
   assert.equal(opens("urmall:messages"), "urmall:messages");
   assert.equal(opens("urmall:business-messages"), "urmall:business-messages");

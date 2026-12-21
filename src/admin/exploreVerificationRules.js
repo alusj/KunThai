@@ -343,3 +343,28 @@ export function percent(part, whole) {
   const b = Number(whole) || 0;
   return b > 0 ? `${Math.round((a / b) * 100)}%` : "—";
 }
+
+// --- Re-confirmation and renewals ----------------------------------------------
+
+export const REVIEW_REASONS = {
+  legacy: ["Legacy badge", "Carried over from the earlier verified mark. Check the account is still authentic, then re-confirm or revoke it."],
+  reverify: ["Re-verification requested", "An officer asked for this badge to be checked again."],
+  renewal: ["Renewal soon", "The person renews by applying again; they have been reminded. Nothing to do unless something is wrong."],
+};
+
+export const REVIEW_FILTERS = [["all", "All"], ["legacy", "Legacy"], ["reverify", "Re-verification"], ["renewal", "Renewal soon"]];
+
+export function reconfirmProblem(row, note) {
+  if (!row) return "Choose a badge.";
+  if (row.isMe) return "Nobody can change their own verification.";
+  if (row.reason === "renewal") return "Professional badges are renewed by applying again.";
+  if (row.pendingRevocation) return "A revocation is already waiting for a second officer.";
+  if (String(note || "").trim().length < 10) return "Say in a sentence how you confirmed it.";
+  return "";
+}
+
+export function daysUntil(value, now = Date.now()) {
+  const time = Date.parse(value || "");
+  if (!Number.isFinite(time)) return null;
+  return Math.round((time - now) / 86400000);
+}

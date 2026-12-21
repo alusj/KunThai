@@ -185,6 +185,25 @@ export async function manageExploreInvitation(invitationId, action, { days = nul
   }, "Unable to change this invitation.");
 }
 
+export async function getExploreReviewsDue(filter = "all") {
+  if (isAdminPreview()) {
+    const rows = preview.reviewsDue.rows.filter((row) => filter === "all" || row.reason === filter);
+    return structuredClone({ ...preview.reviewsDue, rows });
+  }
+  return (await call("admin_explore_verification_reviews_due", { p_filter: filter, p_limit: 200 }, "Unable to load badges due for review."))
+    || { counts: {}, rows: [] };
+}
+
+export async function reconfirmExploreCredential(credentialId, note) {
+  if (isAdminPreview()) return { status: "active", credentialId };
+  return call("admin_explore_verification_reconfirm", { p_credential_id: credentialId, p_note: note }, "Unable to re-confirm this badge.");
+}
+
+export async function getExploreRetention() {
+  if (isAdminPreview()) return structuredClone(preview.retention);
+  return call("admin_explore_verification_retention", {}, "Unable to load document retention.");
+}
+
 // Opens one evidence file. Nothing is cached: each view asks storage again,
 // and the link stops working after a few minutes.
 export async function exploreEvidenceUrl(storagePath) {
@@ -309,6 +328,24 @@ const preview = {
       { batchId: "b2", createdAt: daysAgo(12), kind: "standard", suggestedSector: null, sent: 14, accepted: 8, approved: 5 },
     ],
   },
+  reviewsDue: {
+    counts: { legacy: 12, reverify: 1, renewal: 4, overdue: 2 },
+    rows: [
+      { credentialId: "r1", userId: "u50", displayName: "Mohamed Jalloh", username: "mjalloh", publicUserId: "KTU-7A7A-1B1B-2C2C", kind: "standard",
+        sector: null, source: "legacy", assuranceLevel: "A1", reason: "legacy", dueAt: daysAgo(3), overdue: true, grantedAt: daysAgo(33),
+        lastReviewedAt: daysAgo(33), statusReason: "Carried over from the earlier verified mark.", isMe: false, pendingRevocation: false },
+      { credentialId: "r2", userId: "u51", displayName: "Fatu Koroma", username: "fatuk", publicUserId: "KTU-3D3D-4E4E-5F5F", kind: "standard",
+        sector: null, source: "user_application", assuranceLevel: "A2", reason: "reverify", dueAt: daysAgo(-9), overdue: false, grantedAt: daysAgo(300),
+        lastReviewedAt: daysAgo(300), statusReason: "", isMe: false, pendingRevocation: false },
+      { credentialId: "r3", userId: "u52", displayName: "Dr. Musa Kamara", username: "drmusa", publicUserId: "KTU-6A6A-7B7B-8C8C", kind: "professional",
+        sector: "government", source: "user_application", assuranceLevel: "A2", reason: "renewal", dueAt: daysAgo(-12), overdue: false, grantedAt: daysAgo(353),
+        lastReviewedAt: daysAgo(353), expiresAt: daysAgo(-12), statusReason: "", isMe: false, pendingRevocation: false },
+      { credentialId: "r4", userId: "u53", displayName: "Salone Sounds", username: "salonesounds", publicUserId: "KTU-9D9D-0E0E-1F1F", kind: "standard",
+        sector: null, source: "legacy", assuranceLevel: "A1", reason: "legacy", dueAt: daysAgo(-20), overdue: false, grantedAt: daysAgo(10),
+        lastReviewedAt: daysAgo(10), statusReason: "Carried over from the earlier verified mark.", isMe: false, pendingRevocation: false },
+    ],
+  },
+  retention: { duePurge: 0, scheduled: 38, purged30Days: 14, lastPurgedAt: daysAgo(1), scheduleReady: true },
   officers: [{ userId: "preview-user", name: "You", isMe: true }, { userId: "o2", name: "Fatmata Sesay", isMe: false }],
   settings: { enabled: false, canEdit: true, positionWords: 3, positionChars: 20, institutionWords: 3, institutionChars: 18,
     professionalValidityMonths: 12, invitationValidityDays: [7, 14, 30, 60], invitationDefaultDays: 14, invitationBatchMax: 200, invitationCooldownDays: 30, identityEvidenceRetentionDays: 90,

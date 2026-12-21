@@ -32,6 +32,24 @@ the settings permission opens them.
 6. `supabase/migrations/20261221130500_explore_verification_invitations.sql` (Phase 6) — read-only
    functions for the Invitations tab: the invitation list (with search and status filters) and
    invitation analytics (funnel, by category, recent batches). No tables or data changes.
+7. `supabase/migrations/20261221130600_explore_verification_lifecycle.sql` (Phase 8) — the officers'
+   re-confirmation queue (legacy badges, re-verification requests, renewals due), re-confirming a
+   badge, the document clean-up summary, and a nightly job that asks the
+   `explore-verification-purge` Edge Function to delete files past their retention date. No tables.
+   Legacy badges past their date are never removed automatically.
+
+### Turning on automatic document deletion (Phase 8)
+
+Until these steps are done the nightly job does nothing, and the Reviews due tab says so.
+
+1. Make a new random secret on your own computer, e.g. `openssl rand -hex 32`. Don't paste it
+   anywhere public.
+2. In the Supabase SQL editor:
+   `select vault.create_secret('<secret>', 'kunthai_explore_purge_secret', 'x-purge-secret for explore-verification-purge');`
+3. `supabase secrets set EXPLORE_PURGE_SECRET=<same secret>`
+4. `supabase functions deploy explore-verification-purge --no-verify-jwt`
+
+The function deletes files with the Storage API and logs counts only, never file names or users.
 
 Each file is safe to run more than once. Test: `supabase/tests/explore_verification.sql`
 (disposable `explore_verification_test` database).

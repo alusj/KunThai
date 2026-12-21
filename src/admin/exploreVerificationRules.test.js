@@ -139,3 +139,19 @@ test("invitation form rules", async () => {
   assert.equal(percent(1, 4), "25%");
   assert.equal(percent(1, 0), "—");
 });
+
+test("re-confirmation rules", async () => {
+  const { reconfirmProblem, daysUntil, REVIEW_REASONS } = await import("./exploreVerificationRules.js");
+  const lifecycle = fs.readFileSync(new URL("../../supabase/migrations/20261221130600_explore_verification_lifecycle.sql", import.meta.url), "utf8");
+  for (const reason of Object.keys(REVIEW_REASONS)) assert.ok(lifecycle.includes(`'${reason}'`), reason);
+  const row = { reason: "legacy", isMe: false, pendingRevocation: false };
+  assert.equal(reconfirmProblem(row, "Checked with the owner by phone."), "");
+  assert.match(reconfirmProblem(row, "ok"), /sentence/);
+  assert.match(reconfirmProblem({ ...row, isMe: true }, "Checked with the owner by phone."), /own/);
+  assert.match(reconfirmProblem({ ...row, reason: "renewal" }, "Checked with the owner by phone."), /applying/);
+  assert.match(reconfirmProblem({ ...row, pendingRevocation: true }, "Checked with the owner by phone."), /second officer/);
+  const now = Date.parse("2026-12-21T00:00:00Z");
+  assert.equal(daysUntil("2026-12-24T00:00:00Z", now), 3);
+  assert.equal(daysUntil("2026-12-18T00:00:00Z", now), -3);
+  assert.equal(daysUntil("", now), null);
+});

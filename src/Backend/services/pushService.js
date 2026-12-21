@@ -100,6 +100,10 @@ function navigateToTarget(target = "", url = "", messagePage = null) {
       requestExploreScreen("Notifications");
       return;
     }
+    if (kind === "explore" && (id === "verification" || id === "profile")) {
+      requestExploreScreen(id === "verification" ? "AccountVerification" : "Profile");
+      return;
+    }
     if (kind === "urmall") {
       const screen = id === "messages" || id === "orders" || id === "business-messages" || id === "business"
         ? id

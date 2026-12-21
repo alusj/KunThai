@@ -137,12 +137,14 @@ select id, initcap(split_part(email, '@', 1)) || ' Person', split_part(email, '@
 \i supabase/migrations/20261221130300_explore_verification_centre.sql
 \i supabase/migrations/20261221130400_explore_verification_direct.sql
 \i supabase/migrations/20261221130500_explore_verification_invitations.sql
+\i supabase/migrations/20261221130600_explore_verification_lifecycle.sql
 \i supabase/migrations/20261221130000_explore_verification_foundation.sql
 \i supabase/migrations/20261221130100_explore_verification_applicant.sql
 \i supabase/migrations/20261221130200_explore_verification_officers.sql
 \i supabase/migrations/20261221130300_explore_verification_centre.sql
 \i supabase/migrations/20261221130400_explore_verification_direct.sql
 \i supabase/migrations/20261221130500_explore_verification_invitations.sql
+\i supabase/migrations/20261221130600_explore_verification_lifecycle.sql
 
 insert into public.admin_assignments(user_id, role_id)
 select v.uid::uuid, r.id from (values
@@ -688,5 +690,54 @@ do $$ declare r jsonb; a jsonb; begin
   then raise exception 'analytics: %', a; end if;
 end $$;
 reset role;
+
+-- 15. Lifecycle: re-confirmation queue and evidence retention ------------------------------
+insert into pg_temp.ids select 'legacyK', id from public.explore_verification_credentials
+  where user_id = '99999999-0000-0000-0000-000000000005' and source = 'legacy';
+set role authenticated;
+select pg_temp.as_user('99999999-0000-0000-0000-000000000007');
+select pg_temp.expect_error($$select public.admin_explore_verification_reviews_due()$$, 'Not authorized');
+select pg_temp.expect_error($$select public.admin_explore_verification_retention()$$, 'Not authorized');
+select pg_temp.as_user('b0000000-0000-0000-0000-00000000000b');
+do $$ declare r jsonb; begin
+  r := public.admin_explore_verification_reviews_due('legacy');
+  if (r -> 'counts' ->> 'legacy')::int < 1 or r -> 'rows' -> 0 ->> 'userId' <> '99999999-0000-0000-0000-000000000005'
+     or r -> 'rows' -> 0 ->> 'reason' <> 'legacy' or (r -> 'rows' -> 0 ->> 'overdue')::boolean then raise exception 'legacy queue: %', r; end if;
+  if r::text like '%@x.test%' then raise exception 'queue must not show emails'; end if;
+end $$;
+select pg_temp.expect_error($$select public.admin_explore_verification_reconfirm(
+  (select v from pg_temp.ids where k = 'legacyK'), 'ok')$$, 'in a sentence');
+select public.admin_explore_verification_reconfirm(
+  (select v from pg_temp.ids where k = 'legacyK'),
+  'Checked the account with the owner by phone.');
+select pg_temp.expect_error($$select public.admin_explore_verification_reconfirm(
+  (select v from pg_temp.ids where k = 'legacyK'),
+  'Checked again with the owner by phone.')$$, 'not waiting');
+do $$ declare r jsonb; begin
+  r := public.admin_explore_verification_reviews_due('legacy');
+  if r::text like '%99999999-0000-0000-0000-000000000005%' then raise exception 're-confirmed badge left the queue: %', r; end if;
+  r := public.admin_explore_verification_retention();
+  if r ->> 'scheduleReady' <> 'false' or (r ->> 'scheduled')::int < 1 then raise exception 'retention: %', r; end if;
+  if (public.admin_explore_verification_stats() -> 'credentials' ->> 'legacyToReconfirm')::int <> 0 then
+    raise exception 'a re-confirmed legacy badge no longer counts as waiting';
+  end if;
+end $$;
+-- Officers can't call the service-role purge helpers.
+select pg_temp.expect_error($$select public.explore_verification_evidence_due_for_purge(10)$$, 'permission denied');
+reset role;
+do $$ begin
+  if not exists (select 1 from public.explore_verification_history where user_id = '99999999-0000-0000-0000-000000000005' and event = 'credential_reconfirmed') then
+    raise exception 're-confirmation goes in the user history';
+  end if;
+  if exists (select 1 from public.explore_verification_credentials where user_id = '99999999-0000-0000-0000-000000000005'
+             and (review_due_at is not null or status_reason <> 'Re-confirmed by an officer.')) then
+    raise exception 're-confirmation clears the due date';
+  end if;
+  if not exists (select 1 from public.admin_audit_logs where action_key = 'explore_verification.reconfirm') then
+    raise exception 're-confirmation is audited';
+  end if;
+end $$;
+-- With nothing to send, the cron call is a quiet no-op even without Vault or pg_net.
+select public.explore_verification_request_purge();
 
 select 'explore_verification: all assertions passed' as result;

@@ -264,6 +264,12 @@ export function pushTapRoute(route = "") {
     case "orders":
     case "urride":
       return { route: value, kind, fallback: false, reason: "" };
+    case "explore":
+      // Explore verification: "explore:verification" opens Account
+      // Verification; "explore:profile" (direct verification) the profile.
+      return id === "verification" || id === "profile"
+        ? { route: `explore:${id}`, kind: `explore:${id}`, fallback: false, reason: "" }
+        : fallbackTo("notifications", "unknown Explore screen");
     case "urmall":
       return !id || URMALL_SCREENS.has(id)
         ? { route: value, kind: id ? `urmall:${id}` : "urmall", fallback: false, reason: "" }

@@ -34,6 +34,7 @@ const HISTORY_KEYS = {
   direct_verification_granted: "badgeActive",
   credential_suspend: "badgeSuspended",
   credential_reinstate: "badgeActive",
+  credential_reconfirmed: "badgeActive",
   credential_revoked: "badgeRevoked",
   credential_expired: "badgeExpired",
   credential_removed: "badgeRemoved",
