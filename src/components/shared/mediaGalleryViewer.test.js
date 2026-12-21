@@ -110,7 +110,7 @@ test("only a profile's owner can change its photos from the viewer", () => {
   assert.match(header, /if \(isPhoto\(values\.avatarUrl\)\) setPhotoViewer\("avatarUrl"\)/);
   const editScreen = read2("../Explore/SocialMenu/profile/ProfileEditScreen.jsx");
   assert.match(editScreen, /onSaved\?\.\(updated\)/);
-  assert.match(read2("../Explore/Explore.jsx"), /onSaved=\{\(\) => exploreNav\.closeMenuScreens\(\)\}/);
+  assert.match(read2("../Explore/Explore.jsx"), /onSaved=\{\(\) => openMenuScreen\("Profile"\)\}/);
 });
 
 test("the Explore caution card opens on the tap", () => {

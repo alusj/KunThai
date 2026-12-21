@@ -66,7 +66,7 @@ export default function ProfileEditScreen({
       haptics.light("explore");
       if (!uploadProblem) {
         showToast(isSpace ? "Space has been updated" : t("profile.profileUpdated"), "success");
-        // Saved: back to the main Explore screen, not left on the form.
+        // Saved: on to the Profile dashboard, not left on the form.
         onSaved?.(updated);
       }
     } catch (error) {
