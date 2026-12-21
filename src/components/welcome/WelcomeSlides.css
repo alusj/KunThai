@@ -941,6 +941,239 @@ html:is(:lang(zh), :lang(ja), :lang(ar), :lang(ur), :lang(hi), :lang(mr), :lang(
   80% { transform: scale(1.25); }
 }
 
+/* ---------- UrMall: the Locate me scene (WelcomeLocateShop.jsx) ---------- */
+/* Each step is a class (is-s1 ... is-s7) set on a timer; everything moves by
+   transition. The shop art fades back while the scene plays. */
+
+.kt-w-shopscene {
+  position: absolute;
+  inset: 0;
+  transition: opacity 420ms ease, transform 600ms var(--kt-w-ease);
+}
+
+.kt-w-shopscene.is-away {
+  opacity: 0;
+  transform: scale(0.94);
+}
+
+.kt-loc {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transform: scale(0.94);
+  transition: opacity 420ms ease, transform 600ms var(--kt-w-ease);
+  pointer-events: none;
+}
+
+.kt-loc.is-s1 {
+  opacity: 1;
+  transform: none;
+}
+
+.kt-loc__card {
+  position: absolute;
+  left: 2em;
+  top: 2em;
+  width: 15em;
+  height: 15em;
+  overflow: hidden;
+  background: #0b231d;
+}
+
+.kt-loc__map {
+  position: absolute;
+  inset: 0;
+  transition: transform 1000ms cubic-bezier(0.45, 0.05, 0.25, 1);
+}
+
+.kt-loc.is-s3 .kt-loc__map { transform: scale(1.55); }
+
+.kt-loc__ground { fill: #0b231d; }
+.kt-loc__block { fill: #123a30; }
+
+.kt-loc__road {
+  fill: none;
+  stroke: #1f5a4a;
+  stroke-width: 7;
+  stroke-linecap: round;
+}
+
+.kt-loc__road--thin { stroke-width: 4; }
+
+.kt-loc__route {
+  fill: none;
+  stroke: #34d399;
+  stroke-width: 3.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  transition: stroke-dashoffset 1400ms cubic-bezier(0.45, 0.05, 0.25, 1);
+}
+
+.kt-loc.is-s6 .kt-loc__route { stroke-dashoffset: 0; }
+
+.kt-loc__me {
+  position: absolute;
+  width: 0;
+  height: 0;
+  opacity: 0;
+  transform: scale(0.3);
+  transition: opacity 320ms ease 200ms, transform 420ms var(--kt-w-ease) 200ms;
+}
+
+.kt-loc.is-s3 .kt-loc__me {
+  opacity: 1;
+  transform: none;
+}
+
+.kt-loc__me-dot,
+.kt-loc__me-ping {
+  position: absolute;
+  left: -0.35em;
+  top: -0.35em;
+  width: 0.7em;
+  height: 0.7em;
+  border-radius: 999px;
+}
+
+.kt-loc__me-dot {
+  border: 0.14em solid #ffffff;
+  background: #0ea5e9;
+  box-shadow: 0 0 0.6em rgb(14 165 233 / 0.6);
+}
+
+.kt-loc__me-ping {
+  background: #0ea5e9;
+  animation: kt-w-ping 2.2s ease-out infinite;
+}
+
+.kt-loc__pin {
+  position: absolute;
+  width: 0;
+  height: 0;
+  opacity: 0;
+  transform: translate3d(0, -1em, 0);
+  transition: opacity 320ms ease var(--kt-loc-delay), transform 520ms var(--kt-w-ease) var(--kt-loc-delay);
+}
+
+.kt-loc.is-s4 .kt-loc__pin {
+  opacity: 1;
+  transform: none;
+}
+
+.kt-loc.is-s5 .kt-loc__pin:not(.kt-loc__pin--target) {
+  opacity: 0.45;
+  transition-delay: 0ms;
+}
+
+.kt-loc__pin-head {
+  position: absolute;
+  left: -0.55em;
+  top: -1.35em;
+  display: grid;
+  place-items: center;
+  width: 1.1em;
+  height: 1.1em;
+  border-radius: 50% 50% 50% 0;
+  background: #f97316;
+  box-shadow: 0 0.2em 0.5em rgb(0 0 0 / 0.45);
+  transform: rotate(-45deg);
+  transition: transform 360ms var(--kt-w-ease), background-color 300ms ease;
+}
+
+.kt-loc__pin-head svg {
+  width: 0.62em;
+  height: 0.62em;
+  color: #ffffff;
+  transform: rotate(45deg);
+}
+
+.kt-loc.is-s5 .kt-loc__pin--target .kt-loc__pin-head {
+  background: var(--kt-w-gold);
+  transform: rotate(-45deg) scale(1.3);
+}
+
+.kt-loc.is-s5 .kt-loc__pin--target .kt-loc__pin-head svg { color: #0b231d; }
+
+.kt-loc__chip {
+  position: absolute;
+  right: 0.7em;
+  top: 0.7em;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
+  padding: 0.35em 0.65em 0.35em 0.5em;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #0b231d;
+  font-size: 0.8em;
+  font-weight: 800;
+  box-shadow: var(--kt-w-shadow);
+  opacity: 0;
+  transform: translate3d(0, -0.5em, 0);
+  transition: opacity 320ms ease, transform 420ms var(--kt-w-ease);
+}
+
+.kt-loc__chip svg {
+  width: 1.1em;
+  height: 1.1em;
+  color: #f97316;
+}
+
+.kt-loc.is-s7 .kt-loc__chip {
+  opacity: 1;
+  transform: none;
+}
+
+.kt-loc__button {
+  position: absolute;
+  left: 50%;
+  bottom: 0.8em;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4em;
+  overflow: hidden;
+  padding: 0.5em 0.9em;
+  border-radius: 999px;
+  background: #059669;
+  color: #ffffff;
+  font-size: 0.8em;
+  font-weight: 800;
+  white-space: nowrap;
+  box-shadow: var(--kt-w-shadow);
+  transform: translate3d(-50%, 0, 0);
+  transition: transform 160ms ease;
+}
+
+.kt-loc.is-pressing .kt-loc__button { transform: translate3d(-50%, 0, 0) scale(0.92); }
+
+.kt-loc__button svg {
+  width: 1.15em;
+  height: 1.15em;
+}
+
+.kt-loc__ripple {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: #ffffff;
+  opacity: 0;
+  transform: scale(0.6);
+}
+
+.kt-loc.is-s2 .kt-loc__ripple {
+  opacity: 0.45;
+  transform: scale(1);
+  transition: opacity 160ms ease, transform 200ms ease;
+}
+
+.kt-loc.is-s3 .kt-loc__ripple {
+  opacity: 0;
+  transform: scale(1.8);
+  transition: opacity 520ms ease, transform 520ms ease;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .kt-welcome *,
   .kt-welcome *::after {

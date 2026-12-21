@@ -117,6 +117,11 @@ function navigateToTarget(target = "", url = "", messagePage = null) {
       }
       // "From people" / Services: "urmall:my-listings:<listing>",
       // "urmall:service-jobs:<job>", "urmall:service-profile".
+      // "urmall:product-requests:<request>": a shop has what the buyer asked for.
+      if (id === "product-requests") {
+        requestMarketplaceScreen("product-requests", { requestId: chatStore });
+        return;
+      }
       if (id === "my-listings" || id === "service-jobs" || id === "service-profile") {
         requestMarketplaceScreen(id, id === "my-listings" ? { listingId: chatStore } : id === "service-jobs" ? { jobId: chatStore } : {});
         return;

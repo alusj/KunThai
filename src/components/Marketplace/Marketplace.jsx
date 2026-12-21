@@ -9,6 +9,8 @@ import ParentTabs from "./ParentTabs";
 import MarketplaceParentNav from "./MarketplaceParentNav";
 import VerticalMarketplace from "./VerticalMarketplace";
 import PeopleHub from "./people/PeopleHub";
+import ProductRequestHub from "./requests/ProductRequestHub";
+import { openProductRequest } from "./requests/productRequestEvents";
 import PeopleMarketplace from "./people/PeopleMarketplace";
 import ServicesMarketplace from "./people/ServicesMarketplace";
 import { PEOPLE_DEEP_LINK_SCREENS, openPeopleScreen, peopleScreenFromDeepLink } from "./people/peopleEvents";
@@ -105,6 +107,13 @@ export default function Marketplace({ active = true, nav, setNav, onActivityChan
         setNav({ root: "marketplace", sub: null });
         const people = peopleScreenFromDeepLink(detail);
         window.setTimeout(() => openPeopleScreen(people.screen, people), 60);
+        return;
+      }
+      if (screen === "product-requests") {
+        // A shop said "I have it": the buyer's requests open over UrMall's feed.
+        setActiveUtility(null);
+        setNav({ root: "marketplace", sub: null });
+        window.setTimeout(() => openProductRequest("mine", { requestId: detail.requestId || "" }), 60);
         return;
       }
       if (screen === "admin-roles") {
@@ -502,6 +511,7 @@ export default function Marketplace({ active = true, nav, setNav, onActivityChan
       </UtilityScreen>
 
       <PeopleHub onRegisterBusiness={openMyBiz} />
+      <ProductRequestHub />
     </div>
   );
 }

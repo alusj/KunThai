@@ -74,6 +74,7 @@ import { uiText as translateUi, useI18n as useUiLocale } from "../../../../i18n/
 import { shortErrorToast } from "../../../../Backend/services/friendlyErrorService";
 import { NAV_TRANSITION_MS } from "../../../shared/navigationMotion";
 import VerificationRequestNotice from "../../../shared/VerificationRequestNotice";
+import SellerProductRequestsCard from "../../requests/SellerProductRequestsCard";
 
 const SELLER_SCREEN_ANIMATION_MS = NAV_TRANSITION_MS;
 
@@ -1035,6 +1036,11 @@ export default function Business({ initialScreen = "", initialChat = null, onBac
 
             {permissions.isAdmin ? (
               <AdminRoleBanner permissions={permissions} />
+            ) : null}
+
+            {sellerOverview.business?.id ? (
+              // Buyers asking for a product in this shop's category.
+              <SellerProductRequestsCard businessId={sellerOverview.business.id} />
             ) : null}
 
             {businessKind === "vendor" && permissions.canAccessDashboard ? (

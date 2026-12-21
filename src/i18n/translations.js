@@ -57,6 +57,7 @@ import { REGISTRATION_EXAMPLES } from "./registrationExamples";
 import { URRIDE_ADD_MENU } from "./urrideAddMenu";
 import { URRIDE_TEAM_OPERATORS } from "./urrideTeamOperators";
 import { PRELAUNCH_FIXES } from "./prelaunchFixes";
+import { PRODUCT_REQUESTS } from "./productRequests";
 import { TEXT_SIZE } from "./textSize";
 import { URRIDE_FLEET_HQ } from "./urrideFleetHq";
 import { NOTIFICATION_HUB } from "./notificationHub";
@@ -59920,6 +59921,12 @@ for (const [locale, section] of Object.entries(URRIDE_TEAM_OPERATORS)) {
 for (const [locale, section] of Object.entries(PRELAUNCH_FIXES)) {
   if (TRANSLATIONS[locale]) {
     TRANSLATIONS[locale].prelaunchFixes = section;
+  }
+}
+
+for (const [locale, section] of Object.entries(PRODUCT_REQUESTS)) {
+  if (TRANSLATIONS[locale]) {
+    TRANSLATIONS[locale].productRequests = section;
   }
 }
 

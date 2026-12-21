@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 
 import { markWelcomeSeen } from "../../Backend/services/welcomeSlidesService";
+import WelcomeLocateShop, { LOCATE_MS, LOCATE_START_MS, useLocateSteps } from "./WelcomeLocateShop";
 import { useI18n } from "../../i18n";
 import {
   claimBootIntro,
@@ -43,6 +44,10 @@ import "./WelcomeSlides.css";
 
 const SLIDES = ["explore", "urmall", "urride"];
 const AUTO_ADVANCE_MS = 4000;
+// UrMall stays up longer: after its shop art, the Locate me scene plays
+// (WelcomeLocateShop.jsx), then it moves on.
+const SLIDE_MS = { urmall: LOCATE_START_MS + LOCATE_MS };
+const slideMs = (sector) => SLIDE_MS[sector] || AUTO_ADVANCE_MS;
 // Same as the sign-in screens moving (AuthDoor.css --door-nav-ms).
 const LEAVE_MS = 380;
 // From the opening starting to play to zooming out: everything has settled
@@ -123,10 +128,14 @@ function ExploreArt() {
   );
 }
 
-function UrMallArt() {
+// `playing`: the slide is on screen, moving on by itself (not reduced
+// motion), so the Locate me scene follows the shop art.
+function UrMallArt({ playing = false }) {
+  const step = useLocateSteps(playing);
   return (
     <div className="kt-w-stage" aria-hidden="true">
       <div className="kt-w-halo"><span /><span /></div>
+      <div className={`kt-w-shopscene${step >= 1 ? " is-away" : ""}`}>
       <Layer className="kt-w-main" delay={0} from="0px, 18px">
         <div className="kt-w-float kt-w-float--slow">
           <div className="kt-w-card kt-w-shop">
@@ -160,6 +169,8 @@ function UrMallArt() {
           </div>
         </div>
       </Layer>
+      </div>
+      {playing ? <WelcomeLocateShop step={step} /> : null}
     </div>
   );
 }
@@ -343,7 +354,7 @@ export default function WelcomeSlides({ onLeave, onDone }) {
   // keeps the slides still until the user moves them.
   useEffect(() => {
     if (reducedMotion || dragging || pageHidden || leaving || !introDone || index >= last) return undefined;
-    const timer = window.setTimeout(() => setIndex((current) => Math.min(current + 1, last)), AUTO_ADVANCE_MS);
+    const timer = window.setTimeout(() => setIndex((current) => Math.min(current + 1, last)), slideMs(SLIDES[index]));
     return () => window.clearTimeout(timer);
   }, [dragging, index, introDone, last, leaving, pageHidden, reducedMotion, timerKey]);
 
@@ -452,7 +463,7 @@ export default function WelcomeSlides({ onLeave, onDone }) {
                   <i
                     key={current && running ? `run-${index}-${timerKey}` : "still"}
                     className={current && running ? "is-running" : undefined}
-                    style={current && running ? { animationDuration: `${AUTO_ADVANCE_MS}ms` } : undefined}
+                    style={current && running ? { animationDuration: `${slideMs(sector)}ms` } : undefined}
                   />
                 </span>
               </button>
@@ -492,7 +503,7 @@ export default function WelcomeSlides({ onLeave, onDone }) {
                 aria-hidden={active ? undefined : "true"}
               >
                 <div className="kt-welcome__art">
-                  <Art />
+                  <Art playing={active && !reducedMotion && !pageHidden && !leaving} />
                 </div>
                 <div className="kt-welcome__copy">
                   <h2 className="kt-welcome__title">{t(`welcomeSlides.${sector}Title`)}</h2>

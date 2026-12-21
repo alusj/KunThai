@@ -21,6 +21,7 @@ import { usePublicCodeLookup } from "../../../Backend/hooks/usePublicCodeLookup"
 import PublicCodeResultCard from "../../shared/PublicCodeResultCard";
 import PhotoSearchPanel from "./PhotoSearchPanel";
 import { openPeopleScreen } from "../people/peopleEvents";
+import { openProductRequest } from "../requests/productRequestEvents";
 import { openExploreResult } from "../../../Backend/services/ai/aiEntityNavigation";
 import { useI18n } from "../../../i18n";
 import { useAiAvailability } from "../../../Backend/hooks/useAiTask";
@@ -566,6 +567,22 @@ export default function MarketplaceSearchOverlay({
                   >
                     <Search size={15} /> {t("urmall.search.seeAllFor", { query: trimmed })}
                   </button>
+                  {/* Nothing on UrMall: ask shops nearby for it. */}
+                  <div className="mt-4 border-t border-gray-200 pt-4">
+                    <p className="text-sm font-black text-gray-950">{t("productRequests.cantFindTitle")}</p>
+                    <p className="mt-1 text-sm font-semibold text-gray-500">{t("productRequests.cantFindBody")}</p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const name = trimmed;
+                        close();
+                        window.setTimeout(() => openProductRequest("new", { prefill: { name } }), 0);
+                      }}
+                      className="mt-3 inline-flex h-10 items-center gap-2 rounded-2xl bg-emerald-600 px-4 text-sm font-black text-white"
+                    >
+                      <Package size={15} /> {t("productRequests.requestButton")}
+                    </button>
+                  </div>
                 </div>
               ) : null}
             </div>

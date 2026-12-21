@@ -11,6 +11,7 @@ import {
   MapPin,
   Navigation,
   PackageCheck,
+  PackageSearch,
   ReceiptText,
   RotateCcw,
   Settings,
@@ -57,6 +58,7 @@ import { uiText as translateUi, useI18n as useUiLocale } from "../../../../i18n/
 import { inlineErrorMessage } from "../../../../Backend/services/friendlyErrorService";
 import { haptics } from "../../../../Backend/services/feedbackService";
 import { openPeopleScreen } from "../../people/peopleEvents";
+import { openProductRequest } from "../../requests/productRequestEvents";
 
 const BUYER_PAYMENT_KEY = "marketplace-buyer-payment";
 const RECENT_PRODUCTS_KEY = "marketplace-recent-products";
@@ -67,6 +69,8 @@ const menuItems = [
   { id: "orders", labelKey: "urmall.menu.itemOrders", icon: PackageCheck },
   // Opens the "From people" / Services choice over UrMall, not a menu page.
   { id: "people", labelKey: "urmallPeople.menu.title", descKey: "urmallPeople.menu.body", icon: Tag, peopleScreen: "choice" },
+  // Opens the buyer's product requests over UrMall, not a menu page.
+  { id: "productRequests", labelKey: "productRequests.myRequests", descKey: "productRequests.myRequestsBody", icon: PackageSearch, productRequests: true },
   { id: "saved", labelKey: "urmall.menu.itemSaved", icon: Heart },
   { id: "recent", labelKey: "urmall.menu.itemRecent", icon: History },
   { id: "address", labelKey: "urmall.menu.itemAddress", icon: MapPin },
@@ -582,6 +586,11 @@ export default function MenuDrawer({ open, onClose, onRequestedScreenHandled, re
                       key={item.id}
                       type="button"
                       onClick={() => {
+                        if (item.productRequests) {
+                          onClose?.();
+                          window.setTimeout(() => openProductRequest("mine"), 0);
+                          return;
+                        }
                         if (item.peopleScreen) {
                           onClose?.();
                           window.setTimeout(() => openPeopleScreen(item.peopleScreen), 0);

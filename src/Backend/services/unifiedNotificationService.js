@@ -413,6 +413,10 @@ export function openUnifiedNotification(item) {
       // A service job request, quote or update: open that job.
       const jobId = item?.actionData?.jobId || target.slice("urmall:service-jobs:".length) || "";
       requestMarketplaceScreen("service-jobs", { jobId });
+    } else if (target.startsWith("urmall:product-requests")) {
+      // A shop has the product the buyer asked for: open their requests.
+      const requestId = item?.actionData?.requestId || target.slice("urmall:product-requests:".length) || "";
+      requestMarketplaceScreen("product-requests", { requestId });
     } else if (target === "urmall:service-profile") {
       // Service profile approved, certified or needing changes.
       requestMarketplaceScreen("service-profile");

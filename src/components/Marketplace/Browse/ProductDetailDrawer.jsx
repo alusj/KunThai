@@ -7,6 +7,7 @@ import {
   MapPin,
   MessageCircle,
   PackageCheck,
+  PackageSearch,
   Send,
   ShoppingCart,
   Sparkles,
@@ -24,6 +25,8 @@ import { KAI_ORDER_FORM_EVENT } from "../../../Backend/services/ai/aiEntityNavig
 import { ensureBuyerLocation, useBuyerLocation } from "../../../Backend/utils/buyerLocationContext";
 import { resizedImageUrl } from "../../../Backend/lib/imageProxy";
 import { BuyerProductCard } from "./BuyerProductGrid";
+import { openProductRequest } from "../requests/productRequestEvents";
+import { productIsOutOfStock } from "../../../Backend/services/marketplace/productRequestRules.js";
 import {
   AddressAccuracyCaution,
   AddressAreaResolutionCard,
@@ -1077,6 +1080,22 @@ export default function ProductDetailDrawer({
                   <span className="rounded-md bg-gray-100 px-2.5 py-1 text-gray-700">{t("urmall.detail.inStock", { count: product.stock })}</span>
                   <span className="rounded-md bg-gray-100 px-2.5 py-1 capitalize text-gray-700">{product.condition}</span>
                 </div> : null}
+                {showInventory && productIsOutOfStock(product, { isBooking }) ? (
+                  // None left here: ask other shops nearby for it.
+                  <div className="mt-3 flex items-center gap-3 rounded-lg border border-amber-100 bg-amber-50/70 p-3">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-black text-amber-900">{t("productRequests.outOfStockTitle")}</p>
+                      <p className="text-xs font-semibold text-amber-800">{t("productRequests.outOfStockBody")}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => openProductRequest("new", { prefill: { name: product.name, category: product.category, productId: product.id } })}
+                      className="kt-pressable inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl bg-gray-950 px-3 text-xs font-black text-white"
+                    >
+                      <PackageSearch size={15} /> {t("productRequests.requestButton")}
+                    </button>
+                  </div>
+                ) : null}
                 {tierPricing.length ? (
                   <div className="mt-3 rounded-lg border border-emerald-100 bg-emerald-50/60 p-3">
                     <p className="text-xs font-black uppercase tracking-wide text-emerald-800">{t("urmall.detail.quantityPricing")}</p>
