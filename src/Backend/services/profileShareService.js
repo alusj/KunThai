@@ -20,6 +20,7 @@ import { publicAppOrigin } from "./nativeShare";
 import { captureVisibilityInviteFromUrl, decorateShareUrl } from "./visibilityCreditService";
 import { openSharedExplorePost, openSharedExploreProfile, openSharedMarketplaceSeller } from "./ai/aiEntityNavigation";
 import { buildPostShareHash, parsePostLinkHash } from "./explore/postShareLink";
+import { captureVerificationInviteFromUrl } from "./explore/verificationInviteLink";
 
 const LINK_PREFIX = {
   person: "kunthai-profile",
@@ -123,6 +124,8 @@ function deliverAppLink(rawUrl) {
   const url = String(rawUrl || "");
   // Keep the sharer's ?kt_ref= code so an account created now credits them.
   captureVisibilityInviteFromUrl(url);
+  // An email invitation to apply for Explore verification.
+  captureVerificationInviteFromUrl(url);
   let link = null;
   try {
     link = parseProfileLinkHash(new URL(url).hash);

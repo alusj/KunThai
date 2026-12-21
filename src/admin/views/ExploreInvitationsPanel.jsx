@@ -4,6 +4,7 @@ import { AlertTriangle, LoaderCircle, Search, Send, X } from "lucide-react";
 import { formatDateTime, formatRelativeTime } from "../adminConfig";
 import {
   createExploreInvitations,
+  sendExploreEmailInvitation,
   getExploreInvitationAnalytics,
   getExploreInvitations,
   getExploreVerificationSettings,
@@ -18,6 +19,7 @@ import {
   SECTOR_LABELS,
   STATUS_LABELS,
   canResendInvitation,
+  emailInvitationProblem,
   categoryLabel,
   invitationMessageHasLink,
   invitationProblem,
@@ -143,7 +145,8 @@ function Analytics({ reloadKey }) {
 function NewInvitation({ settings, onSent }) {
   useUiLocale();
   const validity = settings?.invitationValidityDays || [7, 14, 30, 60];
-  const [form, setForm] = useState(() => ({ kind: "standard", sector: "", recipients: [], message: "", validDays: settings?.invitationDefaultDays || 14 }));
+  const [channel, setChannel] = useState("account");
+  const [form, setForm] = useState(() => ({ kind: "standard", sector: "", recipients: [], name: "", email: "", message: "", validDays: settings?.invitationDefaultDays || 14 }));
   const [query, setQuery] = useState("");
   const [results, setResults] = useState([]);
   const [searching, setSearching] = useState(false);
@@ -151,7 +154,9 @@ function NewInvitation({ settings, onSent }) {
   const [error, setError] = useState("");
   const [outcome, setOutcome] = useState(null);
   const set = (patch) => { setForm((current) => ({ ...current, ...patch })); setOutcome(null); };
-  const problem = invitationProblem(form, settings || {});
+  const byEmail = channel === "email";
+  const problem = byEmail ? emailInvitationProblem(form, settings || {}) : invitationProblem(form, settings || {});
+  const started = byEmail ? Boolean(form.name.trim() || form.email.trim()) : form.recipients.length > 0;
 
   const runSearch = useCallback(async (text) => {
     if (text.length < 2) { setResults([]); return; }
@@ -178,7 +183,31 @@ function NewInvitation({ settings, onSent }) {
     setResults([]);
   }
 
+  async function sendEmail() {
+    setBusy(true);
+    setError("");
+    try {
+      await sendExploreEmailInvitation("create", {
+        name: form.name.trim(),
+        email: form.email.trim(),
+        kind: form.kind,
+        suggestedSector: form.kind === "professional" ? form.sector || null : null,
+        message: form.message.trim(),
+        validDays: Number(form.validDays),
+      });
+      setOutcome({ email: form.name.trim(), created: 1, skipped: [] });
+      setForm((current) => ({ ...current, name: "", email: "", message: "" }));
+      onSent();
+    } catch (problemError) {
+      setError(inlineErrorMessage(problemError, "Unable to send the email invitation."));
+      onSent();
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function send() {
+    if (byEmail) return sendEmail();
     setBusy(true);
     setError("");
     try {
@@ -211,6 +240,14 @@ function NewInvitation({ settings, onSent }) {
       <p className="mt-0.5 text-xs font-semibold text-zinc-500">{translateUi("An invitation asks someone to apply. It never verifies them: their application is reviewed like any other.")}</p>
 
       <div className="mt-4 space-y-4">
+        <div className="grid grid-cols-2 gap-1 rounded-lg bg-zinc-100 p-1" role="group" aria-label={translateUi("Who to invite")}>
+          {[["account", "People on KunThai"], ["email", "By email (no account yet)"]].map(([value, label]) => (
+            <button key={value} type="button" aria-pressed={channel === value} onClick={() => { setChannel(value); setOutcome(null); setError(""); }}
+              className={`min-h-9 rounded-md px-2 text-xs font-black sm:text-sm ${channel === value ? "bg-white text-zinc-950 shadow-sm" : "text-zinc-600"}`}>
+              {translateUi(label)}
+            </button>
+          ))}
+        </div>
         <fieldset>
           <legend className="mb-1.5 text-xs font-black uppercase text-zinc-500">{translateUi("Verification")}</legend>
           <div className="flex flex-wrap gap-1.5">
@@ -232,6 +269,20 @@ function NewInvitation({ settings, onSent }) {
           ) : null}
         </fieldset>
 
+        {byEmail ? (
+          <fieldset className="space-y-2">
+            <legend className="mb-1.5 text-xs font-black uppercase text-zinc-500">{translateUi("Person")}</legend>
+            <label className="block">
+              <span className="text-xs font-bold text-zinc-600">{translateUi("Name")}</span>
+              <input value={form.name} onChange={(event) => set({ name: event.target.value })} maxLength={80} autoComplete="off" className={`${inputClass} mt-1`} />
+            </label>
+            <label className="block">
+              <span className="text-xs font-bold text-zinc-600">{translateUi("Email address")}</span>
+              <input type="email" inputMode="email" value={form.email} onChange={(event) => set({ email: event.target.value })} maxLength={254} autoComplete="off" className={`${inputClass} mt-1`} />
+            </label>
+            <p className="text-[11px] font-semibold text-zinc-500">{translateUi("Only for people without a KunThai account. They can only open the invitation with an account that uses this email. One person at a time, up to 50 a day.")}</p>
+          </fieldset>
+        ) : (
         <fieldset>
           <legend className="mb-1.5 text-xs font-black uppercase text-zinc-500">
             {translateUi("People")} <span className="font-bold normal-case text-zinc-400">({form.recipients.length}/{settings?.invitationBatchMax || 200})</span>
@@ -281,6 +332,7 @@ function NewInvitation({ settings, onSent }) {
             </ul>
           ) : null}
         </fieldset>
+        )}
 
         <label className="block">
           <span className="text-xs font-black uppercase text-zinc-500">{translateUi("Personal message (optional)")}</span>
@@ -310,14 +362,16 @@ function NewInvitation({ settings, onSent }) {
             </p>
             {sector ? <p className="mt-0.5 text-xs font-semibold text-zinc-500">{translateUi("Suggested category")}: {translateUi(SECTOR_LABELS[sector])}</p> : null}
             {form.message.trim() ? <p className="mt-1 text-sm font-medium italic text-zinc-700">“{form.message.trim().replace(/(https?:\/\/|www\.)\S+/gi, "").trim()}”</p> : null}
-            <p className="mt-1 text-xs font-semibold text-zinc-500">{translateUi("A card on Explore, a notification and a push message. They can accept, decline or decide later.")}</p>
+            <p className="mt-1 text-xs font-semibold text-zinc-500">{translateUi(byEmail
+              ? "An email from KunThai Verification with a link. They sign in or create an account with that email, then accept, decline or decide later in Account Verification."
+              : "A card on Explore, a notification and a push message. They can accept, decline or decide later.")}</p>
           </div>
         </div>
 
         {error ? <p role="alert" className="text-sm font-bold text-red-700">{translateUi(error)}</p> : null}
         {outcome ? (
           <div role="status" className="rounded-md bg-emerald-50 px-3 py-2 text-sm font-bold text-emerald-900">
-            {outcome.created} {translateUi(outcome.created === 1 ? "invitation sent." : "invitations sent.")}
+            {outcome.email ? `${translateUi("Email invitation sent to")} ${outcome.email}.` : `${outcome.created} ${translateUi(outcome.created === 1 ? "invitation sent." : "invitations sent.")}`}
             {outcome.skipped.length ? (
               <ul className="mt-1 text-xs font-semibold text-amber-900">
                 {outcome.skipped.map((item) => <li key={`${item.name}-${item.reason}`}>{item.name}: {translateUi(INVITATION_SKIP_REASONS[item.reason] || item.reason)}</li>)}
@@ -329,9 +383,9 @@ function NewInvitation({ settings, onSent }) {
           <button type="button" disabled={Boolean(problem) || busy} onClick={send}
             className="inline-flex h-10 items-center gap-2 rounded-md bg-emerald-700 px-4 text-sm font-black text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-40">
             {busy ? <LoaderCircle size={16} className="animate-spin" /> : <Send size={16} />}
-            {translateUi(form.recipients.length > 1 ? `Send ${form.recipients.length} invitations` : "Send invitation")}
+            {translateUi(byEmail ? "Send email invitation" : form.recipients.length > 1 ? `Send ${form.recipients.length} invitations` : "Send invitation")}
           </button>
-          {problem && form.recipients.length ? <span className="text-xs font-bold text-zinc-500">{translateUi(problem)}</span> : null}
+          {problem && started ? <span className="text-xs font-bold text-zinc-500">{translateUi(problem)}</span> : null}
         </div>
       </div>
     </section>
@@ -349,11 +403,14 @@ function InvitationRow({ invitation, canInvite, validity, onChanged }) {
   const [error, setError] = useState("");
   const open = invitation.status === "active";
 
+  const emailPending = invitation.byEmail && !invitation.claimed;
+
   async function run(action, options) {
     setBusy(true);
     setError("");
     try {
-      await manageExploreInvitation(invitation.id, action, options);
+      if (action === "resend" && emailPending) await sendExploreEmailInvitation("resend", { invitationId: invitation.id });
+      else await manageExploreInvitation(invitation.id, action, options);
       setMode("");
       setReason("");
       onChanged();
@@ -364,7 +421,10 @@ function InvitationRow({ invitation, canInvite, validity, onChanged }) {
     }
   }
 
-  const progress = [
+  const progress = emailPending ? [
+    invitation.emailSent ? translateUi("Email sent · not opened with the invited account yet") : translateUi("Email not sent"),
+    invitation.sendCount > 1 ? `${translateUi("Sent")} ×${invitation.sendCount}` : "",
+  ].filter(Boolean) : [
     invitation.presentedAt || invitation.viewedAt ? `${translateUi("Seen")} ${formatRelativeTime(invitation.viewedAt || invitation.presentedAt)}` : translateUi("Not seen yet"),
     invitation.laterCount ? `${translateUi("Maybe later")} ×${invitation.laterCount}` : "",
     invitation.sendCount > 1 ? `${translateUi("Sent")} ×${invitation.sendCount}` : "",
@@ -376,7 +436,7 @@ function InvitationRow({ invitation, canInvite, validity, onChanged }) {
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="truncate text-sm font-black text-zinc-950">
-            {invitation.displayName || invitation.username} <span className="font-semibold text-zinc-500">{invitation.username ? `@${invitation.username} · ` : ""}{invitation.publicUserId}</span>
+            {invitation.displayName || invitation.username} <span className="font-semibold text-zinc-500">{invitation.username ? `@${invitation.username} · ` : ""}{invitation.publicUserId}{invitation.byEmail ? `${invitation.publicUserId ? " · " : ""}${translateUi("by email")} ${invitation.email}` : ""}</span>
           </p>
           <p className="mt-0.5 flex items-center gap-1.5 text-xs font-bold text-zinc-700">
             <VerificationBadgeIcon category={invitation.kind === "professional" && invitation.suggestedSector ? invitation.suggestedSector : "standard"} size={13} />
@@ -413,8 +473,8 @@ function InvitationRow({ invitation, canInvite, validity, onChanged }) {
           </div>
         ) : (
           <div className="mt-2 flex flex-wrap gap-1.5">
-            <button type="button" disabled={busy || !canResendInvitation(invitation)} onClick={() => run("resend")}
-              title={canResendInvitation(invitation) ? "" : translateUi("An invitation can be resent once a day.")}
+            <button type="button" disabled={busy || !(canResendInvitation(invitation) || (emailPending && !invitation.emailSent))} onClick={() => run("resend")}
+              title={canResendInvitation(invitation) || (emailPending && !invitation.emailSent) ? "" : translateUi("An invitation can be resent once a day.")}
               className="h-8 rounded-md border border-zinc-200 px-3 text-xs font-black text-zinc-700 hover:bg-zinc-50 disabled:opacity-40">{translateUi("Send a reminder")}</button>
             <button type="button" onClick={() => setMode("extend")} className="h-8 rounded-md border border-zinc-200 px-3 text-xs font-black text-zinc-700 hover:bg-zinc-50">{translateUi("Extend")}</button>
             <button type="button" onClick={() => setMode("cancel")} className="h-8 rounded-md border border-zinc-200 px-3 text-xs font-black text-red-700 hover:bg-red-50">{translateUi("Cancel")}</button>

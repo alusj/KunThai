@@ -138,6 +138,7 @@ select id, initcap(split_part(email, '@', 1)) || ' Person', split_part(email, '@
 \i supabase/migrations/20261221130400_explore_verification_direct.sql
 \i supabase/migrations/20261221130500_explore_verification_invitations.sql
 \i supabase/migrations/20261221130600_explore_verification_lifecycle.sql
+\i supabase/migrations/20261221130700_explore_verification_external_invitations.sql
 \i supabase/migrations/20261221130000_explore_verification_foundation.sql
 \i supabase/migrations/20261221130100_explore_verification_applicant.sql
 \i supabase/migrations/20261221130200_explore_verification_officers.sql
@@ -145,6 +146,7 @@ select id, initcap(split_part(email, '@', 1)) || ' Person', split_part(email, '@
 \i supabase/migrations/20261221130400_explore_verification_direct.sql
 \i supabase/migrations/20261221130500_explore_verification_invitations.sql
 \i supabase/migrations/20261221130600_explore_verification_lifecycle.sql
+\i supabase/migrations/20261221130700_explore_verification_external_invitations.sql
 
 insert into public.admin_assignments(user_id, role_id)
 select v.uid::uuid, r.id from (values
@@ -739,5 +741,88 @@ do $$ begin
 end $$;
 -- With nothing to send, the cron call is a quiet no-op even without Vault or pg_net.
 select public.explore_verification_request_purge();
+
+-- 16. Invitations by email --------------------------------------------------------------------
+-- token 'tok_' || 40 x 'a' ; its SHA-256 is what the Edge Function would store.
+insert into pg_temp.ids values ('dummy', gen_random_uuid());
+create temp table tokens(k text primary key, token text, hash text);
+insert into tokens values
+  ('t1', 'tok_' || repeat('a', 40), encode(sha256(convert_to('tok_' || repeat('a', 40), 'UTF8')), 'hex')),
+  ('t2', 'tok_' || repeat('b', 40), encode(sha256(convert_to('tok_' || repeat('b', 40), 'UTF8')), 'hex')),
+  ('t3', 'tok_' || repeat('c', 40), encode(sha256(convert_to('tok_' || repeat('c', 40), 'UTF8')), 'hex'));
+grant select on tokens to authenticated;
+set role authenticated;
+select pg_temp.as_user('99999999-0000-0000-0000-000000000007');
+select pg_temp.expect_error($$select public.admin_explore_verification_create_external_invitation('Mariama Sesay', 'mariama@new.test', 'standard', null, '', 14, (select hash from tokens where k = 't1'))$$, 'Not authorized');
+select pg_temp.as_user('b0000000-0000-0000-0000-00000000000b');
+select pg_temp.expect_error($$select public.admin_explore_verification_create_external_invitation('Mariama Sesay', 'not-an-email', 'standard', null, '', 14, (select hash from tokens where k = 't1'))$$, 'valid email');
+select pg_temp.expect_error($$select public.admin_explore_verification_create_external_invitation('Kay', 'k@x.test', 'standard', null, '', 14, (select hash from tokens where k = 't1'))$$, 'already belongs');
+select pg_temp.expect_error($$select public.admin_explore_verification_create_external_invitation('Mariama Sesay', 'mariama@new.test', 'standard', null, '', 14, 'abc')$$, 'could not be made');
+do $$ declare r jsonb; begin
+  r := public.admin_explore_verification_create_external_invitation(' Mariama  Sesay ', 'Mariama@New.test', 'professional', 'ngo',
+    'Thank you for your work. See https://evil.example now', 14, (select hash from tokens where k = 't1'));
+  if r ->> 'email' <> 'mariama@new.test' or r ->> 'name' <> 'Mariama Sesay' or r ->> 'message' like '%http%' or r ->> 'suggestedSector' <> 'ngo'
+  then raise exception 'external payload: %', r; end if;
+  insert into pg_temp.ids values ('ext1', (r ->> 'invitationId')::uuid);
+end $$;
+select pg_temp.expect_error($$select public.admin_explore_verification_create_external_invitation('Mariama S', 'mariama@new.test', 'professional', null, '', 14, (select hash from tokens where k = 't2'))$$, 'already has an open');
+select public.admin_explore_verification_external_sent((select v from pg_temp.ids where k = 'ext1'));
+select pg_temp.expect_error($$select public.admin_explore_verification_external_relink((select v from pg_temp.ids where k = 'ext1'), (select hash from tokens where k = 't2'))$$, 'once a day');
+do $$ declare r jsonb; begin
+  r := public.admin_explore_verification_invitations('open', null, 'mariama');
+  if (r ->> 'total')::int <> 1 or not (r -> 'rows' -> 0 ->> 'byEmail')::boolean or r -> 'rows' -> 0 ->> 'email' <> 'ma*****@new.test'
+     or not (r -> 'rows' -> 0 ->> 'emailSent')::boolean or (r -> 'rows' -> 0 ->> 'claimed')::boolean or r -> 'rows' -> 0 ->> 'displayName' <> 'Mariama Sesay'
+  then raise exception 'external list: %', r; end if;
+  if r::text like '%mariama@new.test%' or r::text like '%token%' then raise exception 'list must mask the email and hide the token'; end if;
+  if (public.admin_explore_verification_invitation_analytics(30) -> 'byEmail' ->> 'sent')::int <> 1 then raise exception 'email analytics'; end if;
+end $$;
+reset role;
+-- Make the link resendable, then rotate it: the old link stops working.
+update public.explore_verification_invitations set last_sent_at = now() - interval '2 days' where id = (select v from pg_temp.ids where k = 'ext1');
+set role authenticated;
+select pg_temp.as_user('b0000000-0000-0000-0000-00000000000b');
+select public.admin_explore_verification_external_relink((select v from pg_temp.ids where k = 'ext1'), (select hash from tokens where k = 't2'));
+select public.admin_explore_verification_external_sent((select v from pg_temp.ids where k = 'ext1'));
+reset role;
+insert into auth.users(id, email, raw_user_meta_data) values
+  ('c1000000-0000-0000-0000-0000000000c1', 'mariama@new.test', '{}'),
+  ('c2000000-0000-0000-0000-0000000000c2', 'someone@else.test', '{}');
+update auth.users set email_confirmed_at = now() where id = 'c2000000-0000-0000-0000-0000000000c2';
+set role authenticated;
+select pg_temp.as_user('c2000000-0000-0000-0000-0000000000c2');
+select pg_temp.expect_error($$select public.explore_verification_claim_invitation((select token from tokens where k = 't1'))$$, 'not valid');
+select pg_temp.expect_error($$select public.explore_verification_claim_invitation((select token from tokens where k = 't2'))$$, 'ma*****@new.test');
+select pg_temp.as_user('c1000000-0000-0000-0000-0000000000c1');
+select pg_temp.expect_error($$select public.explore_verification_claim_invitation((select token from tokens where k = 't2'))$$, 'Confirm your email');
+reset role;
+update auth.users set email_confirmed_at = now() where id = 'c1000000-0000-0000-0000-0000000000c1';
+set role authenticated;
+select pg_temp.as_user('c1000000-0000-0000-0000-0000000000c1');
+do $$ declare r jsonb; o jsonb; begin
+  r := public.explore_verification_claim_invitation((select token from tokens where k = 't2'));
+  if r ->> 'status' <> 'active' or r ->> 'kind' <> 'professional' then raise exception 'claim: %', r; end if;
+  r := public.explore_verification_claim_invitation((select token from tokens where k = 't2'));
+  if not (r ->> 'alreadyClaimed')::boolean then raise exception 'claiming twice is harmless: %', r; end if;
+  o := public.explore_verification_my_overview();
+  if not exists (select 1 from jsonb_array_elements(o -> 'invitations') i where i ->> 'id' = (select v::text from pg_temp.ids where k = 'ext1'))
+  then raise exception 'claimed invitation shows in Account Verification: %', o -> 'invitations'; end if;
+  r := public.explore_verification_respond_invitation((select v from pg_temp.ids where k = 'ext1'), 'accept');
+  if r ->> 'status' <> 'accepted' then raise exception 'accept after claim: %', r; end if;
+end $$;
+select pg_temp.as_user('c2000000-0000-0000-0000-0000000000c2');
+select pg_temp.expect_error($$select public.explore_verification_claim_invitation((select token from tokens where k = 't2'))$$, 'already been used');
+select pg_temp.as_user('b0000000-0000-0000-0000-00000000000b');
+do $$ declare r jsonb; begin
+  r := public.admin_explore_verification_invitations('accepted', null, 'mariama');
+  if not (r -> 'rows' -> 0 ->> 'claimed')::boolean or r -> 'rows' -> 0 ->> 'sendCount' <> '2' then raise exception 'claimed row: %', r; end if;
+end $$;
+reset role;
+do $$ begin
+  if exists (select 1 from public.explore_verification_invitations where token_hash = sha256(convert_to((select token from tokens where k = 't2'), 'UTF8'))
+             and external_email = '') then raise exception 'unexpected'; end if;
+  if exists (select 1 from public.admin_audit_logs where metadata::text like '%mariama@new.test%') then
+    raise exception 'the audit log keeps only a masked email';
+  end if;
+end $$;
 
 select 'explore_verification: all assertions passed' as result;

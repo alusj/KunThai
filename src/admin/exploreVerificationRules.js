@@ -368,3 +368,19 @@ export function daysUntil(value, now = Date.now()) {
   if (!Number.isFinite(time)) return null;
   return Math.round((time - now) / 86400000);
 }
+
+// --- Invitations by email (people without an account) --------------------------
+
+const EMAIL_PATTERN = /^[a-z0-9._%+'-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/;
+
+export function emailInvitationProblem(form = {}, settings = {}) {
+  if (!["standard", "professional"].includes(form.kind)) return "Choose standard or professional verification.";
+  if (form.kind === "professional" && form.sector && !SECTOR_LABELS[form.sector]) return "Choose a category.";
+  if (String(form.name || "").trim().length < 2) return "Enter the person's name.";
+  const email = String(form.email || "").trim().toLowerCase();
+  if (!email || email.length > 254 || !EMAIL_PATTERN.test(email)) return "Enter a valid email address.";
+  const days = settings.invitationValidityDays || [7, 14, 30, 60];
+  if (!days.includes(Number(form.validDays))) return "Choose how long the invitation stays open.";
+  if (String(form.message || "").length > MAX_INVITATION_MESSAGE) return `Keep the message under ${MAX_INVITATION_MESSAGE} characters.`;
+  return "";
+}

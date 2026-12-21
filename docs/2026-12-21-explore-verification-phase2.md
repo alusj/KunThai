@@ -37,6 +37,12 @@ the settings permission opens them.
    badge, the document clean-up summary, and a nightly job that asks the
    `explore-verification-purge` Edge Function to delete files past their retention date. No tables.
    Legacy badges past their date are never removed automatically.
+8. `supabase/migrations/20261221130700_explore_verification_external_invitations.sql` (Phase 9) —
+   invitations by email to people without a KunThai account: create, resend (a new link) and
+   "sent" for officers, claiming the link for the invited person, and the invitation list and
+   analytics now include email invitations. No new tables; uses the invitation columns from
+   migration 1. Only a SHA-256 hash of each link is stored, and lists and the audit log show the
+   email masked (`ma*****@example.org`).
 
 ### Turning on automatic document deletion (Phase 8)
 
@@ -50,6 +56,22 @@ Until these steps are done the nightly job does nothing, and the Reviews due tab
 4. `supabase functions deploy explore-verification-purge --no-verify-jwt`
 
 The function deletes files with the Storage API and logs counts only, never file names or users.
+
+### Turning on invitations by email (Phase 9)
+
+Uses the Resend account the account emails already use. No new provider, no new key.
+
+1. `supabase functions deploy explore-verification-invite-email` (keep JWT verification on:
+   only signed-in officers can call it, and every step runs with their own permissions).
+2. Optional: `supabase secrets set EXPLORE_INVITE_FROM="KunThai Verification <verification@mail.kunthai.app>"`
+   (that is the default; it must be an address on the domain verified in Resend), and
+   `EXPLORE_INVITE_REPLY_TO` (default `support@kunthai.app`).
+
+The email links to `https://kunthai.app/?verify_invite=…`. The invited person signs in or creates
+an account with the invited email (it must be confirmed), and the invitation then appears in
+Account Verification like any other. A link opened from another account does nothing, and sending
+again replaces the link. The function never logs email addresses, names or links. Limits: one
+person per email, 50 email invitations per officer per day, a resend once a day.
 
 Each file is safe to run more than once. Test: `supabase/tests/explore_verification.sql`
 (disposable `explore_verification_test` database).

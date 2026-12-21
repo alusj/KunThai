@@ -155,3 +155,16 @@ test("re-confirmation rules", async () => {
   assert.equal(daysUntil("2026-12-18T00:00:00Z", now), -3);
   assert.equal(daysUntil("", now), null);
 });
+
+test("email invitation form rules match the database", async () => {
+  const { emailInvitationProblem } = await import("./exploreVerificationRules.js");
+  const external = fs.readFileSync(new URL("../../supabase/migrations/20261221130700_explore_verification_external_invitations.sql", import.meta.url), "utf8");
+  assert.ok(external.includes("'^[a-z0-9._%+''-]+@[a-z0-9-]+(\\.[a-z0-9-]+)*\\.[a-z]{2,}$'"));
+  const settings = { invitationValidityDays: [7, 14] };
+  const form = { kind: "standard", name: "Mariama Sesay", email: "Mariama@Example.org", validDays: 14, message: "" };
+  assert.equal(emailInvitationProblem(form, settings), "");
+  assert.match(emailInvitationProblem({ ...form, name: "M" }, settings), /name/);
+  assert.match(emailInvitationProblem({ ...form, email: "mariama@" }, settings), /valid email/);
+  assert.match(emailInvitationProblem({ ...form, email: "a b@c.org" }, settings), /valid email/);
+  assert.match(emailInvitationProblem({ ...form, validDays: 30 }, settings), /how long/);
+});

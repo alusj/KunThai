@@ -33,6 +33,7 @@ import { checkTwoFactorChallenge } from "./Backend/services/twoFactorService";
 import GuestGateCard from "./components/shared/GuestGateCard";
 import NotificationBannerHost from "./components/shared/NotificationBannerHost";
 import VerificationCelebrationHost from "./components/Explore/shared/verification/VerificationCelebrationHost";
+import VerificationInviteLinkHost from "./components/Explore/shared/verification/VerificationInviteLinkHost";
 import RegistrationBackgroundHost from "./components/shared/RegistrationBackgroundHost";
 import BiometricLockGate from "./components/Explore/SocialMenu/security/BiometricLockGate";
 import DirectionCardHost from "./components/shared/directionCards/DirectionCardHost";
@@ -1501,6 +1502,7 @@ export default function App() {
       {!guestSession ? <AiFloatingButton /> : null}
       <NotificationBannerHost userId={userId} />
       {userId && !guestSession ? <VerificationCelebrationHost userId={userId} currentPage={page} /> : null}
+      {userId && !guestSession ? <VerificationInviteLinkHost userId={userId} /> : null}
       {/* UrMall / UrRide registrations that finish (or were cut short) away from their saving screen. */}
       {userId && !guestSession ? <RegistrationBackgroundHost userId={userId} /> : null}
       {/* Biometric unlock (Security): covers the app until the device confirms the person. */}

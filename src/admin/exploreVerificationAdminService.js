@@ -177,6 +177,24 @@ export async function createExploreInvitations({ userIds, kind, suggestedSector 
   }, "Unable to send the invitations.");
 }
 
+// Invites someone without a KunThai account by email. The Edge Function makes
+// the link, stores only its hash and sends the email with Resend.
+// action: create ({ name, email, kind, suggestedSector, message, validDays }) | resend ({ invitationId })
+export async function sendExploreEmailInvitation(action, details = {}) {
+  if (isAdminPreview()) return { invitationId: details.invitationId || "preview-email", sent: true };
+  const { data, error } = await supabase.functions.invoke("explore-verification-invite-email", { body: { action, ...details } });
+  if (error) {
+    let message = "";
+    try {
+      message = (await error.context?.json?.())?.error || "";
+    } catch {
+      message = "";
+    }
+    throw new Error(message || "Unable to send the email invitation.");
+  }
+  return data;
+}
+
 // action: cancel | extend | resend
 export async function manageExploreInvitation(invitationId, action, { days = null, reason = "" } = {}) {
   if (isAdminPreview()) return { id: invitationId, status: action === "cancel" ? "cancelled" : "active" };
@@ -318,6 +336,11 @@ const preview = {
       suggestedSector: null, message: "", status: "accepted", expiresAt: daysAgo(-4), createdAt: daysAgo(10), createdBy: "You",
       sendCount: 1, lastSentAt: daysAgo(10), presentedAt: daysAgo(9), viewedAt: daysAgo(9), laterCount: 0,
       applicationReference: "EV-2026-000412", applicationStatus: "under_review" },
+    { id: "i4", userId: null, displayName: "Mariama Sesay", username: "", publicUserId: "", byEmail: true, externalName: "Mariama Sesay",
+      email: "ma*****@example.org", emailSent: true, claimed: false, kind: "professional", suggestedSector: "ngo",
+      message: "Your community health work deserves recognition.", status: "active", expiresAt: daysAgo(-12), createdAt: daysAgo(2),
+      createdBy: "You", sendCount: 1, lastSentAt: daysAgo(2), presentedAt: null, viewedAt: null, laterCount: 0,
+      applicationReference: null, applicationStatus: null },
   ],
   invitationAnalytics: {
     days: 90,
