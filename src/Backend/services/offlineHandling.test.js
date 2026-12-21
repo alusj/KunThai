@@ -121,7 +121,7 @@ test("a caller that aborts is released with an AbortError, whether mid-request o
 test("the Supabase client routes every request through the read-retrying fetch", () => {
   const source = read("../lib/supabaseClient.js");
   // Through the request scheduler (a few at a time, the visible screen first).
-  assert.match(source, /global:\s*\{[\s\S]*?fetch: createReadRetryingFetch\(createRequestScheduler\(\(\.\.\.args\) => fetch\(\.\.\.args\)\), \{ isRead: isRetryableSupabaseRead \}\)/);
+  assert.match(source, /global:\s*\{[\s\S]*?fetch: createReadRetryingFetch\(createSharedReads\(createRequestScheduler\(\(\.\.\.args\) => fetch\(\.\.\.args\)\)\), \{ isRead: isRetryableSupabaseRead \}\)/);
 });
 
 // friendlyErrorService imports the i18n bundles (extensionless paths), so it is

@@ -16,7 +16,11 @@ import { PLATFORM_NOTIFICATIONS_CHANGED_EVENT } from "../../Backend/services/sur
 import { App as CapacitorApp } from "@capacitor/app";
 import { getUrMallBuyerSettings } from "../../Backend/services/marketplace/marketplaceBuyerSettings";
 import { describeActivity } from "../../Backend/services/activityBannerText";
+import { backstopDue, createLiveStatusTracker } from "../../Backend/services/refreshBackstop";
 
+// How often the backstop timer looks. A look only reloads when the last
+// reload is old enough (refreshBackstop.js); an online UrRide operator still
+// checks for ride requests every look.
 const ACTIVITY_REFRESH_MS = 20_000;
 const EMPTY_ACTIVITY = {
   initialized: false,
@@ -252,6 +256,9 @@ export default function CrossServiceActivityHost({
     let passengerTripCleanup = () => {};
     let realtimeChannel = null;
     let ringingBookingId = "";
+    let lastMarketplaceRefreshAt = 0;
+    let lastTransportRefreshAt = 0;
+    let operatorOnline = false;
 
     marketplaceRef.current = EMPTY_ACTIVITY;
     transportRef.current = EMPTY_ACTIVITY;
@@ -274,6 +281,7 @@ export default function CrossServiceActivityHost({
         return;
       }
       marketplaceBusy = true;
+      lastMarketplaceRefreshAt = Date.now();
 
       try {
         const modules = await loadActivityModules();
@@ -349,6 +357,7 @@ export default function CrossServiceActivityHost({
         return;
       }
       transportBusy = true;
+      lastTransportRefreshAt = Date.now();
 
       try {
         const modules = await loadActivityModules();
@@ -356,6 +365,7 @@ export default function CrossServiceActivityHost({
           modules.operatorAccounts.getOperatorAccount().catch(() => null),
           modules.companyAccounts.getTransportCompanyAccount().catch(() => null),
         ]);
+        operatorOnline = operatorAccount?.activeStatus === "active";
         const [operationState, passengerItems, platformItems] = await Promise.all([
           modules.transportHeader.fetchTransportOperationBadgeState(operatorAccount, companyAccount).catch(() => ({
             bookingCount: 0,
@@ -442,10 +452,23 @@ export default function CrossServiceActivityHost({
       refreshTransport().catch(() => {});
     }
 
+    // Live updates reload the badges at once; this timer is only a backstop.
     // Timed refreshes wait while a video uploads so they do not compete with
     // it on slow connections; realtime events and user actions still refresh.
+    // An online operator keeps checking for ride requests every 20 seconds,
+    // as before, even with the app in the background.
+    const live = createLiveStatusTracker({ onReconnected: refreshAll });
     const intervalId = window.setInterval(() => {
-      if (!isHeavyUploadActive()) refreshAll();
+      if (isHeavyUploadActive()) return;
+      const liveConnected = live.isConnected();
+      if (operatorOnline || (document.visibilityState !== "hidden"
+        && backstopDue({ lastRefreshAt: lastTransportRefreshAt, liveConnected }))) {
+        refreshTransport().catch(() => {});
+      }
+      if (document.visibilityState !== "hidden"
+        && backstopDue({ lastRefreshAt: lastMarketplaceRefreshAt, liveConnected })) {
+        refreshMarketplace().catch(() => {});
+      }
     }, ACTIVITY_REFRESH_MS);
     const seenCleanup = subscribeNotificationSeen(refreshAll);
     const eventNames = [
@@ -510,7 +533,7 @@ export default function CrossServiceActivityHost({
           { event: "INSERT", schema: "public", table: "explore_notifications", filter: `user_id=eq.${userId}` },
           (payload) => { if (active) announceCreditTransfer(payload.new); },
         )
-        .subscribe();
+        .subscribe((status) => live.handleStatus(status));
     }).catch(() => {});
 
     refreshAll();
