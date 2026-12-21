@@ -23,6 +23,7 @@
 // stored or logged. Emails and tokens are never logged.
 
 import { createClient } from "npm:@supabase/supabase-js@2.57.4";
+import { brandHeaderRow } from "../_shared/emailBrand.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
@@ -129,6 +130,7 @@ export function buildEmail(opts: { name: string; device: string; when: string; i
   const html = `<!doctype html><html><body style="margin:0;background:#f5f5f4;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="padding:24px 12px"><tr><td align="center">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#ffffff;border-radius:12px;padding:28px">
+${brandHeaderRow("KunThai Security")}
 <tr><td style="font-size:20px;font-weight:700;color:#111827;padding-bottom:16px">New sign-in to your KunThai account</td></tr>
 <tr><td style="font-size:15px;line-height:22px;color:#374151;padding-bottom:16px">${escapeHtml(greeting)}<br>Your KunThai account was just signed in on a new device.</td></tr>
 <tr><td style="padding-bottom:16px"><table role="presentation" cellpadding="0" cellspacing="0" style="font-size:14px">
