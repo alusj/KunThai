@@ -24,6 +24,9 @@ export const previewAccess = {
     "transport.companies.view", "transport.companies.enforce", "transport.companies.suspend",
     "notifications.direct",
     "churn.view", "churn.users.view",
+    "explore_verification.view", "explore_verification.review_identity", "explore_verification.review_professional",
+    "explore_verification.decide", "explore_verification.direct_grant", "explore_verification.invite",
+    "explore_verification.suspend", "explore_verification.revoke", "explore_verification.settings",
   ],
   staff: { staffNumber: "KTS-01001", levelKey: "executive", levelName: "Executive", levelRank: 8, maxAuthority: 5, department: "executive", jobTitle: "Chief Admin", status: "active" },
   roles: [{

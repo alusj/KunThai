@@ -75,6 +75,10 @@ create table public.platform_notifications(id uuid primary key default gen_rando
   action_target text, action_data jsonb, channels text[], presentation text, dedupe_key text, created_at timestamptz default now());
 create unique index platform_notifications_user_dedupe_idx on public.platform_notifications(user_id, dedupe_key) where dedupe_key is not null;
 create table public.platform_account_controls(user_id uuid, status text, reason text, expires_at timestamptz);
+create table public.admin_staff_profiles(user_id uuid primary key references auth.users on delete cascade, staff_number text not null);
+create function public.admin_assignment_is_active(assignment public.admin_assignments) returns boolean language sql stable as $$
+  select assignment.status = 'active' and (assignment.expires_at is null or assignment.expires_at > now())
+$$;
 
 create function public.account_deletion_in_progress() returns boolean language sql stable as $$
   select coalesce(current_setting('kunthai.account_deletion', true), '') = 'on'
@@ -130,9 +134,11 @@ select id, initcap(split_part(email, '@', 1)) || ' Person', split_part(email, '@
 \i supabase/migrations/20261221130000_explore_verification_foundation.sql
 \i supabase/migrations/20261221130100_explore_verification_applicant.sql
 \i supabase/migrations/20261221130200_explore_verification_officers.sql
+\i supabase/migrations/20261221130300_explore_verification_centre.sql
 \i supabase/migrations/20261221130000_explore_verification_foundation.sql
 \i supabase/migrations/20261221130100_explore_verification_applicant.sql
 \i supabase/migrations/20261221130200_explore_verification_officers.sql
+\i supabase/migrations/20261221130300_explore_verification_centre.sql
 
 insert into public.admin_assignments(user_id, role_id)
 select v.uid::uuid, r.id from (values
@@ -562,5 +568,45 @@ do $$ begin
     raise exception 'other people''s badges are unaffected';
   end if;
 end $$;
+
+-- 12. Officer centre reads --------------------------------------------------------------
+insert into auth.users(id, email) values ('e1000000-0000-0000-0000-0000000000e1', 'e1@x.test');
+insert into public.admin_staff_profiles values ('e1000000-0000-0000-0000-0000000000e1', 'KTS-00042');
+insert into public.admin_assignments(user_id, role_id)
+select 'e1000000-0000-0000-0000-0000000000e1', id from public.admin_roles where role_key = 'explore_verification_officer';
+set role authenticated;
+select pg_temp.as_user('99999999-0000-0000-0000-000000000007');
+select pg_temp.expect_error($$select public.admin_explore_verification_appeals('all')$$, 'Not authorized');
+select pg_temp.expect_error($$select public.admin_explore_verification_settings()$$, 'Not authorized');
+select pg_temp.as_user('c0000000-0000-0000-0000-00000000000c');
+do $$ declare a jsonb := public.admin_explore_verification_appeals('all'); s jsonb := public.admin_explore_verification_settings();
+  o jsonb := public.admin_explore_verification_officers(); u jsonb;
+begin
+  if jsonb_array_length(a) <> 1 or a -> 0 ->> 'status' <> 'upheld' or (a -> 0 ->> 'canDecide')::boolean then raise exception 'appeals list: %', a; end if;
+  if a -> 0 ->> 'credentialKind' is null or a -> 0 ->> 'decidedBy' = '' then raise exception 'appeals detail: %', a; end if;
+  if jsonb_array_length(public.admin_explore_verification_appeals()) <> 0 then raise exception 'no open appeals expected'; end if;
+  if not (s ->> 'canEdit')::boolean or s ->> 'enabled' is null then raise exception 'settings: %', s; end if;
+  if not (o -> 0 ->> 'isMe')::boolean then raise exception 'officers list puts me first: %', o; end if;
+  if o::text like '%@x.test%' then raise exception 'officer list must not show email addresses'; end if;
+  if o::text not like '%KTS-00042%' then raise exception 'staff number fallback: %', o; end if;
+  if o::text like '%99999999-0000-0000-0000-000000000007%' then raise exception 'support staff cannot review: %', o; end if;
+  u := public.admin_explore_verification_user('f0000000-0000-0000-0000-00000000000f');
+  if jsonb_array_length(u -> 'credentials') = 0 or u -> 'account' ->> 'publicUserId' is null then raise exception 'user summary: %', u; end if;
+end $$;
+select pg_temp.expect_error($$select public.admin_explore_verification_user('00000000-0000-0000-0000-000000000000')$$, 'not found');
+-- A revocation request shows who it is about, and only another officer may review it.
+select public.admin_explore_verification_set_credential_status(
+  (select v from pg_temp.ids where k = 'credF'), 'revoke', 'Second look at account ownership.');
+do $$ declare p jsonb := public.admin_explore_verification_pending_approvals(); begin
+  if jsonb_array_length(p) <> 1 or p -> 0 ->> 'action' <> 'revoke' or p -> 0 ->> 'subjectUserId' <> 'f0000000-0000-0000-0000-00000000000f'
+     or (p -> 0 ->> 'canReview')::boolean then raise exception 'pending approvals (requester): %', p; end if;
+  if (public.admin_explore_verification_user('f0000000-0000-0000-0000-00000000000f') -> 'credentials' -> 0 ->> 'awaitingSecondApproval') <> 'true'
+    then raise exception 'credential should show the pending revocation'; end if;
+end $$;
+select pg_temp.as_user('99999999-0000-0000-0000-000000000006');
+do $$ begin
+  if not (public.admin_explore_verification_pending_approvals() -> 0 ->> 'canReview')::boolean then raise exception 'another officer can review'; end if;
+end $$;
+reset role;
 
 select 'explore_verification: all assertions passed' as result;

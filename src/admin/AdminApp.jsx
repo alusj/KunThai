@@ -24,6 +24,7 @@ import DeletedAccountsView from "./views/DeletedAccountsView";
 import { yourVoiceAttentionCount } from "./yourVoiceRules.js";
 import DirectoryView from "./views/DirectoryView";
 import VerificationQueueView from "./views/VerificationQueueView";
+import ExploreVerificationView from "./views/ExploreVerificationView";
 import { verificationAttentionCount } from "./verificationStages.js";
 import StaffView from "./views/StaffView";
 import AuditLogView from "./views/AuditLogView";
@@ -207,6 +208,7 @@ function AdminWorkspace({ access, user, preview }) {
   else if (page === "urride-companies") content = <DirectoryView key={`co-${navKey}`} pageId={page} targetType="transport_company" access={access} onOpenCase={setSelectedCase} />;
   else if (["explore", "marketplace", "transport"].includes(page)) content = <SectorView sector={page} cases={countryCases} onOpenCase={setSelectedCase} />;
   else if (page === "verification") content = <VerificationQueueView title={i18nText("ui.literals.k03128bed9062")} description={i18nText("ui.literals.k549d652bdd02")} cases={countryCases} onOpenCase={setSelectedCase} />;
+  else if (page === "explore-verification") content = <ExploreVerificationView access={access} currentUserId={user?.id} />;
   else if (page === "reports") content = <QueueView title={i18nText("ui.literals.k6d18054c6543")} description={i18nText("ui.literals.ke6c9a95abd64")} cases={countryCases} defaultQueue="reports" onOpenCase={setSelectedCase} />;
   else if (page === "support") content = <QueueView title={i18nText("ui.literals.k70a2200e7210")} description={i18nText("ui.literals.k6c4075669e51")} cases={countryCases} defaultQueue="support" onOpenCase={setSelectedCase} />;
   else if (page === "message-supervision") content = <UrMallMessageSupervisionView />;

@@ -1,0 +1,194 @@
+// Explore verification, officer side: the rules the Verification Centre shows
+// before the database checks them again. Pure functions, no network.
+
+export const APPLICATION_STATUSES = ["submitted", "under_review", "info_requested", "resubmitted", "approved", "rejected", "withdrawn"];
+export const DECIDABLE_STATUSES = ["submitted", "under_review", "resubmitted"];
+export const OPEN_REVIEW_STATUSES = ["submitted", "under_review", "info_requested", "resubmitted"];
+
+export const STATUS_LABELS = {
+  submitted: "Waiting",
+  under_review: "In review",
+  info_requested: "Information requested",
+  resubmitted: "Resubmitted",
+  approved: "Approved",
+  rejected: "Rejected",
+  withdrawn: "Withdrawn",
+  draft: "Draft",
+};
+
+export const STATUS_TONES = {
+  submitted: "bg-sky-50 text-sky-800 ring-sky-200",
+  resubmitted: "bg-orange-50 text-orange-800 ring-orange-200",
+  under_review: "bg-amber-50 text-amber-800 ring-amber-200",
+  info_requested: "bg-violet-50 text-violet-800 ring-violet-200",
+  approved: "bg-emerald-50 text-emerald-800 ring-emerald-200",
+  rejected: "bg-zinc-100 text-zinc-600 ring-zinc-200",
+  withdrawn: "bg-zinc-100 text-zinc-600 ring-zinc-200",
+};
+
+export const CREDENTIAL_STATUS_TONES = {
+  active: "bg-emerald-50 text-emerald-800",
+  suspended: "bg-amber-50 text-amber-800",
+  revoked: "bg-red-50 text-red-700",
+  expired: "bg-zinc-100 text-zinc-600",
+  removed: "bg-zinc-100 text-zinc-600",
+};
+
+export const SECTOR_LABELS = {
+  government: "Government",
+  private: "Private",
+  business: "Business",
+  ngo: "NGO",
+};
+
+export const SOURCE_LABELS = {
+  user_application: "Application",
+  admin_invitation: "Invitation",
+  admin_direct: "Direct",
+  legacy: "Legacy",
+};
+
+export function categoryLabel(kind, sector) {
+  if (kind !== "professional") return "Standard";
+  return SECTOR_LABELS[sector] || "Professional";
+}
+
+// Must match explore_verification_checklist_keys() in the database.
+export const CHECKLISTS = {
+  standard: [
+    ["identity_document_reviewed", "Identity document reviewed: genuine, readable, not expired"],
+    ["identity_information_confirmed", "Name and date of birth match the document"],
+    ["selfie_compared", "Selfie compared with the document photo by eye"],
+    ["account_ownership_confirmed", "The account belongs to this person"],
+    ["security_checks_completed", "No impersonation, duplicate account or restriction concerns"],
+  ],
+  professional: [
+    ["identity_assurance_satisfied", "Identity confirmed (documents above, or an existing verified identity)"],
+    ["institution_confirmed", "The institution exists and is correctly named"],
+    ["affiliation_confirmed", "The person currently works with or for the institution"],
+    ["profession_confirmed", "Profession confirmed"],
+    ["position_confirmed", "Official position confirmed"],
+    ["sector_confirmed", "Sector is correct"],
+    ["documents_reviewed", "Supporting documents reviewed"],
+    ["display_position_approved", "Short position title is accurate and not misleading"],
+    ["display_institution_approved", "Short institution name is accurate and not misleading"],
+    ["licence_confirmed_or_not_applicable", "Professional licence confirmed, or not required"],
+    ["display_consent_obtained", "The applicant agreed to show these details publicly"],
+  ],
+};
+
+export function checklistFor(application) {
+  return application?.kind === "professional" ? CHECKLISTS.professional : CHECKLISTS.standard;
+}
+
+export function checklistComplete(application, checklist = {}) {
+  return checklistFor(application).every(([key]) => checklist[key] === true);
+}
+
+// Must match explore_verification_require_sources() in the database.
+export const SOURCE_METHODS = [
+  ["institutional_email", "Institutional email confirmed"],
+  ["official_directory", "Official staff directory"],
+  ["official_website", "Official website"],
+  ["institution_confirmation", "Confirmation from the institution"],
+  ["licence_registry", "Licence or professional register"],
+  ["business_registry", "Business or company registry"],
+  ["other", "Other (does not count as independent)"],
+];
+
+export function sourcesProblem(sources = []) {
+  if (!sources.length) return "Record how the institution and position were confirmed.";
+  if (sources.some((source) => !source.method || String(source.detail || "").trim().length < 5)) {
+    return "Each confirmation source needs a method and a short description.";
+  }
+  if (!sources.some((source) => source.method !== "other")) {
+    return "Documents alone are not enough: record at least one independent confirmation.";
+  }
+  return "";
+}
+
+export const INFO_ITEMS = [
+  ["id_front", "Clearer front of the identity document"],
+  ["id_back", "Back of the identity document"],
+  ["selfie", "A new selfie"],
+  ["identity_details", "Corrected name, date of birth or document details"],
+  ["professional_evidence", "More professional evidence"],
+  ["professional_details", "Corrected position or institution details"],
+  ["other", "Something else (explained in the message)"],
+];
+
+// Why an approval cannot be sent yet, or "" when it can.
+export function approvalProblem(application, { checklist = {}, sources = [] } = {}) {
+  if (!application) return "Application not loaded.";
+  if (!DECIDABLE_STATUSES.includes(application.status)) return "This application is not waiting for a decision.";
+  if (!checklistComplete(application, checklist)) return "Complete every checklist item first.";
+  if (application.kind === "professional") {
+    const problem = sourcesProblem(sources);
+    if (problem) return problem;
+    if (!application.public_display_consent_at) return "The applicant has not agreed to show these credentials publicly.";
+    if (application.correction_status === "proposed") return "Wait for the applicant to answer the display correction.";
+  }
+  return "";
+}
+
+export function needsSecondApproval(application) {
+  return application?.kind === "professional" && application?.sector === "government";
+}
+
+export const APPROVAL_ACTION_LABELS = {
+  approve_application: "Approve government verification",
+  direct_grant: "Direct verification (public figure)",
+  revoke: "Revoke verification",
+};
+
+export const CREDENTIAL_ACTIONS = [
+  { key: "request_reverification", label: "Ask to re-confirm", permission: "explore_verification.decide", statuses: ["active"] },
+  { key: "suspend", label: "Suspend", permission: "explore_verification.suspend", statuses: ["active"] },
+  { key: "reinstate", label: "Reinstate", permission: "explore_verification.suspend", statuses: ["suspended"] },
+  { key: "revoke", label: "Revoke", permission: "explore_verification.revoke", statuses: ["active", "suspended"], secondApproval: true },
+];
+
+export function credentialActionsFor(credential, can) {
+  if (!credential || credential.awaitingSecondApproval) return [];
+  return CREDENTIAL_ACTIONS.filter((action) => action.statuses.includes(credential.status) && can(action.permission));
+}
+
+export const SETTING_FIELDS = [
+  ["positionWords", "Short position: maximum words"],
+  ["positionChars", "Short position: maximum characters"],
+  ["institutionWords", "Short institution: maximum words"],
+  ["institutionChars", "Short institution: maximum characters"],
+  ["professionalValidityMonths", "Professional verification lasts (months)"],
+  ["invitationBatchMax", "Invitations per batch (maximum)"],
+  ["invitationCooldownDays", "Days before re-inviting someone who declined"],
+  ["identityEvidenceRetentionDays", "Keep identity documents after the decision (days)"],
+  ["professionalEvidenceRetentionDays", "Keep professional evidence after it ends (days)"],
+  ["legacyReconfirmDays", "Legacy badges: days to re-confirm"],
+];
+
+// Only whole numbers 1-3650 that actually changed.
+export function settingsChanges(current = {}, draft = {}) {
+  const changes = {};
+  for (const [key] of SETTING_FIELDS) {
+    if (draft[key] === undefined || draft[key] === "") continue;
+    const value = Number(draft[key]);
+    if (!Number.isInteger(value) || value < 1 || value > 3650) {
+      return { error: "Settings must be whole numbers between 1 and 3650.", changes: {} };
+    }
+    if (value !== Number(current[key])) changes[key] = value;
+  }
+  return { error: "", changes };
+}
+
+export function waitingDays(submittedAt, now = Date.now()) {
+  const time = new Date(submittedAt || 0).getTime();
+  if (!time) return 0;
+  return Math.max(0, Math.floor((now - time) / 86400000));
+}
+
+export function formatBytes(bytes) {
+  const value = Number(bytes) || 0;
+  if (value < 1024) return `${value} B`;
+  if (value < 1024 * 1024) return `${Math.round(value / 1024)} KB`;
+  return `${(value / (1024 * 1024)).toFixed(1)} MB`;
+}

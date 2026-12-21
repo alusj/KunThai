@@ -23,6 +23,9 @@ the settings permission opens them.
 3. `supabase/migrations/20261221130200_explore_verification_officers.sql` — officer review,
    direct standard verification, second-officer approvals, suspend/revoke, invitations, appeals,
    settings, statistics, and the daily job (`kunthai-explore-verification-daily`, 05:43 UTC).
+4. `supabase/migrations/20261221130300_explore_verification_centre.sql` (Phase 4) — read-only
+   functions for the admin Verification Centre: settings, officer list, appeals list, account
+   summary and a fuller second-approval list. No tables or data changes.
 
 Each file is safe to run more than once. Test: `supabase/tests/explore_verification.sql`
 (disposable `explore_verification_test` database).
@@ -33,7 +36,9 @@ Each file is safe to run more than once. Test: `supabase/tests/explore_verificat
   Chief Admins already hold every verification permission; Explore Managers can direct-grant,
   decide, revoke and change settings but cannot open identity documents.
 - Check: `select public.explore_verification_public_settings();` returns `"enabled": false`.
-- Not yet built (later phases): the app screens, the admin Verification Centre, the storage
+- The admin console has an **Explore verification** page (Operations) for anyone with
+  `explore_verification.view`. The existing **Verification** page (UrMall/UrRide) is unchanged.
+- Not yet built (later phases): the storage
   clean-up job that deletes files past their date (functions
   `explore_verification_evidence_due_for_purge` / `_mark_evidence_purged` are ready for it), and
   external email invitations.

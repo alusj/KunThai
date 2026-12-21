@@ -18,6 +18,7 @@ export const ADMIN_ROLES = [
   { key: "finance_officer", name: "Finance Officer", rank: 45, authority: 3 },
   { key: "reports_officer", name: "Reports and Safety Officer", rank: 40, authority: 2 },
   { key: "verification_officer", name: "Verification Officer", rank: 40, authority: 2 },
+  { key: "explore_verification_officer", name: "Verification Officer (Explore)", rank: 40, authority: 2 },
   { key: "support_officer", name: "Support Officer", rank: 35, authority: 2 },
   { key: "notification_officer", name: "Notification Officer", rank: 35, authority: 2 },
   { key: "technical_admin", name: "Technical Admin", rank: 55, authority: 3 },
@@ -68,6 +69,7 @@ export const ADMIN_NAV_GROUPS = [
     label: "Operations",
     items: [
       { id: "verification", label: "Verification", icon: "BadgeCheck", permission: "verification.view" },
+      { id: "explore-verification", label: "Explore verification", icon: "BadgeCheck", permission: "explore_verification.view", sector: "explore" },
       { id: "reports", label: "Reports and safety", icon: "ShieldAlert", permission: "reports.view" },
       { id: "support", label: "Support and disputes", icon: "LifeBuoy", permission: "support.view" },
       { id: "message-supervision", label: "UrMall message review", icon: "MessagesSquare", permission: "marketplace.messages.review", sector: "marketplace" },

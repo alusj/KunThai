@@ -1,0 +1,219 @@
+import supabase from "../Backend/lib/supabaseClient";
+import { isAdminPreview } from "./adminService";
+
+// Admin side of Explore verification. Every read and change goes through a
+// security-definer RPC that checks the officer's permission again; evidence
+// files open through short-lived signed URLs that storage policies guard.
+
+const EVIDENCE_BUCKET = "explore-verification-evidence";
+const EVIDENCE_URL_SECONDS = 300;
+
+function unwrap(result, fallbackMessage) {
+  if (result.error) {
+    const error = new Error(result.error.message || fallbackMessage);
+    error.code = result.error.code;
+    throw error;
+  }
+  return result.data;
+}
+
+async function call(name, args, fallbackMessage) {
+  return unwrap(await supabase.rpc(name, args), fallbackMessage);
+}
+
+export async function getExploreVerificationStats() {
+  if (isAdminPreview()) return structuredClone(preview.stats);
+  return call("admin_explore_verification_stats", {}, "Unable to load verification numbers.");
+}
+
+export async function listExploreVerificationApplications(filters = {}) {
+  if (isAdminPreview()) {
+    let rows = preview.rows.map((row) => ({ ...row }));
+    if (filters.statuses?.length) rows = rows.filter((row) => filters.statuses.includes(row.status));
+    if (filters.kinds?.length) rows = rows.filter((row) => filters.kinds.includes(row.kind));
+    if (filters.sectors?.length) rows = rows.filter((row) => filters.sectors.includes(row.sector));
+    return { rows, total: rows.length };
+  }
+  const data = await call("admin_explore_verification_list", {
+    p_search: filters.search || null,
+    p_kinds: filters.kinds || [],
+    p_sectors: filters.sectors || [],
+    p_statuses: filters.statuses || [],
+    p_sources: filters.sources || [],
+    p_country: filters.country || null,
+    p_assigned: filters.assigned || null,
+    p_from: null,
+    p_to: null,
+    p_sort: filters.sort || "oldest",
+    p_limit: filters.limit || 25,
+    p_offset: filters.offset || 0,
+  }, "Unable to load applications.");
+  const rows = data || [];
+  return { rows, total: Number(rows[0]?.total_count) || 0 };
+}
+
+export async function getExploreVerificationApplication(applicationId) {
+  if (isAdminPreview()) return structuredClone(preview.detail(applicationId));
+  return call("admin_explore_verification_get", { p_application_id: applicationId }, "Unable to open this application.");
+}
+
+export async function assignExploreVerification(applicationId, assigneeId = null) {
+  if (isAdminPreview()) return structuredClone(preview.detail(applicationId));
+  return call("admin_explore_verification_assign", { p_application_id: applicationId, p_assignee: assigneeId }, "Unable to assign.");
+}
+
+export async function decideExploreVerification(applicationId, decision, details = {}) {
+  if (isAdminPreview()) return { status: decision === "approve" ? "approved" : decision };
+  return call("admin_explore_verification_decide", {
+    p_application_id: applicationId,
+    p_decision: decision,
+    p_checklist: details.checklist || {},
+    p_sources: details.sources || [],
+    p_user_reason: details.userReason || "",
+    p_internal_note: details.internalNote || "",
+    p_info_items: details.infoItems || [],
+    p_display_position: details.displayPosition ?? null,
+    p_display_institution: details.displayInstitution ?? null,
+  }, "Unable to save the decision.");
+}
+
+export async function setExploreCredentialStatus(credentialId, action, reason) {
+  if (isAdminPreview()) return { status: action === "revoke" ? "pending_second_approval" : action };
+  return call("admin_explore_verification_set_credential_status", {
+    p_credential_id: credentialId, p_action: action, p_reason: reason,
+  }, "Unable to change this badge.");
+}
+
+export async function getExploreVerificationApprovals() {
+  if (isAdminPreview()) return structuredClone(preview.approvals);
+  return (await call("admin_explore_verification_pending_approvals", {}, "Unable to load approvals.")) || [];
+}
+
+export async function reviewExploreVerificationApproval(approvalId, approve, note) {
+  if (isAdminPreview()) return { status: approve ? "approved" : "rejected" };
+  return call("admin_explore_verification_review_approval", {
+    p_approval_id: approvalId, p_approve: approve, p_note: note || "",
+  }, "Unable to answer this approval.");
+}
+
+export async function getExploreVerificationAppeals(status = "open") {
+  if (isAdminPreview()) return structuredClone(preview.appeals);
+  return (await call("admin_explore_verification_appeals", { p_status: status }, "Unable to load appeals.")) || [];
+}
+
+export async function decideExploreVerificationAppeal(appealId, uphold, reason) {
+  if (isAdminPreview()) return { status: uphold ? "upheld" : "dismissed" };
+  return call("admin_explore_verification_decide_appeal", { p_appeal_id: appealId, p_uphold: uphold, p_reason: reason }, "Unable to decide this appeal.");
+}
+
+export async function getExploreVerificationUser(userId) {
+  if (isAdminPreview()) return structuredClone(preview.user);
+  return call("admin_explore_verification_user", { p_user_id: userId }, "Unable to load this account.");
+}
+
+export async function getExploreVerificationOfficers() {
+  if (isAdminPreview()) return structuredClone(preview.officers);
+  return (await call("admin_explore_verification_officers", {}, "Unable to load officers.")) || [];
+}
+
+export async function getExploreVerificationSettings() {
+  if (isAdminPreview()) return structuredClone(preview.settings);
+  return call("admin_explore_verification_settings", {}, "Unable to load settings.");
+}
+
+export async function updateExploreVerificationSettings(enabled, changes) {
+  if (isAdminPreview()) return { ...preview.settings, ...changes, enabled };
+  return call("admin_explore_verification_update_settings", { p_enabled: enabled, p_changes: changes || {} }, "Unable to save settings.");
+}
+
+// Opens one evidence file. Nothing is cached: each view asks storage again,
+// and the link stops working after a few minutes.
+export async function exploreEvidenceUrl(storagePath) {
+  if (!storagePath) throw new Error("You cannot open this file.");
+  if (isAdminPreview()) return "";
+  const { data, error } = await supabase.storage.from(EVIDENCE_BUCKET).createSignedUrl(storagePath, EVIDENCE_URL_SECONDS);
+  if (error || !data?.signedUrl) throw new Error("This file could not be opened.");
+  return data.signedUrl;
+}
+
+// --- Preview data (admin preview mode only) ----------------------------------
+
+const now = Date.now();
+const daysAgo = (days) => new Date(now - days * 86400000).toISOString();
+
+const preview = {
+  stats: {
+    applications: { total: 14, pending: 5, underReview: 3, infoRequested: 1, approved: 4, rejected: 1, withdrawn: 0, awaitingSecondApproval: 1,
+      bySector: { standard: 6, government: 3, private: 2, business: 2, ngo: 1 } },
+    credentials: { active: 41, directlyVerified: 3, legacyToReconfirm: 12, suspended: 1, revoked: 0, expired: 2, renewalsDue30Days: 4,
+      bySector: { standard: 30, government: 4, private: 3, business: 3, ngo: 1 } },
+    invitations: { sent: 8, active: 3, accepted: 4, declined: 1, expired: 0, cancelled: 0, convertedToApplication: 4, convertedToVerified: 2 },
+    openAppeals: 1,
+  },
+  rows: [
+    { id: "p1", reference: "VER-8F2KQ71M", user_id: "u1", display_name: "Mariama Bangura", username: "mariama", public_user_id: "KTU-7QX2-91MD",
+      kind: "professional", sector: "government", status: "submitted", source: "user_application", country_iso: "SL",
+      official_position: "Commissioner General", official_institution: "National Revenue Authority", display_position: "Commissioner General",
+      display_institution: "NRA", assigned_to: null, review_round: 1, submitted_at: daysAgo(3), awaiting_second_approval: false },
+    { id: "p2", reference: "VER-3MZ19QAA", user_id: "u2", display_name: "Ibrahim Conteh", username: "ibrahim", public_user_id: "KTU-2LMA-0PQ4",
+      kind: "standard", sector: null, status: "under_review", source: "user_application", country_iso: "SL",
+      official_position: "", official_institution: "", display_position: "", display_institution: "",
+      assigned_to: "preview-user", review_round: 1, submitted_at: daysAgo(1), awaiting_second_approval: false },
+    { id: "p3", reference: "VER-77TT2LPC", user_id: "u3", display_name: "Aminata Koroma", username: "aminata", public_user_id: "KTU-9ZZE-55RT",
+      kind: "professional", sector: "ngo", status: "resubmitted", source: "admin_invitation", country_iso: "GN",
+      official_position: "Country Director", official_institution: "Save Lives Sierra Leone", display_position: "Country Director",
+      display_institution: "Save Lives SL", assigned_to: null, review_round: 2, submitted_at: daysAgo(6), awaiting_second_approval: false },
+  ],
+  detail(id) {
+    const row = preview.rows.find((item) => item.id === id) || preview.rows[0];
+    return {
+      application: {
+        id: row.id, reference: row.reference, user_id: row.user_id, kind: row.kind, sector: row.sector, status: row.status, source: row.source,
+        legal_name: row.display_name, date_of_birth: "1984-06-02", country_iso: row.country_iso, id_document_type: "passport",
+        id_issuing_country_iso: row.country_iso, profession: row.kind === "professional" ? "Public administration" : "",
+        official_position: row.official_position, official_institution: row.official_institution,
+        display_position: row.display_position, display_institution: row.display_institution, institution_country_iso: row.country_iso,
+        institutional_email: row.kind === "professional" ? "m.bangura@nra.gov.sl" : "", institutional_website: row.kind === "professional" ? "https://nra.gov.sl" : "",
+        explanation: row.kind === "professional" ? "Appointed in March 2024; the appointment letter is attached." : "",
+        public_display_consent_at: row.kind === "professional" ? daysAgo(3) : null, correction_status: "none",
+        assigned_to: row.assigned_to, review_round: row.review_round, submitted_at: row.submitted_at, reuse_credential_id: null,
+        info_request: null, decision_reason: "",
+      },
+      account: { userId: row.user_id, publicUserId: row.public_user_id, displayName: row.display_name, username: row.username, avatarUrl: "",
+        createdAt: daysAgo(400), emailConfirmed: true, phoneConfirmed: true, accountCountry: row.country_iso, deactivated: false },
+      evidence: [
+        { id: "e1", kind: "id_front", evidenceClass: "identity", mimeType: "image/jpeg", sizeBytes: 812000, createdAt: daysAgo(3), status: "active", canOpen: true, storagePath: "preview" },
+        { id: "e2", kind: "selfie", evidenceClass: "identity", mimeType: "image/jpeg", sizeBytes: 402000, createdAt: daysAgo(3), status: "active", canOpen: true, storagePath: "preview" },
+        ...(row.kind === "professional" ? [{ id: "e3", kind: "appointment_letter", evidenceClass: "professional", mimeType: "application/pdf", sizeBytes: 1210000, createdAt: daysAgo(3), status: "active", canOpen: true, storagePath: "preview" }] : []),
+      ],
+      reviews: row.review_round > 1 ? [{ id: "r1", decision: "request_info", user_reason: "The document photo is blurred; add a clearer one.", internal_note: "", created_at: daysAgo(8) }] : [],
+      pendingApproval: null,
+      reusedCredential: null,
+      otherApplications: [],
+      credentials: [{ id: "c1", kind: "standard", status: "active", source: "user_application", assurance_level: "A2", granted_at: daysAgo(90), expires_at: null, status_reason: "" }],
+      affiliations: [],
+      invitations: [],
+      directDecisions: [],
+      appeals: [],
+      history: [],
+      restrictions: [],
+    };
+  },
+  approvals: [
+    { id: "a1", action: "approve_application", action_type: "explore_verification:approve_application", requestedByName: "Fatmata Sesay",
+      request_note: "Confirmed on the NRA staff page.", created_at: daysAgo(1), subjectUserId: "u9", displayName: "Abdul Kamara", username: "abdul",
+      publicUserId: "KTU-1AB2-3CD4", reference: "VER-Q1W2E3R4", kind: "professional", sector: "government",
+      officialPosition: "Director of Customs", officialInstitution: "National Revenue Authority", canReview: true,
+      payload: { sources: [{ method: "official_directory", detail: "Listed on nra.gov.sl/leadership" }] } },
+  ],
+  appeals: [
+    { id: "ap1", status: "open", reason: "My badge was suspended but I still run this account myself.", createdAt: daysAgo(2), userId: "u5",
+      displayName: "Sahr Lebbie", username: "sahr", publicUserId: "KTU-5SA5-LE88", credentialId: "c5", credentialKind: "standard",
+      credentialStatus: "suspended", credentialStatusReason: "Reported as possibly impersonating another person.", originalDecider: "Musa Kargbo", canDecide: true },
+  ],
+  user: { account: { userId: "u5", displayName: "Sahr Lebbie", username: "sahr", publicUserId: "KTU-5SA5-LE88" }, credentials: [], affiliations: [], applications: [], history: [] },
+  officers: [{ userId: "preview-user", name: "You", isMe: true }, { userId: "o2", name: "Fatmata Sesay", isMe: false }],
+  settings: { enabled: false, canEdit: true, positionWords: 3, positionChars: 20, institutionWords: 3, institutionChars: 18,
+    professionalValidityMonths: 12, invitationBatchMax: 200, invitationCooldownDays: 30, identityEvidenceRetentionDays: 90,
+    professionalEvidenceRetentionDays: 90, legacyReconfirmDays: 30, minimumAge: 18 },
+};
