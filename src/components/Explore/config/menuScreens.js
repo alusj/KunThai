@@ -79,6 +79,10 @@ export const MENU_SCREENS = {
     title: "Your Voice",
     subtitle: "Share private ideas, problems, screenshots, and voice notes with KunThai.",
   },
+  AccountVerification: {
+    title: "Account Verification",
+    subtitle: "Verify your identity or your professional role.",
+  },
   JoinKunThai: {
     title: "Join KunThai",
     subtitle: "Invest, build, or volunteer with KunThai.",

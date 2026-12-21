@@ -1,0 +1,160 @@
+// Account verification (Explore): the rules the screens show before the
+// database checks them again. Pure functions, no React, no network.
+
+export const EVIDENCE_MAX_BYTES = 10 * 1024 * 1024;
+export const EVIDENCE_MIME_TYPES = Object.freeze([
+  "image/jpeg", "image/png", "image/webp", "image/heic", "image/heif", "application/pdf",
+]);
+
+export const OPEN_STATUSES = Object.freeze(["draft", "submitted", "under_review", "info_requested", "resubmitted"]);
+export const EDITABLE_STATUSES = Object.freeze(["draft", "info_requested"]);
+
+export const ID_DOCUMENT_TYPES = Object.freeze([
+  ["national_id", "idNationalId"],
+  ["passport", "idPassport"],
+  ["drivers_licence", "idDriversLicence"],
+  ["voter_card", "idVoterCard"],
+  ["residence_permit", "idResidencePermit"],
+]);
+
+export const SECTORS = Object.freeze(["government", "private", "business", "ngo"]);
+
+// Evidence each sector suggests (all optional individually; at least one is
+// required, and the officer may ask for more).
+export const SECTOR_EVIDENCE = Object.freeze({
+  government: ["staff_id", "appointment_letter", "employment_confirmation", "other"],
+  private: ["staff_id", "employment_confirmation", "professional_licence", "other"],
+  business: ["business_registration", "ownership_proof", "director_appointment", "other"],
+  ngo: ["staff_id", "appointment_letter", "employment_confirmation", "ngo_registration", "other"],
+});
+
+export const EVIDENCE_LABEL_KEYS = Object.freeze({
+  id_front: "idFront",
+  id_back: "idBack",
+  selfie: "selfie",
+  staff_id: "evStaffId",
+  appointment_letter: "evAppointmentLetter",
+  employment_confirmation: "evEmploymentConfirmation",
+  business_registration: "evBusinessRegistration",
+  ownership_proof: "evOwnershipProof",
+  director_appointment: "evDirectorAppointment",
+  ngo_registration: "evNgoRegistration",
+  professional_licence: "evProfessionalLicence",
+  other: "evOther",
+});
+
+const STATUS_KEYS = {
+  draft: "statusDraft",
+  submitted: "statusSubmitted",
+  under_review: "statusUnderReview",
+  info_requested: "statusInfoRequested",
+  resubmitted: "statusResubmitted",
+  approved: "statusApproved",
+  rejected: "statusRejected",
+  withdrawn: "statusWithdrawn",
+};
+
+const CREDENTIAL_KEYS = {
+  active: "badgeActive",
+  suspended: "badgeSuspended",
+  expired: "badgeExpired",
+  revoked: "badgeRevoked",
+  removed: "badgeRemoved",
+};
+
+export function applicationStatusKey(status) {
+  return `verificationApply.${STATUS_KEYS[status] || "statusDraft"}`;
+}
+
+export function credentialStatusKey(status) {
+  return `verificationApply.${CREDENTIAL_KEYS[status] || "badgeActive"}`;
+}
+
+export function sectorKey(sector) {
+  const map = { government: "sectorGovernment", private: "sectorPrivate", business: "sectorBusiness", ngo: "sectorNgo" };
+  return map[sector] ? `verificationApply.${map[sector]}` : "";
+}
+
+export function evidenceExtension(file) {
+  const name = String(file?.name || "");
+  const fromName = name.includes(".") ? name.split(".").pop().toLowerCase() : "";
+  if (["jpg", "jpeg", "png", "webp", "heic", "heif", "pdf"].includes(fromName)) return fromName === "jpeg" ? "jpg" : fromName;
+  const byType = {
+    "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp",
+    "image/heic": "heic", "image/heif": "heif", "application/pdf": "pdf",
+  };
+  return byType[String(file?.type || "").toLowerCase()] || "bin";
+}
+
+export function wordCount(text) {
+  const trimmed = String(text || "").trim();
+  return trimmed ? trimmed.split(/\s+/).length : 0;
+}
+
+export function displayCounter(text, maxWords, maxChars) {
+  const trimmed = String(text || "").trim();
+  const words = wordCount(trimmed);
+  const chars = [...trimmed].length;
+  return { words, chars, maxWords, maxChars, over: words > maxWords || chars > maxChars, empty: !trimmed };
+}
+
+export const DEFAULT_LIMITS = Object.freeze({ positionWords: 3, positionChars: 20, institutionWords: 3, institutionChars: 18, minimumAge: 18 });
+
+export function limitsFrom(settings = {}) {
+  return {
+    positionWords: Number(settings.positionWords) || DEFAULT_LIMITS.positionWords,
+    positionChars: Number(settings.positionChars) || DEFAULT_LIMITS.positionChars,
+    institutionWords: Number(settings.institutionWords) || DEFAULT_LIMITS.institutionWords,
+    institutionChars: Number(settings.institutionChars) || DEFAULT_LIMITS.institutionChars,
+    minimumAge: Number(settings.minimumAge) || DEFAULT_LIMITS.minimumAge,
+  };
+}
+
+export function isAdult(dateOfBirth, minimumAge = 18, today = new Date()) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dateOfBirth || ""))) return false;
+  const [year, month, day] = dateOfBirth.split("-").map(Number);
+  const cutoff = new Date(Date.UTC(today.getUTCFullYear() - minimumAge, today.getUTCMonth(), today.getUTCDate()));
+  return Date.UTC(year, month - 1, day) <= cutoff.getTime();
+}
+
+// The standard credential a professional application may reuse: an active
+// one confirmed with an identity document (A2/A3), never an A1 direct grant.
+export function reusableIdentityCredential(credentials = []) {
+  return credentials.find((credential) => credential.kind === "standard" && credential.status === "active"
+    && ["A2", "A3"].includes(credential.assurance_level)) || null;
+}
+
+export function openApplication(applications = [], kind) {
+  return applications.find((application) => application.kind === kind && OPEN_STATUSES.includes(application.status)) || null;
+}
+
+// What still stops a submission, as translation keys (empty = ready).
+export function missingForSubmit(application, { limits = DEFAULT_LIMITS, reuseIdentity = false, consent = false } = {}) {
+  if (!application) return ["actionFailed"];
+  const missing = [];
+  const evidence = application.evidence || [];
+  const has = (kind) => evidence.some((item) => item.kind === kind);
+  const needsIdentity = application.kind === "standard" || !reuseIdentity;
+  if (needsIdentity) {
+    if (!String(application.legal_name || "").trim()) missing.push("legalName");
+    if (!application.date_of_birth) missing.push("dateOfBirth");
+    else if (!isAdult(application.date_of_birth, limits.minimumAge)) missing.push("ageNote");
+    if (!application.country_iso) missing.push("country");
+    if (!application.id_document_type) missing.push("idType");
+    if (!has("id_front")) missing.push("idFront");
+    if (!has("selfie")) missing.push("selfie");
+  }
+  if (application.kind === "professional") {
+    if (!application.sector) missing.push("sector");
+    if (!String(application.profession || "").trim()) missing.push("profession");
+    if (!String(application.official_position || "").trim()) missing.push("officialPosition");
+    if (!String(application.official_institution || "").trim()) missing.push("officialInstitution");
+    const position = displayCounter(application.display_position, limits.positionWords, limits.positionChars);
+    const institution = displayCounter(application.display_institution, limits.institutionWords, limits.institutionChars);
+    if (position.empty || position.over) missing.push("displayPosition");
+    if (institution.empty || institution.over) missing.push("displayInstitution");
+    if (!evidence.some((item) => item.evidenceClass === "professional")) missing.push("evidenceHint");
+    if (!consent && !application.public_display_consent_at) missing.push("consent");
+  }
+  return missing;
+}

@@ -383,6 +383,8 @@ export function openUnifiedNotification(item) {
       requestExploreScreen("Settings");
     } else if (target === "verification") {
       requestExploreScreen("Profile");
+    } else if (target === "explore:verification") {
+      requestExploreScreen("AccountVerification");
     } else if (target === "explore:spaces") {
       // Space team notices: invitations are answered, and Spaces opened, from
       // the Profile screen.

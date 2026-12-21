@@ -72,6 +72,7 @@ import TermsPoliciesScreen from "./SocialMenu/terms/TermsPoliciesScreen";
 import SwitchAccountScreen from "./SocialMenu/account/SwitchAccountScreen";
 import YourVoiceScreen from "./SocialMenu/userCare/YourVoiceScreen";
 import JoinKunThaiScreen from "./SocialMenu/join/JoinKunThaiScreen";
+import AccountVerificationScreen from "./SocialMenu/verification/AccountVerificationScreen";
 import { MENU_SCREENS } from "./config/menuScreens";
 import useBodyScrollLock from "../shared/useBodyScrollLock";
 
@@ -2147,6 +2148,10 @@ export default function Explore({ active = true, onNavigateMain, onScreenModeCha
 
     if (screenKey === "YourVoice") {
       return <YourVoiceScreen hideHeader initialDraft={yourVoiceDraft} />;
+    }
+
+    if (screenKey === "AccountVerification") {
+      return <AccountVerificationScreen profileName={personalProfile?.displayName || personalProfile?.name || ""} />;
     }
 
     if (screenKey === "JoinKunThai") {
