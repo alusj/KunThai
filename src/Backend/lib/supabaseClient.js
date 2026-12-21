@@ -5,6 +5,7 @@ import { captureOAuthReturn } from "../services/oauthReturnService";
 import { hidePlaceholderEmail } from "../services/placeholderEmail";
 import { isRetryableSupabaseRead } from "./supabaseReadRequests";
 import { createRequestScheduler } from "./requestScheduler";
+import { createSharedReads } from "./sharedReads";
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
@@ -40,8 +41,9 @@ const supabase = createClient(supabaseUrl, supabaseAnonKey, {
     // the global network toast is the one offline notice. Writes still fail
     // at once. The browser fetch is looked up per call so tests can stub it.
     // A few database requests at a time, the visible screen's first
-    // (requestScheduler.js).
-    fetch: createReadRetryingFetch(createRequestScheduler((...args) => fetch(...args)), { isRead: isRetryableSupabaseRead }),
+    // (requestScheduler.js). Identical reads sent at the same moment share one
+    // request (sharedReads.js).
+    fetch: createReadRetryingFetch(createSharedReads(createRequestScheduler((...args) => fetch(...args))), { isRead: isRetryableSupabaseRead }),
   },
 });
 
