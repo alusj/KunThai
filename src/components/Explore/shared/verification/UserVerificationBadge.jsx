@@ -6,11 +6,13 @@ import VerificationBadge from "./VerificationBadge";
 // header, connection cards, search rows). Empty when the account is not
 // verified. fallbackVerified shows the standard badge until the live
 // identity loads.
-export default function UserVerificationBadge({ userId = "", fallbackVerified = false, size = 14, className = "" }) {
+// interactive={false} where a tap must keep its own meaning (picking a
+// mention suggestion).
+export default function UserVerificationBadge({ userId = "", fallbackVerified = false, size = 14, interactive = true, className = "" }) {
   const identity = useVerifiedIdentity(userId);
   const category = badgeCategory(identity, fallbackVerified);
   if (!category) return null;
-  return <VerificationBadge category={category} userId={identity ? userId : ""} size={size} interactive={Boolean(identity)} className={className} />;
+  return <VerificationBadge category={category} userId={identity ? userId : ""} size={size} interactive={interactive && Boolean(identity)} className={className} />;
 }
 
 // Position and institution on two lines, for the profile header and search

@@ -6,6 +6,7 @@ import { uiText as translateUi, useI18n as useUiLocale } from "../../../../i18n/
 import { isTopicOwner, messagePreviewParts } from "../../../../Backend/services/explore/messageInboxModels.js";
 import { topicTitle } from "../../../../Backend/services/explore/topicChatText.js";
 import { resizedImageUrl } from "../../../../Backend/lib/imageProxy";
+import UserVerificationBadge from "../../shared/verification/UserVerificationBadge";
 
 // A UrMall / Services chat shows the item's picture (or a service icon) with
 // the person's photo on its corner, like a marketplace chat.
@@ -70,6 +71,9 @@ export default function ConversationRow({ conversation, currentUserId, onOpen, o
               {user.displayName || i18nText("ui.literals.kff4fc0276e96")}
               {topic ? <span className="font-bold text-slate-500"> · {topic}</span> : null}
             </span>
+            {!topic && user.accountType !== "space" && user.userId ? (
+              <UserVerificationBadge userId={user.userId} fallbackVerified={Boolean(user.verified)} size={14} className="-ml-1" />
+            ) : null}
             {topic ? (
               <span className="flex-none rounded-full bg-emerald-100 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wide text-emerald-800">{topicSideLabel(conversation, currentUserId)}</span>
             ) : null}

@@ -10,6 +10,7 @@ import { t } from "../../../i18n";
 import { t as i18nText } from "../../../i18n/index";
 import { useI18n as useUiLocale } from "../../../i18n/index.js";
 import { VoiceNoteWithSpeed } from "../../shared/voice/VoiceNotePlayer";
+import UserVerificationBadge from "./verification/UserVerificationBadge";
 
 export default function RepostPreview({ post, sourcePost = null, compact = false }) {
   useUiLocale();
@@ -61,7 +62,10 @@ export default function RepostPreview({ post, sourcePost = null, compact = false
       >
         <Avatar name={source.authorName} src={source.authorAvatarUrl} size="sm" />
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-black text-slate-950">{source.authorName || t("explore.profileFallback")}</p>
+          <p className="flex min-w-0 items-center gap-1 text-sm font-black text-slate-950">
+            <span className="truncate">{source.authorName || t("explore.profileFallback")}</span>
+            {source.authorUserId ? <UserVerificationBadge userId={source.authorUserId} interactive={!compact} /> : null}
+          </p>
           <p className="truncate text-xs font-bold text-slate-500">@{source.authorUsername || t("explore.userFallback")}</p>
         </div>
         <span className="flex-none rounded-full bg-sky-50 px-2.5 py-1 text-[10px] font-black uppercase tracking-wide text-sky-700">

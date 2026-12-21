@@ -24,6 +24,7 @@ import MessageActionMenu from "../../../shared/messageActions/MessageActionMenu"
 import { copyMessageText, prepareImageForActions, readMenuAnchor, revealMessage, runImageAction, submitReport } from "../../../shared/messageActions/messageActionDom.js";
 import { DeleteMessageDialog, ReportSheet } from "../../../shared/messageActions/MessageActionParts";
 import { canStillEdit, messageActionKeys } from "../../../shared/messageActions/messageActionModel.js";
+import UserVerificationBadge from "../../shared/verification/UserVerificationBadge";
 
 // Scrolling this close to the top of a thread loads the page before it.
 const LOAD_OLDER_THRESHOLD_PX = 80;
@@ -329,6 +330,7 @@ export default function ConversationScreen({
         <button type="button" onClick={openPeerProfile} className="kt-pressable min-w-0 rounded-lg text-left">
           <p className="flex max-w-full items-center gap-1.5 truncate text-left text-sm font-black text-slate-950">
             <span className="truncate">{user.displayName || i18nText("ui.literals.kff4fc0276e96")}</span>
+            {!peerIsSpace && user.userId ? <UserVerificationBadge userId={user.userId} fallbackVerified={Boolean(user.verified)} size={15} /> : null}
             {peerIsSpace ? (
               <span className="flex-none rounded-full bg-sky-100 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wide text-sky-700">{translateUi("Space")}</span>
             ) : null}

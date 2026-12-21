@@ -4,6 +4,7 @@ import { normalizeHashtag } from "../../../Backend/services/explore/hashtagServi
 import Avatar from "./Avatar";
 import { t } from "../../../i18n";
 import { useI18n as useUiLocale } from "../../../i18n/index.js";
+import UserVerificationBadge from "./verification/UserVerificationBadge";
 
 // Popup panel; render inside a `relative` wrapper around the input. Pair with
 // useMentionHashtagAutocomplete from Backend/hooks.
@@ -47,7 +48,10 @@ export function MentionHashtagSuggestions({ trigger, results, loading, onSelect,
             <>
               <Avatar name={item.title || item.username || t("explore.profileFallback")} src={item.avatarUrl} size="sm" />
               <span className="min-w-0">
-                <span className="block truncate text-sm font-black text-slate-950">{item.title}</span>
+                <span className="flex min-w-0 items-center gap-1 text-sm font-black text-slate-950">
+                  <span className="truncate">{item.title}</span>
+                  {item.userId ? <UserVerificationBadge userId={item.userId} fallbackVerified={Boolean(item.verified)} size={13} interactive={false} /> : null}
+                </span>
                 <span className="block truncate text-xs font-bold text-slate-500">@{item.username}</span>
               </span>
             </>
