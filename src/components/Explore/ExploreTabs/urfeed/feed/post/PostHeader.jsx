@@ -3,6 +3,7 @@ import { HiOutlineEllipsisHorizontal } from "react-icons/hi2";
 import { formatRelativeTime } from "../../../../../../Backend/services/exploreService";
 import { useI18n } from "../../../../../../i18n";
 import Avatar from "../../../../shared/Avatar";
+import IdentityHeader from "../../../../shared/verification/IdentityHeader";
 import KaiBadge from "../../../../../ai/KaiBadge";
 import { isKaiAssisted } from "../../../../../../Backend/services/ai/kaiLabel";
 import { t as i18nText } from "../../../../../../i18n/index";
@@ -38,14 +39,14 @@ export default function PostHeader({ post, isOwner, followed, onFollow, onOption
         >
           <Avatar name={post.author_name} src={post.author_avatar_url} />
 
-          <span className="min-w-0">
-            <span className="block truncate text-[15px] font-black text-slate-950">
-              {post.author_name || t("feed.profileFallback")}
-            </span>
-            <span className="mt-0.5 block max-w-full truncate text-[13px] font-bold text-slate-500">
-              @{post.author_username || i18nText("ui.literals.k12dea96fec20")} - {formatRelativeTime(post.created_at)}
-            </span>
-          </span>
+          {/* Posts made as a Space keep the Space's own identity. */}
+          <IdentityHeader
+            variant="post"
+            userId={post.space_id ? "" : post.user_id}
+            name={post.author_name || t("feed.profileFallback")}
+            username={post.author_username || i18nText("ui.literals.k12dea96fec20")}
+            meta={formatRelativeTime(post.created_at)}
+          />
         </button>
 
         <div className="min-w-0">

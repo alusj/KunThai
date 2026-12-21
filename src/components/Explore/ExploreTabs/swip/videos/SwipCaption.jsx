@@ -1,10 +1,10 @@
-import { HiOutlineCheckBadge } from "react-icons/hi2";
 import { Repeat2 } from "lucide-react";
 
 import { formatRelativeTime, recordExploreAdvertEvent } from "../../../../../Backend/services/exploreService";
 import { useI18n } from "../../../../../i18n";
 import AdvertMetaActions from "../../../shared/AdvertMetaActions";
 import Avatar from "../../../shared/Avatar";
+import IdentityHeader from "../../../shared/verification/IdentityHeader";
 import KaiBadge from "../../../../ai/KaiBadge";
 import { isKaiAssisted } from "../../../../../Backend/services/ai/kaiLabel";
 import ExpandablePostText from "../../../shared/ExpandablePostText";
@@ -58,15 +58,13 @@ export default function SwipCaption({ categoryLabel, contextLabel, post, onViewP
         <div className="flex min-w-0 items-center gap-2">
           <button type="button" onClick={openProfile} className="kt-pressable flex min-w-0 items-center gap-3 rounded-2xl text-left">
             <Avatar name={post.author_name} src={post.author_avatar_url} size="sm" />
-            <span className="min-w-0">
-              <span className="flex min-w-0 items-center gap-1">
-                <span className="truncate text-base font-black">{post.author_name || t("feed.profileFallback")}</span>
-                {post.verified ? <HiOutlineCheckBadge className="flex-none text-sky-300" /> : null}
-              </span>
-              <span className="block truncate text-[13px] font-black text-white/75">
-                @{post.author_username || i18nText("ui.literals.k12dea96fec20")} &middot; {formatRelativeTime(post.created_at)}
-              </span>
-            </span>
+            <IdentityHeader
+              variant="swip"
+              userId={post.space_id ? "" : post.user_id}
+              name={post.author_name || t("feed.profileFallback")}
+              username={post.author_username || i18nText("ui.literals.k12dea96fec20")}
+              meta={formatRelativeTime(post.created_at)}
+            />
           </button>
           {isKaiAssisted(post) ? <KaiBadge kind="post" tone="dark" /> : null}
         </div>

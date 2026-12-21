@@ -30,6 +30,7 @@ import { FaFacebookF, FaInstagram, FaTiktok, FaTwitter, FaWhatsapp, FaYoutube } 
 import { normalizeSocialLinks } from "../../../../Backend/services/explore/socialLinks";
 import { resizedImageUrl } from "../../../../Backend/lib/imageProxy";
 import { getKunThaiPublicUserId } from "../../../../Backend/services/identityCodeService";
+import UserVerificationBadge, { ProfessionalCredentialLines } from "../../shared/verification/UserVerificationBadge";
 import {
   fetchVisibilityCreditPackages,
   startMonimeMobileMoneyPurchase,
@@ -636,7 +637,9 @@ export default function ProfileHeaderCard({
         <div className="mt-2 min-w-0">
           <div className="flex min-w-0 items-center gap-1.5">
             <h3 className="truncate text-xl font-black leading-7 text-slate-950">{values.displayName || t("feed.profileFallback")}</h3>
-            {values.verified ? <HiOutlineCheckBadge className="flex-none text-xl text-sky-600" /> : null}
+            {isSpace
+              ? (values.verified ? <HiOutlineCheckBadge className="flex-none text-xl text-sky-600" /> : null)
+              : <UserVerificationBadge userId={values.userId} fallbackVerified={Boolean(values.verified)} size={20} />}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {values.username ? <p className="text-sm font-semibold text-slate-500">@{values.username}</p> : null}
@@ -651,6 +654,7 @@ export default function ProfileHeaderCard({
               </span>
             ) : null}
           </div>
+          {!isSpace ? <ProfessionalCredentialLines userId={values.userId} variant="profile" className="mt-1" /> : null}
           {/* Public: visitors see and can copy the ID too. */}
           <div className="mt-2 flex w-fit max-w-full items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 py-1 pl-3 pr-1">
             <span className="shrink-0 text-[11px] font-bold text-slate-500">

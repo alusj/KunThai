@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { HiOutlineCheckBadge, HiOutlineEllipsisHorizontal, HiOutlineNoSymbol, HiOutlineUserMinus, HiOutlineUsers } from "react-icons/hi2";
 
 import Avatar from "../../../shared/Avatar";
+import UserVerificationBadge from "../../../shared/verification/UserVerificationBadge";
 import { t as i18nText } from "../../../../../i18n/index";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../../../../i18n/index.js";
 
@@ -43,7 +44,9 @@ export default function ConnectionCard({ user, mode = "discover", onBlock, onFol
           <div ref={menuRef} className="relative flex min-w-0 items-start justify-between gap-3">
             <button type="button" onClick={onViewProfile} className="flex min-w-0 items-center gap-1 text-left">
               <span className="truncate text-base font-black text-slate-950">{user.name}</span>
-              {user.verified ? <HiOutlineCheckBadge className="flex-none text-sky-600" /> : null}
+              {isSpace
+                ? (user.verified ? <HiOutlineCheckBadge className="flex-none text-sky-600" /> : null)
+                : <UserVerificationBadge userId={user.user_id || user.userId || user.id} fallbackVerified={Boolean(user.verified)} />}
             </button>
             <button
               type="button"

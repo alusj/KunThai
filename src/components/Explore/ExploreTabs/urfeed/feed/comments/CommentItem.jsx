@@ -12,6 +12,7 @@ import { useAiTranslation } from "../../../../../../Backend/hooks/useAiTranslati
 import { isTranslatableText } from "../../../../../../Backend/services/ai/exploreAiModels";
 import { useI18n, t as translate } from "../../../../../../i18n";
 import Avatar from "../../../../shared/Avatar";
+import IdentityHeader from "../../../../shared/verification/IdentityHeader";
 import LinkifiedText from "../../../../shared/LinkifiedText";
 import { VoiceNoteWithSpeed } from "../../../../../shared/voice/VoiceNotePlayer";
 import { uiText as translateUi } from "../../../../../../i18n/index.js";
@@ -87,11 +88,15 @@ export default function CommentItem({
         <div className="min-w-0 flex-1 rounded-[20px] bg-slate-50 px-4 py-3">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
-              <button type="button" onClick={viewCommentProfile} className="kt-pressable block max-w-full truncate rounded-lg text-left text-sm font-black text-slate-950 hover:text-sky-700">
-                {authorName}
-              </button>
-              <button type="button" onClick={viewCommentProfile} className="kt-pressable block max-w-full truncate rounded-lg text-left text-xs font-semibold text-slate-400 hover:text-sky-700">
-                @{authorUsername} - {comment.pending ? t("post.sending") : formatRelativeTime(comment.created_at)}
+              <button type="button" onClick={viewCommentProfile} className="kt-pressable block max-w-full rounded-lg text-left">
+                {/* Comments made as a Space keep the Space's own identity. */}
+                <IdentityHeader
+                  variant="comment"
+                  userId={comment.actor_type === "space" || comment.space_id ? "" : comment.user_id}
+                  name={authorName}
+                  username={authorUsername}
+                  meta={comment.pending ? t("post.sending") : formatRelativeTime(comment.created_at)}
+                />
               </button>
             </div>
           </div>

@@ -80,6 +80,7 @@ import { EXPLORE_NATIVE_FIX } from "./exploreNativeFix";
 import { UI_TRANSLATIONS } from "./ui";
 import { REGIONS } from "./regions";
 import { ADDRESS_BOOK } from "./addressBook";
+import { EXPLORE_VERIFICATION } from "./exploreVerification";
 
 export const TRANSLATIONS = {
   en: {
@@ -60281,6 +60282,12 @@ for (const [locale, section] of Object.entries(URRIDE_DELETE_COMPANY)) {
 for (const [locale, section] of Object.entries(PHONE_OWNERSHIP)) {
   if (TRANSLATIONS[locale]) {
     TRANSLATIONS[locale].phoneOwnership = section;
+  }
+}
+
+for (const [locale, section] of Object.entries(EXPLORE_VERIFICATION)) {
+  if (TRANSLATIONS[locale]) {
+    TRANSLATIONS[locale].exploreVerification = section;
   }
 }
 
