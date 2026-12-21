@@ -16,7 +16,8 @@ import {
 } from "lucide-react";
 
 import { markWelcomeSeen } from "../../Backend/services/welcomeSlidesService";
-import WelcomeLocateShop, { LOCATE_MS, LOCATE_START_MS, useLocateSteps } from "./WelcomeLocateShop";
+import WelcomeLocateShop from "./WelcomeLocateShop";
+import { LOCATE_MS, LOCATE_START_MS, useLocateSteps } from "./welcomeLocateSteps";
 import { useI18n } from "../../i18n";
 import {
   claimBootIntro,
