@@ -1999,6 +1999,8 @@ export default function Explore({ active = true, onNavigateMain, onScreenModeCha
           authProfile={authProfile}
           currentUserId={currentUserId}
           onProfileUpdate={updateCurrentIdentityProfile}
+          // Once saved, the edit screen closes onto the Explore dashboard.
+          onSaved={() => exploreNav.closeMenuScreens()}
           profile={profile}
         />
       );

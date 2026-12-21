@@ -22,6 +22,7 @@ import com.getcapacitor.BridgeWebChromeClient;
  * Image galleries pass their remaining slots to the system photo picker.
  */
 public class KunThaiChromeClient extends BridgeWebChromeClient {
+    private static final String PICK_IMAGES_IN_ORDER = "android.provider.extra.PICK_IMAGES_IN_ORDER";
     private final Bridge bridge;
 
     private final ActivityResultLauncher<Intent> photos;
@@ -69,7 +70,13 @@ public class KunThaiChromeClient extends BridgeWebChromeClient {
                     pendingPhotos = filePathCallback;
                     try {
                         photos.launch(new Intent(MediaStore.ACTION_PICK_IMAGES).setType("image/*")
-                            .putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, photoLimit));
+                            .putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, photoLimit)
+                            // Each photo picked shows its number (1, 2, 3...)
+                            // and they come back in that order. Named by its
+                            // value (MediaStore.EXTRA_PICK_IMAGES_IN_ORDER is
+                            // newer than the SDK in use); pickers that do not
+                            // know it ignore it.
+                            .putExtra(PICK_IMAGES_IN_ORDER, true));
                         return;
                     } catch (android.content.ActivityNotFoundException unavailable) {
                         pendingPhotos = null;

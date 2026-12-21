@@ -831,6 +831,11 @@ final class KunThaiVideoPickCoordinator: NSObject, WKScriptMessageHandler, WKUID
         var configuration = PHPickerConfiguration()
         configuration.filter = photoLimit > 1 ? .images : .videos
         configuration.selectionLimit = max(1, photoLimit)
+        // Several photos: each one picked shows its number (1, 2, 3...) up
+        // to the last one that fits, and they come back in that order.
+        if photoLimit > 1 {
+            configuration.selection = .ordered
+        }
         // The video as it is, not a converted copy: this is what makes the
         // pick instant.
         configuration.preferredAssetRepresentationMode = photoLimit > 1 ? .compatible : .current

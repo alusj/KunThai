@@ -17,6 +17,7 @@ import { showToast } from "../../../Backend/services/toastService";
 import { shortErrorToast } from "../../../Backend/services/friendlyErrorService";
 import useBodyScrollLock from "../../shared/useBodyScrollLock";
 import AppBackTab from "../../shared/AppBackTab";
+import MediaGalleryViewer from "../../shared/MediaGalleryViewer";
 import { useI18n } from "../../../i18n";
 import { t } from "../../../i18n/index.js";
 import { Avatar, ChoiceChips, FieldLabel, PeopleSheet, primaryButtonClass, secondaryButtonClass, textareaClass } from "./peopleUi";
@@ -28,6 +29,8 @@ export default function PeopleListingDetail({ listing, onClose, onOpenListing, c
   useI18n();
   const [closing, setClosing] = useState(false);
   const [imageIndex, setImageIndex] = useState(0);
+  // The photo open full screen (-1: none), in KunThai's one photo viewer.
+  const [viewerIndex, setViewerIndex] = useState(-1);
   const [messageOpen, setMessageOpen] = useState(false);
   const [messageText, setMessageText] = useState("");
   const [sending, setSending] = useState(false);
@@ -115,7 +118,14 @@ export default function PeopleListingDetail({ listing, onClose, onOpenListing, c
           <div className="grid w-full gap-4 md:grid-cols-[0.9fr_1.1fr]">
             <div className="space-y-1.5">
               {activeImage ? (
-                <img src={resizedImageUrl(activeImage, { width: 800, quality: 75 })} alt={listing.title} className="aspect-square w-full rounded-lg bg-gray-100 object-cover" />
+                <button
+                  type="button"
+                  onClick={() => setViewerIndex(Math.max(0, images.indexOf(activeImage)))}
+                  className="block w-full overflow-hidden rounded-lg"
+                  aria-label={t("urmall.detail.showImageN", { index: imageIndex + 1 })}
+                >
+                  <img src={resizedImageUrl(activeImage, { width: 800, quality: 75 })} alt={listing.title} className="aspect-square w-full rounded-lg bg-gray-100 object-cover" />
+                </button>
               ) : (
                 <div className="flex aspect-square items-center justify-center rounded-lg bg-gray-100 text-sm font-black text-gray-400">{t("urmall.detail.productImage")}</div>
               )}
@@ -221,6 +231,21 @@ export default function PeopleListingDetail({ listing, onClose, onOpenListing, c
             </button>
           )}
         </footer>
+        <MediaGalleryViewer
+          activeIndex={viewerIndex}
+          images={images.map((image, index) => ({
+            url: image,
+            // The photo on the page is drawn at 800 px: shown at once.
+            previewUrl: index === imageIndex ? resizedImageUrl(image, { width: 800, quality: 75 }) : "",
+            label: listing.title,
+          }))}
+          onChange={(index) => {
+            setViewerIndex(index);
+            setImageIndex(index);
+          }}
+          onClose={() => setViewerIndex(-1)}
+          backKey="urmall-people-listing-photos"
+        />
       </aside>
 
       <PeopleSheet open={messageOpen} onClose={() => setMessageOpen(false)} labelledBy="people-message-title" eyebrow={t("urmallPeople.card.personalSeller")} title={listing.seller?.name || ""}>

@@ -26,5 +26,8 @@ export function peopleScreenFromDeepLink(request = {}) {
     listingId: request.listingId || request.id || "",
     providerId: request.providerId || "",
     jobId: request.jobId || "",
+    // Already fetched by the card that was tapped (urmallCardPrefetch).
+    ...(request.listing ? { listing: request.listing } : {}),
+    ...(request.provider ? { provider: request.provider } : {}),
   };
 }

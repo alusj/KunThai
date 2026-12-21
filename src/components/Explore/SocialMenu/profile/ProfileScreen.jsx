@@ -166,15 +166,19 @@ export default function ProfileScreen({
     setFeedback("");
   }
 
-  async function saveProfile() {
+  // changes: fields saved with the rest (a new photo picked from the photo
+  // viewer is saved at once, with nothing else to edit).
+  async function saveProfile(changes = null) {
+    const nextValues = changes ? { ...values, ...changes } : values;
+    if (changes) setValues(nextValues);
     try {
       setSaving(true);
       const updated = isSpace
-        ? await updateExploreSpace(values.spaceId || profileIdentity.id, values)
+        ? await updateExploreSpace(nextValues.spaceId || profileIdentity.id, nextValues)
         : await updateExploreProfile({
           ...authProfile,
-          ...values,
-          userId: currentUserId || values.userId || authProfile?.userId || "",
+          ...nextValues,
+          userId: currentUserId || nextValues.userId || authProfile?.userId || "",
         });
       setValues(updated);
       onProfileUpdate?.(updated);
@@ -482,6 +486,8 @@ export default function ProfileScreen({
           fileInputRef={fileInputRef}
           followed={followed}
           onAvatarChange={(file) => updateField("avatarUrl", file)}
+          // The owner changed a photo from the photo viewer: saved at once.
+          onSavePhoto={editable ? (field, file) => saveProfile({ [field]: file }) : undefined}
           onBlock={blockProfile}
           onCoverChange={(file) => updateField("coverUrl", file)}
           onCoverPreset={(preset) => updateField("coverUrl", `preset:${preset}`)}
@@ -493,7 +499,8 @@ export default function ProfileScreen({
               return;
             }
 
-            editing ? saveProfile() : setEditing(true);
+            if (editing) saveProfile();
+            else setEditing(true);
           }}
           onFollow={followProfile}
           onMessage={() => {

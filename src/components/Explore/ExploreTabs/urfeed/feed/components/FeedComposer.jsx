@@ -2007,21 +2007,30 @@ export default function FeedComposer({ profile, creating, onSubmit }) {
       return;
     }
 
-    // A deactivated account cannot post (the database refuses it too); say
-    // why before anything is uploaded.
+    // Publishing is confirmed through the content-responsibility card first.
+    // It opens on the tap: it used to wait for the account check below (a
+    // round trip to the server), so it felt slow to come up.
+    setCautionOpen(true);
+    // A deactivated account cannot post (the database refuses it too); the
+    // check (already started when the composer opened) says why before
+    // anything is uploaded, taking the card back down.
     checkOwnAccountDeactivated().then((deactivated) => {
-      if (deactivated) {
-        haptics.warning("explore");
-        setFeedback(`${i18nText("post.deactivatedNoComment")}. ${i18nText("post.deactivatedNoPostDesc")}`);
-        return;
-      }
-      // Publishing is confirmed through the content-responsibility dialog first.
-      setCautionOpen(true);
+      if (!deactivated) return;
+      setCautionOpen(false);
+      haptics.warning("explore");
+      setFeedback(`${i18nText("post.deactivatedNoComment")}. ${i18nText("post.deactivatedNoPostDesc")}`);
     });
   }
 
+  // Start the account check while the post is being written, so it is
+  // known by the time Post is pressed.
+  useEffect(() => {
+    checkOwnAccountDeactivated();
+  }, []);
+
   async function performSubmit() {
     setCautionOpen(false);
+    if (await checkOwnAccountDeactivated()) return;
 
     postingSessionIdRef.current = `posting-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
     postingCancelledRef.current = false;
@@ -2789,7 +2798,9 @@ if (!isMobileVideoDevice) {
                   onChange={handleComposerTextChange}
                   autoFocus={!isAdvertMode && attachmentMode === "text" && !returnedFromAreaRef.current}
                   placeholder={isAdvertMode ? i18nText("ui.literals.k72de600888e0") : i18nText("ui.literals.ka244e4a7b0d2")}
-                  className={`w-full resize-none bg-transparent text-xl font-semibold leading-8 text-slate-900 outline-none placeholder:text-slate-400 ${
+                  // Body text at reading size and weight (it was 20 px semibold,
+                  // which looked heavier than the post title above it).
+                  className={`w-full resize-none bg-transparent text-base font-normal leading-7 text-slate-900 outline-none placeholder:text-slate-400 ${
                     isAdvertMode ? "min-h-[96px] sm:min-h-[130px]" : "min-h-[140px] pb-12 sm:min-h-[170px]"
                   }`}
                 />
