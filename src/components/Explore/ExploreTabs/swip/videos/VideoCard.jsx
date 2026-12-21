@@ -28,7 +28,7 @@ import { isTranslatableText } from "../../../../../Backend/services/ai/exploreAi
 import SwipActionRail from "./SwipActionRail";
 import SwipCaption from "./SwipCaption";
 import VideoProgress from "./VideoProgress";
-import { getKnownSwipVideoFit, getSwipVideoFit, rememberSwipVideoSize } from "./swipUtils";
+import { getKnownSwipVideoFit, getSwipVideoFit, rememberSwipVideoSize, swipCentreIndicator, swipClipStandsReady } from "./swipUtils";
 import { t as i18nText } from "../../../../../i18n/index";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../../../../i18n/index.js";
 import { inlineErrorMessage } from "../../../../../Backend/services/friendlyErrorService";
@@ -203,18 +203,48 @@ export default function VideoCard({
   const userPausedRef = useRef(false);
   // Shows the play button over a clip the person paused, until it plays again.
   const [pausedByTap, setPausedByTap] = useState(false);
+  // Waiting for a tap: autoplay is off, or the phone refused to start the
+  // clip. Nothing is loading then, so the play button shows, not the spinner.
+  const [awaitingTap, setAwaitingTap] = useState(false);
+  // A start (play()) on its way: the clip is starting, not standing still.
+  const playPendingRef = useRef(false);
   // The clip on screen standing still for any other reason (the phone would
-  // not start it by itself): the same button, after a moment, so it never
-  // flashes while a clip is only starting.
+  // not start it by itself): the same button, but only once the clip could
+  // really play and has stood still for two checks in a row. A clip that is
+  // still loading (only its first frame there, or a start on its way) keeps
+  // the spinner and never shows the play button.
+  const [standingReady, setStandingReady] = useState(false);
+  const videoLoadingRef = useRef(true);
+  // A sheet or menu over the clip holds it paused on purpose (not loading).
+  const coveredRef = useRef(false);
   useEffect(() => {
     if (!active) return undefined;
+    let standingChecks = 0;
     const timer = window.setInterval(() => {
       const video = videoRef.current;
-      if (!video || primingRef.current) return;
-      const standing = video.paused && !video.ended && video.readyState >= 2;
-      setPausedByTap((current) => (standing ? true : current && video.paused));
+      // The content warning holds the clip on purpose: neither button nor spinner.
+      if (!video || primingRef.current || warningGateRef.current) {
+        standingChecks = 0;
+        setStandingReady(false);
+        return;
+      }
+      const ready = swipClipStandsReady(video, {
+        loading: videoLoadingRef.current,
+        playPending: playPendingRef.current,
+        userPaused: userPausedRef.current,
+      });
+      standingChecks = ready ? standingChecks + 1 : 0;
+      setStandingReady(standingChecks >= 2);
+      // Paused by nobody, not waiting for a tap and not ready to play: it is
+      // loading, so the spinner shows (canplay / playing clear it again).
+      if (!ready && !coveredRef.current && video.paused && !video.ended && !userPausedRef.current && video.readyState < 3) {
+        setVideoLoading(true);
+      }
     }, 900);
-    return () => window.clearInterval(timer);
+    return () => {
+      window.clearInterval(timer);
+      setStandingReady(false);
+    };
   }, [active]);
   const primedUrlRef = useRef("");
   const playbackSignalRef = useRef({
@@ -405,6 +435,7 @@ export default function VideoCard({
       video.pause();
       video.muted = !wantSound;
       setNeedsSoundUnlock(false);
+      setAwaitingTap(true);
       return;
     }
 
@@ -425,6 +456,7 @@ export default function VideoCard({
       return true;
     };
 
+    playPendingRef.current = true;
     try {
       await playExploreMedia(video, { muteVideos: false });
       if (leftMeanwhile()) return;
@@ -442,8 +474,13 @@ export default function VideoCard({
         setNeedsSoundUnlock(wantSound);
       } catch (fallbackError) {
         setNeedsSoundUnlock(wantSound);
+        // The phone will not start it without a touch: waiting for a tap,
+        // not loading, so the play button shows instead of the spinner.
+        if (fallbackError?.name === "NotAllowedError" && activeRef.current) setAwaitingTap(true);
         logSwipPlayback("muted autoplay deferred by browser", { post_id: post.id, error: fallbackError });
       }
+    } finally {
+      playPendingRef.current = false;
     }
   }, [clip.end, clip.start, post.id]);
 
@@ -472,6 +509,7 @@ export default function VideoCard({
     setMediaError("");
     setNeedsSoundUnlock(false);
     setVideoLoading(true);
+    setAwaitingTap(false);
     setFirstFrameReady(false);
     setActionMenuOpen(false);
     setActionMenuClosing(false);
@@ -505,6 +543,7 @@ export default function VideoCard({
       primingRef.current = false;
       userPausedRef.current = false;
       setPausedByTap(false);
+      setAwaitingTap(false);
       startPlaybackSignals();
       // Keep the buffered (or primed) start: only rewind a clip that moved.
       if (video.ended || Math.abs(video.currentTime - clip.start) > 0.25) video.currentTime = clip.start;
@@ -761,6 +800,8 @@ export default function VideoCard({
       }
       userPausedRef.current = false;
       setPausedByTap(false);
+      setAwaitingTap(false);
+      setStandingReady(false);
       requestActivePlayback({ sound: true, userGesture: true });
     } else {
       userPausedRef.current = true;
@@ -855,6 +896,7 @@ export default function VideoCard({
   }, [active]);
 
   useEffect(() => {
+    videoLoadingRef.current = videoLoading;
     if (!videoLoading) {
       setShowSpinner(false);
       return undefined;
@@ -1103,6 +1145,20 @@ export default function VideoCard({
       window.removeEventListener("touchstart", unlockSoundOnGesture);
     };
   }, [needsSoundUnlock]);
+
+  coveredRef.current = commentOpen || actionMenuOpen || quickDeckOpen || repostOpen || settingsOpen;
+
+  // The play button or the spinner over the clip, never both at once.
+  const centreIndicator = swipCentreIndicator({
+    active,
+    mediaError: Boolean(mediaError),
+    loading: videoLoading,
+    spinnerDue: showSpinner,
+    pausedByTap,
+    awaitingTap,
+    standingReady,
+  });
+
   return (
     <article
       id={`post-${post.id}`}
@@ -1176,7 +1232,11 @@ export default function VideoCard({
         onPlaying={() => {
           setVideoLoading(false);
           setFirstFrameReady(true);
-          if (!primingRef.current) setPausedByTap(false);
+          if (!primingRef.current) {
+            setPausedByTap(false);
+            setAwaitingTap(false);
+            setStandingReady(false);
+          }
           if (!primingRef.current) markPlaybackViewed();
           if (!primingRef.current && (activeRef.current || active)) notifyPostedVideoPlaying(post.id);
           if (startupCopyUrl && !primingRef.current && (activeRef.current || active)) {
@@ -1219,7 +1279,7 @@ export default function VideoCard({
         </div>
       ) : null}
 
-      {videoLoading && showSpinner && !mediaError ? (
+      {centreIndicator === "spinner" ? (
         <div className="pointer-events-none absolute inset-0 z-[2] flex items-center justify-center">
           <div className="flex h-14 w-14 items-center justify-center rounded-full bg-black/35">
             <span className="h-7 w-7 animate-spin rounded-full border-2 border-white/35 border-t-white" />
@@ -1227,9 +1287,11 @@ export default function VideoCard({
         </div>
       ) : null}
 
-      {/* Paused by a tap: the play button, so it is clear the clip is paused
-          and a tap starts it again. Taps pass through to the clip. */}
-      <PausedPlayButton shown={pausedByTap && active && !mediaError} />
+      {/* A clip waiting to be played (paused by a tap, waiting for a tap, or
+          standing ready): the play button, so it is clear a tap starts it.
+          Never while the clip is loading: then only the spinner shows.
+          Taps pass through to the clip. */}
+      <PausedPlayButton shown={centreIndicator === "play"} />
 
       {ownLifecycle !== "live" ? (
         <p className={`pointer-events-none absolute left-4 top-4 z-20 rounded-full px-3 py-1.5 text-xs font-black shadow-lg ${ownLifecycle === "scheduled" ? "bg-sky-600 text-white" : "bg-slate-800 text-white"}`}>
