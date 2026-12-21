@@ -71,7 +71,7 @@ export default function MyProductRequestsScreen({ open, focusId = "", onClose, o
       showToast(t("productRequests.closedToast"), "success");
       setItems((current) => current.map((row) => (row.id === item.id ? { ...row, status: "closed" } : row)));
     } catch (err) {
-      showToast(shortErrorToast(err, t("productRequests.errorGeneric")), "danger");
+      showToast(shortErrorToast(err, t("productRequests.toastFailed")), "danger");
     } finally {
       setClosing("");
     }

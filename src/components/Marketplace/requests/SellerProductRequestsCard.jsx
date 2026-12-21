@@ -61,7 +61,7 @@ export default function SellerProductRequestsCard({ businessId }) {
         ? current.filter((row) => row.id !== item.id)
         : current.map((row) => (row.id === item.id ? { ...row, answer: "have", phone: result.phone } : row))));
     } catch (err) {
-      showToast(shortErrorToast(err, t("productRequests.errorGeneric")), "danger");
+      showToast(shortErrorToast(err, t("productRequests.toastFailed")), "danger");
       load();
     } finally {
       setBusy("");
