@@ -151,6 +151,40 @@ export async function getExploreDirectDecisions(limit = 50) {
   return (await call("admin_explore_verification_direct_decisions", { p_limit: limit }, "Unable to load direct verifications.")) || [];
 }
 
+export async function getExploreInvitations({ status = "open", kind = null, search = "", limit = 50, offset = 0 } = {}) {
+  if (isAdminPreview()) {
+    const rows = preview.invitations.filter((row) => (status === "all" || row.status === (status === "open" ? "active" : status))
+      && (!kind || row.kind === kind)
+      && (!search || `${row.displayName} ${row.username} ${row.publicUserId}`.toLowerCase().includes(search.toLowerCase())));
+    return structuredClone({ total: rows.length, rows });
+  }
+  return (await call("admin_explore_verification_invitations", {
+    p_status: status, p_kind: kind, p_search: search || null, p_limit: limit, p_offset: offset,
+  }, "Unable to load invitations.")) || { total: 0, rows: [] };
+}
+
+export async function getExploreInvitationAnalytics(days = 90) {
+  if (isAdminPreview()) return structuredClone(preview.invitationAnalytics);
+  return call("admin_explore_verification_invitation_analytics", { p_days: days }, "Unable to load invitation analytics.");
+}
+
+export async function createExploreInvitations({ userIds, kind, suggestedSector = null, message = "", validDays }) {
+  if (isAdminPreview()) {
+    return { batchId: "preview", created: userIds.map((userId) => ({ userId, invitationId: `i-${userId}` })), skipped: [] };
+  }
+  return call("admin_explore_verification_create_invitations", {
+    p_user_ids: userIds, p_kind: kind, p_suggested_sector: suggestedSector, p_message: message, p_valid_days: validDays,
+  }, "Unable to send the invitations.");
+}
+
+// action: cancel | extend | resend
+export async function manageExploreInvitation(invitationId, action, { days = null, reason = "" } = {}) {
+  if (isAdminPreview()) return { id: invitationId, status: action === "cancel" ? "cancelled" : "active" };
+  return call("admin_explore_verification_manage_invitation", {
+    p_invitation_id: invitationId, p_action: action, p_days: days, p_reason: reason,
+  }, "Unable to change this invitation.");
+}
+
 // Opens one evidence file. Nothing is cached: each view asks storage again,
 // and the link stops working after a few minutes.
 export async function exploreEvidenceUrl(storagePath) {
@@ -253,8 +287,30 @@ const preview = {
       reasonText: "", evidence: { notes: "Three look-alike accounts reported this month." }, status: "granted", createdAt: daysAgo(12),
       decidedBy: "Fatmata Sesay", secondReviewer: "", credentialStatus: "active" },
   ],
+  invitations: [
+    { id: "i1", userId: "u40", displayName: "Aminata Kamara", username: "aminata", publicUserId: "KTU-2B3C-4D5E-6F70", kind: "professional",
+      suggestedSector: "ngo", message: "Your community health work deserves recognition.", status: "active", expiresAt: daysAgo(-9), createdAt: daysAgo(5),
+      createdBy: "Fatmata Sesay", sendCount: 1, lastSentAt: daysAgo(5), presentedAt: daysAgo(4), viewedAt: daysAgo(4), laterCount: 1,
+      applicationReference: null, applicationStatus: null },
+    { id: "i2", userId: "u41", displayName: "Ibrahim Conteh", username: "ibrahimc", publicUserId: "KTU-9A8B-7C6D-5E4F", kind: "standard",
+      suggestedSector: null, message: "", status: "active", expiresAt: daysAgo(-2), createdAt: daysAgo(12), createdBy: "You",
+      sendCount: 2, lastSentAt: daysAgo(3), presentedAt: null, viewedAt: null, laterCount: 0, applicationReference: null, applicationStatus: null },
+    { id: "i3", userId: "u42", displayName: "Hawa Sesay", username: "hawa", publicUserId: "KTU-0F1E-2D3C-4B5A", kind: "standard",
+      suggestedSector: null, message: "", status: "accepted", expiresAt: daysAgo(-4), createdAt: daysAgo(10), createdBy: "You",
+      sendCount: 1, lastSentAt: daysAgo(10), presentedAt: daysAgo(9), viewedAt: daysAgo(9), laterCount: 0,
+      applicationReference: "EV-2026-000412", applicationStatus: "under_review" },
+  ],
+  invitationAnalytics: {
+    days: 90,
+    funnel: { sent: 24, presented: 19, viewed: 17, later: 5, accepted: 11, declined: 3, expired: 4, cancelled: 1, open: 5, submitted: 9, approved: 6, rejected: 1 },
+    byCategory: { standard: { sent: 14, accepted: 8, submitted: 7, approved: 5 }, ngo: { sent: 6, accepted: 2, submitted: 1, approved: 1 }, any: { sent: 4, accepted: 1, submitted: 1, approved: 0 } },
+    batches: [
+      { batchId: "b1", createdAt: daysAgo(5), kind: "professional", suggestedSector: "ngo", sent: 6, accepted: 2, approved: 1 },
+      { batchId: "b2", createdAt: daysAgo(12), kind: "standard", suggestedSector: null, sent: 14, accepted: 8, approved: 5 },
+    ],
+  },
   officers: [{ userId: "preview-user", name: "You", isMe: true }, { userId: "o2", name: "Fatmata Sesay", isMe: false }],
   settings: { enabled: false, canEdit: true, positionWords: 3, positionChars: 20, institutionWords: 3, institutionChars: 18,
-    professionalValidityMonths: 12, invitationBatchMax: 200, invitationCooldownDays: 30, identityEvidenceRetentionDays: 90,
+    professionalValidityMonths: 12, invitationValidityDays: [7, 14, 30, 60], invitationDefaultDays: 14, invitationBatchMax: 200, invitationCooldownDays: 30, identityEvidenceRetentionDays: 90,
     professionalEvidenceRetentionDays: 90, legacyReconfirmDays: 30, minimumAge: 18 },
 };

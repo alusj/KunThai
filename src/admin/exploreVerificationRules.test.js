@@ -107,3 +107,35 @@ test("direct verification form rules", async () => {
   assert.match(directProblem(account, { ...form, checklist: {} }), /checklist/);
   assert.match(directProblem(account, { ...form, confirmed: false }), /Confirm/);
 });
+
+test("invitation skip reasons match the database", async () => {
+  const rules = await import("./exploreVerificationRules.js");
+  const skipped = [...sql.matchAll(/then '([a-z_]+)'/g)].map((match) => match[1]);
+  const createFn = sql.slice(sql.indexOf("admin_explore_verification_create_invitations"), sql.indexOf("admin_explore_verification_manage_invitation"));
+  const reasons = [...createFn.matchAll(/then '([a-z_]+)'/g)].map((match) => match[1]);
+  assert.ok(skipped.length);
+  assert.deepEqual([...new Set(reasons)].sort(), Object.keys(rules.INVITATION_SKIP_REASONS).sort());
+});
+
+test("invitation form rules", async () => {
+  const { invitationProblem, canResendInvitation, invitationMessageHasLink, inviteEligibilityNote, percent } = await import("./exploreVerificationRules.js");
+  const settings = { invitationBatchMax: 2, invitationValidityDays: [7, 14] };
+  const form = { kind: "standard", recipients: [{ userId: "a" }], validDays: 14, message: "" };
+  assert.equal(invitationProblem(form, settings), "");
+  assert.match(invitationProblem({ ...form, recipients: [] }, settings), /at least one/);
+  assert.match(invitationProblem({ ...form, recipients: [{}, {}, {}] }, settings), /at most 2/);
+  assert.match(invitationProblem({ ...form, validDays: 30 }, settings), /how long/);
+  assert.match(invitationProblem({ ...form, kind: "professional", sector: "army" }, settings), /category/);
+  assert.equal(invitationProblem({ ...form, kind: "professional", sector: "" }, settings), "");
+  assert.equal(invitationMessageHasLink("see www.example.com"), true);
+  assert.equal(invitationMessageHasLink("Well done"), false);
+  assert.match(inviteEligibilityNote({ standardStatus: "active" }, "standard"), /Already verified/);
+  assert.equal(inviteEligibilityNote({ standardStatus: "active" }, "professional"), "");
+  const now = Date.parse("2026-12-21T12:00:00Z");
+  const open = { status: "active", expiresAt: "2026-12-30T00:00:00Z", lastSentAt: "2026-12-19T00:00:00Z" };
+  assert.equal(canResendInvitation(open, now), true);
+  assert.equal(canResendInvitation({ ...open, lastSentAt: "2026-12-21T06:00:00Z" }, now), false);
+  assert.equal(canResendInvitation({ ...open, expiresAt: "2026-12-20T00:00:00Z" }, now), false);
+  assert.equal(percent(1, 4), "25%");
+  assert.equal(percent(1, 0), "—");
+});

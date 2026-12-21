@@ -26,7 +26,7 @@ import { uiText as translateUi, useI18n as useUiLocale } from "../../i18n/index.
 
 const inputClass = "w-full rounded-md border border-zinc-200 bg-white px-3 py-2 text-sm font-semibold text-zinc-900 outline-none focus:border-emerald-600";
 
-function Avatar({ account, size = 40 }) {
+export function Avatar({ account, size = 40 }) {
   const initial = (account.displayName || account.username || "?").trim().charAt(0).toUpperCase();
   return account.avatarUrl ? (
     <img src={account.avatarUrl} alt="" className="flex-none rounded-full object-cover" style={{ width: size, height: size }} />
@@ -35,7 +35,7 @@ function Avatar({ account, size = 40 }) {
   );
 }
 
-function StatusLine({ account }) {
+export function StatusLine({ account }) {
   useUiLocale();
   const parts = [];
   if (account.standardStatus) parts.push(`${translateUi("Standard")} ${translateUi(titleCase(account.standardStatus))}${account.standardSource ? ` (${translateUi(SOURCE_LABELS[account.standardSource] || account.standardSource)})` : ""}`);

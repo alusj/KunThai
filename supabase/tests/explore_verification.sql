@@ -136,11 +136,13 @@ select id, initcap(split_part(email, '@', 1)) || ' Person', split_part(email, '@
 \i supabase/migrations/20261221130200_explore_verification_officers.sql
 \i supabase/migrations/20261221130300_explore_verification_centre.sql
 \i supabase/migrations/20261221130400_explore_verification_direct.sql
+\i supabase/migrations/20261221130500_explore_verification_invitations.sql
 \i supabase/migrations/20261221130000_explore_verification_foundation.sql
 \i supabase/migrations/20261221130100_explore_verification_applicant.sql
 \i supabase/migrations/20261221130200_explore_verification_officers.sql
 \i supabase/migrations/20261221130300_explore_verification_centre.sql
 \i supabase/migrations/20261221130400_explore_verification_direct.sql
+\i supabase/migrations/20261221130500_explore_verification_invitations.sql
 
 insert into public.admin_assignments(user_id, role_id)
 select v.uid::uuid, r.id from (values
@@ -656,5 +658,35 @@ do $$ begin
     raise exception 'nothing is sent before the second approval';
   end if;
 end $$;
+
+-- 14. Invitation list and analytics ---------------------------------------------------------
+set role authenticated;
+select pg_temp.as_user('99999999-0000-0000-0000-000000000007');
+select pg_temp.expect_error($$select public.admin_explore_verification_invitations()$$, 'Not authorized');
+select pg_temp.expect_error($$select public.admin_explore_verification_invitation_analytics()$$, 'Not authorized');
+select pg_temp.as_user('c0000000-0000-0000-0000-00000000000c');
+select public.admin_explore_verification_create_invitations(array['a1000000-0000-0000-0000-0000000000a1']::uuid[], 'professional', null, 'Your work deserves it.', 7);
+reset role;
+-- One open invitation runs out without being answered.
+update public.explore_verification_invitations set expires_at = now() - interval '1 minute'
+where recipient_user_id = 'a1000000-0000-0000-0000-0000000000a1';
+set role authenticated;
+select pg_temp.as_user('c0000000-0000-0000-0000-00000000000c');
+do $$ declare r jsonb; a jsonb; begin
+  r := public.admin_explore_verification_invitations('declined');
+  if (r ->> 'total')::int < 1 or r -> 'rows' -> 0 ->> 'username' = '' or r -> 'rows' -> 0 ->> 'createdBy' = '' then raise exception 'declined list: %', r; end if;
+  r := public.admin_explore_verification_invitations('expired', null, 'zainab');
+  if (r ->> 'total')::int <> 1 or r -> 'rows' -> 0 ->> 'status' <> 'expired' or r -> 'rows' -> 0 ->> 'kind' <> 'professional' then raise exception 'expired list: %', r; end if;
+  if (public.admin_explore_verification_invitations('open', null, 'zainab') ->> 'total')::int <> 0 then raise exception 'expired is not open'; end if;
+  r := public.admin_explore_verification_invitations('cancelled', 'standard');
+  if (r ->> 'total')::int < 1 then raise exception 'cancelled list: %', r; end if;
+  if r::text like '%@x.test%' or r::text like '%token%' then raise exception 'invitation list must not show emails or tokens'; end if;
+  a := public.admin_explore_verification_invitation_analytics(30);
+  if (a -> 'funnel' ->> 'sent')::int < 4 or (a -> 'funnel' ->> 'declined')::int < 1 or (a -> 'funnel' ->> 'cancelled')::int < 1
+     or (a -> 'funnel' ->> 'expired')::int < 1 or (a -> 'funnel' ->> 'accepted')::int < 1
+     or not (a -> 'byCategory' ? 'standard') or not (a -> 'byCategory' ? 'any')
+  then raise exception 'analytics: %', a; end if;
+end $$;
+reset role;
 
 select 'explore_verification: all assertions passed' as result;

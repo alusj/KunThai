@@ -272,3 +272,74 @@ export function directNeedsSecondApproval(reasonCode) {
 export function directReasonLabel(code) {
   return DIRECT_REASONS.find(([key]) => key === code)?.[1] || code;
 }
+
+// --- Invitations -------------------------------------------------------------
+
+export const INVITATION_STATUS_LABELS = {
+  active: "Open",
+  accepted: "Accepted",
+  declined: "Declined",
+  expired: "Expired",
+  cancelled: "Cancelled",
+};
+
+export const INVITATION_STATUS_TONES = {
+  active: "bg-sky-50 text-sky-800",
+  accepted: "bg-emerald-50 text-emerald-800",
+  declined: "bg-zinc-100 text-zinc-700",
+  expired: "bg-amber-50 text-amber-800",
+  cancelled: "bg-zinc-100 text-zinc-500",
+};
+
+// Why the server skipped a recipient (admin_explore_verification_create_invitations).
+export const INVITATION_SKIP_REASONS = {
+  self: "You cannot invite yourself",
+  not_found: "Account not found",
+  already_verified: "Already verified",
+  already_invited: "Already has an open invitation",
+  recently_declined: "Declined recently",
+  application_open: "Already has an application in review",
+};
+
+export const MAX_INVITATION_MESSAGE = 500;
+const LINK_PATTERN = /(https?:\/\/|www\.)\S+/i;
+
+export function invitationMessageHasLink(message) {
+  return LINK_PATTERN.test(String(message || ""));
+}
+
+// A hint shown beside a search result before it is added; the server decides.
+export function inviteEligibilityNote(account, kind) {
+  if (!account) return "";
+  if (account.isMe) return INVITATION_SKIP_REASONS.self;
+  if (account.deactivated) return "This account is deactivated.";
+  if (kind === "standard" && account.standardStatus) return INVITATION_SKIP_REASONS.already_verified;
+  if (kind === "professional" && account.professionalStatus) return "Already has a professional badge";
+  return "";
+}
+
+// Why the invitation form cannot be sent yet, or "".
+export function invitationProblem(form = {}, settings = {}) {
+  const max = Number(settings.invitationBatchMax) || 200;
+  const recipients = form.recipients || [];
+  if (!["standard", "professional"].includes(form.kind)) return "Choose standard or professional verification.";
+  if (form.kind === "professional" && form.sector && !SECTOR_LABELS[form.sector]) return "Choose a category.";
+  if (!recipients.length) return "Add at least one person.";
+  if (recipients.length > max) return `Invite at most ${max} people at a time.`;
+  const days = settings.invitationValidityDays || [7, 14, 30, 60];
+  if (!days.includes(Number(form.validDays))) return "Choose how long the invitation stays open.";
+  if (String(form.message || "").length > MAX_INVITATION_MESSAGE) return `Keep the message under ${MAX_INVITATION_MESSAGE} characters.`;
+  return "";
+}
+
+export function canResendInvitation(invitation, now = Date.now()) {
+  if (!invitation || invitation.status !== "active") return false;
+  if (Date.parse(invitation.expiresAt) <= now) return false;
+  return now - Date.parse(invitation.lastSentAt) >= 24 * 3600 * 1000;
+}
+
+export function percent(part, whole) {
+  const a = Number(part) || 0;
+  const b = Number(whole) || 0;
+  return b > 0 ? `${Math.round((a / b) * 100)}%` : "—";
+}

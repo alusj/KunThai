@@ -5,15 +5,36 @@ import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import supabase from "../../../../Backend/lib/supabaseClient";
 import { requestExploreScreen } from "../../../../Backend/services/notificationBannerService";
 import { invalidateIdentities } from "../../../../Backend/services/explore/verifiedIdentityService";
-import { CELEBRATION_EVENT, CELEBRATION_TYPES, celebrationFirstName, isCelebrationNotification } from "../../../../Backend/services/explore/verificationCelebration";
+import { CELEBRATION_EVENT, CELEBRATION_TYPES, celebrationFirstName, verificationMomentKind } from "../../../../Backend/services/explore/verificationCelebration";
+import { respondToVerificationInvitation } from "../../../../Backend/services/explore/exploreVerificationService";
 import { useI18n } from "../../../../i18n";
 import { VerificationBadgeIcon } from "./VerificationBadge";
 
-// The once-only congratulations card after KunThai verifies an account
-// directly. The badge is already live when this shows: the card is a
-// moment, never a step the person must accept. It waits until Explore is
-// on screen and the app is visible, then marks the notification as shown so
-// it never appears again; the Notification Centre keeps the entry.
+// Once-only verification cards on Explore:
+// - the congratulations card after KunThai verifies an account directly (the
+//   badge is already live: the card is a moment, never a step to accept);
+// - the invitation card when an officer invites someone to apply (it opens
+//   the invitation in Account Verification; nothing is accepted from here).
+// A card waits until Explore is on screen and the app is visible, then marks
+// its notification as shown so it never appears again; the Notification
+// Centre keeps the entry. Invitations respect "floating notifications off".
+
+const SECTOR_KEYS = {
+  government: "verificationApply.sectorGovernment",
+  private: "verificationApply.sectorPrivate",
+  business: "verificationApply.sectorBusiness",
+  ngo: "verificationApply.sectorNgo",
+};
+
+function formatDay(value, locale) {
+  const date = new Date(value || "");
+  if (Number.isNaN(date.getTime())) return "";
+  try {
+    return date.toLocaleDateString(locale || undefined, { day: "numeric", month: "long", year: "numeric" });
+  } catch {
+    return date.toDateString();
+  }
+}
 
 function markShown(id, extra = {}) {
   const now = new Date().toISOString();
@@ -21,28 +42,39 @@ function markShown(id, extra = {}) {
 }
 
 export default function VerificationCelebrationHost({ userId, currentPage }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const reduceMotion = useReducedMotion();
   const [pending, setPending] = useState(null);
   const [card, setCard] = useState(null);
   const shownRef = useRef(new Set());
   const dialogRef = useRef(null);
 
-  // A celebration that arrived while the person was away.
+  const floatingOffRef = useRef(false);
+
+  // A card that arrived while the person was away; a congratulations card
+  // comes before an invitation.
   useEffect(() => {
     if (!userId) return undefined;
     let active = true;
     supabase
+      .from("user_notification_preferences")
+      .select("floating_enabled")
+      .eq("user_id", userId)
+      .maybeSingle()
+      .then(({ data }) => { floatingOffRef.current = data?.floating_enabled === false; }, () => {});
+    supabase
       .from("platform_notifications")
-      .select("id, notification_type, body, action_data, displayed_at, created_at")
+      .select("id, user_id, notification_type, body, action_data, displayed_at, created_at")
       .eq("user_id", userId)
       .in("notification_type", CELEBRATION_TYPES)
       .is("displayed_at", null)
       .order("created_at", { ascending: false })
-      .limit(1)
+      .limit(5)
       .then(({ data }) => {
-        const row = data?.[0];
-        if (active && isCelebrationNotification(row)) setPending(row);
+        const rows = data || [];
+        const row = rows.find((item) => verificationMomentKind(item) === "celebration")
+          || rows.find((item) => verificationMomentKind(item) === "invitation");
+        if (active && row) setPending(row);
       }, () => {});
     return () => { active = false; };
   }, [userId]);
@@ -51,7 +83,8 @@ export default function VerificationCelebrationHost({ userId, currentPage }) {
   useEffect(() => {
     function onCelebrate(event) {
       const row = event.detail;
-      if (row?.user_id === userId && isCelebrationNotification(row)) setPending(row);
+      if (row?.user_id !== userId || !verificationMomentKind(row)) return;
+      setPending((current) => (verificationMomentKind(current) === "celebration" && verificationMomentKind(row) !== "celebration" ? current : row));
     }
     window.addEventListener(CELEBRATION_EVENT, onCelebrate);
     return () => window.removeEventListener(CELEBRATION_EVENT, onCelebrate);
@@ -64,12 +97,21 @@ export default function VerificationCelebrationHost({ userId, currentPage }) {
     function schedule() {
       clearTimeout(timer);
       if (document.visibilityState !== "visible") return;
-      timer = setTimeout(() => {
-        shownRef.current.add(pending.id);
-        invalidateIdentities([userId]);
-        markShown(pending.id);
-        setCard(pending);
+      timer = setTimeout(async () => {
+        const row = pending;
+        shownRef.current.add(row.id);
         setPending(null);
+        if (verificationMomentKind(row) === "invitation") {
+          if (floatingOffRef.current) return;
+          // Recheck: the invitation may have been answered or cancelled since.
+          const result = await respondToVerificationInvitation(row.action_data.invitationId, "presented").catch(() => null);
+          markShown(row.id);
+          if (result?.status !== "active") return;
+        } else {
+          invalidateIdentities([userId]);
+          markShown(row.id);
+        }
+        setCard(row);
       }, 1200);
     }
     schedule();
@@ -88,14 +130,26 @@ export default function VerificationCelebrationHost({ userId, currentPage }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [card]);
 
-  const viewProfile = useCallback(() => {
-    if (card) markShown(card.id, { status: "read", read_at: new Date().toISOString(), actioned_at: new Date().toISOString() });
+  const openTarget = useCallback(() => {
+    if (!card) return;
+    markShown(card.id, { status: "read", read_at: new Date().toISOString(), actioned_at: new Date().toISOString() });
     setCard(null);
-    requestExploreScreen("Profile");
+    requestExploreScreen(verificationMomentKind(card) === "invitation" ? "AccountVerification" : "Profile");
+  }, [card]);
+
+  const later = useCallback(() => {
+    if (card && verificationMomentKind(card) === "invitation") {
+      respondToVerificationInvitation(card.action_data.invitationId, "later").catch(() => null);
+    }
+    setCard(null);
   }, [card]);
 
   if (typeof document === "undefined") return null;
-  const name = card ? celebrationFirstName(card.body) : "";
+  const kind = card ? verificationMomentKind(card, 0) : "";
+  const invite = kind === "invitation";
+  const data = card?.action_data || {};
+  const name = card ? celebrationFirstName(card.body, data) : "";
+  const badgeCategory = invite && data.kind === "professional" && data.suggestedSector ? data.suggestedSector : "standard";
 
   return createPortal(
     <AnimatePresence>
@@ -139,22 +193,29 @@ export default function VerificationCelebrationHost({ userId, currentPage }) {
                 animate={{ scale: 1, rotate: 0, opacity: 1 }}
                 transition={{ type: "spring", stiffness: 220, damping: 14, delay: 0.15 }}
               >
-                <VerificationBadgeIcon category="standard" size={56} title={t("exploreVerification.standard")} />
+                <VerificationBadgeIcon category={badgeCategory} size={56} title={t(`exploreVerification.${badgeCategory}`)} />
               </motion.span>
             </div>
-            <p className="relative mt-4 text-[12px] font-black uppercase tracking-[0.16em] text-sky-700 dark:text-sky-300">{t("exploreVerification.celebrateEyebrow")}</p>
-            <h2 id="kt-celebration-title" className="relative mt-1 text-[22px] font-black leading-7 text-slate-950 dark:text-white">{t("exploreVerification.celebrateTitle")}</h2>
+            <p className="relative mt-4 text-[12px] font-black uppercase tracking-[0.16em] text-sky-700 dark:text-sky-300">{t(invite ? "exploreVerification.inviteEyebrow" : "exploreVerification.celebrateEyebrow")}</p>
+            <h2 id="kt-celebration-title" className="relative mt-1 text-[22px] font-black leading-7 text-slate-950 dark:text-white">{t(invite ? (data.kind === "professional" ? "exploreVerification.inviteTitleProfessional" : "exploreVerification.inviteTitle") : "exploreVerification.celebrateTitle")}</h2>
             <p className="relative mt-4 text-[15px] font-semibold text-slate-800 dark:text-slate-100">
               {name ? t("exploreVerification.celebrateHello", { name }) : t("exploreVerification.celebrateHelloNoName")}
             </p>
-            <p className="relative mt-1 text-[14px] font-medium leading-6 text-slate-600 dark:text-slate-300">{t("exploreVerification.celebrateBody")}</p>
-            <p className="relative mt-3 text-[13px] font-medium text-slate-500 dark:text-slate-400">{t("exploreVerification.celebrateThanks")}</p>
+            <p className="relative mt-1 text-[14px] font-medium leading-6 text-slate-600 dark:text-slate-300">{t(invite ? (data.kind === "professional" ? "exploreVerification.inviteBodyProfessional" : "exploreVerification.inviteBody") : "exploreVerification.celebrateBody")}</p>
+            {invite ? (
+              <p className="relative mt-3 text-[13px] font-medium text-slate-500 dark:text-slate-400">
+                {data.suggestedSector ? `${t("verificationApply.invitationSector", { sector: t(SECTOR_KEYS[data.suggestedSector] || "verificationApply.sectorBusiness") })} · ` : ""}
+                {t("verificationApply.invitationExpires", { date: formatDay(data.expiresAt, locale) })}
+              </p>
+            ) : (
+              <p className="relative mt-3 text-[13px] font-medium text-slate-500 dark:text-slate-400">{t("exploreVerification.celebrateThanks")}</p>
+            )}
             <div className="relative mt-6 flex flex-col gap-2">
-              <button type="button" onClick={viewProfile} className="kt-pressable h-12 rounded-2xl bg-[#2583EF] text-[15px] font-black text-white shadow-[0_8px_20px_rgba(37,131,239,0.35)] outline-none focus-visible:ring-2 focus-visible:ring-sky-300">
-                {t("exploreVerification.celebrateViewProfile")}
+              <button type="button" onClick={openTarget} className="kt-pressable h-12 rounded-2xl bg-[#2583EF] text-[15px] font-black text-white shadow-[0_8px_20px_rgba(37,131,239,0.35)] outline-none focus-visible:ring-2 focus-visible:ring-sky-300">
+                {t(invite ? "exploreVerification.inviteView" : "exploreVerification.celebrateViewProfile")}
               </button>
-              <button type="button" onClick={() => setCard(null)} className="kt-pressable h-11 rounded-2xl text-[14px] font-bold text-slate-600 dark:text-slate-300">
-                {t("exploreVerification.celebrateContinue")}
+              <button type="button" onClick={later} className="kt-pressable h-11 rounded-2xl text-[14px] font-bold text-slate-600 dark:text-slate-300">
+                {t(invite ? "verificationApply.laterInvitation" : "exploreVerification.celebrateContinue")}
               </button>
             </div>
           </motion.section>

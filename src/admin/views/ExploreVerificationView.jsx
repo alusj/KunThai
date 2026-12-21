@@ -31,6 +31,7 @@ import {
 import { limitsFrom } from "../../Backend/services/explore/exploreVerificationModel";
 import ExploreVerificationDrawer from "../components/ExploreVerificationDrawer";
 import ExploreDirectVerificationPanel from "./ExploreDirectVerificationPanel";
+import ExploreInvitationsPanel from "./ExploreInvitationsPanel";
 import { PageHeading } from "./AdminViews";
 import { inlineErrorMessage } from "../../Backend/services/friendlyErrorService";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../i18n/index.js";
@@ -461,6 +462,7 @@ export default function ExploreVerificationView({ access, currentUserId }) {
   const tabs = [
     ["applications", "Applications", (applications.pending || 0) + (applications.underReview || 0)],
     ["direct", "Direct verification", null],
+    ["invitations", "Invitations", stats?.invitations?.active || 0],
     ["approvals", "Second approvals", approvals.length],
     ["appeals", "Appeals", stats?.openAppeals || 0],
     ["settings", "Settings", null],
@@ -507,6 +509,7 @@ export default function ExploreVerificationView({ access, currentUserId }) {
 
       {tab === "applications" ? <ApplicationsTab currentUserId={currentUserId} officers={officers} onOpen={setOpenId} reloadKey={reloadKey} /> : null}
       {tab === "direct" ? <ExploreDirectVerificationPanel canGrant={canAccess(access, "explore_verification.direct_grant", "explore")} onChanged={loadSummary} /> : null}
+      {tab === "invitations" ? <ExploreInvitationsPanel canInvite={canAccess(access, "explore_verification.invite", "explore")} onChanged={loadSummary} /> : null}
       {tab === "approvals" ? <ApprovalsTab approvals={approvals} loading={approvalsLoading} onOpenApplication={setOpenId} onAnswered={refreshAll} /> : null}
       {tab === "appeals" ? <AppealsTab onOpenApplication={setOpenId} onChanged={loadSummary} reloadKey={reloadKey} /> : null}
       {tab === "settings" ? (settings ? <SettingsTab key={JSON.stringify(settings)} settings={settings} onSaved={(next) => { setSettings(next); loadSummary(); }} /> : <Loading />) : null}

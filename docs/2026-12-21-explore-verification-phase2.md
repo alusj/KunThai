@@ -29,6 +29,9 @@ the settings permission opens them.
 5. `supabase/migrations/20261221130400_explore_verification_direct.sql` (Phase 5) — read-only
    functions for direct verification: account search (name, username or KunThai ID), the list of
    direct decisions, and direct-grant details on second approvals. No tables or data changes.
+6. `supabase/migrations/20261221130500_explore_verification_invitations.sql` (Phase 6) — read-only
+   functions for the Invitations tab: the invitation list (with search and status filters) and
+   invitation analytics (funnel, by category, recent batches). No tables or data changes.
 
 Each file is safe to run more than once. Test: `supabase/tests/explore_verification.sql`
 (disposable `explore_verification_test` database).
