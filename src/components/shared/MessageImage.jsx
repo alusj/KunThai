@@ -3,13 +3,13 @@ import { ImageOff, Loader2 } from "lucide-react";
 
 import { resizedImageUrl } from "../../Backend/lib/imageProxy";
 import { useShownImage } from "../../Backend/hooks/useShownImage";
-import ImageViewer from "./ImageViewer";
+import MediaGalleryViewer from "./MediaGalleryViewer";
 import { t as i18nText } from "../../i18n/index";
 import { useI18n as useUiLocale } from "../../i18n/index.js";
 
 // A message-attachment image with a premium feel: a skeleton while it loads, a
 // "Sending…" overlay for an in-flight upload, a graceful error state, and
-// tap-to-open in the full-screen ImageViewer. Shared by UrFeed and UrMall
+// tap-to-open in KunThai's one photo viewer (MediaGalleryViewer). Shared by UrFeed and UrMall
 // messaging. Data-URL previews (optimistic sends) are shown as-is; stored URLs
 // are served through the resize proxy at a thumbnail size to save data.
 export default function MessageImage({ mediaUrl, alt = "Photo", pending = false, className = "" }) {
@@ -69,7 +69,17 @@ export default function MessageImage({ mediaUrl, alt = "Photo", pending = false,
         ) : null}
       </button>
 
-      {viewerOpen ? <ImageViewer src={full} alt={alt} onClose={() => setViewerOpen(false)} /> : null}
+      {viewerOpen ? (
+        <MediaGalleryViewer
+          activeIndex={0}
+          // The chat's copy is on screen at once; the larger one loads over it.
+          images={[{ url: full, previewUrl: thumb, label: "" }]}
+          labels={{ aria: alt }}
+          onClose={() => setViewerOpen(false)}
+          backKey="message-image-viewer"
+          context="viewer"
+        />
+      ) : null}
     </>
   );
 }

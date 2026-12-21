@@ -17,6 +17,7 @@ import ServiceJobsScreen from "./ServiceJobsScreen";
 import ServiceProfileScreen from "./ServiceProfileScreen";
 import ServiceProviderDetail from "./ServiceProviderDetail";
 import { OPEN_PEOPLE_SCREEN_EVENT } from "./peopleEvents";
+import { pendingUrMallCard } from "./urmallCardPrefetch";
 import { KAI_QUOTE_EVENT } from "../../../Backend/services/ai/aiEntityNavigation";
 import { usePeopleAttentionCount, useServiceJobsAttentionCount } from "./peopleHooks";
 
@@ -64,12 +65,15 @@ export default function PeopleHub({ onRegisterBusiness }) {
         else if (screen === "service-profile") setServiceProfileOpen(true);
         else if (screen === "service-jobs") setJobs({ open: true, focusId: String(detail.jobId || "") });
         else if (screen === "people-listing") {
-          const next = detail.listing || (detail.listingId ? await fetchPeopleListing(detail.listingId) : null);
+          // A shared card fetched it while it was on screen; else read it now.
+          const next = detail.listing
+            || (detail.listingId ? (await pendingUrMallCard("item", detail.listingId)) || await fetchPeopleListing(detail.listingId) : null);
           if (next && ["active", "awaiting_reply"].includes(next.status)) setListing(next);
           else if (next && next.sellerId === (await sessionUserId())) setMine({ open: true, focusId: next.id });
           else showToast(t("urmallPeople.toast.gone"), "info");
         } else if (screen === "service-provider") {
-          const next = detail.provider || (detail.providerId ? await fetchServiceProvider(detail.providerId) : null);
+          const next = detail.provider
+            || (detail.providerId ? (await pendingUrMallCard("service", detail.providerId)) || await fetchServiceProvider(detail.providerId) : null);
           if (next && (next.status === "live" || next.userId === (await sessionUserId()))) setProvider(next);
           else showToast(t("urmallPeople.toast.providerGone"), "info");
         }

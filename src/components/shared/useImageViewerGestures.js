@@ -65,6 +65,10 @@ export default function useImageViewerGestures({
     setScale(nextScale);
   }, []);
 
+  // How far a sideways swipe has moved the gallery track (px).
+  const [swipeX, setSwipeX] = useState(0);
+  const updateSwipe = useCallback((value) => setSwipeX(value), []);
+
   const updateDrag = useCallback((nextDrag) => {
     dragOffsetRef.current = nextDrag;
     setDragOffset(nextDrag);
@@ -97,6 +101,7 @@ export default function useImageViewerGestures({
     updateScale(1);
     updatePan({ x: 0, y: 0 });
     updateDrag({ x: 0, y: 0 });
+    setSwipeX(0);
     setIsDragging(false);
   }, [updateDrag, updatePan, updateScale]);
 
@@ -247,7 +252,7 @@ export default function useImageViewerGestures({
       return;
     }
 
-    if (!dismissible) return;
+    if (!dismissible && !onSwipeRef.current) return;
 
     // Lock to an axis once the finger clearly commits to a direction so a
     // downward pull dismisses while a sideways swipe can still page galleries.
@@ -255,7 +260,16 @@ export default function useImageViewerGestures({
       gesture.axis = Math.abs(deltaY) > Math.abs(deltaX) ? "y" : "x";
     }
 
-    if (gesture.axis === "y") {
+    // A gallery's photos follow a sideways finger (swipeX), so sliding to
+    // the next photo is felt under the finger, not only after the lift.
+    if (gesture.axis === "x" && onSwipeRef.current) {
+      event.preventDefault();
+      setIsDragging(true);
+      updateSwipe(deltaX);
+      return;
+    }
+
+    if (dismissible && gesture.axis === "y") {
       event.preventDefault();
       setIsDragging(true);
       const now = event.timeStamp || Date.now();
@@ -268,7 +282,7 @@ export default function useImageViewerGestures({
       const followY = deltaY >= 0 ? deltaY : deltaY * 0.35;
       updateDrag({ x: deltaX * 0.2, y: followY });
     }
-  }, [constrainPan, dismissible, maxScale, updateDrag, updatePan, updateScale]);
+  }, [constrainPan, dismissible, maxScale, updateDrag, updatePan, updateScale, updateSwipe]);
 
   const handlePointerUp = useCallback((event) => {
     const wasPinching = Boolean(pinchRef.current);
@@ -316,6 +330,7 @@ export default function useImageViewerGestures({
 
     const deltaX = event.clientX - gesture.startX;
     const deltaY = event.clientY - gesture.startY;
+    updateSwipe(0);
 
     // Swipe-down-to-dismiss: release past the threshold, or on a downward
     // fling, returns to the feed; otherwise the image springs back.
@@ -364,7 +379,7 @@ export default function useImageViewerGestures({
         onCloseRef.current?.();
       }, DOUBLE_TAP_MS + 20);
     }
-  }, [beginPinch, constrainPan, dismissible, tapToClose, toggleZoomAt, updateDrag, updatePan, updateScale]);
+  }, [beginPinch, constrainPan, dismissible, tapToClose, toggleZoomAt, updateDrag, updatePan, updateScale, updateSwipe]);
 
   const handlePointerCancel = useCallback((event) => {
     if (event?.pointerId != null && !pointersRef.current.has(event.pointerId)) return;
@@ -377,6 +392,7 @@ export default function useImageViewerGestures({
     pinchRef.current = null;
     gestureRef.current = null;
     setIsDragging(false);
+    updateSwipe(0);
     if (dismissible) updateDrag({ x: 0, y: 0 });
     if (scaleRef.current <= 1) {
       updateScale(1);
@@ -385,7 +401,7 @@ export default function useImageViewerGestures({
       updatePan(constrainPan(panRef.current));
     }
     suppressNavigationGestures(380);
-  }, [constrainPan, dismissible, updateDrag, updatePan, updateScale]);
+  }, [constrainPan, dismissible, updateDrag, updatePan, updateScale, updateSwipe]);
 
   // A hold opened the photo's menu: the finger still resting on the glass
   // moves nothing any more (it used to drag and shrink the photo a little
@@ -398,8 +414,9 @@ export default function useImageViewerGestures({
     pinchRef.current = null;
     gestureRef.current = null;
     setIsDragging(false);
+    updateSwipe(0);
     if (dismissible) updateDrag({ x: 0, y: 0 });
-  }, [dismissible, updateDrag]);
+  }, [dismissible, updateDrag, updateSwipe]);
 
   const handleWheel = useCallback((event) => {
     if (!enabled) return;
@@ -422,6 +439,7 @@ export default function useImageViewerGestures({
     releaseGesture,
     resetTransform,
     scale,
+    swipeX,
     stageHandlers: {
       onPointerCancel: handlePointerCancel,
       onPointerDown: handlePointerDown,

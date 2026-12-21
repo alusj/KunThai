@@ -23,6 +23,7 @@ import { LikeBurst } from "../../../../shared/LikeMotion";
 import { isGuestMode } from "../../../../../../Backend/services/guestModeService";
 import PostOptionsMenu from "../post/PostOptionsMenu";
 import UrMallChatCard from "../../../../../Marketplace/people/UrMallChatCard";
+import { openUrMallCard, prefetchUrMallCard } from "../../../../../Marketplace/people/urmallCardPrefetch";
 import { copyPostLink, sharePost } from "../post/postUtils";
 import AdvertMetaActions from "../../../../shared/AdvertMetaActions";
 import { openMentionContent } from "../../../../../../Backend/services/explore/linkTokenService";
@@ -302,6 +303,20 @@ export default function FeedPost({
     }));
   }
 
+  // A "From people" item or a Service profile shared from UrMall: its text
+  // opens it in UrMall too (links, tags and "See more" keep their own tap).
+  const sharedUrMallCard = !contentGated && !advertPost ? post.media_meta?.urmallCard || post.mediaMeta?.urmallCard || null : null;
+  const sharedCardTextProps = sharedUrMallCard
+    ? {
+      onPointerDown: () => prefetchUrMallCard(sharedUrMallCard),
+      onClick: (event) => {
+        if (event.target.closest?.("a, button, [role='button']")) return;
+        if (window.getSelection?.()?.toString()) return;
+        openUrMallCard(sharedUrMallCard);
+      },
+    }
+    : {};
+
   return (
     <article
       ref={articleRef}
@@ -388,11 +403,11 @@ export default function FeedPost({
         />
       ) : postTitle || post.body ? (
         isTextCanvasPost(post, postTitle) ? (
-          <div className="pb-1 pt-1">
+          <div className={`pb-1 pt-1 ${sharedUrMallCard ? "cursor-pointer" : ""}`} {...sharedCardTextProps}>
             <TextPostCanvas post={post} title={translateUi(postTitle)} />
           </div>
         ) : (
-          <div className="px-4 pb-4">
+          <div className={`px-4 pb-4 ${sharedUrMallCard ? "cursor-pointer" : ""}`} {...sharedCardTextProps}>
             {postTitle ? <h3 className="kuntai-break text-lg font-black leading-6 text-slate-950">{postTitle}</h3> : null}
             {post.body ? (
               <ExpandablePostText
@@ -407,9 +422,9 @@ export default function FeedPost({
       ) : null}
 
       {/* A "From people" item or a Service profile shared from UrMall. */}
-      {!contentGated && !advertPost && (post.media_meta?.urmallCard || post.mediaMeta?.urmallCard) ? (
+      {sharedUrMallCard ? (
         <div className="px-4 pb-4">
-          <UrMallChatCard card={post.media_meta?.urmallCard || post.mediaMeta?.urmallCard} variant="post" />
+          <UrMallChatCard card={sharedUrMallCard} variant="post" />
         </div>
       ) : null}
 

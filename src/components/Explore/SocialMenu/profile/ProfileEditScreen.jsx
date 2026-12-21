@@ -17,6 +17,8 @@ export default function ProfileEditScreen({
   authProfile = null,
   currentUserId = "",
   onProfileUpdate,
+  // A save that went through (its toast shown) leaves the edit screen.
+  onSaved,
   profile,
 }) {
   const { t } = useI18n();
@@ -61,8 +63,12 @@ export default function ProfileEditScreen({
       onProfileUpdate?.(updated);
       const uploadProblem = notifyProfileUploadProblems(updated, { t });
       setFeedback(uploadProblem || (isSpace ? t("profile.spaceUpdated") : t("profile.profileUpdated")));
-      if (!uploadProblem) showToast(isSpace ? "Space has been updated" : t("profile.profileUpdated"), "success");
       haptics.light("explore");
+      if (!uploadProblem) {
+        showToast(isSpace ? "Space has been updated" : t("profile.profileUpdated"), "success");
+        // Saved: on to the Profile dashboard, not left on the form.
+        onSaved?.(updated);
+      }
     } catch (error) {
       setFeedback(notifyProfileSaveError(error, { isSpace, t }));
     } finally {

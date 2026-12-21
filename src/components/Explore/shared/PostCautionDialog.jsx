@@ -43,7 +43,7 @@ export default function PostCautionDialog({ open, onCancel, onConfirm, submittin
       role="presentation"
       initial={{ opacity: 1 }}
       exit={{ opacity: 1 }}
-      transition={{ duration: 0.22 }}
+      transition={{ duration: 0.14 }}
     >
       <motion.button
         type="button"
@@ -53,17 +53,19 @@ export default function PostCautionDialog({ open, onCancel, onConfirm, submittin
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
-        transition={{ duration: 0.2, ease: "easeOut" }}
+        transition={{ duration: 0.12, ease: "easeOut" }}
       />
       <motion.section
         role="alertdialog"
         aria-modal="true"
         aria-labelledby="post-caution-title"
         className="relative m-3 w-full max-w-md overflow-hidden rounded-[28px] border border-orange-300 bg-white shadow-2xl shadow-orange-950/25 will-change-transform"
-        initial={{ opacity: 0, y: 28, scale: 0.94 }}
+        // Up at once: a short ease (it was a spring that took about half a
+        // second to settle, and waited on a server check before it started).
+        initial={{ opacity: 0, y: 10, scale: 0.98 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
-        exit={{ opacity: 0, y: 18, scale: 0.97, transition: { duration: 0.16, ease: "easeIn" } }}
-        transition={{ type: "spring", stiffness: 380, damping: 30, mass: 0.9 }}
+        exit={{ opacity: 0, y: 8, scale: 0.98, transition: { duration: 0.12, ease: "easeIn" } }}
+        transition={{ duration: 0.14, ease: [0.2, 0.8, 0.2, 1] }}
       >
         <div className="h-1.5 bg-gradient-to-r from-orange-500 via-rose-500 to-red-600" />
 

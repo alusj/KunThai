@@ -2644,3 +2644,42 @@ video[data-explore-active]::-webkit-media-controls-start-playback-button {
   display: none !important;
   -webkit-appearance: none;
 }
+
+/* KunThai's one photo viewer (MediaGalleryViewer): it is on screen the
+   moment a photo is tapped. A short fade with a hint of zoom, so the photo
+   feels instant and never flies across the screen first. */
+.kt-photo-viewer-enter {
+  animation: kt-photo-viewer-enter 140ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.kt-photo-viewer-exit {
+  animation: kt-photo-viewer-exit 150ms cubic-bezier(0.4, 0, 1, 1) both;
+  pointer-events: none;
+}
+
+@keyframes kt-photo-viewer-enter {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes kt-photo-viewer-exit {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kt-photo-viewer-enter,
+  .kt-photo-viewer-exit {
+    animation-duration: 1ms;
+  }
+}

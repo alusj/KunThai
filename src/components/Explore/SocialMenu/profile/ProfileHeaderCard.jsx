@@ -55,6 +55,7 @@ import { showToast } from "../../../../Backend/services/toastService";
 import { t } from "../../../../i18n";
 import CenteredModal from "../../../shared/CenteredModal";
 import Avatar from "../../shared/Avatar";
+import MediaGalleryViewer from "../../../shared/MediaGalleryViewer";
 import ShareVisibilityCreditsModal from "./ShareVisibilityCreditsModal";
 import { t as i18nText } from "../../../../i18n/index";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../../../i18n/index.js";
@@ -69,6 +70,11 @@ const platformIcons = {
   whatsapp: FaWhatsapp,
   youtube: FaYoutube,
 };
+
+// A real profile or cover photo (not initials, not a colour preset).
+function isPhoto(url) {
+  return typeof url === "string" && /^(https?:|blob:|data:)/i.test(url);
+}
 
 function selectPhoto(event, onChange) {
   const file = event.target.files?.[0];
@@ -88,6 +94,9 @@ export default function ProfileHeaderCard({
   fileInputRef,
   followed,
   onAvatarChange,
+  // (field, file): the owner picked a new photo from the photo viewer; it is
+  // saved at once. Without it, a photo picked there goes to the form.
+  onSavePhoto,
   onBlock,
   onCopyLink,
   onCoverChange,
@@ -109,6 +118,11 @@ export default function ProfileHeaderCard({
 }) {
   useUiLocale();
   const [menuOpen, setMenuOpen] = useState(false);
+  // The profile or cover photo open full screen: "avatarUrl" | "coverUrl" | "".
+  const [photoViewer, setPhotoViewer] = useState("");
+  // Where the next picked photo goes: straight to a save ("save"), or to the
+  // edit form ("form").
+  const photoPickRef = useRef("form");
   const [copiedPublicId, setCopiedPublicId] = useState(false);
   const [creditHelpOpen, setCreditHelpOpen] = useState(false);
   const [creditMenuOpen, setCreditMenuOpen] = useState(false);
@@ -468,6 +482,27 @@ export default function ProfileHeaderCard({
     }
   }
 
+  const coverViewable = !editing && isPhoto(values.coverUrl);
+
+  function pickedPhoto(field, file) {
+    const toSave = photoPickRef.current === "save" && onSavePhoto;
+    photoPickRef.current = "form";
+    if (toSave) {
+      onSavePhoto(field, file);
+      return;
+    }
+    if (field === "coverUrl") onCoverChange?.(file);
+    else onAvatarChange?.(file);
+  }
+
+  // The owner's "Change" in the photo viewer: pick a new photo, which is
+  // saved at once (on the edit screen it goes to the form like before). The
+  // viewer stays open and shows the new photo once it is picked.
+  function changeFromViewer(field) {
+    photoPickRef.current = editing ? "form" : "save";
+    (field === "coverUrl" ? coverInputRef : fileInputRef).current?.click();
+  }
+
   async function copyPublicUserId() {
     try {
       await navigator.clipboard?.writeText(publicUserId);
@@ -482,7 +517,18 @@ export default function ProfileHeaderCard({
     <section className="overflow-visible rounded-[28px] border border-slate-200 bg-white shadow-sm">
       {/* The line under the cover is the boundary between it and the card:
           the same with the mixed colours of no cover photo, or with a photo. */}
-      <div className="relative h-28 overflow-hidden rounded-t-[27px] border-b-[3px] border-amber-400 bg-slate-100 sm:h-36" style={coverStyle}>
+      <div
+        className={`relative h-28 overflow-hidden rounded-t-[27px] border-b-[3px] border-amber-400 bg-slate-100 sm:h-36 ${coverViewable ? "cursor-zoom-in" : ""}`}
+        style={coverStyle}
+        // Anyone can open a cover photo full screen (its links and the edit
+        // buttons on it keep their own tap).
+        onClick={coverViewable ? (event) => {
+          if (event.target.closest?.("a, button")) return;
+          setPhotoViewer("coverUrl");
+        } : undefined}
+        role={coverViewable ? "button" : undefined}
+        aria-label={coverViewable ? t("profile.uploadCover") : undefined}
+      >
         {editing && editable ? (
           <div className="absolute inset-x-4 top-3 flex flex-wrap gap-2">
             {["gradient", "animated", "marketplace", "transport"].map((preset) => (
@@ -498,7 +544,10 @@ export default function ProfileHeaderCard({
             ))}
             <button
               type="button"
-              onClick={() => coverInputRef.current?.click()}
+              onClick={() => {
+                photoPickRef.current = "form";
+                coverInputRef.current?.click();
+              }}
               className="rounded-full bg-slate-950 px-3 py-1 text-xs font-semibold text-white shadow-sm"
             >
               {t("profile.uploadCover")}
@@ -532,7 +581,15 @@ export default function ProfileHeaderCard({
         <div className="min-w-0">
           <button
             type="button"
-            onClick={() => editable && editing && fileInputRef.current?.click()}
+            onClick={() => {
+              if (editable && editing) {
+                photoPickRef.current = "form";
+                fileInputRef.current?.click();
+                return;
+              }
+              // Anyone can open the profile photo; only its owner can change it.
+              if (isPhoto(values.avatarUrl)) setPhotoViewer("avatarUrl");
+            }}
             className="inline-flex rounded-full border-[3px] border-amber-400 bg-white"
             aria-label={editable && editing ? t("profile.changeProfileImage") : t("profile.profileImage")}
           >
@@ -542,15 +599,38 @@ export default function ProfileHeaderCard({
           {editable && editing ? (
             <button
               type="button"
-              onClick={() => fileInputRef.current?.click()}
+              onClick={() => {
+                photoPickRef.current = "form";
+                fileInputRef.current?.click();
+              }}
               className="ml-2 inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-1 text-[11px] font-bold text-slate-600"
             >
               <HiOutlinePhoto />
               {t("profile.photo")}
             </button>
           ) : null}
-          <input ref={fileInputRef} type="file" accept="image/*" disabled={saving} onChange={(event) => selectPhoto(event, onAvatarChange)} className="hidden" />
-          <input ref={coverInputRef} type="file" accept="image/*" disabled={saving} onChange={(event) => selectPhoto(event, onCoverChange)} className="hidden" />
+          <input ref={fileInputRef} type="file" accept="image/*" disabled={saving} onChange={(event) => selectPhoto(event, (file) => pickedPhoto("avatarUrl", file))} className="hidden" />
+          <input ref={coverInputRef} type="file" accept="image/*" disabled={saving} onChange={(event) => selectPhoto(event, (file) => pickedPhoto("coverUrl", file))} className="hidden" />
+          <MediaGalleryViewer
+            activeIndex={photoViewer && isPhoto(values[photoViewer]) ? 0 : -1}
+            images={photoViewer && isPhoto(values[photoViewer]) ? [{
+              url: values[photoViewer],
+              // The copy the profile already shows, so it is on screen at once.
+              previewUrl: photoViewer === "coverUrl" && /^https:/i.test(values.coverUrl)
+                ? resizedImageUrl(values.coverUrl, { width: 1080, quality: 72 })
+                : "",
+              label: values.displayName || "",
+            }] : []}
+            labels={{ aria: photoViewer === "coverUrl" ? t("profile.uploadCover") : t("profile.profileImage") }}
+            onClose={() => setPhotoViewer("")}
+            backKey={`profile-photo-${photoViewer}`}
+            context="viewer"
+            // Only the owner sees "Change": a visitor can only look.
+            action={editable && !saving ? {
+              label: photoViewer === "coverUrl" ? t("profile.uploadCover") : t("profile.changeProfileImage"),
+              onClick: () => changeFromViewer(photoViewer),
+            } : null}
+          />
         </div>
 
         <div className="mt-2 min-w-0">
