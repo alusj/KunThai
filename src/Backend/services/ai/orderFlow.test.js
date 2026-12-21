@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { after, before } from "node:test";
 
 import { formatCountryMoney } from "../../../data/globalCountryProfiles.js";
 import { enterKaiFlow, registerKaiFlow } from "./kaiFlowSwitch.js";
@@ -18,6 +18,29 @@ import {
   submitOrderText,
   understandOrderRequest,
 } from "./orderFlow.js";
+
+// The buyer's phone numbers below are Sierra Leone numbers ("076 123 456"),
+// checked against the active country. Pin that country here: with nothing
+// saved, the app falls back to the device's time zone, so these tests passed
+// on a Freetown machine but failed on GitHub's servers, which run on UTC
+// (and fall back to the United States).
+const storedCountry = new Map([["kunthai.activeCountryIso", "SL"]]);
+const hadWindow = "window" in globalThis;
+const previousWindow = globalThis.window;
+before(() => {
+  globalThis.window = {
+    ...(previousWindow || {}),
+    localStorage: {
+      getItem: (key) => (storedCountry.has(key) ? storedCountry.get(key) : null),
+      setItem: (key, value) => storedCountry.set(key, String(value)),
+      removeItem: (key) => storedCountry.delete(key),
+    },
+  };
+});
+after(() => {
+  if (hadWindow) globalThis.window = previousWindow;
+  else delete globalThis.window;
+});
 
 const money = (amount) => formatCountryMoney(amount, "");
 
