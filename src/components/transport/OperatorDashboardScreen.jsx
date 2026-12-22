@@ -59,7 +59,7 @@ import useBodyScrollLock from "../shared/useBodyScrollLock";
 import { markTransportTripOnTheWay, requestTransportTripStart, updateTransportTripProgress, updateTransportTripStatus } from "../services/bookingService";
 import { isTripWorkingNow, onTheWayState, requestClash, tripPickupTime, upcomingTrips } from "./shared/tripTiming";
 import useNowTick from "./shared/useNowTick";
-import { collectParcel, deliverParcel } from "../services/parcelHandoverService";
+import { collectParcel, deliverParcel, sendDropoffCode } from "../services/parcelHandoverService";
 import { showToast } from "../../Backend/services/toastService";
 import { haptics, sounds, stopRinging } from "../../Backend/services/feedbackService";
 import {
@@ -2459,6 +2459,12 @@ export function OperatorTripRequestCard({ passenger, account, isActive, readOnly
   const [codeStep, setCodeStep] = useState("");
   const [handoverCode, setHandoverCode] = useState("");
   const [codeError, setCodeError] = useState("");
+  // Drop-off: the code is sent to the receiver (and the sender) when the
+  // rider taps Delivered; the rider never sees it.
+  const [dropoffSend, setDropoffSend] = useState(null);
+  const [sendingCode, setSendingCode] = useState(false);
+  const [resendAt, setResendAt] = useState(0);
+  const [resendClock, setResendClock] = useState(() => Date.now());
   const { confirmLateHour, lateHourWarning } = useLateHourGate({ audience: "operator" });
   const status = passenger.status || "requested";
   const passengerPhone = passenger.contactPhone || passenger.raw?.contact_phone || "";
@@ -2517,7 +2523,33 @@ export function OperatorTripRequestCard({ passenger, account, isActive, readOnly
     setCodeStep(step);
     setHandoverCode("");
     setCodeError("");
+    if (step === "dropoff") requestDropoffCode();
   }
+
+  async function requestDropoffCode() {
+    setSendingCode(true);
+    setCodeError("");
+    try {
+      const outcome = await sendDropoffCode(passenger.id);
+      if (!outcome.ok) {
+        setCodeError(outcome.reason === "send_limit" ? t("urrideDropoffCode.sendLimit") : t("urrideDropoffCode.sendFailed"));
+        return;
+      }
+      setDropoffSend(outcome);
+      setResendAt(Date.now() + Math.max(1, outcome.retryIn || 60) * 1000);
+    } catch {
+      setCodeError(t("urrideDropoffCode.sendFailed"));
+    } finally {
+      setSendingCode(false);
+    }
+  }
+
+  const resendSecondsLeft = Math.max(0, Math.ceil((resendAt - resendClock) / 1000));
+  useEffect(() => {
+    if (codeStep !== "dropoff" || resendAt <= Date.now()) return undefined;
+    const timer = window.setInterval(() => setResendClock(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [codeStep, resendAt]);
 
   async function submitHandoverCode() {
     if (handoverCode.length !== 4) return;
@@ -2529,6 +2561,7 @@ export function OperatorTripRequestCard({ passenger, account, isActive, readOnly
         return;
       }
       if (outcome?.reason === "locked") setCodeError(t("urrideParcel.codeLocked"));
+      else if (outcome?.reason === "expired") setCodeError(t("urrideDropoffCode.expired"));
       else if (outcome?.reason === "wrong_code") setCodeError(t("urrideParcel.wrongCode", { count: outcome.attemptsLeft ?? 0 }));
       setHandoverCode("");
     } finally {
@@ -2541,8 +2574,14 @@ export function OperatorTripRequestCard({ passenger, account, isActive, readOnly
       <p className="text-xs font-black uppercase tracking-wide text-emerald-700">
         {codeStep === "pickup" ? t("urrideParcel.itemCollected") : t("urrideParcel.delivered")}
       </p>
-      <p className="mt-1 text-xs font-bold leading-5 text-gray-600">
-        {codeStep === "pickup" ? t("urrideParcel.enterPickupCode") : t("urrideParcel.enterDropoffCode")}
+      <p className="mt-1 text-xs font-bold leading-5 text-gray-600" data-testid={codeStep === "dropoff" ? "operator-dropoff-code-hint" : undefined}>
+        {codeStep === "pickup"
+          ? t("urrideParcel.enterPickupCode")
+          : sendingCode && !dropoffSend
+            ? t("urrideDropoffCode.sending")
+            : dropoffSend && !dropoffSend.legacy
+              ? (dropoffSend.receiverNotified ? t("urrideDropoffCode.sentToReceiver") : t("urrideDropoffCode.sentToSender"))
+              : t("urrideParcel.enterDropoffCode")}
       </p>
       <input
         type="text"
@@ -2555,6 +2594,19 @@ export function OperatorTripRequestCard({ passenger, account, isActive, readOnly
         className="mt-2 h-12 w-full rounded-2xl border border-gray-200 bg-gray-50 px-3 text-center text-xl font-black tracking-[0.5em] outline-none focus:border-emerald-500"
       />
       {codeError ? <p className="mt-2 text-xs font-bold text-red-700">{codeError}</p> : null}
+      {codeStep === "dropoff" && !dropoffSend?.legacy ? (
+        <button
+          type="button"
+          onClick={requestDropoffCode}
+          disabled={busy || sendingCode || resendSecondsLeft > 0}
+          data-testid="operator-resend-dropoff-code"
+          className="mt-2 h-9 w-full rounded-2xl border border-emerald-200 bg-emerald-50 px-4 text-xs font-black text-emerald-800 disabled:border-gray-200 disabled:bg-gray-50 disabled:text-gray-400"
+        >
+          {resendSecondsLeft > 0
+            ? t("urrideDropoffCode.resendIn", { count: resendSecondsLeft })
+            : t("urrideDropoffCode.resend")}
+        </button>
+      ) : null}
       <div className="mt-2 grid grid-cols-2 gap-2">
         <button
           type="button"

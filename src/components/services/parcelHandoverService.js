@@ -99,6 +99,35 @@ export function deliverParcel(tripId, code) {
     updateTransportTripStatus(tripId, "completed", { endedBy: "operator" }));
 }
 
+export function normalizeDropoffSend(data) {
+  return {
+    ok: Boolean(data?.ok),
+    reason: data?.reason || "",
+    throttled: Boolean(data?.throttled),
+    newCode: Boolean(data?.new_code),
+    receiverNotified: Boolean(data?.receiver_notified),
+    expiresAt: data?.expires_at || "",
+    retryIn: Number.isFinite(Number(data?.retry_in)) ? Number(data.retry_in) : 60,
+  };
+}
+
+/**
+ * Operator at the drop-off: send the drop-off code to the receiver's KunThai
+ * account (when the receiver phone has one) and to the sender. The operator
+ * never gets the code. Server side:
+ * supabase/migrations/20261222120000_urride_dropoff_code_at_arrival.sql.
+ * Before that migration is applied this answers { ok: true, legacy: true } and
+ * the old flow (the sender passes the code on) still works.
+ */
+export async function sendDropoffCode(tripId) {
+  const { data, error } = await supabase.rpc("transport_parcel_send_dropoff_code", { p_trip_id: tripId });
+  if (error) {
+    if (isMissingFunction(error)) return { ...normalizeDropoffSend({ ok: true }), legacy: true };
+    throw new Error(friendlyErrorMessage(error, "Unable to send the drop-off code."));
+  }
+  return { ...normalizeDropoffSend(data), legacy: false };
+}
+
 // Served by src/main.jsx (PublicParcelTrackingPage).
 export function buildParcelTrackingUrl(token) {
   return token ? `${publicAppOrigin()}${TRACK_PATH}${encodeURIComponent(token)}` : "";
