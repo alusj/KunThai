@@ -24,6 +24,8 @@ import FacebookLogin
 // Safari's Facebook login, so it always offered the account logged in there.
 // This opens KunThai's browser sign-in in a private sheet instead, which
 // shares no logins: the person signs in to whichever account they want.
+// With shareLogins true the same sheet shares Safari's Facebook login: the
+// plain "Continue with Facebook" when the phone does not allow tracking.
 @objc(KunThaiFacebookLoginPlugin)
 public class KunThaiFacebookLoginPlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "KunThaiFacebookLoginPlugin"
@@ -85,8 +87,10 @@ public class KunThaiFacebookLoginPlugin: CAPPlugin, CAPBridgedPlugin {
                     }
                 }
             }
-            // No shared cookies: Safari's Facebook login is not offered.
-            session.prefersEphemeralWebBrowserSession = true
+            // "Use another Facebook account": no shared cookies, so Safari's
+            // Facebook login is not offered. The plain sign-in (shareLogins)
+            // keeps it, for Facebook's one-tap "Continue as <name>".
+            session.prefersEphemeralWebBrowserSession = !(call.getBool("shareLogins") ?? false)
             session.presentationContextProvider = self
             self.privateSession = session
             if !session.start() {
@@ -115,6 +119,17 @@ public class KunThaiFacebookLoginPlugin: CAPPlugin, CAPBridgedPlugin {
             // prompt is shown once, here, the first time Facebook is chosen.
             // Whatever the answer, sign-in carries on.
             self.requestTrackingIfUndecided {
+                // Without tracking permission the SDK can only use Limited
+                // Login (limited.facebook.com), and Meta shows its "If you are
+                // not using Limited Login ..." notice on that page (still seen
+                // on 2026-12-22 with the SDK asking for Limited Login outright).
+                // KunThai's browser sign-in on facebook.com has no such notice,
+                // so the JS side runs that instead (code use_web).
+                guard self.isTrackingAllowed() else {
+                    self.inProgress = false
+                    call.reject("Facebook sign-in continues in the browser.", "use_web")
+                    return
+                }
                 self.startLogin(call, permissions: permissions, hashedNonce: hashedNonce)
             }
         }

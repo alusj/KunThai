@@ -48,9 +48,12 @@ export function canUsePrivateFacebookSignIn() {
 
 // Resolves with the address the private sheet ended on ("" when it was
 // closed). An app build without the method rejects with UNIMPLEMENTED.
-export async function openPrivateFacebookSignIn(url, callbackScheme) {
+// shareLogins: the sheet keeps Safari's Facebook login (plain "Continue with
+// Facebook" on an iPhone that does not allow tracking); an older build ignores
+// it and opens the private sheet.
+export async function openPrivateFacebookSignIn(url, callbackScheme, { shareLogins = false } = {}) {
   try {
-    const result = await KunThaiFacebookLogin.privateSignIn({ url, callbackScheme });
+    const result = await KunThaiFacebookLogin.privateSignIn({ url, callbackScheme, shareLogins });
     return String(result?.url || "");
   } catch (error) {
     if (error?.code === "cancelled") return "";
