@@ -53,6 +53,7 @@ import { URRIDE_AREA_FIX } from "./urrideAreaFix";
 import { URRIDE_LIVE_DISCOVERY } from "./urrideLiveDiscovery";
 import { URRIDE_TRIP_CARD } from "./urrideTripCard";
 import { URRIDE_PARCEL } from "./urrideParcel";
+import { URRIDE_DROPOFF_CODE } from "./urrideDropoffCode";
 import { REGISTRATION_EXAMPLES } from "./registrationExamples";
 import { URRIDE_ADD_MENU } from "./urrideAddMenu";
 import { URRIDE_TEAM_OPERATORS } from "./urrideTeamOperators";
@@ -59959,6 +59960,11 @@ for (const [locale, section] of Object.entries(URRIDE_TRIP_CARD)) {
 for (const [locale, section] of Object.entries(URRIDE_PARCEL)) {
   if (TRANSLATIONS[locale]) {
     TRANSLATIONS[locale].urrideParcel = section;
+  }
+}
+for (const [locale, section] of Object.entries(URRIDE_DROPOFF_CODE)) {
+  if (TRANSLATIONS[locale]) {
+    TRANSLATIONS[locale].urrideDropoffCode = section;
   }
 }
 
