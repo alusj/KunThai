@@ -1035,6 +1035,23 @@ export function validateInternationalPhone(phone = "", fallback = "", options = 
   return validateCountryPhone(phone, profile, options);
 }
 
+// A typed or saved number in full international form, so it is shown and
+// kept with its country code: "076 123 456" in Sierra Leone becomes
+// "+232 76 123 456", and a number that already carries another country's
+// code ("+44 7700 900123") keeps that country.
+export function formatInternationalPhone(phone = "", fallback = "") {
+  const text = String(phone || "").trim();
+  if (!text) return "";
+  const fallbackProfile = getActiveCountryProfile(fallback);
+  const profile = text.startsWith("+")
+    ? getCountryFromInternationalPhone(text, fallbackProfile) || fallbackProfile
+    : fallbackProfile;
+  // A number that doesn't fit is left as written, never cut to length, so it
+  // is still checked (and asked again) as the person typed it.
+  if (!validateCountryPhone(text, profile).valid) return text;
+  return constrainCountryPhoneInput(text, profile, { international: true });
+}
+
 // Groups national digits the same way the country placeholder does, e.g.
 // Sierra Leone "99727209" -> "99 727 209" to mirror "00 000 000".
 export function formatCountryPhoneDigits(digits = "", country = "") {

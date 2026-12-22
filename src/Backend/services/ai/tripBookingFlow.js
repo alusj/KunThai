@@ -8,7 +8,7 @@ import { readCachedBuyerLocation } from "../../utils/buyerLocationContext";
 import { readLocationAccuracy, requestPreciseLocation } from "../../../components/services/preciseLocationAccess";
 import { cleanAddressString } from "../../utils/geoAddress";
 import { getOnboardingProfile } from "../onboardingService";
-import { formatCountryMoney, getActiveCountryProfile, getCountryPhoneHint, validateCountryPhone } from "../../../data/globalCountryProfiles";
+import { formatCountryMoney, formatInternationalPhone, getActiveCountryProfile, getCountryPhoneHint, validateInternationalPhone } from "../../../data/globalCountryProfiles";
 import { getTransportCapabilities } from "../../../data/globalTransportCapabilities";
 import { getTransportSavedPlaces } from "../../../components/services/passengerTransportService";
 import { findBookableFleetByCode } from "../../../components/services/transportFleetService";
@@ -22,6 +22,7 @@ import { cancelFormGuide } from "./formGuideFlow";
 import { enterKaiFlow, registerKaiFlow } from "./kaiFlowSwitch";
 import {
   distanceMeters,
+  extractPhone,
   extractPlaceQuery,
   fold,
   formatDistanceShort,
@@ -696,9 +697,12 @@ function handle(step, value, option, { typed = false } = {}) {
       setData({ passengerName: String(value).trim().slice(0, 80) });
       return ask("phone", tripText("askPhone"), { input: { type: "tel", placeholder: getCountryPhoneHint() } });
     case "phone": {
-      const check = validateCountryPhone(value);
+      // "+44 7700 900123" is checked as a UK number, a number with no code
+      // against the person's own country, and kept with its country code.
+      const typed = extractPhone(value) || String(value).trim();
+      const check = validateInternationalPhone(typed);
       if (!check.valid) return ask("phone", check.message || tripText("askPhone"), { input: { type: "tel", placeholder: getCountryPhoneHint() } });
-      setData({ phone: String(value).trim() });
+      setData({ phone: formatInternationalPhone(typed) });
       return proceed(askNote);
     }
     case "note":
@@ -1064,11 +1068,11 @@ async function askContact() {
     setData({
       contactLoaded: true,
       passengerName: String(profile?.displayName || profile?.fullName || profile?.full_name || "").trim(),
-      phone: String(profile?.phone || profile?.phoneNumber || profile?.phone_number || "").trim(),
+      phone: formatInternationalPhone(profile?.phone || profile?.phoneNumber || profile?.phone_number || ""),
     });
   }
   const { passengerName, phone } = state.data;
-  if (passengerName && phone && validateCountryPhone(phone).valid) {
+  if (passengerName && phone && validateInternationalPhone(phone).valid) {
     ask("contact", tripText("askContact", { name: passengerName, phone }), {
       options: [
         { value: "yes", label: tripText("yes") },

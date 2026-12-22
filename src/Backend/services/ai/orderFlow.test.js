@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test, { after, before } from "node:test";
+import test, { after, before, beforeEach } from "node:test";
 
 import { formatCountryMoney } from "../../../data/globalCountryProfiles.js";
 import { enterKaiFlow, registerKaiFlow } from "./kaiFlowSwitch.js";
@@ -19,12 +19,13 @@ import {
   understandOrderRequest,
 } from "./orderFlow.js";
 
-// The buyer's phone numbers below are Sierra Leone numbers ("076 123 456"),
-// checked against the active country. Pin that country here: with nothing
-// saved, the app falls back to the device's time zone, so these tests passed
-// on a Freetown machine but failed on GitHub's servers, which run on UTC
-// (and fall back to the United States).
-const storedCountry = new Map([["kunthai.activeCountryIso", "SL"]]);
+// KunThai is used in many countries, and the phone check and the way a
+// number is shown follow the buyer's own country (the one saved for their
+// account). Each test sets that country itself, so nothing here depends on
+// the time zone of the machine running the tests: GitHub's servers run on
+// UTC, which the app would otherwise read as the United States.
+const storedCountry = new Map();
+const inCountry = (iso2) => storedCountry.set("kunthai.activeCountryIso", iso2);
 const hadWindow = "window" in globalThis;
 const previousWindow = globalThis.window;
 before(() => {
@@ -37,6 +38,7 @@ before(() => {
     },
   };
 });
+beforeEach(() => storedCountry.clear());
 after(() => {
   if (hadWindow) globalThis.window = previousWindow;
   else delete globalThis.window;
@@ -74,7 +76,10 @@ const HOME = {
 };
 
 let opened = [];
-function useServices({ product = RICE, addresses = [HOME], profile = { displayName: "Ibrahim K", phone: "077 000 000" } } = {}) {
+// The fixtures above are a Freetown seller and buyer, so the country is Sierra
+// Leone unless a test picks another.
+function setUpServices({ product = RICE, addresses = [HOME], profile = { displayName: "Ibrahim K", phone: "077 000 000" }, country = "SL" } = {}) {
+  inCountry(country);
   opened = [];
   setOrderFlowServices({
     loadProduct: async () => (product instanceof Error ? Promise.reject(product) : product),
@@ -126,7 +131,7 @@ test("one sentence: quantity, delivery and a saved address are read from the ord
 });
 
 test("one sentence: an order message skips the questions it already answers", async () => {
-  useServices();
+  setUpServices();
   try {
     startProductOrder({ id: "rice-25" }, { request: "I want 6 bags of rice, deliver to my home" });
     await settle();
@@ -146,7 +151,7 @@ test("one sentence: an order message skips the questions it already answers", as
 });
 
 test("KAI takes a delivery order question by question and opens the filled order form", async () => {
-  useServices();
+  setUpServices();
   let handedOff = 0;
   const stopListening = onOrderHandOff(() => {
     handedOff += 1;
@@ -181,7 +186,7 @@ test("KAI takes a delivery order question by question and opens the filled order
     assert.ok(kai().includes("Delivery to: 12 Wilkinson Road"));
 
     assert.equal(question().step, "contact");
-    assert.equal(lastKai(), "Use Ibrahim Kamara, 076 123 456 for this order?");
+    assert.equal(lastKai(), "Use Ibrahim Kamara, +232 76 123 456 for this order?", "the saved number is shown with its country code");
     await answer("yes");
 
     assert.equal(question().step, "note");
@@ -196,7 +201,7 @@ test("KAI takes a delivery order question by question and opens the filled order
     assert.equal(row("Total"), `${money(2700)} · bulk price`);
     assert.equal(row("Method"), "Delivery");
     assert.equal(row("Deliver to"), "12 Wilkinson Road");
-    assert.equal(row("Contact"), "Ibrahim Kamara · 076 123 456");
+    assert.equal(row("Contact"), "Ibrahim Kamara · +232 76 123 456");
     assert.equal(row("Note"), "Blue gate");
     assert.equal(opened.length, 0, "nothing opens before the buyer says so");
 
@@ -207,7 +212,7 @@ test("KAI takes a delivery order question by question and opens the filled order
       quantity: 6,
       fulfillment: "delivery",
       buyerName: "Ibrahim Kamara",
-      phone: "076 123 456",
+      phone: "+232 76 123 456",
       address: "12 Wilkinson Road",
       detectedAddress: "Wilkinson Road, Freetown",
       coordinates: { latitude: 8.48, longitude: -13.23 },
@@ -225,7 +230,7 @@ test("KAI takes a delivery order question by question and opens the filled order
 });
 
 test("a pickup-only product asks when it will be collected, and summary lines can be changed", async () => {
-  useServices({
+  setUpServices({
     product: { ...RICE, id: "palm-oil", name: "Palm oil 5L", stock: 3, details: {}, tierPricing: [], deliveryAvailable: false, pickupAvailable: true },
     profile: { displayName: "Fatmata" },
   });
@@ -256,7 +261,7 @@ test("a pickup-only product asks when it will be collected, and summary lines ca
     assert.equal(row("Method"), "Pickup");
     assert.equal(summaryRows().find(([name]) => name === "Method")[2], "", "pickup is fixed for this seller");
     assert.equal(row("Pickup"), "Tomorrow");
-    assert.equal(row("Contact"), "Fatmata Sesay · 076 123 456");
+    assert.equal(row("Contact"), "Fatmata Sesay · +232 76 123 456");
     assert.equal(row("Note"), undefined);
 
     // Tap Quantity: that question again, then straight back to the summary.
@@ -286,7 +291,7 @@ test("a pickup-only product asks when it will be collected, and summary lines ca
 });
 
 test("a pin on the map sets the delivery address; closing the map asks again", async () => {
-  useServices({ addresses: [] });
+  setUpServices({ addresses: [] });
   try {
     startProductOrder({ id: "rice-25" });
     await settle();
@@ -330,7 +335,7 @@ test("a restaurant meal is ordered the same way, without a stock count", async (
     seller: { name: "Mama Joe's Kitchen" },
     kaiListing: listing,
   };
-  useServices({ product: meal });
+  setUpServices({ product: meal });
   try {
     startProductOrder(meal);
     await settle();
@@ -361,20 +366,98 @@ test("a restaurant meal is ordered the same way, without a stock count", async (
   }
 });
 
+// One buyer per country: the number saved on their profile, written the way
+// people write it at home, and how KAI shows it back.
+const BUYERS = [
+  { country: "SL", phone: "076 123 456", shown: "+232 76 123 456", place: "Lumley Beach Road, Freetown" },
+  { country: "US", phone: "(415) 555-0132", shown: "+1 415 555 0132", place: "Market Street, San Francisco" },
+  { country: "GB", phone: "07700 900123", shown: "+44 7700 900123", place: "Oxford Street, London" },
+  { country: "NG", phone: "0803 123 4567", shown: "+234 803 123 4567", place: "Allen Avenue, Lagos" },
+];
+
+async function orderToContact({ country, phone, place }) {
+  setUpServices({ addresses: [], profile: { displayName: "Ama Mensah", phone }, country });
+  startProductOrder({ id: "rice-25" });
+  await settle();
+  chooseOrderOption("2");
+  await settle();
+  chooseOrderOption("delivery");
+  await settle();
+  chooseOrderOption("here");
+  submitOrderPickedLocation({ lat: 1, lng: 1, address: place });
+  await settle();
+}
+
+for (const buyer of BUYERS) {
+  test(`a buyer in ${buyer.country} sees their own number with their country code`, async () => {
+    try {
+      await orderToContact(buyer);
+      assert.equal(question().step, "contact", `${buyer.phone} is a valid ${buyer.country} number`);
+      assert.equal(lastKai(), `Use Ama Mensah, ${buyer.shown} for this order?`);
+
+      // "Change": the phone box shows that country's code.
+      chooseOrderOption("change");
+      await settle();
+      await answer("Ama Mensah");
+      assert.equal(question().step, "phone");
+      const dialCode = buyer.shown.split(" ")[0];
+      assert.ok(question().input.placeholder.startsWith(`${dialCode} `), question().input.placeholder);
+
+      await answer(`my number is ${buyer.phone}`);
+      assert.equal(question().step, "note");
+      assert.equal(getOrderFlow().data.phone, buyer.shown);
+    } finally {
+      cancelOrderFlow({ silent: true });
+    }
+  });
+}
+
+test("a number with another country's code is accepted and keeps that code", async () => {
+  try {
+    // A buyer in Sierra Leone whose profile has a UK number.
+    await orderToContact({ country: "SL", phone: "+44 7700 900123", place: "Lumley Beach Road, Freetown" });
+    assert.equal(question().step, "contact");
+    assert.equal(lastKai(), "Use Ama Mensah, +44 7700 900123 for this order?");
+
+    // Typed: a Nigerian number, in Sierra Leone.
+    chooseOrderOption("change");
+    await settle();
+    await answer("Ama Mensah");
+    await answer("+234 803 123 4567");
+    assert.equal(question().step, "note");
+    assert.equal(getOrderFlow().data.phone, "+234 803 123 4567");
+
+    // A number with no code is still checked against the buyer's own country.
+    setUpServices({ addresses: [], profile: { displayName: "Ama Mensah", phone: "0803 123 4567" }, country: "SL" });
+    startProductOrder({ id: "rice-25" });
+    await settle();
+    chooseOrderOption("2");
+    await settle();
+    chooseOrderOption("delivery");
+    await settle();
+    chooseOrderOption("here");
+    submitOrderPickedLocation({ lat: 1, lng: 1, address: "Lumley Beach Road, Freetown" });
+    await settle();
+    assert.equal(question().step, "name", "a Nigerian number without +234 is not a Sierra Leone number");
+  } finally {
+    cancelOrderFlow({ silent: true });
+  }
+});
+
 test("out of stock, unavailable, or stopped: nothing is ordered", async () => {
-  useServices({ product: { ...RICE, stock: 0 } });
+  setUpServices({ product: { ...RICE, stock: 0 } });
   startProductOrder({ id: "rice-25" });
   await settle();
   assert.equal(lastKai(), "Rice 25kg is out of stock right now, so it can't be ordered.");
   assert.equal(getOrderFlow().active, false);
   assert.equal(question(), null);
 
-  useServices({ product: new Error("offline") });
+  setUpServices({ product: new Error("offline") });
   startProductOrder({ id: "rice-25", name: "Rice" });
   await settle();
   assert.equal(lastKai(), "I couldn't open this product right now. Please try again in a moment.");
 
-  useServices();
+  setUpServices();
   startProductOrder({ id: "rice-25" });
   await settle();
   cancelOrderFlow();
@@ -389,7 +472,7 @@ test("only one guided KAI flow runs at a time", async () => {
   registerKaiFlow("test-guide", () => {
     guideCleared += 1;
   });
-  useServices();
+  setUpServices();
   try {
     startProductOrder({ id: "rice-25" });
     await settle();

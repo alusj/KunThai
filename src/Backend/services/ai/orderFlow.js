@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 
 import { KAI_ORDER_FLOW_COPY } from "../../../i18n/kaiOrderFlow.js";
-import { formatCountryMoney, getCountryPhoneHint, validateCountryPhone } from "../../../data/globalCountryProfiles.js";
+import { formatCountryMoney, formatInternationalPhone, getCountryPhoneHint, validateInternationalPhone } from "../../../data/globalCountryProfiles.js";
 import { getProductTierPricing, getTierUnitPrice } from "../marketplace/tierPricingUtils.js";
 import { getProductMinimumOrderQuantity } from "../marketplace/vendorOrderRules.js";
 import { enterKaiFlow, registerKaiFlow } from "./kaiFlowSwitch.js";
@@ -64,7 +64,7 @@ const services = {
   loadProduct: async (product) => product,
   loadAddresses: async () => [],
   loadProfile: async () => null,
-  cleanPhone: (phone) => String(phone || "").trim(),
+  cleanPhone: (phone) => formatInternationalPhone(phone),
   openOrder: () => {},
 };
 
@@ -470,7 +470,7 @@ function takeSavedAddress(address) {
     savedNote: fill.note || "",
     // A saved address's contact is the one for this delivery.
     ...(fill.buyerName ? { buyerName: fill.buyerName } : {}),
-    ...(fill.phone ? { phone: fill.phone } : {}),
+    ...(fill.phone ? { phone: services.cleanPhone(fill.phone) } : {}),
     changing: "",
   });
   say(orderText("addressSet", { address: state.data.address }));
@@ -561,7 +561,7 @@ async function askContact() {
     });
   }
   const { buyerName, phone } = state.data;
-  if (buyerName && phone && validateCountryPhone(phone).valid) {
+  if (buyerName && phone && validateInternationalPhone(phone).valid) {
     return ask("contact", orderText("askContact", { name: buyerName, phone }), {
       options: [
         { value: "yes", label: orderText("yes") },
@@ -599,7 +599,7 @@ function answerName(value) {
 
 function answerPhone(value) {
   const phone = services.cleanPhone(extractPhone(value) || String(value).trim());
-  const check = validateCountryPhone(phone);
+  const check = validateInternationalPhone(phone);
   if (!check.valid) return reask(check.message || orderText("askPhone"));
   setData({ phone, contactDone: true, changing: "" });
   return proceed();
