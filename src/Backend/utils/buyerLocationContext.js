@@ -47,10 +47,11 @@ function getSnapshot() {
   return state;
 }
 
-async function reverseGeocodeCity(latitude, longitude) {
+// zoom 12 names the town; 16 the neighbourhood (Lumley, not the next town).
+async function reverseGeocodeCity(latitude, longitude, zoom = 12) {
   try {
     const response = await fetch(
-      `https://nominatim.openstreetmap.org/reverse?format=jsonv2&addressdetails=1&zoom=12&lat=${encodeURIComponent(latitude)}&lon=${encodeURIComponent(longitude)}`,
+      `https://nominatim.openstreetmap.org/reverse?format=jsonv2&addressdetails=1&zoom=${zoom}&lat=${encodeURIComponent(latitude)}&lon=${encodeURIComponent(longitude)}`,
       { headers: { Accept: "application/json" } },
     );
     if (!response.ok) return null;
@@ -172,6 +173,27 @@ export async function ensureBuyerLocation({ askPermission = false } = {}) {
     // Private-mode storage failures are non-fatal.
   }
   emit({ status: "ready", location });
+}
+
+// The person tapped "Use my area" with a fresh position from the phone
+// (UrRide's getPassengerPosition): name the neighbourhood there and keep it as
+// the device location. ensureBuyerLocation is for card labels: it reuses a
+// location up to 6 hours old and keeps the old place within 3 km, so on a
+// form the button changed nothing and could name the wrong part of town.
+export async function rememberBuyerPlaceAt(latitude, longitude) {
+  const coords = normalizeCoordinates({ latitude, longitude });
+  if (!coords) return null;
+  const geo = await reverseGeocodeCity(coords.latitude, coords.longitude, 16);
+  const location = { ...(geo || { community: "", city: "", region: "", country: "" }), latitude: coords.latitude, longitude: coords.longitude, ts: Date.now() };
+  if (geo) {
+    try {
+      localStorage.setItem(CACHE_KEY, JSON.stringify(location));
+    } catch {
+      // Private-mode storage failures are non-fatal.
+    }
+    emit({ status: "ready", location });
+  }
+  return location;
 }
 
 // Last known device location (with city), or null when none or older than

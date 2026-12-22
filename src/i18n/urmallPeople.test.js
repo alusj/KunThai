@@ -18,7 +18,7 @@ function flatten(node, prefix = "", result = {}) {
 test("every locale carries every UrMall people key with the same placeholders", () => {
   assert.deepEqual(Object.keys(URMALL_PEOPLE).sort(), [...LOCALES].sort());
   const english = flatten(URMALL_PEOPLE.en);
-  assert.equal(Object.keys(english).length, 449);
+  assert.equal(Object.keys(english).length, 453);
   for (const locale of LOCALES) {
     const entries = flatten(URMALL_PEOPLE[locale]);
     assert.deepEqual(Object.keys(entries).sort(), Object.keys(english).sort(), locale);

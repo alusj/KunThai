@@ -14,6 +14,7 @@ import {
   adminRemoveServiceReview,
   adminReviewServiceProvider,
   fetchServiceReviews,
+  serviceCertificateLabel,
   serviceTradeLabels,
 } from "../../Backend/services/marketplace/peopleMarketService";
 import { canAccess, formatDateTime } from "../adminConfig";
@@ -222,7 +223,7 @@ function ProviderCard({ provider, canVerify, canModerate, onDone, onReviewChange
           <div key={doc.id} className="flex items-center gap-2 rounded-lg bg-zinc-50 px-3 py-2 text-sm font-semibold text-zinc-700">
             <FileText size={15} className="shrink-0 text-zinc-500" />
             <span className="min-w-0 flex-1 truncate">
-              {doc.kind === "id" ? t("urmallPeople.admin.idDocument") : t("urmallPeople.admin.certificateFor", { trade: t(`urmallPeople.serviceCategories.${doc.category_key}`) })}
+              {doc.kind === "id" ? t("urmallPeople.admin.idDocument") : t("urmallPeople.admin.certificateFor", { trade: serviceCertificateLabel(doc) })}
               {" · "}{t(`urmallPeople.service.docStatus.${doc.status}`)} · {formatDateTime(doc.created_at)}
             </span>
             <button type="button" onClick={() => openDoc(doc)} className="inline-flex h-8 items-center gap-1 rounded-md border border-zinc-200 bg-white px-2 text-xs font-black text-zinc-800">

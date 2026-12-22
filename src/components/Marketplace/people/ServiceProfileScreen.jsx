@@ -31,6 +31,7 @@ import {
   removePeopleMarketPhotos,
   removeServiceDocument,
   saveMyServiceProfile,
+  serviceCertificateLabel,
   serviceTradeLabels,
   setMyServiceProfilePaused,
   uploadPeopleMarketPhoto,
@@ -39,7 +40,8 @@ import {
 import { OTHER_SKILL_KEY, PEOPLE_MAX_SERVICE_TRADES, PRICING_TYPES, WEEK_DAYS, isEarlyProviderArea, validateServiceDraft } from "../../../Backend/services/marketplace/peopleMarketRules.js";
 import { getCountryPhoneHint, validateInternationalPhone } from "../../../data/globalCountryProfiles";
 import DialCodeInput from "../../shared/DialCodeInput";
-import { ensureBuyerLocation, readCachedBuyerLocation } from "../../../Backend/utils/buyerLocationContext";
+import { rememberBuyerPlaceAt } from "../../../Backend/utils/buyerLocationContext";
+import { getPassengerPosition } from "../../services/passengerPosition";
 import { showToast } from "../../../Backend/services/toastService";
 import { inlineErrorMessage, shortErrorToast } from "../../../Backend/services/friendlyErrorService";
 import { useI18n } from "../../../i18n";
@@ -63,9 +65,13 @@ import { useListingCautionGate } from "../shared/useListingCautionGate";
 import { serviceProfileNeedsCaution } from "../shared/listingCaution";
 
 const MAX_PORTFOLIO = 8;
+// The certificate picker's "Other" (not a trade key).
+const CERT_OTHER = "__other";
 
+// A new profile starts with no area: the saved device location can be hours
+// old or a rough network guess (it named Sumaila Town for someone in Lumley).
+// "Use my area" takes a fresh fix.
 function emptyDraft() {
-  const cached = readCachedBuyerLocation();
   return {
     categories: [],
     otherSkills: "",
@@ -76,9 +82,9 @@ function emptyDraft() {
     availableDays: ["mon", "tue", "wed", "thu", "fri", "sat"],
     languages: "",
     portfolio: [],
-    areaLabel: cached?.city || cached?.region || "",
-    latitude: cached?.latitude ?? null,
-    longitude: cached?.longitude ?? null,
+    areaLabel: "",
+    latitude: null,
+    longitude: null,
     radiusKm: 15,
     teachesChildren: false,
   };
@@ -147,6 +153,11 @@ export default function ServiceProfileScreen({ open, onClose, onOpenJobs }) {
   const idRef = useRef(null);
   const certRef = useRef(null);
   const [certCategory, setCertCategory] = useState("");
+  const [locating, setLocating] = useState(false);
+  // "Other": a certificate for something besides the chosen trades, named here.
+  const [certTitle, setCertTitle] = useState("");
+  const certIsOther = certCategory === CERT_OTHER;
+  const certReady = certIsOther ? Boolean(certTitle.trim()) : Boolean(certCategory);
   // The phone field starts with the number the person signed up with, in
   // that number's country, as in the business and transport company forms.
   const [phoneCountry, setPhoneCountry] = useState("");
@@ -218,14 +229,27 @@ export default function ServiceProfileScreen({ open, onClose, onOpenJobs }) {
     setDraft((current) => ({ ...current, ...next }));
   }
 
+  // A fresh fix from the phone (precise asked for, as UrRide does), then the
+  // neighbourhood there. It used to reuse a location up to 6 hours old.
   async function useMyLocation() {
-    await ensureBuyerLocation({ askPermission: true }).catch(() => {});
-    const cached = readCachedBuyerLocation();
-    if (!cached?.latitude) {
-      showToast(t("urmallPeople.toast.noLocation"), "info");
-      return;
+    if (locating) return;
+    setLocating(true);
+    try {
+      const position = await getPassengerPosition({ prompt: true, fresh: true }).catch(() => null);
+      if (!position || position.source !== "device") {
+        showToast(t("urmallPeople.toast.noLocation"), "info");
+        return;
+      }
+      const place = await rememberBuyerPlaceAt(position.latitude, position.longitude);
+      setDraft((current) => ({
+        ...current,
+        areaLabel: place?.community || place?.city || place?.region || current.areaLabel,
+        latitude: position.latitude,
+        longitude: position.longitude,
+      }));
+    } finally {
+      setLocating(false);
     }
-    patch({ areaLabel: cached.city || cached.region || draft.areaLabel, latitude: cached.latitude, longitude: cached.longitude });
   }
 
   async function addPortfolio(fileList) {
@@ -256,7 +280,15 @@ export default function ServiceProfileScreen({ open, onClose, onOpenJobs }) {
     setUploading(kind);
     if (kind === "id") setError("");
     try {
-      const doc = await uploadServiceDocument(file, { kind, categoryKey: kind === "certificate" ? certCategory : null });
+      const doc = await uploadServiceDocument(file, {
+        kind,
+        categoryKey: kind === "certificate" && !certIsOther ? certCategory : null,
+        certificateTitle: kind === "certificate" && certIsOther ? certTitle : "",
+      });
+      if (kind === "certificate") {
+        setCertCategory("");
+        setCertTitle("");
+      }
       setDocuments((current) => [doc, ...current]);
       if (kind !== "id") showToast(t("urmallPeople.service.docAdded"), "success");
     } catch (err) {
@@ -473,8 +505,8 @@ export default function ServiceProfileScreen({ open, onClose, onOpenJobs }) {
                   <FieldLabel>{t("urmallPeople.service.area")}</FieldLabel>
                   <div className="flex gap-2">
                     <input value={draft.areaLabel} maxLength={120} onChange={(event) => patch({ areaLabel: event.target.value })} placeholder={t("urmallPeople.sell.areaPlaceholder")} className={`${inputClass} ${invalid("area") ? "border-red-300" : ""}`} />
-                    <button type="button" onClick={useMyLocation} className="kt-pressable inline-flex h-11 shrink-0 items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 text-xs font-black text-emerald-700">
-                      <MapPin size={15} /> {t("urmallPeople.sell.useMyArea")}
+                    <button type="button" disabled={locating} onClick={useMyLocation} className="kt-pressable inline-flex h-11 shrink-0 items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 text-xs font-black text-emerald-700 disabled:opacity-60">
+                      {locating ? <LoaderCircle size={15} className="animate-spin" /> : <MapPin size={15} />} {locating ? t("urmallPeople.service.locating") : t("urmallPeople.sell.useMyArea")}
                     </button>
                   </div>
                   <p className="mt-1.5 text-xs font-semibold text-gray-500">{draft.latitude == null ? t("urmallPeople.service.areaNeeded") : t("urmallPeople.service.areaSet")}</p>
@@ -551,11 +583,18 @@ export default function ServiceProfileScreen({ open, onClose, onOpenJobs }) {
                       <select value={certCategory} onChange={(event) => setCertCategory(event.target.value)} className={inputClass}>
                         <option value="">{t("urmallPeople.service.certFor")}</option>
                         {certCategories.map((cat) => <option key={cat.key} value={cat.key}>{t(`urmallPeople.serviceCategories.${cat.key}`)}</option>)}
+                        <option value={CERT_OTHER}>{t("urmallPeople.service.certOther")}</option>
                       </select>
-                      <button type="button" disabled={busy || !certCategory} onClick={() => certRef.current?.click()} className="kt-pressable inline-flex h-11 shrink-0 items-center gap-1.5 rounded-lg bg-gray-950 px-3 text-xs font-black text-white disabled:opacity-40">
+                      <button type="button" disabled={busy || !certReady} onClick={() => certRef.current?.click()} className="kt-pressable inline-flex h-11 shrink-0 items-center gap-1.5 rounded-lg bg-gray-950 px-3 text-xs font-black text-white disabled:opacity-40">
                         <Upload size={14} /> {t("urmallPeople.service.uploadCert")}
                       </button>
                     </div>
+                    {certIsOther ? (
+                      <label className="mt-2 block">
+                        <FieldLabel>{t("urmallPeople.service.certOtherName")}</FieldLabel>
+                        <input value={certTitle} maxLength={80} autoFocus onChange={(event) => setCertTitle(event.target.value)} placeholder={t("urmallPeople.service.certOtherPlaceholder")} className={inputClass} />
+                      </label>
+                    ) : null}
                     <input ref={certRef} type="file" accept="image/*,application/pdf" className="hidden" onChange={(event) => { addDocument(event.target.files?.[0], "certificate"); event.target.value = ""; }} />
                     {draft.categories.some((key) => childCategories.has(key)) ? (
                       <label className="mt-3 flex items-start gap-2 text-xs font-semibold leading-5 text-gray-600">
@@ -664,7 +703,7 @@ function DocumentList({ documents, onRemove }) {
         <li key={doc.id} className="flex items-center gap-2 rounded-lg bg-gray-50 px-2.5 py-2 text-xs font-bold text-gray-700">
           <FileCheck2 size={14} className="shrink-0 text-emerald-700" />
           <span className="min-w-0 flex-1 truncate">
-            {doc.category_key ? `${t(`urmallPeople.serviceCategories.${doc.category_key}`)} · ` : ""}
+            {doc.kind === "certificate" ? `${serviceCertificateLabel(doc)} · ` : ""}
             {t(`urmallPeople.service.docStatus.${doc.status}`)}
           </span>
           {doc.status !== "approved" ? (
