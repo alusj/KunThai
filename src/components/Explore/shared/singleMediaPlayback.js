@@ -217,6 +217,15 @@ export function stopAllExploreMedia(exceptMedia = null, { muteVideos = true } = 
   }
 
   duckSources.clear();
+  // Videos turned down for a voice note get their own volume back before
+  // the list is dropped. Cleared without this, a video that was at 5% (or
+  // silenced on iPhone) when everything stopped stayed that quiet the next
+  // time it played.
+  duckedVideos.forEach((state, video) => {
+    if (state.paused) return;
+    if (state.muted && video.muted) video.muted = false;
+    if (Math.abs(video.volume - state.target) < 0.01) setVolume(video, state.volume);
+  });
   duckedVideos.clear();
   window.clearInterval(sweepTimer);
   sweepTimer = 0;

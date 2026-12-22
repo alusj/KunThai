@@ -89,6 +89,7 @@ import { kaiTextStillUsed, recordKaiInsert } from "../../../../../../Backend/ser
 import { KAI_POST_EVENT } from "../../../../../../Backend/services/ai/kaiPostHandOff";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../../../../../i18n/index.js";
 import { rememberPostedVideoFile, waitForPostedVideoPlaying } from "../../../../../../Backend/services/explore/postedVideoPlayback";
+import { openVoiceMicrophone } from "../../../../../shared/voice/voiceAudioSession";
 
 const LARGE_VIDEO_BACKGROUND_REVIEW_BYTES = 24 * 1024 * 1024;
 const LARGE_VIDEO_INITIAL_REVIEW_TIMEOUT_MS = 18_000;
@@ -1378,8 +1379,9 @@ export default function FeedComposer({ profile, creating, onSubmit }) {
       return;
     }
 
+    let stream = null;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream = await openVoiceMicrophone({ audio: true });
       const recorder = new MediaRecorder(stream);
 
       discardRecordingRef.current = false;
@@ -1435,6 +1437,8 @@ export default function FeedComposer({ profile, creating, onSubmit }) {
       setFeedback("");
       haptics.recordStart("explore");
     } catch (error) {
+      // A microphone opened for a recorder that never started is let go too.
+      if (recorderRef.current?.state !== "recording") stream?.getTracks?.().forEach((track) => track.stop());
       setFeedback(inlineErrorMessage(error, i18nText("ui.literals.k6080e69708d6")));
       setIsRecording(false);
       setRecordingPaused(false);

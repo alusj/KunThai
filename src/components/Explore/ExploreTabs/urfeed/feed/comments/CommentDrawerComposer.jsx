@@ -8,6 +8,7 @@ import { duckExploreVideos, releaseExploreVideoDuck } from "../../../../shared/s
 import VoiceNotePlayer from "../../../../../shared/voice/VoiceNotePlayer";
 import GrowingMessageField from "../../../../../shared/GrowingMessageField";
 import { boostVoiceStream, VOICE_CONSTRAINTS } from "../../../../../shared/voice/voiceBoost";
+import { openVoiceMicrophone } from "../../../../../shared/voice/voiceAudioSession";
 
 // Ducking key for the mic, shared by every comment composer instance.
 const RECORDING_DUCK_KEY = "comment-voice-recording";
@@ -76,7 +77,7 @@ export default function CommentDrawerComposer({ currentUserId, onSubmit, onSendP
 
     let stream;
     try {
-      stream = await navigator.mediaDevices.getUserMedia(VOICE_CONSTRAINTS);
+      stream = await openVoiceMicrophone(VOICE_CONSTRAINTS);
     } catch {
       setRecordError(translate("ui.literals.k616aa6d808cc"));
       return;
@@ -91,7 +92,16 @@ export default function CommentDrawerComposer({ currentUserId, onSubmit, onSendP
       recorder = new MediaRecorder(boosted.stream);
     } catch {
       boosted.close();
-      recorder = new MediaRecorder(stream);
+      try {
+        recorder = new MediaRecorder(stream);
+      } catch {
+        // No recorder at all: the microphone closes and the video gets its
+        // sound back, instead of staying silenced.
+        stream.getTracks().forEach((track) => track.stop());
+        releaseExploreVideoDuck(RECORDING_DUCK_KEY);
+        setRecordError(translate("ui.literals.k703ac149a63c"));
+        return;
+      }
     }
     chunksRef.current = [];
     recorderRef.current = recorder;

@@ -20,6 +20,7 @@ import { isExploreVideoHeld, mediaReleasedForHiding, pauseOtherExploreMedia, pla
 import ExploreActionDrawer from "../../../shared/ExploreActionDrawer";
 import PostAnalyticsPanel from "../../../shared/PostAnalyticsPanel";
 import RepostComposer from "../../../shared/RepostComposer";
+import ReportPostSheet from "../../../shared/ReportPostSheet";
 import { LikeBurst } from "../../../shared/LikeMotion";
 import { isAdvertPost } from "../../../shared/advertUtils";
 import { useAiAvailability } from "../../../../../Backend/hooks/useAiTask";
@@ -178,6 +179,7 @@ export default function VideoCard({
   const [displayMinimal, setDisplayMinimal] = useState(false);
   const [likeBurst, setLikeBurst] = useState(false);
   const [whyAdvertOpen, setWhyAdvertOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
   const advertPost = isAdvertPost(post);
   const aiAvailability = useAiAvailability();
 
@@ -303,6 +305,7 @@ export default function VideoCard({
   useBrowserBack(commentOpen, () => setCommentOpen(false), `swip-comments-${post.id}`);
   useBrowserBack(actionMenuOpen, closeActionMenu, `swip-actions-${post.id}`);
   useBrowserBack(quickDeckOpen, closeQuickDeck, `swip-quick-tools-${post.id}`);
+  useBrowserBack(reportOpen, () => setReportOpen(false), `swip-report-${post.id}`);
 
   const startPlaybackSignals = useCallback(() => {
     const tracking = playbackSignalRef.current;
@@ -648,18 +651,27 @@ export default function VideoCard({
     onMuteAdvertiser?.();
   }
 
-  async function handleReport() {
+  // Report works as in UrFeed: the report card opens first (reason and an
+  // optional note). Sending it takes the clip off Swip at once (All.jsx), and
+  // it only comes back if the report could not be sent.
+  function handleReport() {
     if (isOwner) {
-      setMessage(t("swip.yourSwip"));
       closeActionMenu();
       closeQuickDeck();
+      setMessage(t("swip.yourSwip"));
       return;
     }
+    // The card opens once the menu it was chosen from has closed (as in
+    // UrFeed), so the two never share the back button.
+    const openCard = () => setReportOpen(true);
+    if (actionMenuOpen) closeActionMenu(openCard);
+    else if (quickDeckOpen) closeQuickDeck(openCard);
+    else openCard();
+  }
 
-    await onReport?.("Swip video report");
-    closeActionMenu();
-    closeQuickDeck();
-    setMessage(t("swip.reportReceived"));
+  function submitReport(reason) {
+    setReportOpen(false);
+    onReport?.(reason);
   }
 
   function toggleDisplayMinimal() {
@@ -1395,6 +1407,13 @@ export default function VideoCard({
         onClose={() => setCommentOpen(false)}
         onCountChange={onComment}
         onViewProfile={onViewProfile}
+      />
+
+      <ReportPostSheet
+        open={reportOpen}
+        title={advertPost ? t("swip.reportAdvert") : t("swip.reportSwip")}
+        onClose={() => setReportOpen(false)}
+        onSubmit={submitReport}
       />
 
       {message && !fullscreen ? (

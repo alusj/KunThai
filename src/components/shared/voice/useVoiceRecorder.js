@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { haptics } from "../../../Backend/services/feedbackService";
 import { t } from "../../../i18n/index";
 import { pickVoiceMimeType } from "./voiceNoteModel";
+import { openVoiceMicrophone } from "./voiceAudioSession";
 
 const MAX_SECONDS = 5 * 60;
 const MIN_SECONDS = 1;
@@ -73,7 +74,7 @@ export function useVoiceRecorder({ module = "messages", onRecorded, onError, onA
     }
     let media;
     try {
-      media = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+      media = await openVoiceMicrophone({ audio: { echoCancellation: true, noiseSuppression: true } });
     } catch {
       callbacksRef.current.onError?.(t("voiceNotes.micBlocked"));
       return;
