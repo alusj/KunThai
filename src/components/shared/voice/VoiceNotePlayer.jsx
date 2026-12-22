@@ -4,6 +4,7 @@ import { Loader2, Mic, Pause, Play } from "lucide-react";
 import { useI18n } from "../../../i18n";
 import { duckExploreVideos, releaseExploreVideoDuck, voiceCommentAudioHandlers } from "../../Explore/shared/singleMediaPlayback";
 import { formatVoiceTime, voiceWaveform } from "./voiceNoteModel";
+import { onVoiceAudioReset, prepareVoicePlayback } from "./voiceAudioSession";
 
 // One voice note at a time across the app, including notes played through the
 // Web Audio fallback (which has no <audio> element for others to pause).
@@ -118,6 +119,16 @@ export default function VoiceNotePlayer({ src = "", seed = "", durationHint = 0,
     };
   }, []);
 
+  // A recording just ended: an audio engine opened while the microphone was
+  // on can stay on the iPhone's quiet call route, so it is closed (the
+  // decoded note stays) and the next play opens a fresh one on the speaker.
+  useEffect(() => onVoiceAudioReset(() => {
+    const fallback = fallbackRef.current;
+    if (!fallback?.context || stopActiveFallback === fallback.stop) return;
+    fallback.context.close?.().catch?.(() => {});
+    fallbackRef.current = { ...fallback, context: null };
+  }), []);
+
   // MediaRecorder files often carry no duration (Infinity). Seeking far past
   // the end makes the browser work it out; then jump back to the start.
   const handleLoadedMetadata = useCallback((event) => {
@@ -217,6 +228,9 @@ export default function VoiceNotePlayer({ src = "", seed = "", durationHint = 0,
       else audioRef.current?.pause();
       return;
     }
+    // Back to the speaker at full volume, in case a recording left the
+    // phone in its quieter call mode.
+    prepareVoicePlayback();
     if (fallbackRef.current?.buffer) {
       playThroughWebAudio(current).catch(() => setFailed(true));
       return;

@@ -144,6 +144,13 @@ const TAB_TAP_SLIDE_MS = 320;
 const KEEP_BUILT_TABS = Capacitor.getPlatform() === "ios" ? [] : ["UrFeed", "Swip"];
 // Quiet time on a tab before the other one is built in the background.
 const TAB_WARM_DELAY_MS = 1200;
+// The iPhone keeps one section built, so the tab just left used to be taken
+// down in the same moment the switch landed. Going straight back (UrFeed to
+// Swip and back again) then had to build it all again while the slide
+// waited, and that second switch felt slow. The tab just left now stays
+// built, hidden and at rest, for this long after a switch; it is taken down
+// once the person has stayed on the new tab.
+const RECENT_TAB_KEEP_MS = 4000;
 // The longest a tapped tab's slide waits for that tab to be built.
 const TAB_BUILD_WAIT_MS = 450;
 const LEFT_SIDE_MENU_SCREENS = new Set(["Menu", "Messages"]);
@@ -188,6 +195,8 @@ export default function Explore({ active = true, onNavigateMain, onScreenModeCha
   const [dragPreviewTab, setDragPreviewTab] = useState("");
   // Sections kept built while not on show (KEEP_BUILT_TABS).
   const [keptTabs, setKeptTabs] = useState([]);
+  // The section just left, kept built for a moment (RECENT_TAB_KEEP_MS).
+  const [recentTab, setRecentTab] = useState("");
   const leavingTabTimerRef = useRef(null);
   const [swipPreviewTarget, setSwipPreviewTarget] = useState("");
   const [postFocusRequest, setPostFocusRequest] = useState(null);
@@ -337,6 +346,26 @@ export default function Explore({ active = true, onNavigateMain, onScreenModeCha
     timer = window.setTimeout(warm, wanted.includes(activeTab) ? 0 : TAB_WARM_DELAY_MS);
     return () => window.clearTimeout(timer);
   }, [active, profileExists, anyExploreOverlayVisible, activeTab, keptTabs]);
+
+  // The tab just left is taken down once the new one has been on show for a
+  // while, never during a slide or a drag (it may be the one coming back).
+  useEffect(() => {
+    if (!recentTab) return undefined;
+    if (recentTab === activeTab) {
+      setRecentTab("");
+      return undefined;
+    }
+    let timer = 0;
+    const drop = () => {
+      if (exploreGestureRef.current?.mode || tabSlideRef.current) {
+        timer = window.setTimeout(drop, RECENT_TAB_KEEP_MS);
+        return;
+      }
+      startTransition(() => setRecentTab((current) => (current === recentTab ? "" : current)));
+    };
+    timer = window.setTimeout(drop, RECENT_TAB_KEEP_MS);
+    return () => window.clearTimeout(timer);
+  }, [recentTab, activeTab]);
 
   // Acting as a Space on Explore: share links carry the Space's invite code,
   // so a friend who joins through them earns the Space its credits. Leaving
@@ -1493,6 +1522,7 @@ export default function Explore({ active = true, onNavigateMain, onScreenModeCha
       });
     }
     tabScrollRef.current[activeTab] = window.scrollY || 0;
+    if (!KEEP_BUILT_TABS.includes(activeTab)) setRecentTab(activeTab);
     exploreNav.setActiveTab(tab);
     const nextScroll = tabScrollRef.current[tab] || 0;
     // The layout effect above restores the offset. Re-apply after the slide:
@@ -1515,7 +1545,7 @@ export default function Explore({ active = true, onNavigateMain, onScreenModeCha
   // in. All three at once (and Swip's video players) was too much memory for
   // an iPhone: opening Explore from UrMall got the page ended by iOS.
   function exploreTabBuilt(tab) {
-    return activeTab === tab || leavingTab?.tab === tab || dragPreviewTab === tab || keptTabs.includes(tab);
+    return activeTab === tab || leavingTab?.tab === tab || dragPreviewTab === tab || recentTab === tab || keptTabs.includes(tab);
   }
 
   // A section sliding in that is not built yet (Connections, or a slide in

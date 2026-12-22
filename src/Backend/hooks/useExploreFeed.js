@@ -1598,16 +1598,18 @@ export function useExploreFeed(scope = "feed") {
     return true;
   }
 
+  // True once the report is sent (and the post hidden), false otherwise, so a
+  // screen that took the post away at once can bring it back.
   async function reportPost(postId, reasonValue = "") {
     if (!canRunSafetyAction("report-post")) {
       setError("You are reporting too quickly. Please slow down for a moment.");
-      return;
+      return false;
     }
 
     const reason = String(reasonValue || "").trim();
 
     if (!reason) {
-      return;
+      return false;
     }
 
     try {
@@ -1621,9 +1623,11 @@ export function useExploreFeed(scope = "feed") {
       hidePost(postId);
       showToast(isAdvertDraft(post) ? "Reported, ad hidden" : "Reported, post hidden", "success");
       haptics.medium("explore");
+      return true;
     } catch (err) {
       setError(inlineErrorMessage(err, "Unable to report post."));
       showToast(shortErrorToast(err, "Unable to report post."), "danger");
+      return false;
     }
   }
 
@@ -1665,6 +1669,7 @@ export function useExploreFeed(scope = "feed") {
     nextPage,
     likedPosts,
     savedPosts,
+    hiddenPosts,
     reload() {
       return load({ force: true });
     },

@@ -25,6 +25,7 @@ import { t as i18nText, uiText } from "../../../../i18n/index";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../../../i18n/index.js";
 import { inlineErrorMessage } from "../../../../Backend/services/friendlyErrorService";
 import { announceConnectionTrouble } from "../../../../Backend/services/networkService";
+import { openVoiceMicrophone } from "../../../shared/voice/voiceAudioSession";
 
 const FEEDBACK_TYPES = [
   ["idea", "Idea"],
@@ -153,7 +154,7 @@ export default function YourVoiceScreen({ hideHeader = false, initialDraft = nul
 
     let stream = null;
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream = await openVoiceMicrophone({ audio: true });
       const supportedType = ["audio/webm;codecs=opus", "audio/mp4", "audio/webm"]
         .find((type) => MediaRecorder.isTypeSupported?.(type));
       const recorder = new MediaRecorder(stream, supportedType ? { mimeType: supportedType } : undefined);

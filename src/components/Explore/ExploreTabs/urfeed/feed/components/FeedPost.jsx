@@ -42,6 +42,7 @@ import {
   normalizeAdvertUrl,
 } from "../../../../shared/advertUtils";
 import RepostComposer from "../../../../shared/RepostComposer";
+import ReportPostSheet from "../../../../shared/ReportPostSheet";
 import PostAnalyticsPanel from "../../../../shared/PostAnalyticsPanel";
 import RepostPreview from "../../../../shared/RepostPreview";
 import PublishedPostSettings from "../../../../shared/postControls/PublishedPostSettings";
@@ -54,20 +55,6 @@ import {
 import { readExploreSettings } from "../../../../../../Backend/services/explore/preferencesService";
 import { t as i18nText } from "../../../../../../i18n/index";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../../../../../i18n/index.js";
-
-// `value` is the canonical English category stored/submitted to the safety
-// backend; `key` resolves the translated label shown to the reader.
-const REPORT_CATEGORIES = [
-  { value: "Content violation", key: "contentViolation" },
-  { value: "Spam or scam", key: "spamScam" },
-  { value: "Harassment or bullying", key: "harassment" },
-  { value: "Hate speech", key: "hate" },
-  { value: "Violence or dangerous acts", key: "violence" },
-  { value: "Nudity or sexual content", key: "nudity" },
-  { value: "False information", key: "falseInfo" },
-  { value: "Intellectual property", key: "ip" },
-  { value: "Something else", key: "other" },
-];
 
 export default function FeedPost({
   post,
@@ -112,8 +99,6 @@ export default function FeedPost({
   const [editValue, setEditValue] = useState(post.body || "");
   const [menuMessage, setMenuMessage] = useState("");
   const [reportOpen, setReportOpen] = useState(false);
-  const [reportCategory, setReportCategory] = useState(REPORT_CATEGORIES[0].value);
-  const [reportReason, setReportReason] = useState("");
   const [whyAdvertOpen, setWhyAdvertOpen] = useState(false);
   const [sensitiveRevealed, setSensitiveRevealed] = useState(false);
   const [warningRevealed, setWarningRevealed] = useState(false);
@@ -223,14 +208,9 @@ export default function FeedPost({
     setEditOpen(false);
   }
 
-  async function submitReport(event) {
-    event.preventDefault();
-    const details = reportReason.trim();
-    const composedReason = details ? `${reportCategory} — ${details}` : reportCategory;
-    await runAction(() => onReport?.(composedReason));
-    setReportReason("");
-    setReportCategory(REPORT_CATEGORIES[0].value);
+  async function submitReport(reason) {
     setReportOpen(false);
+    await runAction(() => onReport?.(reason));
   }
 
   async function confirmDelete() {
@@ -524,42 +504,12 @@ export default function FeedPost({
             </div>
           </form>
       </PostActionOverlay>
-      <PostActionOverlay open={reportOpen} onClose={() => setReportOpen(false)} label={advertPost ? t("post.reportAdvert") : t("post.reportPost")}>
-          <form className="w-full" onSubmit={submitReport}>
-            <p className="text-xs font-black uppercase tracking-[0.16em] text-rose-600">{advertPost ? t("post.reportAdvert") : t("post.reportPost")}</p>
-            <h3 className="mt-1 text-lg font-black text-slate-950">{t("post.reportReasonQuestion")}</h3>
-            <label className="mt-3 block">
-              <span className="mb-2 block text-xs font-black uppercase tracking-[0.14em] text-slate-500">{t("post.reason")}</span>
-              <select
-                value={reportCategory}
-                onChange={(event) => setReportCategory(event.target.value)}
-                className="h-12 w-full rounded-2xl bg-slate-100 px-4 text-sm font-black text-slate-800 outline-none"
-              >
-                {REPORT_CATEGORIES.map((category) => (
-                  <option key={category.value} value={category.value}>{t(`post.reportCat.${category.key}`)}</option>
-                ))}
-              </select>
-            </label>
-            <textarea
-              value={reportReason}
-              onChange={(event) => setReportReason(event.target.value)}
-              placeholder={t("post.reportPlaceholder")}
-              rows={3}
-              className="mt-3 w-full resize-none rounded-2xl bg-slate-100 px-4 py-3 text-sm font-bold leading-6 text-slate-800 outline-none"
-            />
-            <p className="mt-2 text-xs font-semibold leading-5 text-slate-500">
-              {t("post.reportConfidential")}
-            </p>
-            <div className="mt-3 grid grid-cols-2 gap-2">
-              <button type="button" onClick={() => setReportOpen(false)} className="h-11 rounded-2xl bg-slate-100 text-sm font-black text-slate-700">
-                {t("post.cancel")}
-              </button>
-              <button type="submit" className="h-11 rounded-2xl bg-rose-600 text-sm font-black text-white disabled:opacity-50">
-                {t("post.submitReport")}
-              </button>
-            </div>
-          </form>
-      </PostActionOverlay>
+      <ReportPostSheet
+        open={reportOpen}
+        title={advertPost ? t("post.reportAdvert") : t("post.reportPost")}
+        onClose={() => setReportOpen(false)}
+        onSubmit={submitReport}
+      />
       <PostActionOverlay open={deleteOpen} onClose={() => setDeleteOpen(false)} label={t("post.deletePost")}>
           <div className="w-full">
             <p className="text-xs font-black uppercase tracking-[0.16em] text-rose-600">{t("post.deletePost")}</p>

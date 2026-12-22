@@ -32,7 +32,10 @@ export default function All({ active = true, standby = false, placeRef, currentU
   // the phone); the next clip waits for it before it starts loading.
   const streamCalm = useSyncExternalStore(subscribeSwipStreamCalm, swipStreamIsCalm, swipStreamIsCalm);
   const [removedIds, setRemovedIds] = useState(() => new Set());
-  const stillListed = (post) => !removedIds.has(post.id);
+  // Hidden or reported clips stay out too: the feed drops them from its own
+  // list, but the copies below (clips saved on the phone, an opened clip)
+  // would otherwise bring them back.
+  const stillListed = (post) => !removedIds.has(post.id) && !feed.hiddenPosts?.has(post.id);
   // The clips saved on the phone (swipSavedClips) come first as Swip opens:
   // with no internet all of them, as they are the ones that can play; online
   // the ones not watched yet, so Swip starts at once from the phone even on a
@@ -110,6 +113,16 @@ export default function All({ active = true, standby = false, placeRef, currentU
     const deleted = await feed.deletePost(postId, { confirm: false });
     if (deleted === false) markRemoved(postId, false);
     return deleted;
+  }
+
+  // Reported: off the screen at once, like UrFeed (its player stops and the
+  // next clip takes its place). It comes back only if the report fails.
+  async function reportClip(postId, reason) {
+    stopAllExploreMedia(null, { muteVideos: false });
+    markRemoved(postId);
+    const reported = await feed.reportPost(postId, reason);
+    if (reported !== true) markRemoved(postId, false);
+    return reported;
   }
   // iOS releases inactive panels to free decoders. Restore the clip by ID
   // before painting the incoming panel without keeping its player alive.
@@ -715,7 +728,7 @@ export default function All({ active = true, standby = false, placeRef, currentU
             }}
             onHide={() => feed.hidePost(post.id)}
             onMuteAdvertiser={() => feed.muteAdvertiser(post.id)}
-            onReport={(reason) => feed.reportPost(post.id, reason)}
+            onReport={(reason) => reportClip(post.id, reason)}
             onFullscreenToggle={() => setFullscreen((current) => !current)}
             onViewProfile={() =>
               onViewProfile?.({

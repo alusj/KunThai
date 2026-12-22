@@ -31,7 +31,7 @@ let videos = [];
 globalThis.document = { querySelectorAll: () => videos };
 globalThis.window = { setInterval: () => 1, clearInterval: () => {} };
 
-const { duckExploreVideos } = await import("./singleMediaPlayback.js");
+const { duckExploreVideos, stopAllExploreMedia } = await import("./singleMediaPlayback.js");
 
 test("playing a voice comment drops the video to 5% and brings it back", () => {
   const video = fakeVideo({ volume: 0.8 });
@@ -103,4 +103,27 @@ test("where the volume is fixed (iOS), recording mutes rather than pauses", () =
   assert.equal(video.muted, true);
   release();
   assert.equal(video.muted, false);
+});
+
+test("stopping all media while a voice note plays gives the video its volume back", () => {
+  const video = fakeVideo({ volume: 0.9 });
+  video.currentTime = 0;
+  videos = [video];
+  duckExploreVideos("voice-stop", "playback");
+  assert.equal(video.volume, 0.05);
+  stopAllExploreMedia(null, { muteVideos: false });
+  assert.equal(video.volume, 0.9);
+  assert.equal(video.muted, false);
+  assert.equal(video.paused, true);
+});
+
+test("stopping all media while recording unmutes the silenced video", () => {
+  const video = fakeVideo({ volume: 1 });
+  video.currentTime = 0;
+  videos = [video];
+  duckExploreVideos("mic-stop", "recording");
+  assert.equal(video.muted, true);
+  stopAllExploreMedia(null, { muteVideos: false });
+  assert.equal(video.muted, false);
+  assert.equal(video.volume, 1);
 });
