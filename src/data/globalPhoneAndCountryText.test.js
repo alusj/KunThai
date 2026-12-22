@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   GLOBAL_COUNTRY_PROFILES,
   constrainCountryPhoneInput,
+  formatInternationalPhone,
   normalizeCountryIso,
   normalizeCountryPhoneDigits,
   stripNationalTrunkZero,
@@ -20,6 +21,17 @@ test("a local leading zero is dropped in countries without a curated number plan
   assert.equal(normalizeCountryPhoneDigits("0712 345 678", "TZ"), "712345678");
   assert.equal(normalizeCountryPhoneDigits("+84 912 345 678", "VN"), "912345678");
   assert.equal(stripNationalTrunkZero("0912345678", { iso2: "VN" }), "912345678");
+});
+
+test("a number is shown with its country code, and another country's code is kept", () => {
+  assert.equal(formatInternationalPhone("076 123 456", "SL"), "+232 76 123 456");
+  assert.equal(formatInternationalPhone("(415) 555-0132", "US"), "+1 415 555 0132");
+  assert.equal(formatInternationalPhone("07700 900123", "GB"), "+44 7700 900123");
+  assert.equal(formatInternationalPhone("0803 123 4567", "NG"), "+234 803 123 4567");
+  assert.equal(formatInternationalPhone("+44 7700 900123", "SL"), "+44 7700 900123");
+  // Too long for the country: left as typed, never cut down to a number that looks valid.
+  assert.equal(formatInternationalPhone("0803 123 4567", "SL"), "0803 123 4567");
+  assert.equal(formatInternationalPhone("", "SL"), "");
 });
 
 test("countries whose numbers really start with zero keep it", () => {

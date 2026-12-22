@@ -24,7 +24,8 @@ import {
   writeBuyerAddressList,
 } from "../../Marketplace/shared/buyerAddressPreferences";
 import { mapSavedAddressToOrder } from "../../Marketplace/shared/orderAddressFill";
-import { constrainAddressPhone, getAddressCategoryLabel, getAddressText } from "../../shared/savedAddresses/savedAddressModel";
+import { getAddressCategoryLabel, getAddressText } from "../../shared/savedAddresses/savedAddressModel";
+import { formatInternationalPhone } from "../../../data/globalCountryProfiles";
 import { getLocale, t } from "../../../i18n";
 import { useI18n as useUiLocale } from "../../../i18n/index.js";
 import { KaiCheckCard, KaiChoices, KaiThread } from "./KaiSession";
@@ -61,7 +62,9 @@ setOrderFlowServices({
   loadProduct: (product) => (product.isVertical ? product : fetchBuyerProductDetail(product.id)),
   loadAddresses: loadOrderAddresses,
   loadProfile: () => getOnboardingProfile(),
-  cleanPhone: constrainAddressPhone,
+  // Shown and kept with its country code; a number that doesn't fit the
+  // country is left as typed so KAI asks for it again.
+  cleanPhone: (phone) => formatInternationalPhone(phone),
   openOrder: ({ product, order }) => openKaiOrder({ product, order, listing: product.kaiListing || null }),
 });
 
