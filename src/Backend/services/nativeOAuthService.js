@@ -19,7 +19,13 @@ import supabase from "../lib/supabaseClient";
 import { describeOAuthFailure } from "./oauthErrors";
 import { emitOAuthReturning } from "./oauthProgress";
 import { canUseNativeAppleSignIn, signInWithNativeApple } from "./appleNativeSignIn";
-import { canUseNativeFacebookSignIn, openPrivateFacebookSignIn, shouldFallBackToWeb, signInWithNativeFacebook } from "./facebookNativeSignIn";
+import {
+  canUseNativeFacebookSignIn,
+  canUsePrivateFacebookSignIn,
+  openPrivateFacebookSignIn,
+  shouldFallBackToWeb,
+  signInWithNativeFacebook,
+} from "./facebookNativeSignIn";
 
 // Custom scheme registered in iOS Info.plist and the Android manifest, and
 // allow-listed in Supabase Redirect URLs (app.kunthai.mobile://**).
@@ -275,7 +281,36 @@ export async function startNativeOAuth({ provider, intent = "signin" }) {
   if (error) throw error;
   if (!data?.url) throw new Error("Could not start sign-in. Please try again.");
 
+  // iPhone, Facebook through the browser (the phone does not allow tracking,
+  // so the SDK would use Limited Login and Meta's notice): the sign-in sheet
+  // that shares Safari's Facebook login, for the one-tap "Continue as <name>".
+  if (provider === "facebook" && canUsePrivateFacebookSignIn()) {
+    await openFacebookSheet(data.url, { shareLogins: true });
+    return;
+  }
+
   await Browser.open({ url: data.url });
+}
+
+// Opens the Facebook sign-in sheet (iPhone) and handles where it ends. An app
+// build without the sheet falls back to the in-app browser.
+async function openFacebookSheet(url, { shareLogins = false } = {}) {
+  let callbackUrl = "";
+  try {
+    callbackUrl = await openPrivateFacebookSignIn(url, NATIVE_AUTH_REDIRECT.split("://")[0], { shareLogins });
+  } catch (err) {
+    if (err?.code === "UNIMPLEMENTED") {
+      await Browser.open({ url });
+      return;
+    }
+    throw err;
+  }
+  if (!callbackUrl) {
+    devLog("Facebook sheet closed (treated as cancel)");
+    emitSettled({ status: "cancelled" });
+    return;
+  }
+  await handleCallbackUrl(callbackUrl);
 }
 
 // "Use another Facebook account" (iPhone): the browser sign-in in a private
@@ -298,23 +333,7 @@ export async function startOtherFacebookAccount({ intent = "signin" } = {}) {
   if (error) throw error;
   if (!data?.url) throw new Error("Could not start sign-in. Please try again.");
 
-  let callbackUrl = "";
-  try {
-    callbackUrl = await openPrivateFacebookSignIn(data.url, NATIVE_AUTH_REDIRECT.split("://")[0]);
-  } catch (err) {
-    // An app build without the private sheet: the in-app browser instead.
-    if (err?.code === "UNIMPLEMENTED") {
-      await Browser.open({ url: data.url });
-      return;
-    }
-    throw err;
-  }
-  if (!callbackUrl) {
-    devLog("private sheet closed (treated as cancel)");
-    emitSettled({ status: "cancelled" });
-    return;
-  }
-  await handleCallbackUrl(callbackUrl);
+  await openFacebookSheet(data.url);
 }
 
 // Link an additional provider to the CURRENTLY signed-in KunThai user. Works on
