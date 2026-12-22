@@ -18,6 +18,7 @@ import { Browser } from "@capacitor/browser";
 import supabase from "../lib/supabaseClient";
 import { describeOAuthFailure, isMissingEmailFailure } from "./oauthErrors";
 import { emitOAuthReturning } from "./oauthProgress";
+import { kunthaiSheetUrl } from "./oauthSheetUrl";
 import { canUseNativeAppleSignIn, signInWithNativeApple } from "./appleNativeSignIn";
 import {
   canUseNativeFacebookSignIn,
@@ -288,7 +289,7 @@ export async function startNativeOAuth({ provider, intent = "signin" }) {
   if (!data?.url) throw new Error("Could not start sign-in. Please try again.");
 
   if (facebookSheet) {
-    await startFacebookSheet(data.url);
+    await startFacebookSheet(kunthaiSheetUrl(data.url));
     return;
   }
 
