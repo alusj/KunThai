@@ -152,9 +152,19 @@ export async function removeExploreVideoUpload(videoUrl) {
   await removeUploadedMediaUrl(videoUrl);
 }
 
-async function getCurrentUserContext() {
-  const userId = await getCurrentUserId();
+// Who is reading, from the saved session: no network request. Only for reads:
+// the server still checks the token on every query (row-level security), so
+// this never widens what anyone can see.
+async function getSessionUserId() {
+  try {
+    const { data } = await supabase.auth.getSession();
+    return data?.session?.user?.id || null;
+  } catch {
+    return null;
+  }
+}
 
+async function loadViewerContext(userId) {
   if (!userId) {
     return { userId: null, followingIds: new Set(), connectedSpaceIds: new Set() };
   }
@@ -185,6 +195,38 @@ async function getCurrentUserContext() {
     followingIds: new Set((followResult.data || []).map((item) => item.following_id).filter(Boolean)),
     connectedSpaceIds: new Set((identityResult.data || []).map((item) => item.target_space_id).filter(Boolean)),
   };
+}
+
+// A profile opens its Feed list, its Swip list and its post counts together:
+// they share one read of whom the viewer follows instead of three, and reuse
+// it briefly. Following or leaving someone reads it again.
+const VIEWER_CONTEXT_REUSE_MS = 30 * 1000;
+let sharedViewerContext = null;
+
+export function forgetViewerContext() {
+  sharedViewerContext = null;
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("explore-follow-changed", forgetViewerContext);
+}
+
+function getViewerContext(userId) {
+  if (!userId) return loadViewerContext(null);
+  const reusable = sharedViewerContext
+    && sharedViewerContext.userId === userId
+    && Date.now() - sharedViewerContext.startedAt < VIEWER_CONTEXT_REUSE_MS;
+  if (reusable) return sharedViewerContext.promise;
+  const entry = { userId, startedAt: Date.now(), promise: loadViewerContext(userId) };
+  sharedViewerContext = entry;
+  entry.promise.catch(() => {
+    if (sharedViewerContext === entry) sharedViewerContext = null;
+  });
+  return entry.promise;
+}
+
+async function getCurrentUserContext() {
+  return loadViewerContext(await getCurrentUserId());
 }
 
 function normalizePostPrivacy(post) {
@@ -473,11 +515,15 @@ async function hydratePostActionCounts(inputPosts) {
     return inputPosts;
   }
 
-  const posts = await hydrateLiveReposts(inputPosts);
+  // Reposts and like/comment/save counts are read at the same time: both
+  // only need the post ids, and a repost keeps its own id.
+  const [posts, counts] = await Promise.all([
+    hydrateLiveReposts(inputPosts),
+    fetchExplorePostCounts(inputPosts.map((post) => post.id)).catch(() => null),
+  ]);
 
   try {
-    const counts = await fetchExplorePostCounts(posts.map((post) => post.id));
-    if (!counts.size) {
+    if (!counts?.size) {
       return posts;
     }
 
@@ -999,12 +1045,14 @@ export async function fetchIdentityPosts(identity, options = {}) {
   const surface = ["feed", "swip"].includes(options.surface) ? options.surface : "all";
   const limit = Math.max(1, Math.min(Number(options.limit) || PROFILE_POSTS_PAGE_SIZE, 50));
   const offset = Math.max(0, Number(options.offset) || 0);
-  const context = await getCurrentUserContext();
+  // The posts and whom the viewer follows are read at the same time, not one
+  // after the other: the viewer's id comes from the saved session.
+  const viewerId = await getSessionUserId();
 
-  const query = applyProfileVisibility(applySurfaceFilter(applyIdentityFilter(supabase.from("explore_posts").select("*"), target), surface), context.userId)
+  const query = applyProfileVisibility(applySurfaceFilter(applyIdentityFilter(supabase.from("explore_posts").select("*"), target), surface), viewerId)
     .order("created_at", { ascending: false })
     .range(offset, offset + limit - 1);
-  const { data, error } = await query;
+  const [{ data, error }, context] = await Promise.all([query, getViewerContext(viewerId)]);
 
   if (error) {
     if (isMissingTable(error)) return { posts: [], hasMore: false, nextOffset: offset };
@@ -1029,7 +1077,7 @@ export async function countIdentityPosts(identity) {
   const target = normalizeIdentityTarget(identity || "");
   if (!target.id) return { feed: 0, swip: 0 };
 
-  const viewerId = await getCurrentUserId().catch(() => null);
+  const viewerId = await getSessionUserId();
 
   async function count(surface) {
     const query = applyProfileVisibility(applySurfaceFilter(

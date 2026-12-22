@@ -22,6 +22,11 @@ const FIRST_SCREEN_PATHS = [
   /\/rest\/v1\/explore_post_likes(\?|$)/,
   /\/rest\/v1\/explore_post_saves(\?|$)/,
   /\/rest\/v1\/explore_profiles(\?|$)/,
+  // A profile's posts are filtered by whom the viewer follows, and show with
+  // their comment counts: without these the posts wait behind background reads.
+  /\/rest\/v1\/explore_post_comments(\?|$)/,
+  /\/rest\/v1\/explore_follows(\?|$)/,
+  /\/rest\/v1\/explore_identity_connections(\?|$)/,
 ];
 
 function requestUrl(input) {

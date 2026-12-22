@@ -38,6 +38,10 @@ import OfferServiceRow from "../../../Marketplace/people/OfferServiceRow";
 
 const PROFILE_TAB_ORDER = ["feed", "swip", "saved", "activity"];
 
+// The longest the profile card waits for its first posts before it shows on
+// its own (with the posts' loading cards under it).
+const PROFILE_TOGETHER_WAIT_MS = 1800;
+
 // Shown while a Space's balance loads, so the card never blinks out.
 const SPACE_WALLET_PLACEHOLDER = { balance: 0, canSpend: false, inviteCode: "", inviteUrl: "" };
 
@@ -86,7 +90,26 @@ export default function ProfileScreen({
   const followStats = useExploreFollowStats(profileIdentity);
   const { followedUsers, toggleFollow } = useExploreFollows(currentUserId);
   const feedList = useIdentityPosts(profileIdentity, "feed");
-  const swipList = useIdentityPosts(profileIdentity, "swip");
+  // The Swip list loads once the Feed tab's posts are in (or Swip is opened
+  // first), so the posts on screen don't wait behind it.
+  const [swipWanted, setSwipWanted] = useState(false);
+  useEffect(() => {
+    if (!swipWanted && (postTab === "swip" || !feedList.loading)) setSwipWanted(true);
+  }, [swipWanted, postTab, feedList.loading]);
+  const swipList = useIdentityPosts(profileIdentity, "swip", { enabled: swipWanted });
+  // The card and the first posts appear together: while the posts load (and
+  // only for a short while), one loading view stands in for both. A profile
+  // opened before shows its remembered posts at once, so nothing waits.
+  const [holdForPosts, setHoldForPosts] = useState(() => feedList.loading);
+  useEffect(() => {
+    if (!holdForPosts) return undefined;
+    if (!feedList.loading) {
+      setHoldForPosts(false);
+      return undefined;
+    }
+    const timer = window.setTimeout(() => setHoldForPosts(false), PROFILE_TOGETHER_WAIT_MS);
+    return () => window.clearTimeout(timer);
+  }, [holdForPosts, feedList.loading]);
   const [postCounts, setPostCounts] = useState(null);
   const blockingRef = useRef(false);
   const credits = useVisibilityCredits({ enabled: editable && !isSpace && Boolean(currentUserId) });
@@ -146,9 +169,11 @@ export default function ProfileScreen({
     return () => {
       alive = false;
     };
+    // Read once per profile, and again only when a post leaves a list (a
+    // delete or a hide), not each time a page of posts arrives.
     // profileIdentity is rebuilt every render; its key is the trigger.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [profileIdentity.key, feedList.total, feedList.posts.length, swipList.posts.length]);
+  }, [profileIdentity.key, feedList.removedCount, swipList.removedCount]);
   const displayedStats = {
     ...(followStats.stats || {}),
     feed: postCounts ? postCounts.feed : Number(followStats.stats?.feed || 0),
@@ -402,8 +427,13 @@ export default function ProfileScreen({
           />
         ) : null}
 
+        {!loadError && !accountUnavailable && (profile || editing) && holdForPosts && !editing ? (
+          <ProfileOpeningSkeleton />
+        ) : null}
+
         {!loadError && !accountUnavailable && (profile || editing) ? (
-          <>
+          // Mounted while held, so the card's own details load at the same time.
+          <div className={holdForPosts && !editing ? "hidden" : "w-full space-y-3"}>
         {/* Acting as a Space: one tap back to the personal profile, the same
             card the Space dashboard shows. */}
         {editable && isSpace && typeof onSwitchIdentity === "function" ? (
@@ -548,13 +578,28 @@ export default function ProfileScreen({
           subtitle={shareTarget.subtitle}
           avatarUrl={shareTarget.avatarUrl}
         />
-          </>
+          </div>
         ) : null}
       </div>
     </div>
   );
 }
 
+
+// One loading view for the card and its first posts, so they appear together.
+function ProfileOpeningSkeleton() {
+  const { t } = useI18n();
+  return (
+    <div className="space-y-3" aria-busy="true">
+      <p className="sr-only">{t("profile.opening")}</p>
+      <div className="h-56 animate-pulse rounded-[24px] bg-slate-100" />
+      <div className="h-11 animate-pulse rounded-2xl bg-slate-100" />
+      {[0, 1].map((item) => (
+        <div key={item} className="h-40 animate-pulse rounded-[24px] bg-slate-100" />
+      ))}
+    </div>
+  );
+}
 
 function CreateProfileState({ onCreate }) {
   const { t } = useI18n();
