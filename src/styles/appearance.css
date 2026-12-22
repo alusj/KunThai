@@ -373,6 +373,43 @@ html.dark .text-emerald-800,
 html.dark .text-emerald-900,
 html.dark .text-emerald-950 { color: #6ee7b7 !important; }
 
+/* Teal, cyan and lime had no dark equivalents, so their pale tiles stayed
+   light while the text on them turned light too (Explore's "Sell something"
+   tile, UrMall's sell and services notes). Same recipe as emerald above. */
+html.dark .bg-teal-50,
+html.dark [class~="bg-teal-50/40"],
+html.dark [class~="bg-teal-50/60"],
+html.dark [class~="bg-teal-50/70"],
+html.dark [class~="bg-teal-50/80"],
+html.dark [class~="bg-teal-50/90"] { background-color: rgb(20 184 166 / 0.14) !important; }
+html.dark .bg-teal-100 { background-color: rgb(20 184 166 / 0.22) !important; }
+html.dark .border-teal-50,
+html.dark .border-teal-100,
+html.dark .border-teal-200 { border-color: rgb(45 212 191 / 0.32) !important; }
+html.dark .border-teal-300,
+html.dark [class~="hover:border-teal-300"]:hover { border-color: rgb(45 212 191 / 0.5) !important; }
+html.dark .ring-teal-100,
+html.dark .ring-teal-200 { --tw-ring-color: rgb(45 212 191 / 0.3) !important; }
+html.dark .text-teal-700,
+html.dark .text-teal-800,
+html.dark .text-teal-900,
+html.dark .text-teal-950 { color: #5eead4 !important; }
+html.dark .to-teal-50 { --tw-gradient-to: #092d29 var(--tw-gradient-to-position) !important; }
+html.dark [class~="hover:bg-teal-50"]:hover { background-color: rgb(20 184 166 / 0.22) !important; }
+
+html.dark .bg-cyan-50 { background-color: rgb(6 182 212 / 0.14) !important; }
+html.dark .border-cyan-100,
+html.dark .border-cyan-200 { border-color: rgb(34 211 238 / 0.3) !important; }
+html.dark .text-cyan-700,
+html.dark .text-cyan-800,
+html.dark .text-cyan-900 { color: #67e8f9 !important; }
+
+html.dark .bg-lime-50 { background-color: rgb(132 204 22 / 0.14) !important; }
+html.dark .bg-lime-100 { background-color: rgb(132 204 22 / 0.22) !important; }
+html.dark .border-lime-100 { border-color: rgb(163 230 53 / 0.3) !important; }
+html.dark .text-lime-800,
+html.dark .text-lime-950 { color: #bef264 !important; }
+
 html.dark .bg-green-50,
 html.dark [class~="bg-green-50/90"],
 html.dark [class~="bg-green-50/80"],

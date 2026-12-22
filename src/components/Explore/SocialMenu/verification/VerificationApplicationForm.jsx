@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { useI18n } from "../../../../i18n";
 import { GLOBAL_COUNTRY_PROFILES } from "../../../../data/globalCountryProfiles";
@@ -17,6 +17,13 @@ import {
   reusableIdentityCredential,
   sectorKey,
 } from "../../../../Backend/services/explore/exploreVerificationModel";
+import {
+  displayInstitutionSuggestions,
+  displayPositionSuggestions,
+  officialPositionSuggestions,
+  professionSuggestions,
+  sameText,
+} from "../../../../Backend/services/explore/verificationSuggestions";
 import { BADGE_COLORS } from "../../../../Backend/services/explore/verifiedIdentityModel";
 import { VerificationBadgeIcon } from "../../shared/verification/VerificationBadge";
 import EvidenceSlot from "./EvidenceSlot";
@@ -52,6 +59,82 @@ function Field({ label, hint = "", children, footer = null }) {
       {hint ? <span className="mt-1 block text-xs font-medium leading-5 text-slate-500">{hint}</span> : null}
       {footer}
     </label>
+  );
+}
+
+// Ready-made answers as chips, plus "Other" for the applicant's own words.
+// The text field shows when they tap Other, or when what they saved before is
+// not one of the chips (so nothing they wrote is ever hidden).
+function SuggestionField({ label, hint = "", value, suggestions, onChange, disabled, maxLength, footer = null, v }) {
+  const labelId = useId();
+  const inputRef = useRef(null);
+  const [otherOpen, setOtherOpen] = useState(false);
+  const [focusOther, setFocusOther] = useState(false);
+  const trimmed = String(value || "").trim();
+  const matched = suggestions.find((item) => sameText(item, trimmed)) || "";
+  const showInput = otherOpen || (Boolean(trimmed) && !matched) || suggestions.length === 0;
+
+  useEffect(() => {
+    if (!focusOther) return;
+    inputRef.current?.focus();
+    setFocusOther(false);
+  }, [focusOther]);
+
+  const chipClass = (active) => `kt-pressable rounded-full border px-3 py-1.5 text-[13px] font-bold leading-5 transition disabled:opacity-60 ${
+    active ? "border-sky-500 bg-sky-50 text-sky-800" : "border-slate-200 bg-white text-slate-700"
+  }`;
+
+  return (
+    <div className="block" role="group" aria-labelledby={labelId}>
+      <span id={labelId} className="text-[13px] font-semibold text-slate-800">{label}</span>
+      {hint ? <span className="mt-0.5 block text-xs font-medium leading-5 text-slate-500">{hint}</span> : null}
+      {suggestions.length ? (
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {suggestions.map((item) => {
+            const active = !otherOpen && matched === item;
+            return (
+              <button
+                key={item}
+                type="button"
+                disabled={disabled}
+                aria-pressed={active}
+                className={chipClass(active)}
+                onClick={() => { setOtherOpen(false); onChange(item); }}
+              >
+                {item}
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            disabled={disabled}
+            aria-pressed={showInput}
+            aria-expanded={showInput}
+            className={chipClass(showInput)}
+            onClick={() => {
+              setOtherOpen(true);
+              if (matched) onChange("");
+              setFocusOther(true);
+            }}
+          >
+            {v("suggestionOther")}
+          </button>
+        </div>
+      ) : null}
+      {showInput ? (
+        <input
+          ref={inputRef}
+          className={inputClass}
+          value={value}
+          maxLength={maxLength}
+          disabled={disabled}
+          aria-labelledby={labelId}
+          placeholder={suggestions.length ? v("suggestionOtherPlaceholder") : ""}
+          onChange={(event) => onChange(event.target.value)}
+        />
+      ) : null}
+      {footer}
+    </div>
   );
 }
 
@@ -138,6 +221,12 @@ export default function VerificationApplicationForm({ application: initial, over
   }, [application, fields, sector, professional]);
   const missing = missingForSubmit(merged, { limits, reuseIdentity: useReuse, consent });
   const positionCounter = displayCounter(fields.displayPosition, limits.positionWords, limits.positionChars);
+  const suggestions = useMemo(() => ({
+    profession: professionSuggestions(sector),
+    officialPosition: officialPositionSuggestions(sector),
+    displayPosition: displayPositionSuggestions(sector, fields.officialPosition, limits.positionWords, limits.positionChars),
+    displayInstitution: displayInstitutionSuggestions(fields.officialInstitution, limits.institutionWords, limits.institutionChars),
+  }), [sector, fields.officialPosition, fields.officialInstitution, limits.positionWords, limits.positionChars, limits.institutionWords, limits.institutionChars]);
   const institutionCounter = displayCounter(fields.displayInstitution, limits.institutionWords, limits.institutionChars);
 
   function update(key, value) {
@@ -284,21 +373,59 @@ export default function VerificationApplicationForm({ application: initial, over
 
       {professional ? (
         <Section title={v("sectionProfessional")}>
-          <Field label={v("profession")}>
-            <input className={inputClass} value={fields.profession} maxLength={80} disabled={!editable} onChange={(event) => update("profession", event.target.value)} />
-          </Field>
-          <Field label={v("officialPosition")}>
-            <input className={inputClass} value={fields.officialPosition} maxLength={160} disabled={!editable} onChange={(event) => update("officialPosition", event.target.value)} />
-          </Field>
-          <Field label={v("displayPosition")} footer={<Counter counter={positionCounter} t={t} />}>
-            <input className={inputClass} value={fields.displayPosition} maxLength={40} disabled={!editable} onChange={(event) => update("displayPosition", event.target.value)} />
-          </Field>
-          <Field label={v("officialInstitution")}>
-            <input className={inputClass} value={fields.officialInstitution} maxLength={200} disabled={!editable} onChange={(event) => update("officialInstitution", event.target.value)} />
-          </Field>
-          <Field label={v("displayInstitution")} footer={<Counter counter={institutionCounter} t={t} />}>
-            <input className={inputClass} value={fields.displayInstitution} maxLength={40} disabled={!editable} onChange={(event) => update("displayInstitution", event.target.value)} />
-          </Field>
+          <SuggestionField
+            label={v("profession")}
+            hint={v("professionHint")}
+            value={fields.profession}
+            suggestions={suggestions.profession}
+            maxLength={80}
+            disabled={!editable}
+            onChange={(value) => update("profession", value)}
+            v={v}
+          />
+          <SuggestionField
+            label={v("officialPosition")}
+            hint={v("officialPositionHint")}
+            value={fields.officialPosition}
+            suggestions={suggestions.officialPosition}
+            maxLength={160}
+            disabled={!editable}
+            onChange={(value) => update("officialPosition", value)}
+            v={v}
+          />
+          <SuggestionField
+            label={v("displayPosition")}
+            hint={v("displayPositionHint")}
+            value={fields.displayPosition}
+            suggestions={suggestions.displayPosition}
+            maxLength={40}
+            disabled={!editable}
+            onChange={(value) => update("displayPosition", value)}
+            footer={<Counter counter={positionCounter} t={t} />}
+            v={v}
+          />
+          {/* No list can know every ministry, company or NGO, so the full name is typed. */}
+          <SuggestionField
+            label={v("officialInstitution")}
+            hint={v("officialInstitutionHint")}
+            value={fields.officialInstitution}
+            suggestions={[]}
+            maxLength={200}
+            disabled={!editable}
+            onChange={(value) => update("officialInstitution", value)}
+            v={v}
+          />
+          <SuggestionField
+            label={v("displayInstitution")}
+            hint={v("displayInstitutionHint")}
+            value={fields.displayInstitution}
+            suggestions={suggestions.displayInstitution}
+            maxLength={40}
+            disabled={!editable}
+            onChange={(value) => update("displayInstitution", value)}
+            footer={<Counter counter={institutionCounter} t={t} />}
+            v={v}
+          />
           <HeaderPreview
             name={profileName || fields.legalName}
             sector={sector}
