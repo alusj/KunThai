@@ -6,16 +6,15 @@ import FeedPost from "../../ExploreTabs/urfeed/feed/components/FeedPost";
 import VideoCard from "../../ExploreTabs/swip/videos/VideoCard";
 import ProfileSwipGrid from "./ProfileSwipGrid";
 import { buildListActions } from "./profileListActions";
+import { PostCardsSkeleton } from "./ProfileSkeletons";
 
 export function PostListStatus({ list, emptyTitle, emptyMessage, errorMessage }) {
   const { t } = useI18n();
   if (list.loading && !list.posts.length) {
     return (
       <div className="space-y-3" aria-busy="true">
+        <PostCardsSkeleton />
         <p className="sr-only">{t("exploreProfileFix.loadingPosts")}</p>
-        {[0, 1].map((item) => (
-          <div key={item} className="h-40 animate-pulse rounded-[24px] bg-slate-100" />
-        ))}
       </div>
     );
   }

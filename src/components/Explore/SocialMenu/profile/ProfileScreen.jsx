@@ -30,6 +30,7 @@ import SavedPostsScreen from "../savedPosts/SavedPostsScreen";
 import SocialScreenHeader from "../shared/SocialScreenHeader";
 import ProfileEditForm from "./ProfileEditForm";
 import ProfileHeaderCard from "./ProfileHeaderCard";
+import ProfileOpeningSkeleton from "./ProfileSkeletons";
 import { useProfilePhotoPreview } from "./useProfilePhotoPreview";
 import ProfileTabs from "./ProfileTabs";
 import { uiText as translateUi } from "../../../../i18n/index.js";
@@ -100,16 +101,18 @@ export default function ProfileScreen({
   // The card and the first posts appear together: while the posts load (and
   // only for a short while), one loading view stands in for both. A profile
   // opened before shows its remembered posts at once, so nothing waits.
-  const [holdForPosts, setHoldForPosts] = useState(() => feedList.loading);
+  // Until the profile itself is known its posts cannot load, so it holds too.
+  const hasProfile = Boolean(profile);
+  const [holdForPosts, setHoldForPosts] = useState(() => !hasProfile || feedList.loading);
   useEffect(() => {
-    if (!holdForPosts) return undefined;
+    if (!holdForPosts || !hasProfile) return undefined;
     if (!feedList.loading) {
       setHoldForPosts(false);
       return undefined;
     }
     const timer = window.setTimeout(() => setHoldForPosts(false), PROFILE_TOGETHER_WAIT_MS);
     return () => window.clearTimeout(timer);
-  }, [holdForPosts, feedList.loading]);
+  }, [holdForPosts, hasProfile, feedList.loading]);
   const [postCounts, setPostCounts] = useState(null);
   const blockingRef = useRef(false);
   const credits = useVisibilityCredits({ enabled: editable && !isSpace && Boolean(currentUserId) });
@@ -409,8 +412,8 @@ export default function ProfileScreen({
       ) : null}
 
       <div className="w-full space-y-3 px-4 py-3 sm:px-6 lg:px-8">
-        {loading && !profile ? (
-          <p className="py-12 text-center text-sm font-bold text-slate-400">{t("profile.opening")}</p>
+        {!profile && !editing && !loadError && (loading || !profileFetched) ? (
+          <ProfileOpeningSkeleton />
         ) : loadError ? (
           <EmptyState title={t("profile.couldNotLoad")} message={translateUi(loadError)} />
         ) : accountUnavailable ? (
@@ -418,7 +421,7 @@ export default function ProfileScreen({
             title={t("profile.accountUnavailable")}
             message={t("profile.accountUnavailableMsg")}
           />
-        ) : profileFetched && !profile ? (
+        ) : profileFetched && !profile && !editing ? (
           <CreateProfileState
             onCreate={() => {
               setValues({ ...(authProfile || {}), userId: currentUserId || authProfile?.userId || "" });
@@ -428,7 +431,7 @@ export default function ProfileScreen({
         ) : null}
 
         {!loadError && !accountUnavailable && (profile || editing) && holdForPosts && !editing ? (
-          <ProfileOpeningSkeleton />
+          <ProfileOpeningSkeleton profile={displayedValues} />
         ) : null}
 
         {!loadError && !accountUnavailable && (profile || editing) ? (
@@ -581,22 +584,6 @@ export default function ProfileScreen({
           </div>
         ) : null}
       </div>
-    </div>
-  );
-}
-
-
-// One loading view for the card and its first posts, so they appear together.
-function ProfileOpeningSkeleton() {
-  const { t } = useI18n();
-  return (
-    <div className="space-y-3" aria-busy="true">
-      <p className="sr-only">{t("profile.opening")}</p>
-      <div className="h-56 animate-pulse rounded-[24px] bg-slate-100" />
-      <div className="h-11 animate-pulse rounded-2xl bg-slate-100" />
-      {[0, 1].map((item) => (
-        <div key={item} className="h-40 animate-pulse rounded-[24px] bg-slate-100" />
-      ))}
     </div>
   );
 }

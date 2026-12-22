@@ -2063,8 +2063,10 @@ export default function Explore({ active = true, onNavigateMain, onScreenModeCha
           hideHeader
           editable={viewedEditable}
           managedSpace={managedSpace || null}
-          loading={!viewedProfile}
-          profileFetched={Boolean(viewedProfile)}
+          // Your own profile opened from a post, before it has loaded: still
+          // loading, not missing.
+          loading={viewedEditable ? profileLoading : !viewedProfile}
+          profileFetched={viewedEditable ? profileFetched : Boolean(viewedProfile)}
           onCreateSpace={() => openMenuScreen("CreateSpace")}
           onOpenNotification={openNotificationTarget}
           onProfileUpdate={updateCurrentIdentityProfile}
