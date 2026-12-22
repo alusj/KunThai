@@ -4,6 +4,18 @@ import { createPortal } from "react-dom";
 import { useI18n, uiText as translateUi } from "../../../i18n/index.js";
 import { REPORT_CATEGORIES, composeReportReason } from "./reportCategories.js";
 
+const stopHere = (event) => event.stopPropagation();
+const KEEP_EVENTS_HERE = {
+  onPointerDown: stopHere,
+  onPointerMove: stopHere,
+  onPointerUp: stopHere,
+  onTouchStart: stopHere,
+  onTouchMove: stopHere,
+  onTouchEnd: stopHere,
+  onDoubleClick: stopHere,
+  onWheel: stopHere,
+};
+
 /**
  * The report card used by UrFeed posts and Swip clips: a reason, an optional
  * note, and Cancel / Report. It sits above everything (Swip's full-screen

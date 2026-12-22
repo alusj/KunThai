@@ -12,18 +12,6 @@ export const REPORT_CATEGORIES = [
   { value: "Something else", key: "other" },
 ];
 
-const stopHere = (event) => event.stopPropagation();
-const KEEP_EVENTS_HERE = {
-  onPointerDown: stopHere,
-  onPointerMove: stopHere,
-  onPointerUp: stopHere,
-  onTouchStart: stopHere,
-  onTouchMove: stopHere,
-  onTouchEnd: stopHere,
-  onDoubleClick: stopHere,
-  onWheel: stopHere,
-};
-
 // What is sent: the category, then the person's own words if they wrote any.
 export function composeReportReason(category, details = "") {
   const text = String(details || "").trim();
