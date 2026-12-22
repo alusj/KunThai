@@ -8,6 +8,11 @@ export function providerDisplayName(provider) {
   return PROVIDER_NAMES[String(provider || "").toLowerCase()] || "";
 }
 
+// The provider account has no (shared) email address.
+export function isMissingEmailFailure({ error = "", code = "", description = "" } = {}) {
+  return `${error} ${code} ${description}`.toLowerCase().includes("error getting user email");
+}
+
 export function describeOAuthFailure({ error = "", code = "", description = "", provider = "" } = {}) {
   const name = providerDisplayName(provider);
   const via = name ? ` with ${name}` : "";
@@ -19,8 +24,7 @@ export function describeOAuthFailure({ error = "", code = "", description = "", 
   if (value.includes("not enabled")) {
     return "This sign-in method is not enabled. Please try another option.";
   }
-  // Provider account has no (shared) email address.
-  if (value.includes("error getting user email")) {
+  if (isMissingEmailFailure({ error, code, description })) {
     return `${name || "The provider"} did not share your email. Try again and allow email access, or sign up with your phone number.`;
   }
   // New auth user rejected by the database: KunThai keeps one account per

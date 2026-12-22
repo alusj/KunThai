@@ -421,12 +421,6 @@ html:is(:lang(zh), :lang(ja), :lang(ar), :lang(ur), :lang(hi), :lang(mr), :lang(
   text-align: center;
 }
 
-/* "Use another Facebook account" under the provider buttons (iPhone). */
-.kt-door__other-account {
-  margin-top: 0.5rem;
-  font-size: 0.8125rem;
-}
-
 .kt-door__spin {
   width: 1.05rem;
   height: 1.05rem;

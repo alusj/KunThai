@@ -32,11 +32,10 @@ export function canUseNativeFacebookSignIn() {
   }
 }
 
-// iPhone only: "Use another Facebook account". The SDK's page shares Safari's
-// Facebook login, so it always offered the account logged in there; this opens
-// the browser sign-in in a private sheet that shares no logins
-// (FacebookLoginPlugin.swift, privateSignIn).
-export function canUsePrivateFacebookSignIn() {
+// iPhone only: "Continue with Facebook" uses the browser sign-in in a system
+// sheet (FacebookLoginPlugin.swift, privateSignIn), not the SDK's own page,
+// which shows Meta's Limited Login notice.
+export function canUseFacebookSheet() {
   try {
     return Capacitor.isNativePlatform()
       && Capacitor.getPlatform() === "ios"
@@ -46,14 +45,12 @@ export function canUsePrivateFacebookSignIn() {
   }
 }
 
-// Resolves with the address the private sheet ended on ("" when it was
-// closed). An app build without the method rejects with UNIMPLEMENTED.
-// shareLogins: the sheet keeps Safari's Facebook login (plain "Continue with
-// Facebook" on an iPhone that does not allow tracking); an older build ignores
-// it and opens the private sheet.
-export async function openPrivateFacebookSignIn(url, callbackScheme, { shareLogins = false } = {}) {
+// Resolves with the address the sheet ended on ("" when it was closed). An app
+// build without the method rejects with UNIMPLEMENTED. shareLogins: the sheet
+// keeps Safari's Facebook login.
+export async function openFacebookSheet(url, callbackScheme) {
   try {
-    const result = await KunThaiFacebookLogin.privateSignIn({ url, callbackScheme, shareLogins });
+    const result = await KunThaiFacebookLogin.privateSignIn({ url, callbackScheme, shareLogins: true });
     return String(result?.url || "");
   } catch (error) {
     if (error?.code === "cancelled") return "";

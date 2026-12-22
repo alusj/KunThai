@@ -16,13 +16,13 @@ import { App as CapacitorApp } from "@capacitor/app";
 import { Browser } from "@capacitor/browser";
 
 import supabase from "../lib/supabaseClient";
-import { describeOAuthFailure } from "./oauthErrors";
+import { describeOAuthFailure, isMissingEmailFailure } from "./oauthErrors";
 import { emitOAuthReturning } from "./oauthProgress";
 import { canUseNativeAppleSignIn, signInWithNativeApple } from "./appleNativeSignIn";
 import {
   canUseNativeFacebookSignIn,
-  canUsePrivateFacebookSignIn,
-  openPrivateFacebookSignIn,
+  canUseFacebookSheet,
+  openFacebookSheet,
   shouldFallBackToWeb,
   signInWithNativeFacebook,
 } from "./facebookNativeSignIn";
@@ -265,7 +265,13 @@ export async function startNativeOAuth({ provider, intent = "signin" }) {
     return;
   }
 
-  if (provider === "facebook" && canUseNativeFacebookSignIn() && (await startNativeFacebookLogin())) {
+  // iPhone: not through the Facebook SDK. Its page, with tracking allowed
+  // (m.facebook.com) or not (limited.facebook.com), shows Meta's developer
+  // notice "If you are not using Limited Login ..." (seen on both, 2026-12-22).
+  // The browser sign-in below opens the same page as the website instead.
+  const facebookSheet = provider === "facebook" && canUseFacebookSheet();
+
+  if (provider === "facebook" && !facebookSheet && canUseNativeFacebookSignIn() && (await startNativeFacebookLogin())) {
     return;
   }
 
@@ -281,23 +287,21 @@ export async function startNativeOAuth({ provider, intent = "signin" }) {
   if (error) throw error;
   if (!data?.url) throw new Error("Could not start sign-in. Please try again.");
 
-  // iPhone, Facebook through the browser (the phone does not allow tracking,
-  // so the SDK would use Limited Login and Meta's notice): the sign-in sheet
-  // that shares Safari's Facebook login, for the one-tap "Continue as <name>".
-  if (provider === "facebook" && canUsePrivateFacebookSignIn()) {
-    await openFacebookSheet(data.url, { shareLogins: true });
+  if (facebookSheet) {
+    await startFacebookSheet(data.url);
     return;
   }
 
   await Browser.open({ url: data.url });
 }
 
-// Opens the Facebook sign-in sheet (iPhone) and handles where it ends. An app
+// Opens the Facebook sign-in sheet (iPhone) and handles where it ends. It
+// shares Safari's Facebook login, for the one-tap "Continue as <name>". An app
 // build without the sheet falls back to the in-app browser.
-async function openFacebookSheet(url, { shareLogins = false } = {}) {
+async function startFacebookSheet(url) {
   let callbackUrl = "";
   try {
-    callbackUrl = await openPrivateFacebookSignIn(url, NATIVE_AUTH_REDIRECT.split("://")[0], { shareLogins });
+    callbackUrl = await openFacebookSheet(url, NATIVE_AUTH_REDIRECT.split("://")[0]);
   } catch (err) {
     if (err?.code === "UNIMPLEMENTED") {
       await Browser.open({ url });
@@ -310,30 +314,12 @@ async function openFacebookSheet(url, { shareLogins = false } = {}) {
     emitSettled({ status: "cancelled" });
     return;
   }
+  // The browser sign-in can refuse a Facebook account that shares no email.
+  // The SDK sign-in can still let that person in, so it is tried once.
+  const { error, errorDescription } = parseCallback(callbackUrl);
+  if (isMissingEmailFailure({ error, description: errorDescription }) && (await startNativeFacebookLogin())) return;
+
   await handleCallbackUrl(callbackUrl);
-}
-
-// "Use another Facebook account" (iPhone): the browser sign-in in a private
-// sheet that shares no logins, so the account logged in to Safari is not
-// offered and the person signs in to the one they want. The sheet hands the
-// callback back directly; it goes through the same handler as a deep link.
-export async function startOtherFacebookAccount({ intent = "signin" } = {}) {
-  sawCallback = false;
-  activeProvider = "facebook";
-  devLog("start Facebook in a private sheet", { intent });
-
-  const { data, error } = await supabase.auth.signInWithOAuth({
-    provider: "facebook",
-    options: {
-      redirectTo: NATIVE_AUTH_REDIRECT,
-      skipBrowserRedirect: true,
-      queryParams: providerQueryParams("facebook", intent),
-    },
-  });
-  if (error) throw error;
-  if (!data?.url) throw new Error("Could not start sign-in. Please try again.");
-
-  await openFacebookSheet(data.url);
 }
 
 // Link an additional provider to the CURRENTLY signed-in KunThai user. Works on

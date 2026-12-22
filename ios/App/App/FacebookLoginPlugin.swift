@@ -20,12 +20,12 @@ import FacebookLogin
 //
 // App ID, Client Token and the fb<app id> URL scheme are in Info.plist.
 //
-// privateSignIn ("Use another Facebook account"): the SDK's page shares
-// Safari's Facebook login, so it always offered the account logged in there.
-// This opens KunThai's browser sign-in in a private sheet instead, which
-// shares no logins: the person signs in to whichever account they want.
-// With shareLogins true the same sheet shares Safari's Facebook login: the
-// plain "Continue with Facebook" when the phone does not allow tracking.
+// privateSignIn is what "Continue with Facebook" uses: KunThai's browser
+// sign-in in a system sheet, the same page as on the website. The SDK's own
+// page shows Meta's Limited Login notice, with tracking allowed or not. With
+// shareLogins true (always, today) the sheet shares Safari's Facebook login;
+// without it the sheet is private. login (the SDK) is only the backup for a
+// Facebook account the browser sign-in refuses because it shares no email.
 @objc(KunThaiFacebookLoginPlugin)
 public class KunThaiFacebookLoginPlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "KunThaiFacebookLoginPlugin"
@@ -87,9 +87,8 @@ public class KunThaiFacebookLoginPlugin: CAPPlugin, CAPBridgedPlugin {
                     }
                 }
             }
-            // "Use another Facebook account": no shared cookies, so Safari's
-            // Facebook login is not offered. The plain sign-in (shareLogins)
-            // keeps it, for Facebook's one-tap "Continue as <name>".
+            // shareLogins keeps Safari's Facebook login, for Facebook's
+            // one-tap "Continue as <name>".
             session.prefersEphemeralWebBrowserSession = !(call.getBool("shareLogins") ?? false)
             session.presentationContextProvider = self
             self.privateSession = session
