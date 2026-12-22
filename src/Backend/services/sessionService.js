@@ -4,6 +4,7 @@ import { claimExploreAccountCache, clearExploreAccountCache } from "./explore/ac
 import { forgetNativePushDevice } from "./pushService";
 import { setNativeSignedIn } from "./nativeLaunch";
 import { clearNotificationLists } from "./notificationListCache";
+import { clearCachedMyVerification } from "./explore/myVerificationCache";
 
 const SOCIAL_CACHE_KEYS = [
   "explore-liked-posts",
@@ -180,6 +181,7 @@ function clearSocialSessionCache() {
     }
   }
   clearNotificationLists();
+  clearCachedMyVerification();
 }
 
 const SESSION_CONTINUITY_KEY = "kuntai-session-continuity";

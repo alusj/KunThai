@@ -14,6 +14,7 @@ import {
   setProfessionalVisibility,
   withdrawVerification,
 } from "../../../../Backend/services/explore/exploreVerificationService";
+import { readCachedMyVerification, writeCachedMyVerification } from "../../../../Backend/services/explore/myVerificationCache";
 import {
   OPEN_STATUSES,
   applicationStatusKey,
@@ -113,8 +114,9 @@ function AppealBox({ onSend, t }) {
 export default function AccountVerificationScreen({ profileName = "", initialInvitationId = "" }) {
   const { t, locale } = useI18n();
   const v = (key, vars) => t(`verificationApply.${key}`, vars);
-  const [overview, setOverview] = useState(null);
-  const [loading, setLoading] = useState(true);
+  // Last loaded copy first, so the status shows at once; load() refreshes it.
+  const [overview, setOverview] = useState(() => readCachedMyVerification());
+  const [loading, setLoading] = useState(() => !overview);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
   const [form, setForm] = useState(null); // application being edited
@@ -137,6 +139,11 @@ export default function AccountVerificationScreen({ profileName = "", initialInv
   useEffect(() => {
     load();
   }, [load]);
+
+  // Keep the saved copy in step with changes made on this screen.
+  useEffect(() => {
+    if (overview) writeCachedMyVerification(overview);
+  }, [overview]);
 
   const invitations = (overview?.invitations || []).filter((item) => item.status === "active");
 

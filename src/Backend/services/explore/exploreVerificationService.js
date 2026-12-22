@@ -1,6 +1,7 @@
 import supabase from "../../lib/supabaseClient";
 import { prepareMedia } from "../media/prepareMedia";
 import { invalidateIdentities } from "./verifiedIdentityService";
+import { writeCachedMyVerification } from "./myVerificationCache";
 import { EVIDENCE_MAX_BYTES, EVIDENCE_MIME_TYPES, evidenceExtension } from "./exploreVerificationModel";
 
 // Account verification for Explore: thin wrappers over the database
@@ -33,7 +34,9 @@ async function refreshOwnBadge() {
 }
 
 export async function fetchMyVerification() {
-  return rpc("explore_verification_my_overview");
+  const overview = await rpc("explore_verification_my_overview");
+  writeCachedMyVerification(overview);
+  return overview;
 }
 
 export async function saveVerificationDraft({ applicationId = null, kind, sector = null, fields = {} }) {
