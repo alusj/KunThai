@@ -1,4 +1,7 @@
 {
+  "redirects": [
+    { "source": "/auth/v1/authorize", "destination": "https://gwiqnoymozmvzhfjvysy.supabase.co/auth/v1/authorize", "permanent": false }
+  ],
   "rewrites": [
     { "source": "/api/monime-create-payment", "destination": "/api/payments/monime-create-payment" },
     { "source": "/api/monime-verify-payment", "destination": "/api/payments/monime-verify-payment" },
