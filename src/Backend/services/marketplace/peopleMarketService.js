@@ -420,7 +420,7 @@ export async function fetchMyServiceProfile() {
   const userId = await currentUserId();
   const [{ data, error }, { data: docs }, { data: contact }] = await Promise.all([
     supabase.from("service_profiles").select("*").eq("user_id", userId).maybeSingle(),
-    supabase.from("service_profile_documents").select("id,kind,category_key,file_name,status,note,created_at").eq("user_id", userId).order("created_at", { ascending: false }),
+    supabase.from("service_profile_documents").select("id,kind,category_key,certificate_title,file_name,status,note,created_at").eq("user_id", userId).order("created_at", { ascending: false }),
     supabase.from("service_profile_contacts").select("phone").eq("user_id", userId).maybeSingle(),
   ]);
   if (error) {
@@ -503,7 +503,9 @@ export async function deleteMyServiceProfile() {
 }
 
 // An ID or certificate photo/PDF goes to the private verification bucket.
-export async function uploadServiceDocument(file, { kind = "id", categoryKey = null } = {}) {
+// A certificate is for one of the chosen trades (categoryKey) or, for
+// "Other", carries its own name (certificateTitle).
+export async function uploadServiceDocument(file, { kind = "id", categoryKey = null, certificateTitle = "" } = {}) {
   const userId = await currentUserId();
   const { uploadTransportVerificationDocument } = await import("../../../components/services/transportPublicMediaService.js");
   const stored = await uploadTransportVerificationDocument({ file, ownerUserId: userId, scope: "service-provider", label: kind });
@@ -513,12 +515,13 @@ export async function uploadServiceDocument(file, { kind = "id", categoryKey = n
     .insert({
       user_id: userId,
       kind,
-      category_key: kind === "certificate" ? categoryKey : null,
+      category_key: kind === "certificate" ? categoryKey || null : null,
+      certificate_title: kind === "certificate" && !categoryKey ? String(certificateTitle || "").trim().slice(0, 80) : "",
       storage_bucket: stored.bucket,
       storage_path: stored.path,
       file_name: stored.fileName || file?.name || kind,
     })
-    .select("id,kind,category_key,file_name,status,note,created_at")
+    .select("id,kind,category_key,certificate_title,file_name,status,note,created_at")
     .single();
   if (error) throw friendly(error, "save");
   return data;
@@ -771,4 +774,10 @@ export function serviceTradeLabels(provider = {}) {
       ? String(provider.otherSkills).trim()
       : t(`urmallPeople.serviceCategories.${key}`)
   ));
+}
+
+// What a certificate is for: its trade, or the name typed for "Other".
+export function serviceCertificateLabel(doc = {}) {
+  if (doc?.category_key) return t(`urmallPeople.serviceCategories.${doc.category_key}`);
+  return String(doc?.certificate_title || "").trim() || t("urmallPeople.service.certOther");
 }
