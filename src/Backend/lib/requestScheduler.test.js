@@ -75,6 +75,9 @@ test("a request given up while waiting leaves the line", async () => {
 test("what counts as first", () => {
   assert.equal(requestPriority(`${API}/rest/v1/rpc/get_recommended_swip_v2`, { method: "POST" }), "high");
   assert.equal(requestPriority(`${API}/rest/v1/explore_posts?select=*`), "high");
+  assert.equal(requestPriority(`${API}/rest/v1/explore_post_comments?select=post_id`), "high");
+  assert.equal(requestPriority(`${API}/rest/v1/explore_follows?select=following_id`), "high");
+  assert.equal(requestPriority(`${API}/rest/v1/explore_identity_connections?select=target_space_id`), "high");
   assert.equal(requestPriority(`${API}/rest/v1/explore_post_likes`, { method: "POST" }), "high");
   assert.equal(requestPriority(`${API}/rest/v1/marketplace_orders`, { method: "PATCH" }), "high");
   assert.equal(requestPriority(`${API}/rest/v1/rpc/mark_explore_messages_delivered`, { method: "POST" }), "normal");
