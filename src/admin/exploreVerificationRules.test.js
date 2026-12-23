@@ -127,6 +127,8 @@ test("invitation form rules", async () => {
   assert.match(invitationProblem({ ...form, validDays: 30 }, settings), /how long/);
   assert.match(invitationProblem({ ...form, kind: "professional", sector: "army" }, settings), /category/);
   assert.equal(invitationProblem({ ...form, kind: "professional", sector: "" }, settings), "");
+  assert.equal(invitationProblem({ ...form, kind: "both", sector: "" }, settings), "");
+  assert.match(invitationProblem({ ...form, kind: "both", sector: "army" }, settings), /category/);
   assert.equal(invitationMessageHasLink("see www.example.com"), true);
   assert.equal(invitationMessageHasLink("Well done"), false);
   assert.match(inviteEligibilityNote({ standardStatus: "active" }, "standard"), /Already verified/);

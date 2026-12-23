@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { HiOutlineChevronRight } from "react-icons/hi2";
 
 import { useI18n } from "../../../../i18n";
 import { inlineErrorMessage } from "../../../../Backend/services/friendlyErrorService";
@@ -9,7 +8,6 @@ import {
   removeVerificationCredential,
   respondToDisplayCorrection,
   respondToVerificationInvitation,
-  saveVerificationDraft,
   setPrimaryAffiliation,
   setProfessionalVisibility,
   withdrawVerification,
@@ -19,7 +17,6 @@ import {
   OPEN_STATUSES,
   applicationStatusKey,
   credentialStatusKey,
-  openApplication,
   sectorKey,
 } from "../../../../Backend/services/explore/exploreVerificationModel";
 import { VerificationBadgeIcon } from "../../shared/verification/VerificationBadge";
@@ -172,19 +169,6 @@ export default function AccountVerificationScreen({ profileName = "", initialInv
     }
   }
 
-  async function startOrContinue(kind) {
-    const existing = openApplication(overview?.applications || [], kind);
-    if (existing) {
-      setForm(existing);
-      return;
-    }
-    await act(`start-${kind}`, async () => {
-      const created = await saveVerificationDraft({ kind });
-      setForm(created);
-      return null;
-    });
-  }
-
   async function answerInvitation(invitation, response) {
     await act(`invite-${invitation.id}`, async () => {
       const result = await respondToVerificationInvitation(invitation.id, response);
@@ -216,7 +200,6 @@ export default function AccountVerificationScreen({ profileName = "", initialInv
     );
   }
 
-  const settings = overview?.settings || {};
   const applications = overview?.applications || [];
   const credentials = overview?.credentials || [];
   const affiliations = overview?.affiliations || [];
@@ -224,10 +207,7 @@ export default function AccountVerificationScreen({ profileName = "", initialInv
   const activeAffiliations = affiliations.filter((affiliation) =>
     credentials.some((credential) => credential.id === affiliation.credential_id && credential.status === "active"));
   const openAppealFor = (field, id) => appeals.some((appeal) => appeal[field] === id && appeal.status === "open");
-  const standardOpen = openApplication(applications, "standard");
-  const professionalOpen = openApplication(applications, "professional");
-  const hasStandard = credentials.some((credential) => credential.kind === "standard" && ["active", "suspended"].includes(credential.status)
-    && ["A2", "A3"].includes(credential.assurance_level));
+  const openApplications = applications.some((application) => OPEN_STATUSES.includes(application.status));
 
   return (
     <div className="mx-auto w-full max-w-2xl space-y-4 px-3 py-4 sm:px-5" data-account-verification>
@@ -329,33 +309,10 @@ export default function AccountVerificationScreen({ profileName = "", initialInv
             )}
           </Card>
 
-          {!settings.enabled && !standardOpen && !professionalOpen ? (
-            <p className="rounded-2xl border border-slate-200 bg-white p-4 text-sm font-medium text-slate-600">{v("closed")}</p>
+          {/* By invitation: there is nothing to start from here without one. */}
+          {!invitations.length && !openApplications ? (
+            <p className="rounded-2xl border border-slate-200 bg-white p-4 text-sm font-medium leading-6 text-slate-600">{v("closed")}</p>
           ) : null}
-
-          <div className="grid gap-3 sm:grid-cols-2">
-            {[
-              ["standard", v("standardTitle"), v("standardBody"), standardOpen, !hasStandard],
-              ["professional", v("professionalTitle"), v("professionalBody"), professionalOpen, true],
-            ].map(([kind, title, body, open, allowed]) => (allowed || open ? (
-              <button
-                key={kind}
-                type="button"
-                disabled={Boolean(busy) || (!settings.enabled && !open)}
-                onClick={() => startOrContinue(kind)}
-                className="kt-pressable flex items-start gap-3 rounded-[22px] border border-slate-200 bg-white p-4 text-left shadow-sm disabled:opacity-50"
-              >
-                <VerificationBadgeIcon category={kind === "standard" ? "standard" : "business"} size={24} />
-                <span className="min-w-0 flex-1">
-                  <span className="block text-sm font-black text-slate-950">{title}</span>
-                  <span className="mt-1 block text-xs font-medium leading-5 text-slate-500">{body}</span>
-                  <span className="mt-2 inline-flex items-center gap-1 text-xs font-black text-sky-700">
-                    {open ? v("continueDraft") : v("apply")} <HiOutlineChevronRight />
-                  </span>
-                </span>
-              </button>
-            ) : null))}
-          </div>
 
           {applications.length ? (
             <Card title={v("applications")}>

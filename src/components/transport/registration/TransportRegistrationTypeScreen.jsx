@@ -36,7 +36,12 @@ function scrollViewportTop() {
   window.scrollTo({ top: 0, left: 0, behavior: "auto" });
 }
 
-export default function TransportRegistrationTypeScreen({ onBack, onSelect }) {
+// The entrance is a moment, not a wait: long enough to be seen, and longer only
+// while the account is still being checked (`checking`), up to a limit.
+const INTRO_MIN_MS = 700;
+const INTRO_MAX_MS = 2500;
+
+export default function TransportRegistrationTypeScreen({ checking = false, onBack, onSelect }) {
   useI18n();
   const [showIntro, setShowIntro] = useState(true);
   const [cautionAccepted, setCautionAccepted] = useState(false);
@@ -55,13 +60,13 @@ export default function TransportRegistrationTypeScreen({ onBack, onSelect }) {
     scrollViewportTop();
   }, [selectedType]);
 
+  const openedAtRef = useRef(0);
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      setShowIntro(false);
-    }, 2000);
-
+    openedAtRef.current ||= Date.now();
+    const shown = Date.now() - openedAtRef.current;
+    const timer = window.setTimeout(() => setShowIntro(false), Math.max(0, (checking ? INTRO_MAX_MS : INTRO_MIN_MS) - shown));
     return () => window.clearTimeout(timer);
-  }, []);
+  }, [checking]);
 
   useEffect(() => () => {
     window.clearTimeout(selectTimerRef.current);
@@ -77,14 +82,13 @@ export default function TransportRegistrationTypeScreen({ onBack, onSelect }) {
   function handleSelect(type) {
     setSelectedType(type);
     scrollViewportTop();
-    setShowIntro(true);
 
     window.clearTimeout(selectTimerRef.current);
     selectTimerRef.current = window.setTimeout(() => {
       selectTimerRef.current = null;
       scrollViewportTop();
       onSelect(type);
-    }, 700);
+    }, 140);
   }
 
   function acceptTransportCaution() {

@@ -39,6 +39,13 @@ export async function fetchMyVerification() {
   return overview;
 }
 
+// Someone with 5,000 followers gets their invitation when they open their profile
+// (migration 20261223090000). Not there yet, or offline: nothing to show.
+export async function checkVerificationInvitation() {
+  const { data } = await supabase.rpc("explore_verification_check_invitation");
+  return Boolean(data);
+}
+
 export async function saveVerificationDraft({ applicationId = null, kind, sector = null, fields = {} }) {
   return rpc("explore_verification_save_draft", {
     p_application_id: applicationId,

@@ -830,12 +830,93 @@ do $$ begin
   end if;
 end $$;
 
+-- 16b. By invitation: 5,000 followers, or an officer ------------------------------------
+reset role;
+create table public.explore_follows(id uuid primary key default gen_random_uuid(), follower_id uuid not null, following_id uuid not null,
+  created_at timestamptz default now(), unique (follower_id, following_id));
+grant select, insert, delete on public.explore_follows to authenticated;
+\i supabase/migrations/20261223090000_explore_verification_by_invitation.sql
+\i supabase/migrations/20261223090000_explore_verification_by_invitation.sql
+insert into auth.users(id, email) select ('d1000000-0000-0000-0000-00000000000' || n)::uuid, 'fan' || n || '@x.test' from generate_series(1, 8) n;
+insert into auth.users(id, email) values ('d2000000-0000-0000-0000-000000000001', 'star@x.test'), ('d2000000-0000-0000-0000-000000000002', 'early@x.test');
+set role authenticated;
+select pg_temp.as_user('d2000000-0000-0000-0000-000000000001');
+select pg_temp.expect_error($$select public.explore_verification_save_draft(null, 'standard')$$, 'by invitation');
+insert into public.explore_follows(follower_id, following_id)
+select ('d1000000-0000-0000-0000-00000000000' || n)::uuid, 'd2000000-0000-0000-0000-000000000001' from generate_series(1, 5) n;
+do $$ begin
+  if public.explore_verification_check_invitation() then raise exception 'below the mark'; end if;
+  if jsonb_array_length(public.explore_verification_my_overview() -> 'invitations') <> 0 then raise exception 'invited too early'; end if;
+end $$;
+-- The mark itself is 5,000; the rest runs with a mark of 6.
+reset role;
+insert into public.explore_follows(follower_id, following_id)
+select gen_random_uuid(), 'd2000000-0000-0000-0000-000000000002' from generate_series(1, 4999);
+do $$ begin
+  if exists (select 1 from public.explore_verification_invitations where recipient_user_id = 'd2000000-0000-0000-0000-000000000002') then
+    raise exception '4,999 followers is not 5,000'; end if;
+  insert into public.explore_follows(follower_id, following_id) values (gen_random_uuid(), 'd2000000-0000-0000-0000-000000000002');
+  if (select count(*) from public.explore_verification_invitations where recipient_user_id = 'd2000000-0000-0000-0000-000000000002' and created_by is null) <> 1 then
+    raise exception 'invited at 5,000 followers'; end if;
+end $$;
+update public.admin_feature_flags set configuration = configuration || '{"inviteAtFollowers": 6}' where flag_key = 'explore_verification';
+set role authenticated;
+insert into public.explore_follows(follower_id, following_id) values ('d1000000-0000-0000-0000-000000000006', 'd2000000-0000-0000-0000-000000000001');
+insert into public.explore_follows(follower_id, following_id) values ('d1000000-0000-0000-0000-000000000007', 'd2000000-0000-0000-0000-000000000001');
+do $$ declare o jsonb := public.explore_verification_my_overview(); r jsonb; begin
+  if jsonb_array_length(o -> 'invitations') <> 1 or o -> 'invitations' -> 0 ->> 'kind' <> 'standard' or o -> 'invitations' -> 0 ->> 'status' <> 'active' then
+    raise exception 'one general invitation at the 6th follower: %', o -> 'invitations'; end if;
+  if public.explore_verification_check_invitation() then raise exception 'invited twice'; end if;
+  r := public.explore_verification_respond_invitation((o -> 'invitations' -> 0 ->> 'id')::uuid, 'decline');
+  if public.explore_verification_check_invitation() then raise exception 'a declined invitation came straight back'; end if;
+end $$;
+-- An officer adds the professional one to someone's general one: both stand.
+select pg_temp.as_user('b0000000-0000-0000-0000-00000000000b');
+do $$ declare r jsonb; begin
+  r := public.admin_explore_verification_create_invitations(array['d2000000-0000-0000-0000-000000000002']::uuid[], 'standard');
+  if r -> 'skipped' -> 0 ->> 'reason' <> 'already_invited' then raise exception 'the automatic one already stands: %', r; end if;
+  r := public.admin_explore_verification_create_invitations(array['d2000000-0000-0000-0000-000000000002']::uuid[], 'professional');
+  if jsonb_array_length(r -> 'created') <> 1 then raise exception 'both kinds: %', r; end if;
+end $$;
+reset role;
+-- Declined long ago: offered again, without a second notification.
+update public.explore_verification_invitations set declined_at = now() - interval '40 days' where recipient_user_id = 'd2000000-0000-0000-0000-000000000001';
+set role authenticated;
+select pg_temp.as_user('d2000000-0000-0000-0000-000000000001');
+do $$ declare o jsonb; r jsonb; begin
+  if not public.explore_verification_check_invitation() then raise exception 'offered again after the pause'; end if;
+  o := public.explore_verification_my_overview();
+  r := public.explore_verification_respond_invitation((select (i ->> 'id')::uuid from jsonb_array_elements(o -> 'invitations') i where i ->> 'status' = 'active'), 'accept');
+  if r -> 'application' ->> 'status' <> 'draft' then raise exception 'accepting starts the application: %', r; end if;
+  if public.explore_verification_check_invitation() then raise exception 'an open application needs no invitation'; end if;
+end $$;
+select pg_temp.as_user('d2000000-0000-0000-0000-000000000002');
+do $$ begin
+  if (select count(*) from jsonb_array_elements(public.explore_verification_my_overview() -> 'invitations') i where i ->> 'status' = 'active') <> 2 then
+    raise exception 'general and professional invitations stand together'; end if;
+end $$;
+reset role;
+do $$ begin
+  if (select count(*) from public.platform_notifications where user_id = 'd2000000-0000-0000-0000-000000000001') <> 1 then
+    raise exception 'the automatic invitation is announced once'; end if;
+end $$;
+-- A verified account is left alone, and a failing check never blocks a follow.
+insert into public.explore_follows(follower_id, following_id)
+select ('d1000000-0000-0000-0000-00000000000' || n)::uuid, u.id from generate_series(1, 7) n,
+  (select user_id as id from public.explore_verification_credentials where kind = 'standard' and status = 'active' and assurance_level in ('A2', 'A3') limit 1) u;
+do $$ begin
+  if exists (select 1 from public.explore_verification_invitations i join public.explore_verification_credentials c on c.user_id = i.recipient_user_id
+    where i.created_by is null and i.kind = 'standard' and i.status = 'active' and c.kind = 'standard' and c.status = 'active' and c.assurance_level in ('A2', 'A3')) then
+    raise exception 'a verified account was invited'; end if;
+end $$;
+insert into public.explore_follows(follower_id, following_id) select ('d1000000-0000-0000-0000-00000000000' || n)::uuid, gen_random_uuid() from generate_series(1, 7) n;
+
 -- 17. Security sweep (Phase 10) -------------------------------------------------------------
 do $$
 declare
   user_facing text[] := array[
     'explore_verification_badge_card', 'explore_verification_can_read_evidence', 'explore_verification_can_upload',
-    'explore_verification_claim_invitation', 'explore_verification_my_overview', 'explore_verification_open_appeal',
+    'explore_verification_check_invitation', 'explore_verification_claim_invitation', 'explore_verification_my_overview', 'explore_verification_open_appeal',
     'explore_verification_public_settings', 'explore_verification_register_evidence', 'explore_verification_remove_credential',
     'explore_verification_remove_evidence', 'explore_verification_respond_correction', 'explore_verification_respond_invitation',
     'explore_verification_save_draft', 'explore_verification_set_primary_affiliation', 'explore_verification_set_professional_visibility',

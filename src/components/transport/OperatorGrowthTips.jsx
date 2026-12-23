@@ -82,8 +82,9 @@ export default function OperatorGrowthTips({ kind = "operator", fleetIds = [], f
     };
   }, [cacheKey, idsKey, fareKey, kind]);
 
-  if (!idsKey) return null;
-  // Until the week's figures arrive, the card shows what the dashboard knows.
+  // Nothing until the week's figures are here: only they tell whether this
+  // operator is doing well (then the card stays away).
+  if (!idsKey || !figures?.reach) return null;
   const result = operatorGrowthReasons({
     ...base,
     company: kind === "company" ? base.company || {} : null,

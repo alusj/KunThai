@@ -187,3 +187,24 @@ test("sumReach adds a company's vehicles together", () => {
     seen: 35, opened: 5, booked: 1, missed: 2,
   });
 });
+
+test("the card is for a store that is not doing well", () => {
+  const store = (products, extra = {}) => sellerGrowthReasons({ products, ...extra }).struggling;
+  assert.equal(store([]), false, "nothing for sale yet: the setup card speaks");
+  assert.equal(store([{ ...goodProduct, buyersMessaged: 0 }]), true, "no buyer yet");
+  assert.equal(store([goodProduct]), false, "buyers are in touch");
+  assert.equal(store([{ ...goodProduct, views: 400, buyersMessaged: 2 }]), true, "too few for the views");
+  assert.equal(store([goodProduct], { rating: 3.1, reviewCount: 5 }), true, "low rating");
+  assert.equal(store([goodProduct, { ...goodProduct, id: "p2", views: 40, buyersMessaged: 0 }]), false, "one quiet product in a store doing well");
+});
+
+test("the card is for an operator who is not doing well", () => {
+  const operator = (reach, extra = {}) => operatorGrowthReasons({ reach, ...extra }).struggling;
+  assert.equal(operator(null), false, "unknown figures say nothing");
+  assert.equal(operator({ seen: 3, opened: 0, booked: 2 }), false, "2 bookings from 3 passengers is doing well");
+  assert.equal(operator({ seen: 3, opened: 1, booked: 0 }), true, "no booking this week");
+  assert.equal(operator({ seen: 200, opened: 20, booked: 1 }), true, "too few for the passengers who saw them");
+  assert.equal(operator({ seen: 40, opened: 9, booked: 2, missed: 4 }), true, "missing more requests than taken");
+  assert.equal(operator({ seen: 40, opened: 9, booked: 2, missed: 1 }, { rating: 4.8, reviewCount: 9 }), false);
+  assert.equal(operator({ seen: 40, opened: 9, booked: 2 }, { rating: 3.2, reviewCount: 9 }), true);
+});

@@ -17,7 +17,6 @@ import {
   MessageCircle,
   Package,
   ShieldCheck,
-  Sparkles,
   Star,
   Store,
   Tag,
@@ -33,7 +32,8 @@ import { t, useI18n } from "../../../i18n";
 // seller dashboard, the UrRide solo operator dashboard and Fleet HQ. It shows
 // what Backend/services/growth/growthReasons.js returns: a headline, this
 // week's reach for operators, and the possible reasons with a fix button or a
-// green check. It never loads anything itself.
+// green check. It never loads anything itself. Someone who is doing well does
+// not see it (`struggling`).
 
 const REASON_ICONS = {
   verification: ShieldCheck,
@@ -59,7 +59,6 @@ const REASON_ICONS = {
 const TONES = {
   alert: { icon: TriangleAlert, bubble: "bg-red-50 text-red-600", border: "border-red-200" },
   open: { icon: Lightbulb, bubble: "bg-amber-50 text-amber-600", border: "border-gray-200" },
-  done: { icon: Sparkles, bubble: "bg-emerald-50 text-emerald-600", border: "border-gray-200" },
 };
 
 function reasonText(reason) {
@@ -84,14 +83,11 @@ function headline(kind, result) {
       summary: t(kind === "company" ? "growthTips.operator.companySeenSummary" : "growthTips.operator.seenSummary"),
     };
   }
-  if (result.fixes > 0) {
-    return {
-      tone: "open",
-      title: t(`growthTips.${group}.title`),
-      summary: result.fixes === 1 ? t(`growthTips.${group}.openOne`) : t(`growthTips.${group}.openMany`, { n: result.fixes }),
-    };
-  }
-  return { tone: "done", title: t(`growthTips.${group}.allSetTitle`), summary: t(`growthTips.${group}.allSetSummary`) };
+  return {
+    tone: "open",
+    title: t(`growthTips.${group}.title`),
+    summary: result.fixes === 1 ? t(`growthTips.${group}.openOne`) : t(`growthTips.${group}.openMany`, { n: result.fixes }),
+  };
 }
 
 function ReachStats({ reach }) {
@@ -175,7 +171,7 @@ export default function GrowthTipsCard({ kind = "seller", result, onAction, busy
     setWasAlerting(alerting);
     if (alerting) setOpen(true);
   }
-  if (!result?.reasons?.length) return null;
+  if (!result?.struggling || (!alerting && !result.fixes)) return null;
 
   const head = headline(kind, result);
   const tone = TONES[head.tone];

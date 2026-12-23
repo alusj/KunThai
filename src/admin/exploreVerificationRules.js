@@ -322,8 +322,8 @@ export function inviteEligibilityNote(account, kind) {
 export function invitationProblem(form = {}, settings = {}) {
   const max = Number(settings.invitationBatchMax) || 200;
   const recipients = form.recipients || [];
-  if (!["standard", "professional"].includes(form.kind)) return "Choose standard or professional verification.";
-  if (form.kind === "professional" && form.sector && !SECTOR_LABELS[form.sector]) return "Choose a category.";
+  if (!["standard", "professional", "both"].includes(form.kind)) return "Choose standard or professional verification.";
+  if (form.kind !== "standard" && form.sector && !SECTOR_LABELS[form.sector]) return "Choose a category.";
   if (!recipients.length) return "Add at least one person.";
   if (recipients.length > max) return `Invite at most ${max} people at a time.`;
   const days = settings.invitationValidityDays || [7, 14, 30, 60];

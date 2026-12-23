@@ -18,6 +18,8 @@ import {
 import TransportCautionSheet, { PassengerBookingCautionBody } from "../shared/TransportCautionSheet";
 import AppPortal from"../../shared/AppPortal";
 import useBodyScrollLock from "../../shared/useBodyScrollLock";
+import { useBackSwipeRegistration } from "../../../Backend/hooks/useBackSwipe";
+import { useBrowserBack } from "../../../Backend/hooks/useBrowserBack";
 import {
   AddressAccuracyCaution,
   AddressAreaResolutionCard,
@@ -131,6 +133,10 @@ export default function TransportBookingDrawer({ open, target, onClose, onCreate
   // Freeze the page behind the ride-booking drawer so it can't scroll or be
   // tapped while the drawer is open.
   useBodyScrollLock(open);
+  // Android's Back and a swipe from the left edge close the drawer, which
+  // follows the finger (data-swipe-follow).
+  const requestBack = useBrowserBack(open, onClose, "transport-booking", { transient: true });
+  const swipeRef = useBackSwipeRegistration(open, requestBack);
   const initialSelection = useMemo(() => selectionFromTarget(target), [target]);
   const [selection, setSelection] = useState(initialSelection);
   const [availableFleets, setAvailableFleets] = useState([]);
@@ -601,8 +607,14 @@ export default function TransportBookingDrawer({ open, target, onClose, onCreate
           className="kt-backdrop absolute inset-0"
         />
 
-        <aside className="kt-panel-enter relative flex h-full w-full max-w-2xl flex-col bg-gray-50 shadow-2xl">
-          <header className="kt-header-glass flex items-center justify-between px-4 py-3 sm:px-5">
+        <aside
+          ref={swipeRef}
+          data-back-swipe-scope
+          data-swipe-follow
+          data-gesture-layer="active"
+          className="kt-panel-enter relative flex h-full w-full max-w-2xl flex-col overflow-hidden bg-gray-50 shadow-2xl"
+        >
+          <header className="kt-header-glass kt-safe-panel-header flex shrink-0 items-center justify-between px-4 sm:px-5">
             <div className="min-w-0">
               <p className="text-xs font-black uppercase tracking-[0.2em] text-emerald-700">
                 {t("urride.booking.headerEyebrow")}
@@ -622,7 +634,7 @@ export default function TransportBookingDrawer({ open, target, onClose, onCreate
             </button>
           </header>
 
-          <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5">
+          <div className="kt-panel-scroll min-h-0 flex-1 px-4 py-4 sm:px-5">
             <KaiHandoffNote show={kai.any} action={t("urride.booking.saveNotify")} className="mb-4" />
             {status ? (
               <p
@@ -951,7 +963,7 @@ export default function TransportBookingDrawer({ open, target, onClose, onCreate
             </section>
           </div>
 
-          <footer className="border-t border-gray-100 bg-white px-4 py-3 sm:px-5">
+          <footer className="kt-safe-panel-footer shrink-0 border-t border-gray-100 bg-white px-4 sm:px-5">
             <div className="grid gap-2 sm:grid-cols-[1fr_auto] sm:items-center">
               <p className={`text-xs font-semibold leading-5 ${sendBlockMessage ? "text-gray-500" : "text-emerald-700"}`}>
                 {requirementMessage || fleetMessage || (isDirectedBooking

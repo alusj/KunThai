@@ -2,7 +2,7 @@ import AppBackTab from "../../../shared/AppBackTab";
 import { t as i18nText } from "../../../../i18n/index";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../../../i18n/index.js";
 
-export default function SocialScreenHeader({ compact = false, eyebrow = "Explore", subtitle = "", title, onBack }) {
+export default function SocialScreenHeader({ action = null, compact = false, eyebrow = "Explore", subtitle = "", title, onBack }) {
   useUiLocale();
   // Compact: the back button and the title on one line, nothing else.
   if (compact) {
@@ -19,6 +19,7 @@ export default function SocialScreenHeader({ compact = false, eyebrow = "Explore
             />
           ) : null}
           <h2 className="min-w-0 flex-1 truncate text-base font-black text-slate-950">{translateUi(title)}</h2>
+          {action}
         </div>
       </header>
     );

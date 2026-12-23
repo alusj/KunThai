@@ -10,6 +10,7 @@ import {
   limitsFrom,
   missingForSubmit,
   openApplication,
+  profileVerificationEntry,
   reusableIdentityCredential,
   sectorKey,
   wordCount,
@@ -79,4 +80,21 @@ test("missing fields for a submission", () => {
   assert.deepEqual(missingForSubmit({ ...professional, display_institution: "Korle Bu Teaching Hospital Accra" }, { reuseIdentity: true }),
     ["displayInstitution", "consent"]);
   assert.ok(missingForSubmit(professional, { reuseIdentity: false, consent: true }).includes("idFront"));
+});
+
+test("the profile header shows an invitation first, then the application, then the badge", () => {
+  const now = Date.parse("2026-12-23T00:00:00Z");
+  const invite = (kind, extra = {}) => ({ kind, status: "active", expiresAt: "2027-01-20T00:00:00Z", ...extra });
+  assert.equal(profileVerificationEntry(null, now), null);
+  assert.equal(profileVerificationEntry({ invitations: [], applications: [], credentials: [] }, now), null, "not invited: nothing");
+  // Invited to both: the general one leads.
+  assert.deepEqual(profileVerificationEntry({ invitations: [invite("professional", { suggestedSector: "ngo" }), invite("standard")] }, now), { type: "invitation", category: "standard" });
+  assert.deepEqual(profileVerificationEntry({ invitations: [invite("professional", { suggestedSector: "ngo" })] }, now), { type: "invitation", category: "ngo" });
+  assert.equal(profileVerificationEntry({ invitations: [invite("standard", { expiresAt: "2026-12-01T00:00:00Z" })] }, now), null, "expired");
+  const applications = [{ kind: "standard", status: "under_review" }];
+  assert.deepEqual(profileVerificationEntry({ applications }, now), { type: "application", status: "under_review", category: "standard" });
+  const credentials = [{ kind: "standard", status: "active" }, { kind: "professional", status: "active", sector: "government" }];
+  assert.deepEqual(profileVerificationEntry({ credentials }, now), { type: "badge", category: "government" });
+  // A declined application stays reachable, for the appeal.
+  assert.equal(profileVerificationEntry({ applications: [{ kind: "standard", status: "rejected" }] }, now).type, "badge");
 });

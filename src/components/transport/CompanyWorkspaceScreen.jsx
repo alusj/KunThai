@@ -56,7 +56,7 @@ import { companySetupChecklist, isTrustedSetup, isVerifiedStatus, setupScore } f
 import { useI18n, t } from "../../i18n";
 import { useNavigationStack } from "../../Backend/hooks/useNavigationStack";
 import { useBrowserBack } from "../../Backend/hooks/useBrowserBack";
-import { useBackSwipe } from "../../Backend/hooks/useBackSwipe";
+import { useBackSwipe, useBackSwipeRegistration } from "../../Backend/hooks/useBackSwipe";
 import { SlidePanel, useSlidePanel } from "../shared/SlideTransition";
 import { showToast } from "../../Backend/services/toastService";
 import { haptics } from "../../Backend/services/feedbackService";
@@ -1403,14 +1403,7 @@ function FleetHqMenuDrawer({ company, menuItems, open, onClose, onDeleteCompany,
   const requestClose = useBrowserBack(rendered, onClose, "transport-company-menu-drawer");
   const drawerSwipeRef = useBackSwipe(rendered, requestClose, { minDistance: 58, maxVerticalDrift: 92 });
 
-  useEffect(() => {
-    if (!rendered || typeof document === "undefined") return undefined;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = previousOverflow;
-    };
-  }, [rendered]);
+  useBodyScrollLock(rendered);
 
   if (!rendered) return null;
 
@@ -2287,19 +2280,15 @@ function Activity({ company }) {
 function FleetHqActionSheet({ children, label, onClose, open, widthClass = "max-w-lg" }) {
   useUiLocale();
   const { rendered, panelOpen } = useDrawerTransition(open);
+  useBodyScrollLock(rendered);
 
   useEffect(() => {
     if (!rendered || typeof document === "undefined") return undefined;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
     const onKeyDown = (event) => {
       if (event.key === "Escape") onClose?.();
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      window.removeEventListener("keydown", onKeyDown);
-    };
+    return () => window.removeEventListener("keydown", onKeyDown);
   }, [onClose, rendered]);
 
   if (!rendered) return null;
@@ -2325,6 +2314,48 @@ function FleetHqActionSheet({ children, label, onClose, open, widthClass = "max-
   );
 }
 
+// The dashboard's tabs in one row: it slides under the finger, and the tab
+// just chosen comes to the middle so its neighbours are in reach.
+function CompanyTabStrip({ activeTab, className = "", onSelect, uniqueTabs }) {
+  useUiLocale();
+  const stripRef = useRef(null);
+  const placedRef = useRef(false);
+
+  useEffect(() => {
+    const strip = stripRef.current;
+    const tab = strip?.querySelector("[aria-current='true']");
+    if (!strip || !tab || strip.scrollWidth <= strip.clientWidth) return;
+    const left = tab.offsetLeft - strip.offsetLeft - (strip.clientWidth - tab.offsetWidth) / 2;
+    const still = !placedRef.current || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    placedRef.current = true;
+    strip.scrollTo({ left, behavior: still ? "auto" : "smooth" });
+  }, [activeTab, uniqueTabs.length]);
+
+  return (
+    <div
+      ref={stripRef}
+      data-horizontal-scroll
+      className={`kt-tab-strip w-full gap-2 rounded-2xl bg-slate-50 p-1.5 lg:justify-between lg:overflow-x-visible ${className}`}
+    >
+      {uniqueTabs.map((tab) => (
+        <button
+          key={tab}
+          type="button"
+          aria-current={activeTab === tab ? "true" : undefined}
+          onClick={() => onSelect(tab)}
+          className={`min-h-10 min-w-max flex-none select-none whitespace-nowrap rounded-xl px-4 py-2 text-sm font-black leading-tight transition-colors duration-150 lg:min-w-0 lg:flex-1 lg:text-center ${
+            activeTab === tab
+              ? "bg-slate-950 text-white shadow-lg shadow-slate-950/10"
+              : "text-slate-500 hover:bg-white hover:text-slate-900"
+          }`}
+        >
+          {tabLabel(tab)}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function CompanyDashboardTabDrawer({
   activeTab,
   children,
@@ -2339,11 +2370,7 @@ function CompanyDashboardTabDrawer({
   const { rendered, panelOpen } = useDrawerTransition(expanded, DRAWER_TRANSITION_MS);
   useBodyScrollLock(rendered);
   const uniqueTabs = [...new Set(tabs)];
-  const activeIndex = Math.max(0, uniqueTabs.indexOf(activeTab));
-
-  function handleTabClick(tab) {
-    onTabChange(tab);
-  }
+  const swipeRef = useBackSwipeRegistration(rendered && expanded, onCollapse);
 
   if (!rendered) {
     return (
@@ -2359,22 +2386,7 @@ function CompanyDashboardTabDrawer({
             {company?.companyName || t("urride.companyWs.transportCompany")}
           </p>
         </div>
-        <div className="mt-5 flex w-full flex-nowrap gap-2 overflow-x-auto rounded-2xl bg-slate-50 p-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:justify-between lg:overflow-x-visible">
-          {uniqueTabs.map((tab) => (
-            <button
-              key={tab}
-              type="button"
-              onClick={() => handleTabClick(tab)}
-              className={`min-w-max flex-none whitespace-nowrap rounded-xl px-4 py-2 text-sm font-black leading-tight transition lg:min-w-0 lg:flex-1 lg:text-center ${
-                activeTab === tab
-                  ? "bg-slate-950 text-white shadow-lg shadow-slate-950/10"
-                  : "text-slate-500 hover:bg-white hover:text-slate-900"
-              }`}
-            >
-              {tabLabel(tab)}
-            </button>
-          ))}
-        </div>
+        <CompanyTabStrip activeTab={activeTab} className="mt-5" onSelect={onTabChange} uniqueTabs={uniqueTabs} />
       </section>
     );
   }
@@ -2387,12 +2399,16 @@ function CompanyDashboardTabDrawer({
         className="fixed inset-0 z-[1210] overflow-hidden"
       >
         <section
+          ref={swipeRef}
+          data-back-swipe-scope
+          data-swipe-follow
+          data-gesture-layer="active"
           aria-label={t("urride.companyWs.tabScreenAria", { tab: tabLabel(activeTab) })}
           className={`absolute inset-0 flex h-[100dvh] w-full transform flex-col overflow-hidden bg-white transition-transform duration-300 ${
             panelOpen ? "translate-y-0" : "translate-y-full"
           }`}
         >
-          <header className="shrink-0 border-b border-slate-100 px-4 pb-4 pt-[max(16px,env(safe-area-inset-top))] sm:px-6">
+          <header className="shrink-0 border-b border-slate-100 px-4 pb-4 pt-[max(16px,calc(var(--kt-safe-area-top)+8px))] sm:px-6">
             <div className="flex items-start gap-3">
               <div className="min-w-0 flex-1">
                 <p className="text-xs font-black uppercase tracking-[0.2em] text-blue-700">
@@ -2415,26 +2431,10 @@ function CompanyDashboardTabDrawer({
               </button>
             </div>
 
-            <div className="mt-4 flex w-full flex-nowrap gap-2 overflow-x-auto rounded-2xl bg-slate-50 p-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:justify-between lg:overflow-x-visible">
-              {uniqueTabs.map((tab, index) => (
-                <button
-                  key={tab}
-                  type="button"
-                  onClick={() => handleTabClick(tab)}
-                  className={`min-w-max flex-none whitespace-nowrap rounded-xl px-4 py-2 text-sm font-black leading-tight transition lg:min-w-0 lg:flex-1 lg:text-center ${
-                    activeTab === tab
-                      ? "bg-slate-950 text-white shadow-lg shadow-slate-950/10"
-                      : "text-slate-500 hover:bg-white hover:text-slate-900"
-                  }`}
-                  style={{ transitionDelay: `${Math.abs(index - activeIndex) * 18}ms` }}
-                >
-                  {tabLabel(tab)}
-                </button>
-              ))}
-            </div>
+            <CompanyTabStrip activeTab={activeTab} className="mt-4" onSelect={onTabChange} uniqueTabs={uniqueTabs} />
           </header>
 
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-slate-50 px-4 pt-4 pb-[max(16px,env(safe-area-inset-bottom))] sm:px-6 lg:px-8">
+          <div className="kt-panel-scroll min-h-0 flex-1 bg-slate-50 px-4 pt-4 pb-[max(16px,var(--kt-safe-area-bottom))] sm:px-6 lg:px-8">
             <div
               key={activeTab}
               className={[
@@ -2455,19 +2455,15 @@ function CompanyDashboardTabDrawer({
 function FleetHqFullScreen({ children, label, onClose, open }) {
   useUiLocale();
   const { rendered, panelOpen } = useDrawerTransition(open);
+  useBodyScrollLock(rendered);
 
   useEffect(() => {
     if (!rendered || typeof document === "undefined") return undefined;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
     const onKeyDown = (event) => {
       if (event.key === "Escape") onClose?.();
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      window.removeEventListener("keydown", onKeyDown);
-    };
+    return () => window.removeEventListener("keydown", onKeyDown);
   }, [onClose, rendered]);
 
   if (!rendered) return null;

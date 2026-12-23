@@ -15,6 +15,64 @@ const DEFAULTS = {
   axisRatio: 1.2,
 };
 
+// A screen marked data-swipe-follow moves with the finger while it is swiped
+// back, then slides away or settles where it was. Only for screens that close
+// at once when told to (no closing animation of their own).
+const FOLLOW_MS = 220;
+const FOLLOW_EASE = "cubic-bezier(0.32, 0.72, 0, 1)";
+
+export function createSwipeFollower(node) {
+  if (!node?.hasAttribute?.("data-swipe-follow")) return null;
+  const backdrop = node.parentElement?.querySelector?.(":scope > .kt-backdrop") || null;
+  const width = Math.max(1, node.getBoundingClientRect?.().width || window.innerWidth || 1);
+  let shown = false;
+
+  function place(x, transition) {
+    const offset = Math.max(0, Math.min(width, x));
+    node.style.transition = transition ? `transform ${FOLLOW_MS}ms ${FOLLOW_EASE}` : "none";
+    node.style.transform = `translate3d(${offset}px, 0, 0)`;
+    if (backdrop) {
+      backdrop.style.transition = transition ? `opacity ${FOLLOW_MS}ms linear` : "none";
+      backdrop.style.opacity = String(1 - offset / width);
+    }
+  }
+
+  function clear() {
+    for (const element of [node, backdrop]) {
+      if (!element) continue;
+      element.style.transition = "";
+      element.style.transform = "";
+      element.style.opacity = "";
+    }
+  }
+
+  return {
+    move(x) {
+      // The entrance animation would hold the screen in place. It stays off:
+      // turning it back on would play it again.
+      if (!shown) node.style.animation = "none";
+      shown = true;
+      place(x, false);
+    },
+    settle() {
+      if (!shown) return;
+      place(0, true);
+      window.setTimeout(clear, FOLLOW_MS + 20);
+    },
+    leave(done) {
+      place(width, true);
+      window.setTimeout(() => {
+        done();
+        // Still there (it asked something first, or closes later): bring it back.
+        window.setTimeout(() => { if (node.isConnected) clear(); }, 600);
+      }, FOLLOW_MS);
+    },
+  };
+}
+
+// Finger movement before a drag counts as sideways or up / down.
+const DIRECTION_PX = 16;
+
 let nextRegistrationOrder = 1;
 const registeredBackTargets = new Set();
 let coordinatorGesture = null;
@@ -128,6 +186,7 @@ function handleCoordinatorTouchStart(event) {
     startedAt: event.timeStamp || Date.now(),
     axis: null,
     cancelled: false,
+    follower: createSwipeFollower(entry.scope),
   };
 }
 
@@ -135,6 +194,7 @@ function handleCoordinatorTouchMove(event) {
   const gesture = coordinatorGesture;
   const touch = event.touches?.[0];
   if (!gesture || event.touches?.length !== 1 || !touch) {
+    gesture?.follower?.settle();
     coordinatorGesture = null;
     return;
   }
@@ -144,12 +204,15 @@ function handleCoordinatorTouchMove(event) {
   const deltaX = gesture.lastX - gesture.startX;
   const deltaY = gesture.lastY - gesture.startY;
 
-  if (!gesture.axis && Math.hypot(deltaX, deltaY) >= 16) {
+  if (!gesture.axis && Math.hypot(deltaX, deltaY) >= DIRECTION_PX) {
     gesture.axis = deltaX > 0 && Math.abs(deltaX) > Math.abs(deltaY) * gesture.settings.axisRatio ? "x" : "y";
     if (gesture.axis === "y") gesture.cancelled = true;
   }
 
-  if (gesture.axis === "x" && !gesture.cancelled && event.cancelable) event.preventDefault();
+  if (gesture.axis === "x" && !gesture.cancelled) {
+    if (event.cancelable) event.preventDefault();
+    gesture.follower?.move(deltaX - DIRECTION_PX);
+  }
 }
 
 function handleCoordinatorTouchEnd(event) {
@@ -158,7 +221,10 @@ function handleCoordinatorTouchEnd(event) {
   if (!gesture || gesture.cancelled || event.touches?.length) return;
 
   const touch = event.changedTouches?.[0];
-  if (!touch) return;
+  if (!touch) {
+    gesture.follower?.settle();
+    return;
+  }
   const result = classifyBackSwipe({
     deltaX: touch.clientX - gesture.startX,
     deltaY: touch.clientY - gesture.startY,
@@ -166,12 +232,17 @@ function handleCoordinatorTouchEnd(event) {
     ...gesture.settings,
   });
 
-  if (!result.commit) return;
+  if (!result.commit) {
+    gesture.follower?.settle();
+    return;
+  }
   suppressNavigationGestures(360);
-  gesture.entry.onBackRef.current?.();
+  if (gesture.follower) gesture.follower.leave(() => gesture.entry.onBackRef.current?.());
+  else gesture.entry.onBackRef.current?.();
 }
 
 function handleCoordinatorTouchCancel() {
+  coordinatorGesture?.follower?.settle();
   coordinatorGesture = null;
 }
 

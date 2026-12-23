@@ -211,17 +211,27 @@ function NewInvitation({ settings, onSent }) {
     setBusy(true);
     setError("");
     try {
-      const result = await createExploreInvitations({
-        userIds: form.recipients.map((item) => item.userId),
-        kind: form.kind,
-        suggestedSector: form.kind === "professional" ? form.sector || null : null,
-        message: form.message.trim(),
-        validDays: Number(form.validDays),
-      });
+      // "Both" is two invitations, so each can be accepted on its own.
+      const kinds = form.kind === "both" ? ["standard", "professional"] : [form.kind];
+      const result = { created: [], skipped: [] };
+      for (const kind of kinds) {
+        const sent = await createExploreInvitations({
+          userIds: form.recipients.map((item) => item.userId),
+          kind,
+          suggestedSector: kind === "professional" ? form.sector || null : null,
+          message: form.message.trim(),
+          validDays: Number(form.validDays),
+        });
+        result.created.push(...(sent?.created || []));
+        result.skipped.push(...(sent?.skipped || []).map((item) => ({ ...item, kind })));
+      }
       const names = Object.fromEntries(form.recipients.map((item) => [item.userId, item.displayName || item.username]));
       setOutcome({
-        created: result?.created?.length || 0,
-        skipped: (result?.skipped || []).map((item) => ({ name: names[item.userId] || item.userId, reason: item.reason })),
+        created: result.created.length,
+        skipped: result.skipped.map((item) => ({
+          name: `${names[item.userId] || item.userId}${kinds.length > 1 ? ` (${translateUi(inviteLabel(item.kind, item.kind === "professional" ? form.sector : ""))})` : ""}`,
+          reason: item.reason,
+        })),
       });
       setForm((current) => ({ ...current, recipients: [], message: "" }));
       onSent();
@@ -232,7 +242,8 @@ function NewInvitation({ settings, onSent }) {
     }
   }
 
-  const sector = form.kind === "professional" ? form.sector : "";
+  const professional = form.kind !== "standard";
+  const sector = professional ? form.sector : "";
 
   return (
     <section className="rounded-lg border border-zinc-200 bg-white p-4">
@@ -242,7 +253,7 @@ function NewInvitation({ settings, onSent }) {
       <div className="mt-4 space-y-4">
         <div className="grid grid-cols-2 gap-1 rounded-lg bg-zinc-100 p-1" role="group" aria-label={translateUi("Who to invite")}>
           {[["account", "People on KunThai"], ["email", "By email (no account yet)"]].map(([value, label]) => (
-            <button key={value} type="button" aria-pressed={channel === value} onClick={() => { setChannel(value); setOutcome(null); setError(""); }}
+            <button key={value} type="button" aria-pressed={channel === value} onClick={() => { setChannel(value); setOutcome(null); setError(""); if (value === "email" && form.kind === "both") set({ kind: "standard" }); }}
               className={`min-h-9 rounded-md px-2 text-xs font-black sm:text-sm ${channel === value ? "bg-white text-zinc-950 shadow-sm" : "text-zinc-600"}`}>
               {translateUi(label)}
             </button>
@@ -251,14 +262,14 @@ function NewInvitation({ settings, onSent }) {
         <fieldset>
           <legend className="mb-1.5 text-xs font-black uppercase text-zinc-500">{translateUi("Verification")}</legend>
           <div className="flex flex-wrap gap-1.5">
-            {[["standard", "Standard"], ["professional", "Professional"]].map(([value, label]) => (
+            {[["standard", "Standard"], ["professional", "Professional"], ...(byEmail ? [] : [["both", "Both"]])].map(([value, label]) => (
               <button key={value} type="button" aria-pressed={form.kind === value} onClick={() => set({ kind: value })}
                 className={`h-9 rounded-md border px-3 text-sm font-black ${form.kind === value ? "border-emerald-600 bg-emerald-50 text-emerald-900" : "border-zinc-200 text-zinc-700 hover:bg-zinc-50"}`}>
                 {translateUi(label)}
               </button>
             ))}
           </div>
-          {form.kind === "professional" ? (
+          {professional ? (
             <label className="mt-2 block">
               <span className="text-xs font-bold text-zinc-600">{translateUi("Suggested category")}</span>
               <select value={form.sector} onChange={(event) => set({ sector: event.target.value })} className={`${inputClass} mt-1`}>
@@ -358,13 +369,13 @@ function NewInvitation({ settings, onSent }) {
           <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-3">
             <p className="flex items-center gap-1.5 text-sm font-black text-zinc-950">
               <VerificationBadgeIcon category={sector || "standard"} size={16} />
-              {translateUi(form.kind === "professional" ? "Apply for professional verification" : "Get your account verified")}
+              {translateUi(form.kind === "standard" ? "Get your account verified" : "Apply for professional verification")}
             </p>
             {sector ? <p className="mt-0.5 text-xs font-semibold text-zinc-500">{translateUi("Suggested category")}: {translateUi(SECTOR_LABELS[sector])}</p> : null}
             {form.message.trim() ? <p className="mt-1 text-sm font-medium italic text-zinc-700">“{form.message.trim().replace(/(https?:\/\/|www\.)\S+/gi, "").trim()}”</p> : null}
             <p className="mt-1 text-xs font-semibold text-zinc-500">{translateUi(byEmail
               ? "An email from KunThai Verification with a link. They sign in or create an account with that email, then accept, decline or decide later in Account Verification."
-              : "A card on Explore, a notification and a push message. They can accept, decline or decide later.")}</p>
+              : "A card on Explore, a notification, a push message and a button at the top of their profile. They can accept, decline or decide later.")}</p>
           </div>
         </div>
 
@@ -450,7 +461,7 @@ function InvitationRow({ invitation, canInvite, validity, onChanged }) {
       {invitation.message ? <p className="mt-1 text-xs font-medium italic text-zinc-600">“{invitation.message}”</p> : null}
       <p className="mt-1 text-xs font-semibold text-zinc-500">{progress.join(" · ")}</p>
       <p className="mt-0.5 text-[11px] font-bold text-zinc-400">
-        {invitation.createdBy ? `${invitation.createdBy} · ` : ""}{formatDateTime(invitation.createdAt)} · {translateUi(open ? "Open until" : "Was open until")} {formatDateTime(invitation.expiresAt)}
+        {invitation.createdBy ? `${invitation.createdBy} · ` : invitation.byEmail ? "" : `${translateUi("Automatic (5K followers)")} · `}{formatDateTime(invitation.createdAt)} · {translateUi(open ? "Open until" : "Was open until")} {formatDateTime(invitation.expiresAt)}
       </p>
       {error ? <p role="alert" className="mt-2 text-xs font-bold text-red-700">{translateUi(error)}</p> : null}
       {canInvite && open ? (

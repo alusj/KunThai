@@ -29,6 +29,7 @@ import {
   saveTransportCompanyAccount,
   saveTransportCompanyDraft,
 } from "../../services/transportCompanyService";
+import RegistrationSteps from "../../shared/RegistrationSteps";
 import AppBackTab from "../../shared/AppBackTab";
 import CancelRegistrationButton from "../../shared/CancelRegistrationButton";
 import AddressLocationField from "../../shared/AddressLocationField";
@@ -1173,32 +1174,7 @@ export default function CompanyRegistrationScreen({ existingCompany = null, focu
 
       <main ref={formTopRef} className={`grid w-full gap-5 px-3 py-4 sm:px-5 lg:px-8 ${incrementalFleetMode || editing ? "mx-auto max-w-4xl" : "lg:grid-cols-[280px_minmax(0,1fr)]"}`}>
         {!incrementalFleetMode && !editing ? <aside className="lg:sticky lg:top-20 lg:h-fit">
-          <div className="grid grid-cols-2 gap-2 rounded-3xl border border-slate-100 bg-white p-2 shadow-sm sm:grid-cols-4 lg:grid-cols-1">
-            {steps.map((item, index) => {
-              const Icon = item.icon;
-              const locked = index > maxStepReached;
-              return (
-                <button
-                  key={item.labelKey}
-                  type="button"
-                  onClick={() => goToStep(index)}
-                  disabled={locked}
-                  className={`min-h-12 rounded-2xl border px-3 py-3 text-xs font-black transition lg:text-left ${
-                    step === index
-                      ? "border-blue-500 bg-blue-50 text-blue-700"
-                      : locked
-                        ? "border-slate-100 bg-slate-50 text-slate-300"
-                        : "border-slate-100 bg-white text-slate-500 hover:bg-slate-50"
-                  }`}
-                >
-                  <span className="flex items-center justify-center gap-2 lg:justify-start">
-                    <Icon size={16} />
-                    <span className="truncate">{t(item.labelKey)}</span>
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+          <RegistrationSteps steps={steps} step={step} maxStepReached={maxStepReached} onSelect={goToStep} tone="blue" sidebar />
         </aside> : null}
 
         <section aria-busy={initializing ? "true" : undefined} className="min-w-0 rounded-3xl border border-slate-100 bg-white p-4 shadow-sm sm:p-6">

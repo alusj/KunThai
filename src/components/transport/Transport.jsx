@@ -61,6 +61,7 @@ import { useI18n, t } from "../../i18n";
 import { uiText as translateUi } from "../../i18n/index.js";
 import { inlineErrorMessage, isConnectionFailure, shortErrorToast } from "../../Backend/services/friendlyErrorService";
 import AppPortal from "../shared/AppPortal";
+import useBodyScrollLock from "../shared/useBodyScrollLock";
 import PhoneCountryField from "../shared/PhoneCountryField";
 import {
   constrainCountryPhoneInput,
@@ -307,24 +308,36 @@ export default function Transport({
     ownSurfaceRecheckRef.current = check;
     setRouteDirection("forward");
     setOwnSurfaceRechecking(true);
-    const settle = (account) => {
-      // Backed out of the opening screen meanwhile: go nowhere.
-      if (ownSurfaceRecheckRef.current !== check) return;
+    // Registration opens at once, its entrance on screen while this is
+    // checked: a new operator never sees a dashboard outline that is not
+    // theirs. Found an account after all: straight to its dashboard.
+    const early = canRegister;
+    if (early) showRegistrationChooser();
+    // Backed out, or already past the first screen, meanwhile: go nowhere.
+    const finish = () => {
+      if (ownSurfaceRecheckRef.current !== check) return false;
       ownSurfaceRecheckRef.current = check + 1;
       setOwnSurfaceRechecking(false);
+      return true;
+    };
+    Promise.all([getOperatorAccount(), early ? savedRegistrationDraft() : ""]).then(([account, saved]) => {
+      if (!finish()) return;
       if (account) {
         setOperatorAccount(account);
+        setRegistrationOpen(false);
+        setRegistrationSource(null);
         openOperatorDashboard("dashboard");
-      } else {
-        openRegistrationChooser();
-      }
-    };
-    getOperatorAccount().then(settle, (error) => {
+      } else if (!early) registrationBlocked("transport-chooser");
+      else if (saved) openSavedRegistration(saved);
+    }, (error) => {
       // A read that failed is not "no account": registration was offered to
-      // operators whose account simply did not load. Say why, and stay.
-      if (ownSurfaceRecheckRef.current !== check) return;
-      ownSurfaceRecheckRef.current = check + 1;
-      setOwnSurfaceRechecking(false);
+      // operators whose account simply did not load. Say why, and go back.
+      if (!finish()) return;
+      if (early) {
+        setRouteDirection("backward");
+        setRegistrationOpen(false);
+        setRegistrationSource(null);
+      }
       showOperatorLoadToast(error, () => routeOwnSurface());
     });
   }
@@ -445,22 +458,21 @@ export default function Transport({
 
   // A saved registration reopens directly, on the step it was saved at: no
   // caution card, no solo/company choice.
-  async function openRegistrationChooser() {
-    if (registrationBlocked("transport-chooser")) return;
+  // The registration this person left unfinished, if any ("solo", "company").
+  async function savedRegistrationDraft() {
     const [soloDraft, companyDraft] = await Promise.all([
       getOperatorDraft().catch(() => null),
       getTransportCompanyDraft().catch(() => null),
     ]);
-    const saved = latestSavedRegistration(soloDraft, companyDraft);
-    if (saved === "company") {
-      openCompanyRegistration("saved-draft");
-      return;
-    }
-    if (saved === "solo") {
-      openSoloRegistration("saved-draft");
-      return;
-    }
+    return latestSavedRegistration(soloDraft, companyDraft) || "";
+  }
 
+  function openSavedRegistration(saved) {
+    if (saved === "company") openCompanyRegistration("saved-draft");
+    else openSoloRegistration("saved-draft");
+  }
+
+  function showRegistrationChooser() {
     setRegistrationSource("transport-chooser");
     setRegistrationType(null);
     setRegistrationOpen(true);
@@ -1308,19 +1320,9 @@ export default function Transport({
     onAreaViewRequestHandled?.(null);
   }, [areaViewRequest, onAreaViewRequestHandled]);
 
-  useEffect(() => {
-    if (!nearbyAreaOpen || typeof document === "undefined") return undefined;
-
-    const previousOverflow = document.body.style.overflow;
-    const previousOverscrollBehavior = document.body.style.overscrollBehavior;
-    document.body.style.overflow = "hidden";
-    document.body.style.overscrollBehavior = "none";
-
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      document.body.style.overscrollBehavior = previousOverscrollBehavior;
-    };
-  }, [nearbyAreaOpen]);
+  // Area View covers UrRide: the screen under it keeps its place (hiding the
+  // page's overflow sent it back to the top on iPhone).
+  useBodyScrollLock(nearbyAreaOpen);
 
   useEffect(() => {
     const target = String(navigationRequest?.target || "");
@@ -1710,13 +1712,18 @@ export default function Transport({
       return renderWithAreaView(
         <div className={`${routePanelClass} kt-mobile-viewport`}>
           <TransportRegistrationTypeScreen
+            checking={ownSurfaceRechecking}
             onBack={() => {
+              ownSurfaceRecheckRef.current += 1;
+              setOwnSurfaceRechecking(false);
               setRouteDirection("backward");
               setRegistrationOpen(false);
               setRegistrationType(null);
               setRegistrationSource(null);
             }}
             onSelect={(type) => {
+              ownSurfaceRecheckRef.current += 1;
+              setOwnSurfaceRechecking(false);
               if (type === "company") {
                 openCompanyRegistration("transport-chooser");
                 return;
@@ -2179,7 +2186,9 @@ export default function Transport({
   // A tap on "My fleet" / "Fleet HQ" before the accounts have loaded opens
   // this screen at once (like UrMall's seller entrance) and becomes the
   // dashboard as soon as the account is known.
-  if (pendingOwnSurface || ownSurfaceRechecking) {
+  // Only for someone who has an account here (the header offered it from the
+  // last visit). A recheck before registration keeps the current screen.
+  if (pendingOwnSurface) {
     return renderWithAreaView(
       <div className={routePanelClass}>
         <OwnSurfaceOpeningSkeleton

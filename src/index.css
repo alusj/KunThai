@@ -212,6 +212,45 @@
     padding-bottom: calc(var(--kt-safe-area-bottom) + 1rem);
   }
 
+  /* Full-height side panels (booking drawers): the header clears the clock
+     and battery, the footer clears the home bar. */
+  .kt-safe-panel-header {
+    padding-top: calc(var(--kt-safe-area-top) + 0.75rem);
+    padding-bottom: 0.75rem;
+  }
+
+  .kt-safe-panel-footer {
+    padding-top: 0.75rem;
+    padding-bottom: max(0.75rem, var(--kt-safe-area-bottom));
+  }
+
+  /* The scrolling part of a panel: up and down is the phone's own scrolling,
+     sideways is left to the swipe back; it never pulls the screen behind. */
+  .kt-panel-scroll {
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    touch-action: pan-y;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* A row of tabs or chips wider than the screen: slides under the finger,
+     stops at its ends, no scrollbar. */
+  .kt-tab-strip {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-x: contain;
+    touch-action: pan-x pan-y;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .kt-tab-strip::-webkit-scrollbar {
+    display: none;
+  }
+
   .kt-safe-screen > header.sticky {
     top: var(--kt-safe-area-top);
   }

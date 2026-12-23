@@ -93,9 +93,10 @@ function sanitizeDraftForm(form) {
 
 // Kept at submit time so a save cut short (reload, app closed) can be
 // restored. Files cannot be stored; the form asks for them again.
-function writeDraft(step, form) {
+function writeDraft(step, form, maxStep = step) {
   const payload = {
     step,
+    maxStep,
     form: sanitizeDraftForm(form),
     savedAt: new Date().toISOString(),
   };
@@ -133,6 +134,7 @@ function readDraft() {
 
     return {
       step: Math.min(Math.max(Number(draft.step || 0), 0), 4),
+      maxStep: Math.min(Math.max(Number(draft.maxStep || 0), 0), 4),
       savedAt: draft.savedAt || "",
       form: {
         identity: { ...initial.identity, ...draft.form.identity, categories: Array.isArray(draft.form.identity?.categories) ? draft.form.identity.categories : [] },
@@ -237,6 +239,9 @@ export function useSellerRegistration({ mode = "create", onComplete } = {}) {
   const adopted = backgroundTask.adopted;
   const draft = editing || adopted?.restore ? null : readDraft();
   const [step, setStep] = useState(adopted?.restore?.step ?? draft?.step ?? 0);
+  // The furthest step opened: every step up to it stays one tap away.
+  const [furthestStep, setFurthestStep] = useState(adopted?.restore?.maxStep ?? draft?.maxStep ?? 0);
+  const maxStepReached = Math.max(furthestStep, step);
   const [form, setForm] = useState(adopted?.restore?.form ?? draft?.form ?? cloneInitialRegistration());
   const [errors, setErrors] = useState(() => (
     adopted?.status === "failed"
@@ -549,16 +554,18 @@ export function useSellerRegistration({ mode = "create", onComplete } = {}) {
   }
 
   function back() {
+    setFurthestStep(maxStepReached);
     setStep((current) => Math.max(current - 1, 0));
   }
 
   function goToStep(nextStep) {
     setDraftStatus("");
+    setFurthestStep(maxStepReached);
     setStep(nextStep);
   }
 
   function saveDraft() {
-    const payload = writeDraft(step, form);
+    const payload = writeDraft(step, form, maxStepReached);
     setDraftStatus(`Draft saved ${new Date(payload.savedAt).toLocaleString()}`);
     setErrors((current) => ({ ...current, submit: "" }));
     return payload;
@@ -805,9 +812,9 @@ export function useSellerRegistration({ mode = "create", onComplete } = {}) {
     // The save runs outside this screen; a second tap while it runs joins it.
     const submittedForm = form;
     const submittedStep = step;
-    writeDraft(submittedStep, submittedForm);
+    writeDraft(submittedStep, submittedForm, maxStepReached);
     startRegistrationTask(REGISTRATION_KINDS.URMALL, {
-      restore: { form: submittedForm, step: submittedStep },
+      restore: { form: submittedForm, step: submittedStep, maxStep: maxStepReached },
       matchHint: submittedForm.identity.businessName,
       expectedUploads: countPickedFiles(submittedForm),
       run: async (report) => {
@@ -826,6 +833,7 @@ export function useSellerRegistration({ mode = "create", onComplete } = {}) {
     categories: BUSINESS_CATEGORIES,
     businessKinds,
     step,
+    maxStepReached,
     form,
     errors,
     readinessScore,

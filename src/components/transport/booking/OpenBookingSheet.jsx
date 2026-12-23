@@ -20,6 +20,8 @@ import AppPortal from "../../shared/AppPortal";
 import VehicleEmoji from "../shared/VehicleEmoji";
 import TransportCautionSheet, { PassengerBookingCautionBody } from "../shared/TransportCautionSheet";
 import useBodyScrollLock from "../../shared/useBodyScrollLock";
+import { useBackSwipeRegistration } from "../../../Backend/hooks/useBackSwipe";
+import { useBrowserBack } from "../../../Backend/hooks/useBrowserBack";
 import { normalizeAreaLocation } from "../../shared/AddressAreaValidation";
 import NearbyAreaScreen from "../NearbyAreaScreen";
 import { getOnboardingProfile } from "../../../Backend/services/onboardingService";
@@ -145,6 +147,11 @@ function ChoiceCard({ active, icon, visual = null, title, detail, onClick }) {
 export default function OpenBookingSheet({ open, draft = null, onClose, onOpenTrips }) {
   useI18n();
   useBodyScrollLock(open);
+  const requestCloseRef = useRef(null);
+  // Android's Back and a swipe from the left edge close the sheet, which
+  // follows the finger (data-swipe-follow).
+  const requestBack = useBrowserBack(open, () => requestCloseRef.current?.(), "open-booking", { transient: true });
+  const swipeRef = useBackSwipeRegistration(open, requestBack);
   const country = getActiveCountryProfile();
   const currency = country.currency.code;
   const capabilities = useMemo(() => getTransportCapabilities(country.iso2), [country.iso2]);
@@ -449,6 +456,8 @@ export default function OpenBookingSheet({ open, draft = null, onClose, onOpenTr
     if (booking && (phase === "searching" || phase === "accepted")) onOpenTrips?.(booking);
   }
 
+  requestCloseRef.current = closeSheet;
+
   function raiseFare() {
     const next = raisedOffer({ choice: offerChoice, offers, amount: offerAmount });
     if (next) {
@@ -470,8 +479,15 @@ export default function OpenBookingSheet({ open, draft = null, onClose, onOpenTr
       <div className="fixed inset-0 z-[1200] flex justify-end">
         <button type="button" aria-label={t("urride.booking.closeOverlay")} onClick={closeSheet} className="kt-backdrop absolute inset-0" />
 
-        <aside className="kt-panel-enter relative flex h-full w-full max-w-2xl flex-col bg-gray-50 shadow-2xl" aria-labelledby="open-booking-title">
-          <header className="kt-header-glass flex items-center justify-between gap-3 px-4 py-3 sm:px-5">
+        <aside
+          ref={swipeRef}
+          data-back-swipe-scope
+          data-swipe-follow
+          data-gesture-layer="active"
+          className="kt-panel-enter relative flex h-full w-full max-w-2xl flex-col overflow-hidden bg-gray-50 shadow-2xl"
+          aria-labelledby="open-booking-title"
+        >
+          <header className="kt-header-glass kt-safe-panel-header flex shrink-0 items-center justify-between gap-3 px-4 sm:px-5">
             <div className="flex min-w-0 items-center gap-3">
               <span className="grid h-10 w-10 flex-none place-items-center rounded-2xl bg-emerald-600 text-white">
                 <FiRadio size={19} aria-hidden="true" />
@@ -506,7 +522,7 @@ export default function OpenBookingSheet({ open, draft = null, onClose, onOpenTr
             />
           ) : (
             <>
-              <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-5">
+              <div className="kt-panel-scroll min-h-0 flex-1 space-y-4 px-4 py-4 sm:px-5">
                 <KaiHandoffNote show={kai.any} action={translateUi("Send to nearby operators")} />
                 <p className="rounded-2xl border border-emerald-100 bg-emerald-50 p-3 text-sm font-semibold leading-6 text-emerald-900">
                   {translateUi("No operator to choose: the nearest operators get your request and the first to accept takes the trip.")}
@@ -754,7 +770,7 @@ export default function OpenBookingSheet({ open, draft = null, onClose, onOpenTr
                 ) : null}
               </div>
 
-              <footer className="border-t border-gray-100 bg-white px-4 py-3 sm:px-5">
+              <footer className="kt-safe-panel-footer shrink-0 border-t border-gray-100 bg-white px-4 sm:px-5">
                 {notice ? (
                   <p role="alert" className="mb-2 rounded-xl bg-amber-50 px-3 py-2 text-sm font-bold text-amber-800">{translateUi(notice)}</p>
                 ) : null}

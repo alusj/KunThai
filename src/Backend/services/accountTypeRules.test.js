@@ -32,7 +32,10 @@ test("registration entry points are gated by account type", () => {
   assert.match(urmallHeader, /canRegister/);
   assert.match(urmallWorkspace, /onAddBusiness=\{canRegister \? addAnotherBusiness : undefined\}/);
   assert.match(urmallWorkspace, /BusinessAccountRequired/);
-  for (const opener of ["openRegistrationChooser", "openSoloRegistration", "openCompanyRegistration"]) {
+  for (const opener of ["openSoloRegistration", "openCompanyRegistration"]) {
     assert.match(urride, new RegExp(`function ${opener}\\([^)]*\\) \\{\\s*if \\(registrationBlocked\\(`), `${opener} is gated`);
   }
+  // The chooser opens at once only for accounts that may register.
+  assert.match(urride, /const early = canRegister;\s*if \(early\) showRegistrationChooser\(\);/);
+  assert.equal(urride.match(/showRegistrationChooser\(\)/g).length, 2, "opened from one place only");
 });

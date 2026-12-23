@@ -312,7 +312,7 @@ export default function UnifiedNotificationCenter({ onCountChange, onOpenChange,
           aria-label={i18nText("ui.literals.ke87b717dc39b")}
           className={`absolute right-0 top-0 flex h-full w-full max-w-xl transform flex-col overflow-hidden bg-slate-50 shadow-2xl transition-transform duration-300 ${open ? "translate-x-0" : "translate-x-full"}`}
         >
-          <header className="kt-header-glass shrink-0 border-b border-slate-200 px-4 py-4">
+          <header className="kt-header-glass shrink-0 border-b border-slate-200 px-4 pb-4 pt-[calc(var(--kt-safe-area-top)+1rem)]">
             <div className="flex items-start gap-3">
               <AppBackTab
                 onBack={() => onOpenChange?.(false)}

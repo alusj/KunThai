@@ -13,6 +13,7 @@ import {
   FiUser,
 } from "react-icons/fi";
 import useOperatorDocumentsOnFile from "./useOperatorDocumentsOnFile";
+import RegistrationSteps from "../../shared/RegistrationSteps";
 import AppBackTab from "../../shared/AppBackTab";
 import CancelRegistrationButton from "../../shared/CancelRegistrationButton";
 import AccountSetupLoader from "../../shared/AccountSetupLoader";
@@ -716,32 +717,7 @@ export default function FleetRegistrationDrawer({ onClose, onCancelRegistration,
 
       <main ref={formTopRef} className="grid w-full gap-5 px-3 py-4 sm:px-5 sm:py-5 lg:grid-cols-[280px_minmax(0,1fr)] lg:px-8 xl:grid-cols-[300px_minmax(0,1fr)]">
         <aside className="min-w-0 lg:sticky lg:top-20 lg:h-fit">
-          <div className="grid grid-cols-2 gap-2 rounded-2xl border border-gray-100 bg-white p-2 shadow-sm sm:grid-cols-3 sm:p-3 lg:grid-cols-1">
-            {steps.map((item, index) => {
-              const locked = index > maxStepReached;
-              return (
-                <button
-                  key={item.labelKey}
-                  type="button"
-                  onClick={() => goToStep(index)}
-                  disabled={locked}
-                  title={locked ? t("urride.fleetReg.lockedTitle") : t(item.labelKey)}
-                  className={`min-h-12 rounded-2xl border px-2 py-2 text-xs font-semibold transition sm:px-3 sm:py-3 lg:text-left ${
-                    step === index
-                      ? "border-green-500 bg-green-50 text-green-700"
-                      : locked
-                        ? "border-gray-100 bg-gray-50 text-gray-300"
-                        : "border-gray-100 bg-white text-gray-500 hover:bg-gray-50"
-                  }`}
-                >
-                  <span className="flex min-w-0 items-center justify-center gap-2 lg:justify-start">
-                    <item.icon size={16} />
-                    <span className="truncate">{t(item.labelKey)}</span>
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+          <RegistrationSteps steps={steps} step={step} maxStepReached={maxStepReached} onSelect={goToStep} sidebar />
         </aside>
 
         <section className="min-w-0 rounded-2xl border border-gray-100 bg-white p-4 shadow-sm sm:p-6">

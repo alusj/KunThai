@@ -1,5 +1,7 @@
 import { useEffect } from "react";
 
+import { createTouchScrollGuard } from "../../Backend/services/touchScrollGuard.js";
+
 let lockCount = 0;
 let releaseListeners = null;
 
@@ -54,8 +56,10 @@ export function acquireBodyScrollLock() {
   if (lockCount === 1) {
     let touchX = 0;
     let touchY = 0;
+    let shouldBlock = null;
 
     const onTouchStart = (event) => {
+      shouldBlock = null;
       if (event.touches.length !== 1) return;
       touchX = event.touches[0].clientX;
       touchY = event.touches[0].clientY;
@@ -67,10 +71,10 @@ export function acquireBodyScrollLock() {
         return;
       }
       const touch = event.touches[0];
+      // Measured once per drag, at its first move (touchScrollGuard.js).
+      shouldBlock ||= createTouchScrollGuard(event.target);
       // A finger moving up scrolls the content down.
-      const deltaX = touchX - touch.clientX;
-      const deltaY = touchY - touch.clientY;
-      if (!scrollsInsideOverlay(event.target, deltaX, deltaY)) event.preventDefault();
+      if (shouldBlock(touchX - touch.clientX, touchY - touch.clientY)) event.preventDefault();
     };
     const onWheel = (event) => {
       if (!event.cancelable || event.ctrlKey) return; // ctrl+wheel is browser zoom

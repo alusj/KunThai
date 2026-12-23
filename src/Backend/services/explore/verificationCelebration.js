@@ -11,7 +11,8 @@ export function verificationMomentKind(row, now = Date.now()) {
   if (!row) return "";
   const data = row.action_data || {};
   if (row.notification_type === "verification_direct_granted" && data.celebrate) return "celebration";
-  if (row.notification_type === "verification_invitation" && data.invitationId) {
+  // An automatic invitation (5,000 followers) waits on their profile instead.
+  if (row.notification_type === "verification_invitation" && data.invitationId && !data.automatic) {
     const expires = Date.parse(data.expiresAt || "");
     return Number.isFinite(expires) && expires <= now ? "" : "invitation";
   }

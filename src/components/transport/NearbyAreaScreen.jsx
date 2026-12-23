@@ -3224,7 +3224,7 @@ function SearchOverlay({
   return (
     <AppPortal><div className="fixed inset-0 z-[1400] bg-slate-950/70 backdrop-blur-sm">
       <section className="mx-auto flex h-full w-full max-w-2xl flex-col bg-white text-slate-950 shadow-2xl sm:mt-4 sm:h-[calc(100vh-2rem)] sm:rounded-3xl">
-        <div className="border-b border-slate-100 px-4 pb-3 pt-4">
+        <div className="border-b border-slate-100 px-4 pb-3 pt-[calc(var(--kt-safe-area-top)+1rem)] sm:pt-4">
           <div className="mx-auto mb-3 h-1.5 w-20 rounded-full bg-slate-300 sm:hidden" />
 
           <div className="flex items-center gap-3">

@@ -54,10 +54,10 @@ export default function BusinessIdentityStep({ registration }) {
           >
             {businessKinds.map((kind) => <option key={kind.id} value={kind.id}>{translateUi(kind.label)}</option>)}
           </select>
-          <p className="mt-2 text-xs font-semibold leading-5 text-gray-500">
-            {translateUi(businessKinds.find((kind) => kind.id === form.identity.businessKind)?.description)}
-          </p>
         </div>
+        <p className="mt-2 text-xs font-semibold leading-5 text-gray-500">
+          {translateUi(businessKinds.find((kind) => kind.id === form.identity.businessKind)?.description)}
+        </p>
       </RegistrationField>
 
       <RegistrationField label={t("urmall.biz.reg.businessName")} error={errors.businessName}>

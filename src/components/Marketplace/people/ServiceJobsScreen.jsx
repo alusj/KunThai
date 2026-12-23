@@ -6,6 +6,7 @@ import { CheckCircle2, ClipboardList, MessageCircle, Star, X } from "lucide-reac
 import { SERVICE_JOBS_CHANGED_EVENT, fetchMyServiceJobs, reviewServiceJob, serviceJobAction } from "../../../Backend/services/marketplace/peopleMarketService";
 import { serviceJobActions } from "../../../Backend/services/marketplace/peopleMarketRules.js";
 import { startPeopleChat } from "../../../Backend/services/marketplace/peopleChat";
+import { savedSessionUserId } from "../../../Backend/services/notificationListCache";
 import { NATIVE_PUSH_RECEIVED_EVENT } from "../../../Backend/services/nativePushLogic.js";
 import { formatCurrency } from "../../../Backend/utils/formatCurrency";
 import { resizedImageUrl } from "../../../Backend/lib/imageProxy";
@@ -25,10 +26,15 @@ const STATUS_TONE = {
   declined: "bg-gray-100 text-gray-500",
 };
 
+// The last list this session, so opening again shows it at once while a fresh
+// copy loads. Only ever for the account it belongs to.
+let lastJobs = null;
+const rememberedJobs = () => (lastJobs?.userId && lastJobs.userId === savedSessionUserId() ? lastJobs : null);
+
 export default function ServiceJobsScreen({ open, onClose, focusJobId = "" }) {
   useI18n();
-  const [state, setState] = useState({ userId: "", jobs: [] });
-  const [loading, setLoading] = useState(true);
+  const [state, setState] = useState(() => rememberedJobs() || { userId: "", jobs: [] });
+  const [loading, setLoading] = useState(() => !rememberedJobs());
   const [error, setError] = useState("");
   const [loadFailed, setLoadFailed] = useState(false);
   const [side, setSide] = useState("sent");
@@ -45,6 +51,7 @@ export default function ServiceJobsScreen({ open, onClose, focusJobId = "" }) {
       setError("");
       setLoadFailed(false);
       const next = await fetchMyServiceJobs();
+      lastJobs = next;
       setState(next);
       return next;
     } catch (err) {
@@ -58,7 +65,7 @@ export default function ServiceJobsScreen({ open, onClose, focusJobId = "" }) {
 
   useEffect(() => {
     if (!open) return undefined;
-    setLoading(true);
+    setLoading(!rememberedJobs());
     load().then((next) => {
       if (!next) return;
       const focus = focusJobId ? next.jobs.find((job) => job.id === focusJobId) : null;

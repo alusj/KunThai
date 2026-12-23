@@ -117,3 +117,17 @@ With a test account and an officer account:
 - Verification for Spaces.
 - Opening email invitation links straight in the iPhone app (they open the
   website, which handles everything; Android opens the app).
+
+
+## Update 2026-12-23: by invitation
+
+- Verification is no longer in the Explore menu. An invitation, an open
+  application or the badge shows at the right of the person's own profile header.
+- Reaching 5,000 followers sends the standard invitation automatically.
+  Officers invite anyone from Verification > Invitations: standard,
+  professional or both.
+- Migration: `supabase/migrations/20261223090000_explore_verification_by_invitation.sql`
+  (additive, safe to run again). Until it runs, nobody is invited automatically.
+- Nobody can start an application without an invitation, also while
+  "applications open" is on. Two settings on the `explore_verification` flag
+  change this without a migration: `inviteAtFollowers` (5000), `inviteOnly` (true).

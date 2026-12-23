@@ -50,8 +50,8 @@ const transportCapabilitiesSource = readFileSync(
 
 test("company dashboard tabs stay in one de-duplicated horizontal rail", () => {
   assert.match(companyWorkspaceSource, /const uniqueTabs = \[\.\.\.new Set\(tabs\)\]/);
-  assert.match(companyWorkspaceSource, /flex w-full flex-nowrap gap-2 overflow-x-auto/);
-  assert.match(companyWorkspaceSource, /min-w-max flex-none whitespace-nowrap/);
+  assert.match(companyWorkspaceSource, /data-horizontal-scroll\s+className=\{`kt-tab-strip w-full/);
+  assert.match(companyWorkspaceSource, /min-w-max flex-none select-none whitespace-nowrap/);
   assert.doesNotMatch(companyWorkspaceSource, /\{tabs\.map\(/);
   assert.doesNotMatch(companyWorkspaceSource, /grid w-full grid-cols-5/);
 });

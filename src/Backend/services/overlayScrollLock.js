@@ -13,20 +13,9 @@
 // only the browser's default scrolling outside the overlay is cancelled; the
 // app's own touch handlers still receive every event.
 
-const MIN_OVERLAY_Z = 30;
+import { createTouchScrollGuard } from "./touchScrollGuard.js";
 
-function canScroll(element, deltaX, deltaY) {
-  const style = window.getComputedStyle(element);
-  if (deltaY !== 0 && /(auto|scroll|overlay)/.test(style.overflowY) && element.scrollHeight > element.clientHeight + 1) {
-    if (deltaY < 0 && element.scrollTop > 0) return true;
-    if (deltaY > 0 && element.scrollTop + element.clientHeight < element.scrollHeight - 1) return true;
-  }
-  if (deltaX !== 0 && /(auto|scroll|overlay)/.test(style.overflowX) && element.scrollWidth > element.clientWidth + 1) {
-    if (deltaX < 0 && element.scrollLeft > 0) return true;
-    if (deltaX > 0 && element.scrollLeft + element.clientWidth < element.scrollWidth - 1) return true;
-  }
-  return false;
-}
+const MIN_OVERLAY_Z = 30;
 
 /** The fixed overlay a touch landed in, or null. Exported for tests. */
 export function overlayFor(target, viewWidth = window.innerWidth, viewHeight = window.innerHeight) {
@@ -41,23 +30,17 @@ export function overlayFor(target, viewWidth = window.innerWidth, viewHeight = w
   return null;
 }
 
-function scrollsInside(target, overlay, deltaX, deltaY) {
-  for (let element = target instanceof Element ? target : null; element; element = element.parentElement) {
-    if (canScroll(element, deltaX, deltaY)) return true;
-    if (element === overlay) return false;
-  }
-  return false;
-}
-
 export function installOverlayScrollLock() {
   if (typeof window === "undefined" || typeof document === "undefined") return () => {};
 
   let overlay = null;
+  let shouldBlock = null;
   let startX = 0;
   let startY = 0;
 
   const onTouchStart = (event) => {
     overlay = event.touches.length === 1 ? overlayFor(event.target) : null;
+    shouldBlock = overlay ? createTouchScrollGuard(event.target, overlay) : null;
     if (!overlay) return;
     startX = event.touches[0].clientX;
     startY = event.touches[0].clientY;
@@ -68,13 +51,12 @@ export function installOverlayScrollLock() {
     if (event.touches.length !== 1) return;
     const touch = event.touches[0];
     // A finger moving up scrolls the content down.
-    const deltaX = startX - touch.clientX;
-    const deltaY = startY - touch.clientY;
-    if (!scrollsInside(event.target, overlay, deltaX, deltaY)) event.preventDefault();
+    if (shouldBlock?.(startX - touch.clientX, startY - touch.clientY)) event.preventDefault();
   };
 
   const onTouchEnd = () => {
     overlay = null;
+    shouldBlock = null;
   };
 
   document.addEventListener("touchstart", onTouchStart, { passive: true, capture: true });

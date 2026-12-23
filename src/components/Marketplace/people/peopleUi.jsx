@@ -34,7 +34,7 @@ export function PeoplePanel({ open, onClose, title, subtitle = "", historyKey, c
   return (
     <AppPortal>
       {/* data-gesture-layer: a left-edge swipe here goes back like the back button and never switches UrMall to Explore. */}
-      <aside className={`kt-urmall-screen-panel kt-explore-stack-enter fixed inset-0 ${zClass} flex w-screen flex-col overflow-hidden bg-gray-50 shadow-2xl`} data-back-swipe-scope data-gesture-layer="active">
+      <aside className={`kt-urmall-screen-panel kt-explore-stack-enter fixed inset-0 ${zClass} flex w-screen flex-col overflow-hidden bg-gray-50 shadow-2xl`} data-back-swipe-scope data-swipe-follow data-gesture-layer="active">
         <header className="kt-header-glass flex h-16 shrink-0 items-center gap-3 px-3 sm:px-4">
           <AppBackTab onBack={onClose} label={t("urmall.shell.backToUrMall")} historyKey={historyKey} />
           <div className="min-w-0">
@@ -43,7 +43,7 @@ export function PeoplePanel({ open, onClose, title, subtitle = "", historyKey, c
             {subtitle ? <p className="truncate text-xs font-bold text-gray-500">{subtitle}</p> : null}
           </div>
         </header>
-        <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
+        <div className="kt-panel-scroll min-h-0 flex-1">{children}</div>
         {footer ? (
           <footer className="shrink-0 border-t border-gray-200 bg-white/95 p-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] shadow-[0_-12px_28px_rgba(15,23,42,0.08)] backdrop-blur">
             {footer}

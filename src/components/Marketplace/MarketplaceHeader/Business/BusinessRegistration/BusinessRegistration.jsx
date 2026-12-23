@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react";
+import { Building2, CheckCircle2, MapPin, ShieldCheck, Truck } from "lucide-react";
 
 import BusinessSellerEntryAnimation from "./BusinessSellerEntryAnimation";
 import NearbyAreaScreen from "../../../../transport/NearbyAreaScreen";
 import { clearSavedSellerDraft, hasSavedSellerDraft, useSellerRegistration } from "../../../../../Backend/hooks/useSellerRegistration";
 import CancelRegistrationButton from "../../../../shared/CancelRegistrationButton";
+import RegistrationSteps from "../../../../shared/RegistrationSteps";
 import AppBackTab from "../../../../shared/AppBackTab";
 import AccountSetupLoader from "../../../../shared/AccountSetupLoader";
 import CenteredModal from "../../../../shared/CenteredModal";
@@ -14,7 +16,6 @@ import BusinessEditSections from "./BusinessEditSections";
 import LiveBusinessPreview from "./LiveBusinessPreview";
 import LocationContactStep from "./LocationContactStep";
 import OperationsStep from "./OperationsStep";
-import RegistrationProgress from "./RegistrationProgress";
 import ReviewSubmitStep from "./ReviewSubmitStep";
 import TrustPayoutStep from "./TrustPayoutStep";
 import UrMallCautionCard from "../../../shared/UrMallCautionCard";
@@ -29,6 +30,14 @@ const STEP_TITLE_KEYS = [
   "stepOperations",
   "stepVerification",
   "stepReview",
+];
+
+const STEPS = [
+  { labelKey: "urmall.biz.reg.pIdentity", icon: Building2 },
+  { labelKey: "urmall.biz.reg.pLocation", icon: MapPin },
+  { labelKey: "urmall.biz.reg.pOperations", icon: Truck },
+  { labelKey: "urmall.biz.reg.pVerification", icon: ShieldCheck },
+  { labelKey: "urmall.biz.reg.pReview", icon: CheckCircle2 },
 ];
 
 // Cancelling starts a new attempt: everything in the form, the intro and the
@@ -137,7 +146,7 @@ function BusinessRegistrationFlow({ mode = "create", onComplete, onExit, onResta
 
     const timer = window.setTimeout(() => {
       setShowIntro(false);
-    }, 2200);
+    }, 700);
 
     return () => window.clearTimeout(timer);
   }, [editing, resuming]);
@@ -169,7 +178,7 @@ function BusinessRegistrationFlow({ mode = "create", onComplete, onExit, onResta
       <>
         <BusinessSellerEntryAnimation show={showIntro} />
 
-        {!showIntro ? (
+        {/* Drawn under the entrance already, so it never opens onto a blank page. */}
           <ScreenSlideTransition screenKey="seller-registration-caution" className="min-h-full bg-gray-50">
             <div className="flex min-h-full px-4 py-4 sm:py-6">
               <section
@@ -215,7 +224,6 @@ function BusinessRegistrationFlow({ mode = "create", onComplete, onExit, onResta
               </section>
             </div>
           </ScreenSlideTransition>
-        ) : null}
       </>
     );
   }
@@ -274,10 +282,17 @@ function BusinessRegistrationFlow({ mode = "create", onComplete, onExit, onResta
             historyKey={editing ? "seller-business-editor" : "seller-registration-form"}
             className="rounded-full border border-gray-200 bg-white hover:bg-gray-50"
           />
-          <div className="min-w-0">
-            <p className="text-sm font-black uppercase text-blue-700">
-              {editing ? t("urmall.biz.reg.editorEyebrow") : t("urmall.biz.reg.regEyebrow")}
-            </p>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center justify-between gap-3">
+              <p className="min-w-0 text-sm font-black uppercase text-blue-700">
+                {editing ? t("urmall.biz.reg.editorEyebrow") : t("urmall.biz.reg.regEyebrow")}
+              </p>
+              {!editing ? (
+                <span className="shrink-0 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-1 text-xs font-bold text-blue-700">
+                  {t("urmall.biz.reg.stepXofY", { n: registration.step + 1, total: STEPS.length })}
+                </span>
+              ) : null}
+            </div>
             <h1 className="mt-1 text-2xl font-black text-gray-950">
               {editing ? t("urmall.biz.reg.editTitle") : t("urmall.biz.reg.createTitle")}
             </h1>
@@ -294,7 +309,13 @@ function BusinessRegistrationFlow({ mode = "create", onComplete, onExit, onResta
             <BusinessEditSections registration={enhancedRegistration} />
           ) : (
           <main className="space-y-4">
-            <RegistrationProgress step={enhancedRegistration.step} />
+            <RegistrationSteps
+              steps={STEPS}
+              step={enhancedRegistration.step}
+              maxStepReached={enhancedRegistration.maxStepReached}
+              onSelect={enhancedRegistration.goToStep}
+              tone="blue"
+            />
 
             <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
               <h2 className="text-xl font-black text-gray-950">

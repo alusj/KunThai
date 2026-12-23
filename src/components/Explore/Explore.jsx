@@ -21,7 +21,7 @@ import {
   writeActiveExploreIdentity,
 } from "../../Backend/services/exploreService";
 import { fetchSpaceCreditWallet, setActiveSpaceInviteCode } from "../../Backend/services/visibilityCreditService";
-import { guardGuestAction } from "../../Backend/services/guestModeService";
+import { guardGuestAction, isGuestMode } from "../../Backend/services/guestModeService";
 import { consumePendingExploreScreen, OPEN_EXPLORE_SCREEN_EVENT } from "../../Backend/services/notificationBannerService";
 import { mapSurfacePlatformNotification, markSurfacePlatformNotificationRead } from "../../Backend/services/surfaceNotificationService";
 import { PLATFORM_NOTIFICATIONS_CHANGED_EVENT } from "../../Backend/services/surfaceNotificationModels";
@@ -72,6 +72,7 @@ import TermsPoliciesScreen from "./SocialMenu/terms/TermsPoliciesScreen";
 import SwitchAccountScreen from "./SocialMenu/account/SwitchAccountScreen";
 import YourVoiceScreen from "./SocialMenu/userCare/YourVoiceScreen";
 import JoinKunThaiScreen from "./SocialMenu/join/JoinKunThaiScreen";
+import ProfileVerificationButton from "./SocialMenu/verification/ProfileVerificationButton";
 import AccountVerificationScreen from "./SocialMenu/verification/AccountVerificationScreen";
 import { MENU_SCREENS } from "./config/menuScreens";
 import useBodyScrollLock from "../shared/useBodyScrollLock";
@@ -2282,6 +2283,10 @@ export default function Explore({ active = true, onNavigateMain, onScreenModeCha
               // heading block above them.
               compact={screenKey === "Profile" || screenKey === "ViewedProfile"}
               subtitle={t(`screens.${screenKey}Subtitle`)}
+              // Verification is by invitation: it is offered here, never in the menu.
+              action={screenKey === "Profile" && !activeSpaceProfile && !isGuestMode()
+                ? <ProfileVerificationButton onOpen={() => openMenuScreen("AccountVerification")} />
+                : null}
               onBack={active || exiting ? (active ? goBackFullScreen : () => {}) : undefined}
             />
           )}

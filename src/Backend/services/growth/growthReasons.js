@@ -9,6 +9,9 @@
 //   state "done"    already fine; the card shows a green check
 // A reason whose data is unknown (a server figure not available yet) is left
 // out rather than guessed.
+//
+// `struggling` says whether the card belongs on the dashboard at all: someone
+// doing well is not shown a list of things to fix.
 
 // Passengers (or product viewers) before "seen but not contacted" is raised.
 export const SEEN_ALERT_MIN = 30;
@@ -24,6 +27,11 @@ export const FEW_AREA_REQUESTS = 10;
 export const FEW_SEEN = 10;
 export const LOW_RATING = 4;
 export const LOW_RATING_MIN_REVIEWS = 3;
+
+// One contact (a buyer's message, a booking) per this many people who saw them
+// is doing well; fewer is not.
+export const SEEN_PER_CONTACT = 50;
+export const MISSED_MANY = 3;
 
 const VERIFIED = new Set(["verified", "recommended", "approved", "verified_recommended"]);
 const UNDER_REVIEW = new Set(["pending", "submitted", "under_review", "pending_review", "in_review", "verification_pending"]);
@@ -55,6 +63,15 @@ function ratingReason(rating, reviewCount, shareAction, readAction) {
     return reason("rating", "fix", "low", { rating: value.toFixed(1) }, { id: readAction });
   }
   return reason("rating", "done", "done", { rating: value.toFixed(1), count });
+}
+
+function hasLowRating(rating, reviewCount) {
+  return Number(reviewCount || 0) >= LOW_RATING_MIN_REVIEWS && Number(rating || 0) > 0 && Number(rating) < LOW_RATING;
+}
+
+// Seen by enough people to judge, and too few of them got in touch.
+function fewContacts(seen, contacts) {
+  return seen >= SEEN_ALERT_MIN && contacts * SEEN_PER_CONTACT < seen;
 }
 
 function effectivePrice(product = {}) {
@@ -147,7 +164,15 @@ export function sellerGrowthReasons(input = {}) {
     ? reason("promotion", "done", "done")
     : reason("promotion", "fix", "fix", {}, { id: "promote", productId: focus?.id || null }));
 
+  // The card is only for a store that is not doing well: products up but no
+  // buyer in touch yet, too few for the views, or a low rating.
+  const buyers = products.reduce((total, product) => total + Number(product.buyersMessaged || 0), 0);
+  const views = products.reduce((total, product) => total + Number(product.views || 0), 0);
+  const struggling = products.length > 0
+    && (buyers === 0 || fewContacts(views, buyers) || hasLowRating(input.rating, input.reviewCount));
+
   return {
+    struggling,
     focus: focus ? { productId: focus.id, name: focus.name, views: Number(focus.views || 0) } : null,
     reasons,
     ...summarize(reasons),
@@ -239,7 +264,17 @@ export function operatorGrowthReasons(input = {}) {
       : reason("waitingRequests", "done", "done"));
   }
 
-  return { reach, seenNotBooked, reasons, ...summarize(reasons) };
+  // The card is only for an operator (or company) who is not doing well: no
+  // booking this week, too few for the passengers who saw them, more requests
+  // missed than taken, or a low rating. Unknown figures say nothing.
+  const struggling = Boolean(reach) && (
+    reach.booked === 0
+    || fewContacts(reach.seen, reach.booked)
+    || (reach.missed >= MISSED_MANY && reach.missed > reach.booked)
+    || hasLowRating(input.rating, input.reviewCount)
+  );
+
+  return { struggling, reach, seenNotBooked, reasons, ...summarize(reasons) };
 }
 
 /** Sums the week's reach of a company's vehicles (rows from the server). */

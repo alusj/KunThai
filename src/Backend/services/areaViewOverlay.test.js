@@ -10,7 +10,7 @@ const cautionSheetSource = readFileSync(new URL("../../components/transport/shar
 test("every Area View entrance mounts at the document overlay root", () => {
   assert.match(transportSource, /createPortal\([\s\S]*document\.body/);
   assert.match(transportSource, /fixed inset-0 z-\[1400\] overflow-hidden/);
-  assert.match(transportSource, /document\.body\.style\.overflow = "hidden"/);
+  assert.match(transportSource, /useBodyScrollLock\(nearbyAreaOpen\)/);
 });
 
 test("Nearby Area guidance and emergency help float over the map without adding layout height", () => {
