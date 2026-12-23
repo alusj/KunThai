@@ -167,6 +167,16 @@ test("every route a push carries opens a known screen; malformed ones fall back"
   assert.equal(opens("explore:verification"), "explore:verification");
   assert.equal(opens("explore:profile"), "explore:profile");
   assert.equal(opens("explore:somewhere"), "notifications");
+  // A campaign alert opens what its button opens.
+  assert.equal(opens("explore:settings"), "explore:settings");
+  assert.equal(opens("explore:urfeed"), "explore:urfeed");
+  assert.equal(opens("explore:swip-tab"), "explore:swip-tab");
+  for (const kind of ["explore:post", "explore:swip", "explore:person", "urmall:product", "urmall:store"]) {
+    assert.equal(opens(`${kind}:${USER}`), `${kind}:${USER}`);
+    assert.equal(pushTapRoute(`${kind}:${USER}`).kind, kind, "the logged kind has no id");
+    assert.equal(pushTapRoute(`${kind}:not-an-id`).fallback, true);
+    assert.equal(pushTapRoute(kind).fallback, true);
+  }
   assert.equal(opens("orders"), "orders");
   assert.equal(opens("urmall:messages"), "urmall:messages");
   assert.equal(opens("urmall:business-messages"), "urmall:business-messages");

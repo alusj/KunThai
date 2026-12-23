@@ -94,7 +94,7 @@ export default function CampaignPresentationHost({ currentPage = "explore", user
           .in("presentation", IN_APP_PRESENTATIONS)
           .order("created_at", { ascending: false })
           .limit(50),
-        supabase.from("user_notification_preferences").select("in_app_enabled,floating_enabled").eq("user_id", userId).maybeSingle(),
+        supabase.from("user_notification_preferences").select("in_app_enabled,floating_enabled,marketing_enabled").eq("user_id", userId).maybeSingle(),
       ]);
       if (error) return;
       const currentSurface = surfaceRef.current;

@@ -32,6 +32,13 @@ import {
   showNotificationBanner,
   wasBannerShownRecently,
 } from "./notificationBannerService";
+import {
+  openExploreTab,
+  openMarketplaceProduct,
+  openMarketplaceSeller,
+  openSharedExplorePost,
+  openSharedExploreProfile,
+} from "./ai/aiEntityNavigation";
 import { prefetchConversationMessages, requestConversationOpen } from "./explore/messageService";
 import {
   ANDROID_PUSH_CHANNELS,
@@ -102,6 +109,22 @@ function navigateToTarget(target = "", url = "", messagePage = null) {
     }
     if (kind === "explore" && (id === "verification" || id === "profile")) {
       requestExploreScreen(id === "verification" ? "AccountVerification" : "Profile");
+      return;
+    }
+    // A campaign alert opens what its button opens: a screen, a tab, or one
+    // post, person, product or store ("explore:post:<id>").
+    const itemId = chatStore;
+    if (kind === "explore") {
+      if (id === "settings") requestExploreScreen("Settings");
+      else if (id === "urfeed" || id === "swip-tab") openExploreTab(id === "swip-tab" ? "Swip" : "UrFeed");
+      else if ((id === "post" || id === "swip") && itemId) openSharedExplorePost({ postId: itemId, tab: id === "swip" ? "Swip" : "UrFeed" });
+      else if (id === "person" && itemId) openSharedExploreProfile({ userId: itemId });
+      else requestExploreScreen("Notifications");
+      return;
+    }
+    if (kind === "urmall" && (id === "product" || id === "store") && itemId) {
+      if (id === "product") openMarketplaceProduct({ id: itemId });
+      else openMarketplaceSeller({ id: itemId });
       return;
     }
     if (kind === "urmall") {

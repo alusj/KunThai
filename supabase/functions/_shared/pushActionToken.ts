@@ -1,21 +1,23 @@
-// Signed tokens for the answer buttons on UrRide pushes (Decline, I'm coming).
+// Signed tokens a push carries back to push-action: the answer buttons on
+// UrRide pushes (Decline, I'm coming), and "received", a phone saying a chat
+// message arrived on it.
 //
 // send-native-push puts one in each ride-request / operator-arrived push; the
 // phone sends it back to push-action when the button is tapped, without a
-// signed-in session. A token names one action, one trip and one person, and
-// expires: "v1.<payload>.<signature>", base64url, HMAC-SHA256.
+// signed-in session. A token names one action, one trip (for "received": one
+// queued push) and one person, and expires: "v1.<payload>.<signature>", base64url, HMAC-SHA256.
 //
 // The key is PUSH_ACTION_SECRET when set, otherwise the project's service role
 // key (both functions already have it). The database checks the trip's state
 // again, so a token can never do more than its holder could in the app.
 
-export type PushAction = "decline" | "coming";
+export type PushAction = "decline" | "coming" | "received";
 export type PushActionClaims = { a: PushAction; t: string; u: string; e: number };
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const ACTIONS = new Set<string>(["decline", "coming"]);
+const ACTIONS = new Set<string>(["decline", "coming", "received"]);
 
 export function pushActionSecret(): string {
   return (Deno.env.get("PUSH_ACTION_SECRET") || Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "").trim();

@@ -2444,7 +2444,7 @@ function WaitingPassengersScreen({ passengers, focusTripId = "", onFocusShown, n
   );
 }
 
-export function OperatorTripRequestCard({ passenger, account, isActive, readOnly = false, ringed = false, now = null, otherTrips = [], onUpdateTrip, onViewRoute }) {
+export function OperatorTripRequestCard({ passenger, account, isActive, readOnly = false, hideReadOnlyNote = false, ringed = false, now = null, otherTrips = [], onUpdateTrip, onViewRoute }) {
   useI18n();
   const clockNow = now ?? Date.now();
   // Booked for later and the operator hasn't left yet: no Arrived / Collected
@@ -2725,7 +2725,7 @@ export function OperatorTripRequestCard({ passenger, account, isActive, readOnly
         </a>
       </div>
 
-      {readOnly && (isWaiting || isAccepted || isArrived) ? (
+      {readOnly && !hideReadOnlyNote && (isWaiting || isAccepted || isArrived) ? (
         <div className="mt-4 rounded-2xl border border-blue-100 bg-blue-50 px-4 py-3 text-sm font-bold leading-6 text-blue-800">
           {t("urride.opDash.requestReadOnly")}
         </div>

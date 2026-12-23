@@ -18,11 +18,16 @@ export const DEFAULT_COMPANY_NOTIFICATION_PREFERENCES = {
 
 export const COMPANY_DEPARTURE_ACTIVITY_TYPES = ["operator_left_company", "operator_deleted_account"];
 
+// What a dispatcher or fleet manager did: a booking moved to another operator,
+// a vehicle added, changed or given an operator.
+export const COMPANY_STAFF_ACTIVITY_TYPES = ["booking_moved", "vehicle_added", "vehicle_updated", "vehicle_operator_assigned"];
+
 // Shown in Fleet HQ > Company notifications (new bookings are listed from the
 // booking queue instead).
 export function isCompanyInboxActivity(activity = {}) {
   const type = String(activity.activity_type || activity.activityType || "");
-  return type.startsWith("operator_invite_") || type === "trip_status_updated" || COMPANY_DEPARTURE_ACTIVITY_TYPES.includes(type);
+  return type.startsWith("operator_invite_") || type === "trip_status_updated" || COMPANY_DEPARTURE_ACTIVITY_TYPES.includes(type)
+    || COMPANY_STAFF_ACTIVITY_TYPES.includes(type);
 }
 
 export function normalizePreferences(settings = {}) {

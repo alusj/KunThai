@@ -101,7 +101,9 @@ async function copyOrderAddress(order) {
   }
 }
 
-export default function BusinessStats({ initialView = "revenue" }) {
+// canDeleteOrders: only the shop's owner may delete an order (the database
+// enforces it); an admin who handles orders does not see the button.
+export default function BusinessStats({ initialView = "revenue", canDeleteOrders = true }) {
   useI18n();
   const { revenue, orders, averageOrderValue, bestSalesWindow, recentOrders, currency, loading, error, retry } = useSellerSales();
   const [activeView, setActiveView] = useState(initialView);
@@ -245,7 +247,7 @@ export default function BusinessStats({ initialView = "revenue" }) {
             <SellerOrderQueue
               orders={visibleOrders}
               onStatusChange={changeOrderStatus}
-              onDelete={removeOrder}
+              onDelete={canDeleteOrders ? removeOrder : undefined}
               onLocate={locateOrder}
             />
           </div>
@@ -255,7 +257,7 @@ export default function BusinessStats({ initialView = "revenue" }) {
   );
 }
 
-function SellerOrderActionMenu({ order, onAction, onClose }) {
+function SellerOrderActionMenu({ order, canDelete, onAction, onClose }) {
   useUiLocale();
   // Seller moves: pending -> shipped / completed / cancelled, shipped ->
   // completed / cancelled. Completed, cancelled and refunded orders are final
@@ -274,7 +276,7 @@ function SellerOrderActionMenu({ order, onAction, onClose }) {
     { id: "locate", label: t("urmall.biz.stats.locateAddress"), icon: MapPin, className: "text-gray-700 hover:bg-gray-50" },
     { id: "shareAddress", label: t("liveSharing.shareAddress"), icon: Share2, className: "text-gray-700 hover:bg-gray-50" },
     { id: "copyAddress", label: t("liveSharing.copyAddress"), icon: Copy, className: "text-gray-700 hover:bg-gray-50" },
-    order.status === "cancelled"
+    canDelete && order.status === "cancelled"
       ? { id: "delete", label: t("urmall.biz.stats.delete"), icon: Trash2, className: "text-red-600 hover:bg-red-50" }
       : null,
   ].filter(Boolean);
@@ -439,14 +441,16 @@ function SellerOrderDetailSheet({ order, onClose, onStatusChange, onDelete, onLo
               {t("urmall.biz.stats.cancel")}
             </button>
           ) : null}
-          <button
-            type="button"
-            onClick={() => onDelete(order)}
-            className={`inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-red-50 text-sm font-black text-red-600 hover:bg-red-100 ${canUpdate ? "" : "col-span-2"}`}
-          >
-            <Trash2 size={16} />
-            {t("urmall.biz.stats.delete")}
-          </button>
+          {onDelete ? (
+            <button
+              type="button"
+              onClick={() => onDelete(order)}
+              className={`inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-red-50 text-sm font-black text-red-600 hover:bg-red-100 ${canUpdate ? "" : "col-span-2"}`}
+            >
+              <Trash2 size={16} />
+              {t("urmall.biz.stats.delete")}
+            </button>
+          ) : null}
         </div>
       </section>
     </div></AppPortal>
@@ -560,6 +564,7 @@ function SellerOrderQueue({ orders = [], onStatusChange, onDelete, onLocate }) {
               {openMenuId === order.id ? (
                 <SellerOrderActionMenu
                   order={order}
+                  canDelete={Boolean(onDelete)}
                   onAction={(actionId) => runMenuAction(order, actionId)}
                   onClose={() => setOpenMenuId("")}
                 />
@@ -574,10 +579,10 @@ function SellerOrderQueue({ orders = [], onStatusChange, onDelete, onLocate }) {
           order={selectedOrder}
           onClose={requestCloseSelectedOrder}
           onStatusChange={(order, status) => onStatusChange?.(order, status)}
-          onDelete={(order) => {
+          onDelete={onDelete ? (order) => {
             setSelectedOrderId("");
-            onDelete?.(order);
-          }}
+            onDelete(order);
+          } : undefined}
           onLocate={(order) => {
             setSelectedOrderId("");
             onLocate?.(order);

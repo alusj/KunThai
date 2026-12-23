@@ -555,5 +555,20 @@ export default function CrossServiceActivityHost({
     };
   }, [onMarketplaceCountChange, onTransportCountChange, userId]);
 
+  // UrMall messages show two ticks to their sender as soon as they reach this
+  // phone, whichever screen is open.
+  useEffect(() => {
+    if (!userId) return undefined;
+    let stop = () => {};
+    let active = true;
+    import("../../Backend/services/marketplace/marketplaceDeliveryReceipts")
+      .then((receipts) => { if (active) stop = receipts.startMarketplaceDeliveryReceipts(userId); })
+      .catch(() => {});
+    return () => {
+      active = false;
+      stop();
+    };
+  }, [userId]);
+
   return null;
 }

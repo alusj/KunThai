@@ -17,10 +17,10 @@ export const AUDIENCE_PLATFORMS = Object.freeze([
 ]);
 
 export const URRIDE_ROLES = Object.freeze([
-  { value: "all", label: "All UrRide", detail: "Passengers, operators and company members" },
+  { value: "all", label: "All UrRide", detail: "Passengers, operators and company dashboard users" },
   { value: "passenger", label: "Passengers", detail: "Accounts that have booked an UrRide trip" },
   { value: "operator", label: "Operators", detail: "Registered operators with a fleet" },
-  { value: "company", label: "Companies", detail: "Company owners and active company members" },
+  { value: "company", label: "Companies", detail: "Company owners and members with access to the company dashboard" },
 ]);
 
 export const URMALL_ROLES = Object.freeze([
@@ -533,6 +533,15 @@ export function campaignRowStillPresentable(row, surface = {}, now = Date.now())
   return campaignRowMatchesSurface(row, surface);
 }
 
+// Notices a person must get about their account, their safety or KunThai's
+// rules and working. Everything else is an offer or announcement, which they
+// can turn off. Mirrors campaign_category_is_optional in the database.
+const REQUIRED_CATEGORIES = new Set(["account", "payment", "safety", "security", "emergency", "policy", "maintenance"]);
+
+export function campaignCategoryIsOptional(category = "") {
+  return !REQUIRED_CATEGORIES.has(String(category || "").toLowerCase());
+}
+
 const OVERLAY_RANK = { critical: 9, urgent: 8, fullscreen: 7, modal: 6, bottom_sheet: 5, floating_inbox: 4, floating: 3, banner: 2 };
 
 /**
@@ -551,6 +560,8 @@ export function selectCampaignPresentations(rows = [], surface = {}, {
     if (row.expires_at && new Date(row.expires_at).getTime() <= now) return false;
     if (row.snoozed_until && new Date(row.snoozed_until).getTime() > now) return false;
     if (preferences.in_app_enabled === false && !alwaysShown.has(row.category)) return false;
+    // "Offers and announcements" turned off (also after it was sent).
+    if (preferences.marketing_enabled === false && campaignCategoryIsOptional(row.category)) return false;
     return campaignRowMatchesSurface(row, surface);
   });
 

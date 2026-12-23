@@ -622,7 +622,7 @@ export default function Business({ initialScreen = "", initialChat = null, onBac
           onBack={goBackSellerScreen}
           open={screenPanelOpen}
         >
-          <BusinessStats initialView="orders" />
+          <BusinessStats initialView="orders" canDeleteOrders={permissions.isOwner} />
         </SellerFullScreen>
       );
     }
@@ -761,7 +761,7 @@ export default function Business({ initialScreen = "", initialChat = null, onBac
           open={screenPanelOpen}
         >
           <div className="kt-seller-screen-content mx-auto w-full max-w-5xl">
-            <BusinessStats />
+            <BusinessStats canDeleteOrders={permissions.isOwner} />
           </div>
         </SellerFullScreen>
       );

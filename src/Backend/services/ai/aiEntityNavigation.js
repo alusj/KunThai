@@ -149,6 +149,11 @@ export function openSharedExplorePost({ postId = "", tab = "", openComments = fa
   );
 }
 
+/** Open UrFeed or Swip itself, closing any Explore screen open on top. */
+export function openExploreTab(tab = "UrFeed") {
+  dispatchUntilHandled("explore-open-tab", { tab: tab === "Swip" ? "Swip" : "UrFeed", closeMenus: true }, "explore");
+}
+
 export function openSharedMarketplaceSeller(seller) {
   if (!seller?.id) return;
   dispatchUntilHandled("marketplace-open-shared-seller", { seller }, "urmall");

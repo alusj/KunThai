@@ -6,6 +6,7 @@ import {
   audienceKey,
   audienceTargetPaths,
   buildCampaignAction,
+  campaignCategoryIsOptional,
   campaignContentFromRow,
   campaignDisplayStatus,
   campaignFrequencyAllows,
@@ -206,6 +207,22 @@ test("the presentation host picks one overlay and one inline card for the curren
   assert.equal(selectCampaignPresentations([shown], { page: "explore" }, { now }).overlay, null);
   assert.equal(campaignRowStillPresentable(shown, { page: "explore" }, now), true, "a card already on screen is not removed by its own view receipt");
   assert.equal(campaignRowStillPresentable({ ...shown, status: "read" }, { page: "explore" }, now), false);
+});
+
+test("switching offers and announcements off hides them, never safety or account messages", () => {
+  const now = Date.parse("2026-09-20T12:00:00Z");
+  const row = (category) => ({
+    id: category, category, status: "unread", campaign_id: "c", created_at: "2026-09-20T10:00:00Z", presentation_count: 0,
+    presentation: "modal", display_config: { presentation: { screen: "explore" } },
+  });
+  const shown = (category, preferences) => selectCampaignPresentations([row(category)], { page: "explore" }, { now, preferences }).overlay?.id || null;
+  assert.equal(campaignCategoryIsOptional("promotion"), true);
+  assert.equal(shown("promotion", {}), "promotion");
+  assert.equal(shown("promotion", { marketing_enabled: false }), null);
+  for (const category of ["account", "payment", "safety", "security", "emergency", "policy", "maintenance"]) {
+    assert.equal(campaignCategoryIsOptional(category), false, category);
+    assert.equal(shown(category, { marketing_enabled: false }), category, category);
+  }
 });
 
 test("renderer settings ignore irrelevant or unsafe values", () => {

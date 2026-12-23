@@ -2,7 +2,7 @@ import supabase from "../lib/supabaseClient";
 import { requestExploreScreen, requestMarketplaceScreen, runNotificationAction } from "./notificationBannerService";
 import { openExploreResult, openMarketplaceProduct, openMarketplaceSeller } from "./ai/aiEntityNavigation";
 import { platformRowBelongsInInbox } from "./campaigns/campaignDeliveryService";
-import { campaignRowInbox } from "./campaigns/campaignModel";
+import { campaignCategoryIsOptional, campaignRowInbox } from "./campaigns/campaignModel";
 import { isDashboardCopy } from "./notificationDashboardRouting";
 
 export const UNIFIED_NOTIFICATIONS_UPDATED_EVENT = "kuntai-unified-notifications-updated";
@@ -366,7 +366,10 @@ export function notificationAllowedByPreferences(item, preferences = DEFAULT_PRE
   if (item.source === "explore" && preferences.social_enabled === false) return false;
   if (item.source === "marketplace" && preferences.commerce_enabled === false) return false;
   if (item.source === "transport" && preferences.transport_enabled === false) return false;
-  if (item.category === "marketing" && preferences.marketing_enabled === false) return false;
+  // "Offers and announcements" turned off: campaigns that are not about their
+  // account, safety or KunThai's rules.
+  if (preferences.marketing_enabled === false
+    && (item.category === "marketing" || (item.campaignId && campaignCategoryIsOptional(item.category)))) return false;
   return true;
 }
 

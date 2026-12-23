@@ -331,8 +331,8 @@ export default function CompanyRegistrationScreen({ existingCompany = null, focu
   // registration steps (each with the current details + Edit) instead of
   // walking the wizard from the top.
   const editing = Boolean(existingCompany) && !incrementalFleetMode;
-  // Fleet HQ > Edit fleet: only this vehicle is shown, checked and changed;
-  // the save still writes the whole company like any edit.
+  // Fleet HQ > Edit fleet: only this vehicle is shown, checked, changed and
+  // saved (also by a fleet manager, who may not change the company itself).
   const editFleetMode = editing && mode === "editFleet" && Boolean(focusFleetId);
   // A new company is saved by a background task: leaving this screen never
   // cancels it, and reopening shows it (or, after a failure elsewhere, the
@@ -866,15 +866,18 @@ export default function CompanyRegistrationScreen({ existingCompany = null, focu
     const addingRentalFleet = incrementalFleetMode && normalizedNewFleets.every((fleet) => fleet.serviceCategory === "Rental");
     return {
       ...form,
-      // The save service adds new fleets to the company for "add_operator";
-      // a plain added fleet goes the same way.
-      actionMode: addingRentalFleet ? "add_rental" : addOperatorMode || addFleetMode ? "add_operator" : "registration",
+      // Only "registration" writes the company; the others save the added or
+      // edited vehicle alone.
+      actionMode: addingRentalFleet ? "add_rental" : addOperatorMode ? "add_operator" : addFleetMode ? "add_fleet" : editFleetMode ? "edit_fleet" : "registration",
       operatingAreas: splitAreas(areaText),
       fleets: payloadFleets,
-      submittedFleetCodes: incrementalFleetMode ? normalizedNewFleets.map((fleet) => fleet.fleetCode) : null,
+      submittedFleetCodes: incrementalFleetMode
+        ? normalizedNewFleets.map((fleet) => fleet.fleetCode)
+        : editFleetMode ? fleets.filter((fleet) => fleet.id === focusFleetId).map((fleet) => fleet.fleetCode) : null,
       step,
       maxStepReached,
       accountStatus: incrementalFleetMode ? form.accountStatus || accountStatus : accountStatus,
+      ...(editFleetMode ? { accountStatus: form.accountStatus || accountStatus } : {}),
       activities: [
         {
           id: `activity-${Date.now()}`,
@@ -1215,6 +1218,8 @@ export default function CompanyRegistrationScreen({ existingCompany = null, focu
                       onUpdateFleet={updateFleet}
                       onUploadFleetDocument={markFleetDocument}
                       onViewOneKmPreview={handleViewOneKmPreview}
+                      // A fleet manager assigns team operators from Fleet HQ.
+                      withOperatorInvite={existingCompany?.access?.canManageOperators !== false}
                     />
                   ),
                 },

@@ -89,6 +89,8 @@ import {
   getTransportCompanyAccount,
   getTransportCompanyBookingQueue,
   assignOperatorToCompanyVehicle,
+  dispatchCompanyBooking,
+  fetchCompanyDispatchOptions,
   inviteOperatorToCompanyTeam,
   lookupTransportOperatorByKunThaiId,
   pendingCompanyTeamInvites,
@@ -292,8 +294,14 @@ export default function CompanyWorkspaceScreen({ company, initialTab = "Overview
   const canManageFleets = Boolean(access.canManageFleets);
   const canAddOperators = Boolean(access.canManageOperators);
   const canAddRentalFleets = Boolean(access.isOwner || access.role === "admin");
-  // Adding a fleet saves the company's fleet list, like adding a rental.
-  const canAddFleets = canAddRentalFleets;
+  // Vehicles are added and edited by the owner, a company admin or a fleet
+  // manager; each save writes that vehicle alone. Rentals stay with the owner
+  // and admins.
+  const canAddFleets = canAddRentalFleets || canManageFleets;
+  // Who puts a team operator on a vehicle (inviting new people needs
+  // canAddOperators).
+  const canAssignOperators = canAddOperators || canManageFleets;
+  const canDispatchBookings = Boolean(access.canDispatchBookings);
   const pausedFleetCount = (company?.fleets || []).filter((fleet) => fleet.planSuspended && !fleet.archivedAt).length;
   const canManagePlans = Boolean(access.canManagePlans || access.isOwner);
   const canViewOperatorDashboard = Boolean(access.isOwner || access.canManageOperators);
@@ -600,6 +608,12 @@ export default function CompanyWorkspaceScreen({ company, initialTab = "Overview
     };
   }, [canViewBookingQueue, company]);
 
+  // After a dispatcher moved or declined a booking.
+  async function refreshBookingQueue() {
+    const queue = await getTransportCompanyBookingQueue(company).catch(() => null);
+    if (queue) setBookingQueue((current) => (sameJson(current, queue) ? current : queue));
+  }
+
   useEffect(() => {
     if (bookingQueueOpen && !bookingQueueLoading && bookingQueue.length === 0) {
       setBookingQueueOpen(false);
@@ -853,7 +867,7 @@ export default function CompanyWorkspaceScreen({ company, initialTab = "Overview
         <FleetList
           canManage={canManageFleets || access.isOwner}
           fleets={operationalFleets}
-          onAssignOperator={canAddOperators ? setInvitationFleet : undefined}
+          onAssignOperator={canAssignOperators ? setInvitationFleet : undefined}
           onManageFleet={setFleetAction}
         />
       );
@@ -862,6 +876,7 @@ export default function CompanyWorkspaceScreen({ company, initialTab = "Overview
       return (
         <Colleagues
           canManageOperators={canManageOperators}
+          canOpenActions={canManageOperators || canManageFleets}
           fleets={fleets}
           onAddOperator={canAddOperators ? requestAddOperator : undefined}
           onManageOperator={setOperatorAction}
@@ -1174,7 +1189,9 @@ export default function CompanyWorkspaceScreen({ company, initialTab = "Overview
               read: readBookingIds.has(`company-booking-${booking.id}`),
             }))}
             company={company}
+            canDispatch={canDispatchBookings}
             loading={bookingQueueLoading}
+            onChanged={refreshBookingQueue}
             open={bookingQueueOpen}
             onClose={() => setBookingQueueOpen(false)}
             onRead={(booking) => {
@@ -1212,7 +1229,7 @@ export default function CompanyWorkspaceScreen({ company, initialTab = "Overview
             company={company}
             error={operatorActionError}
             onAddOperator={canAddOperators ? requestAddOperator : undefined}
-            onAssignVehicle={canAddOperators ? (operator) => {
+            onAssignVehicle={canAssignOperators ? (operator) => {
               setOperatorAction(null);
               setOperatorActionError("");
               setAssignVehicleOperator(operator);
@@ -1293,7 +1310,7 @@ export default function CompanyWorkspaceScreen({ company, initialTab = "Overview
             canManage={canManageFleets || access.isOwner}
             company={company}
             fleet={fleetAction}
-            onAssignOperator={canAddOperators && canInviteOperatorToFleet(fleetAction) ? () => {
+            onAssignOperator={canAssignOperators && canInviteOperatorToFleet(fleetAction) ? () => {
               setInvitationFleet(fleetAction);
               setFleetAction(null);
             } : undefined}
@@ -1302,12 +1319,11 @@ export default function CompanyWorkspaceScreen({ company, initialTab = "Overview
               setFleetAction(null);
               setFleetConfirm({ fleet, action: "delete" });
             }}
-            onEditFleet={access.isOwner ? () => {
+            onEditFleet={onEditFleetDetails && (access.isOwner || canManageFleets) ? () => {
               const fleet = fleetAction;
               setFleetAction(null);
               // Only this vehicle's details, not the whole company.
-              if (onEditFleetDetails && fleet?.id) onEditFleetDetails(fleet);
-              else (onEditCompany || onRegisterCompany)?.();
+              if (fleet?.id) onEditFleetDetails(fleet);
             } : undefined}
             onRemoveOperator={fleetAction?.serviceCategory !== "Rental" ? (fleet) => {
               setFleetAction(null);
@@ -1340,6 +1356,7 @@ export default function CompanyWorkspaceScreen({ company, initialTab = "Overview
             candidates={operatorsWithoutVehicle}
             company={company}
             fleet={invitationFleet}
+            teamOnly={!canAddOperators}
             onClose={() => setInvitationFleet(null)}
             onSend={async (publicId) => {
               // Someone already on the team is assigned at once; anyone else
@@ -2117,7 +2134,7 @@ function operatorIsActive(operator, fleets = []) {
   return (fleet?.activeStatus || operator.fleetActiveStatus) === "active";
 }
 
-function Colleagues({ canManageOperators, fleets = [], onAddOperator, onManageOperator, operators, onOpenOperatorDashboard }) {
+function Colleagues({ canManageOperators, canOpenActions = canManageOperators, fleets = [], onAddOperator, onManageOperator, operators, onOpenOperatorDashboard }) {
   useUiLocale();
   if (!operators.length) {
     return (
@@ -2169,7 +2186,7 @@ function Colleagues({ canManageOperators, fleets = [], onAddOperator, onManageOp
                   <h3 className="mt-1 truncate text-lg font-black text-slate-950">{operator.name}</h3>
                   <p className="mt-1 truncate text-sm font-semibold text-slate-500">{operator.publicId}</p>
                 </div>
-                {canManageOperators ? (
+                {canOpenActions ? (
                   <button
                     type="button"
                     aria-label={t("urride.companyWs.manageAria", { name: operator.name || t("urride.companyWs.operatorFallback") })}
@@ -2515,7 +2532,7 @@ function ActionSheetHeader({ eyebrow, icon, onClose, title }) {
       </span>
       <div className="min-w-0 flex-1">
         <p className="text-xs font-black uppercase tracking-wide text-blue-700">{eyebrow}</p>
-        <h2 className="truncate text-xl font-black text-slate-950">{translateUi(title)}</h2>
+        <h2 className="line-clamp-2 break-words text-xl leading-7 font-black text-slate-950">{translateUi(title)}</h2>
       </div>
       <button
         type="button"
@@ -2657,10 +2674,16 @@ function CompanyNotificationSettings({ onToggle, settings = DEFAULT_COMPANY_NOTI
   );
 }
 
-// Fleet HQ sees every waiting booking read-only: each operator answers their
-// own on their operator dashboard.
-function CompanyBookingQueueDrawer({ bookings, company, loading, onClose, onRead, onViewRoute, open }) {
+const WAITING_BOOKING_STATUSES = ["requested", "waiting_operator", "pending_confirmation"];
+
+// Fleet HQ sees every booking. Each operator answers their own on their
+// operator dashboard; the owner, a company admin or a dispatcher can also move
+// a waiting one to another operator of the company, or decline it.
+function CompanyBookingQueueDrawer({ bookings, canDispatch = false, company, loading, onChanged, onClose, onRead, onViewRoute, open }) {
   useUiLocale();
+  const [dispatching, setDispatching] = useState(null);
+  // An open request is with several operators at once: it can only be declined.
+  const canAnswer = (booking) => canDispatch && WAITING_BOOKING_STATUSES.includes(booking.status);
   return (
     <FleetHqFullScreen label={t("urride.companyWs.waitingBookingsLabel")} onClose={onClose} open={open}>
       <FleetHqFullScreenHeader eyebrow={t("urride.companyWs.waitingBookingsEyebrow")} icon={CalendarClock} label={t("urride.companyWs.backToFleetHq")} onBack={onClose} title={company?.companyName || t("urride.companyWs.fleetHqFallback")} />
@@ -2683,8 +2706,31 @@ function CompanyBookingQueueDrawer({ bookings, company, loading, onClose, onRead
                   account={{ form: { country: company?.country, countryCode: company?.countryCode } }}
                   isActive
                   readOnly
+                  hideReadOnlyNote={canAnswer(booking)}
                   onViewRoute={() => onViewRoute?.(booking)}
                 />
+                {canAnswer(booking) ? (
+                  <div className={`mt-2 grid gap-2 ${booking.raw?.open_booking_id ? "" : "sm:grid-cols-2"}`}>
+                    {booking.raw?.open_booking_id ? null : (
+                      <button
+                        type="button"
+                        onClick={() => setDispatching({ booking, action: "move" })}
+                        className="kt-pressable flex min-h-12 items-center justify-center gap-2 rounded-2xl bg-blue-600 px-4 py-2 text-sm font-black text-white"
+                      >
+                        <UsersRound size={17} />
+                        {t("urrideFleetHq.moveBooking")}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setDispatching({ booking, action: "decline" })}
+                      className="kt-pressable flex min-h-12 items-center justify-center gap-2 rounded-2xl border border-rose-200 bg-white px-4 py-2 text-sm font-black text-rose-700"
+                    >
+                      <X size={17} />
+                      {t("urrideFleetHq.declineBooking")}
+                    </button>
+                  </div>
+                ) : null}
               </div>
             ))}
           </div>
@@ -2692,7 +2738,110 @@ function CompanyBookingQueueDrawer({ bookings, company, loading, onClose, onRead
           <EmptyPanel title={t("urride.companyWs.noWaitingTitle")} body={t("urride.companyWs.noWaitingBody")} />
         )}
       </div>
+      {dispatching ? (
+        <DispatchBookingSheet
+          action={dispatching.action}
+          booking={dispatching.booking}
+          onClose={() => setDispatching(null)}
+          onChanged={onChanged}
+        />
+      ) : null}
     </FleetHqFullScreen>
+  );
+}
+
+const DISPATCH_STATE_KEYS = {
+  available: "urrideFleetHq.stateAvailable",
+  busy: "urrideFleetHq.stateBusy",
+  offline: "urrideFleetHq.stateOffline",
+  suspended: "urrideFleetHq.stateSuspended",
+};
+
+// Move a waiting booking (pick the operator) or decline it (confirm).
+function DispatchBookingSheet({ action, booking, onChanged, onClose }) {
+  useUiLocale();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [options, setOptions] = useState(null);
+  const moving = action === "move";
+  const close = () => { if (!busy) onClose(); };
+
+  useEffect(() => {
+    if (!moving) return undefined;
+    let alive = true;
+    fetchCompanyDispatchOptions(booking.id)
+      .then((result) => { if (alive) setOptions(result.options); })
+      .catch((failure) => {
+        if (!alive) return;
+        setOptions([]);
+        setError(inlineErrorMessage(failure, t("urrideFleetHq.dispatchFailed")));
+      });
+    return () => { alive = false; };
+  }, [booking.id, moving]);
+
+  async function run(option = null) {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await dispatchCompanyBooking(booking.id, action, option?.companyFleetId || null);
+      haptics.success("transport");
+      showToast(moving ? t("urrideFleetHq.bookingMoved", { name: option?.operatorName || "" }) : t("urrideFleetHq.bookingDeclined"), "success");
+      onClose();
+      onChanged?.();
+    } catch (failure) {
+      setError(inlineErrorMessage(failure, t("urrideFleetHq.dispatchFailed")));
+      setBusy(false);
+      // Someone else may have answered it, or an operator's status changed.
+      onChanged?.();
+      if (moving) fetchCompanyDispatchOptions(booking.id).then((result) => setOptions(result.options)).catch(() => {});
+    }
+  }
+
+  const title = moving ? t("urrideFleetHq.moveBooking") : t("urrideFleetHq.declineBooking");
+  return (
+    <FleetHqActionSheet label={title} open onClose={close}>
+      <ActionSheetHeader eyebrow={booking.name || ""} icon={moving ? UsersRound : X} title={title} onClose={close} />
+      <div className="max-h-[68dvh] space-y-3 overflow-y-auto bg-slate-50 p-4">
+        <p className="text-sm font-semibold leading-6 text-slate-600">
+          {moving ? t("urrideFleetHq.moveBookingDetail") : t("urrideFleetHq.declineConfirm", { name: booking.name || "" })}
+        </p>
+        {error ? <p role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-bold text-rose-800">{translateUi(error)}</p> : null}
+        {moving ? (
+          options === null ? (
+            <p className="rounded-2xl bg-white p-4 text-center text-sm font-black text-slate-500">{t("urride.common.loading")}</p>
+          ) : options.length ? options.map((option) => (
+            <button
+              key={option.companyFleetId}
+              type="button"
+              disabled={busy || option.status !== "available"}
+              onClick={() => run(option)}
+              className="kt-touchable flex w-full items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 text-left disabled:opacity-60"
+            >
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-blue-50 text-blue-700"><Truck size={19} /></span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-black text-slate-950">{option.operatorName}</span>
+                <span className="block truncate text-xs font-semibold text-slate-500">{[option.fleetName, option.plateNumber].filter(Boolean).join(" · ")}</span>
+              </span>
+              <span className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-black ${option.status === "available" ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>
+                {t(DISPATCH_STATE_KEYS[option.status] || DISPATCH_STATE_KEYS.suspended)}
+              </span>
+            </button>
+          )) : error ? null : (
+            <p className="rounded-2xl border border-slate-200 bg-white p-4 text-sm font-bold text-slate-600">{t("urrideFleetHq.noOperatorsToMove")}</p>
+          )
+        ) : (
+          <div className="grid gap-2 sm:grid-cols-2">
+            <button type="button" disabled={busy} onClick={close} className="min-h-12 rounded-2xl border border-slate-200 bg-white px-4 py-2 text-sm font-black text-slate-700 disabled:opacity-60">
+              {t("urrideFleetHq.keepBooking")}
+            </button>
+            <button type="button" disabled={busy} onClick={() => run()} className="min-h-12 rounded-2xl bg-rose-600 px-4 py-2 text-sm font-black text-white shadow-lg shadow-rose-700/15 disabled:opacity-60">
+              {busy ? t("urride.companyWs.working") : t("urrideFleetHq.declineBooking")}
+            </button>
+          </div>
+        )}
+      </div>
+    </FleetHqActionSheet>
   );
 }
 
@@ -2767,24 +2916,29 @@ function OperatorActionDrawer({ busy, canManage, company, error = "", onAddOpera
                 label={suspended ? t("urride.companyWs.restoreService") : t("urride.companyWs.suspendService")}
                 onClick={() => (suspended ? onRestore?.(operator) : onSuspend?.(operator))}
               />
-              {onVehicle && onRemoveFromVehicle ? (
-                <OperatorActionButton
-                  detail={t("urrideFleetHq.removeFromVehicleDetail")}
-                  disabled={busy}
-                  icon={Truck}
-                  label={t("urrideFleetHq.removeFromVehicle")}
-                  onClick={() => onRemoveFromVehicle(operator)}
-                />
-              ) : null}
-              {!onVehicle && onAssignVehicle ? (
-                <OperatorActionButton
-                  detail={t("urrideFleetHq.assignToVehicleDetail")}
-                  disabled={busy || suspended || !operator?.publicId}
-                  icon={Truck}
-                  label={t("urrideFleetHq.assignToVehicle")}
-                  onClick={() => onAssignVehicle(operator)}
-                />
-              ) : null}
+            </>
+          ) : null}
+          {/* Also a fleet manager's: who drives which vehicle. */}
+          {onVehicle && onRemoveFromVehicle ? (
+            <OperatorActionButton
+              detail={t("urrideFleetHq.removeFromVehicleDetail")}
+              disabled={busy}
+              icon={Truck}
+              label={t("urrideFleetHq.removeFromVehicle")}
+              onClick={() => onRemoveFromVehicle(operator)}
+            />
+          ) : null}
+          {!onVehicle && onAssignVehicle ? (
+            <OperatorActionButton
+              detail={canManage ? t("urrideFleetHq.assignToVehicleDetail") : ""}
+              disabled={busy || suspended || !operator?.publicId}
+              icon={Truck}
+              label={t("urrideFleetHq.assignToVehicle")}
+              onClick={() => onAssignVehicle(operator)}
+            />
+          ) : null}
+          {canManage ? (
+            <>
               {onAddOperator ? (
                 <OperatorActionButton
                   detail={t("urride.companyWs.addAnotherDetail")}
@@ -2818,7 +2972,8 @@ function OperatorActionDrawer({ busy, canManage, company, error = "", onAddOpera
 // the company without a vehicle can be picked directly. Sending creates the
 // usual invitation.
 // Without a fleet ("Add operator" from the + menu) it invites to the team only.
-function FleetOperatorInvitationDrawer({ candidates = [], company = null, fleet = null, onClose, onSend }) {
+// teamOnly (a fleet manager): pick from the team; no new invitations.
+function FleetOperatorInvitationDrawer({ candidates = [], company = null, fleet = null, onClose, onSend, teamOnly = false }) {
   useUiLocale();
   const [publicId, setPublicId] = useState("");
   const [busy, setBusy] = useState(false);
@@ -2886,8 +3041,8 @@ function FleetOperatorInvitationDrawer({ candidates = [], company = null, fleet 
       event.preventDefault();
       if (found) send(publicId.trim());
     }}>
-      <p className="text-sm font-semibold leading-6 text-slate-600">{fleet ? t("urrideFleetHq.assignOperatorDetail") : t("urrideTeamOperators.teamOperatorBody")}</p>
-      <div className="block text-sm font-bold text-slate-700">
+      <p className="text-sm font-semibold leading-6 text-slate-600">{teamOnly ? t(pickable.length ? "urrideFleetHq.teamOperatorsOnly" : "urrideFleetHq.noTeamOperators") : fleet ? t("urrideFleetHq.assignOperatorDetail") : t("urrideTeamOperators.teamOperatorBody")}</p>
+      {teamOnly ? null : <div className="block text-sm font-bold text-slate-700">
         <span className="mb-2 block">KunThai ID</span>
         <KunThaiAccountSearchField
           autoFocus
@@ -2897,7 +3052,7 @@ function FleetOperatorInvitationDrawer({ candidates = [], company = null, fleet 
           ariaLabel={title}
           showConfirmation={false}
         />
-      </div>
+      </div>}
       {lookup.status === "loading" ? <p className="text-sm font-bold text-slate-500">{t("urrideFleetHq.lookingUp")}</p> : null}
       {lookup.status === "missing" ? <p className="text-sm font-bold text-rose-600">{t("urrideFleetHq.idNotFound")}</p> : null}
       {blockedMessage ? <p role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-bold text-rose-700">{blockedMessage}</p> : null}
@@ -2909,11 +3064,11 @@ function FleetOperatorInvitationDrawer({ candidates = [], company = null, fleet 
         </div>
       ) : null}
       {error ? <p role="alert" className="text-sm font-bold text-rose-600">{translateUi(error)}</p> : null}
-      <button type="submit" disabled={busy || !found} className="w-full rounded-2xl bg-blue-600 px-4 py-3 font-bold text-white disabled:opacity-50">
+      {teamOnly ? null : <button type="submit" disabled={busy || !found} className="w-full rounded-2xl bg-blue-600 px-4 py-3 font-bold text-white disabled:opacity-50">
         {busy ? i18nText("ui.literals.kcf765512cc6d") : found ? t("urrideFleetHq.sendInviteTo", { name: found.name }) : i18nText("ui.literals.kabb6cb2d460a")}
-      </button>
+      </button>}
       {pickable.length ? (
-        <div className="border-t border-slate-200 pt-4">
+        <div className={teamOnly ? "" : "border-t border-slate-200 pt-4"}>
           <p className="mb-2 text-xs font-black uppercase tracking-wide text-slate-500">{t("urrideFleetHq.operatorsWithoutVehicle")}</p>
           <div className="grid gap-2">
             {pickable.map((operator) => (

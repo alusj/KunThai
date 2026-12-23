@@ -36,4 +36,9 @@ test("an operator leaving or deleting their account has its own switch and shows
   assert.equal(isCompanyInboxActivity({ activity_type: "operator_invite_accepted" }), true);
   assert.equal(isCompanyInboxActivity({ activity_type: "trip_status_updated" }), true);
   assert.equal(isCompanyInboxActivity({ activity_type: "trip_requested" }), false);
+  // What a dispatcher or fleet manager did is shown to the owner too.
+  for (const type of ["booking_moved", "vehicle_added", "vehicle_updated", "vehicle_operator_assigned"]) {
+    assert.equal(isCompanyInboxActivity({ activity_type: type }), true, type);
+    assert.equal(getCompanyActivityPreferenceKey({ activity_type: type }), "otherTripUpdates", type);
+  }
 });

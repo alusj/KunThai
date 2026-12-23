@@ -32,7 +32,7 @@ import { pushActionSecret, signPushActionToken } from "../_shared/pushActionToke
 
 type Platform = "ios" | "android";
 // features: what this phone's KunThai build can do (push_device_tokens.features,
-// looked up only for pushes with answer buttons).
+// looked up only for pushes with answer buttons and chat messages).
 type Device = { token: string; platform: Platform; features?: string[] };
 // Answer buttons on a UrRide push (see tripActionFor).
 type TripAction = {
@@ -45,6 +45,7 @@ type TripAction = {
   title?: string;
   body?: string;
 };
+type MessageReceipt = { token: string; url: string };
 type OutboxRow = {
   id: string;
   user_id: string;
@@ -58,6 +59,8 @@ type OutboxRow = {
   badge?: number;
   // Answer buttons, when the push has them (set before sending).
   action?: TripAction | null;
+  // Chat messages: how a phone that can says "arrived" (see messageReceiptFor).
+  receipt?: MessageReceipt | null;
 };
 type SendResult = { ok: boolean; invalidToken?: boolean; skipped?: boolean; retryable?: boolean; error?: string };
 type RowOutcome = { delivered: boolean; invalidTokens: string[]; error: string | null; retry: boolean };
@@ -353,7 +356,13 @@ function fcmMessage(device: Device, row: OutboxRow) {
   return {
     token: device.token,
     notification: { title, body },
-    data: { route: row.route || "", kind: row.kind || "" },
+    data: {
+      route: row.route || "",
+      kind: row.kind || "",
+      ...(row.receipt && (device.features || []).includes("message_receipts")
+        ? { kt_receipt_token: row.receipt.token, kt_receipt_url: row.receipt.url }
+        : {}),
+    },
     android: {
       priority: "HIGH",
       notification: {
@@ -494,7 +503,26 @@ async function tripActionFor(admin: any, row: OutboxRow, functionsUrl: string, s
   }
 }
 
-// Which of this person's phones run a build with the buttons. Missing column
+// --- Message receipts -----------------------------------------------------------
+// The sender's two ticks. iPhones and older Android builds count as reached
+// once Apple or Google has taken the push (a database trigger on push_outbox);
+// an Android build that can ("message_receipts") tells push-action itself, the
+// moment the push arrives on the phone, with this signed token.
+const MESSAGE_KINDS = new Set(["messages", "urmall_message"]);
+
+async function messageReceiptFor(row: OutboxRow, functionsUrl: string, secret: string): Promise<MessageReceipt | null> {
+  if (!MESSAGE_KINDS.has(row.kind) || !functionsUrl || !secret) return null;
+  try {
+    // The push itself lives a day (android.ttl); its receipt a little longer.
+    const expires = Math.floor(Date.now() / 1000) + 2 * 24 * 60 * 60;
+    const token = await signPushActionToken({ a: "received", t: row.id, u: row.user_id, e: expires }, secret);
+    return { token, url: `${functionsUrl}/push-action` };
+  } catch {
+    return null;
+  }
+}
+
+// Which of this person's phones run a build with the buttons or receipts. Missing column
 // (migration not applied yet) or any error: none do.
 // deno-lint-ignore no-explicit-any
 async function attachDeviceFeatures(admin: any, row: OutboxRow) {
@@ -633,7 +661,8 @@ Deno.serve(async (request) => {
           row.badge = await badgeFor(admin, row.user_id);
         }
         row.action = await tripActionFor(admin, row, functionsUrl, actionSecret);
-        if (row.action && fcm) await attachDeviceFeatures(admin, row);
+        row.receipt = await messageReceiptFor(row, functionsUrl, actionSecret);
+        if ((row.action || row.receipt) && fcm) await attachDeviceFeatures(admin, row);
         const outcome = await deliver(row, apns, fcm);
         outcome.invalidTokens.forEach((token) => invalidTokens.add(token));
         if (outcome.delivered) delivered += 1;

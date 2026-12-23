@@ -4,6 +4,9 @@
 // push (see ../_shared/pushActionToken.ts); this checks the signature and
 // expiry and calls public.push_trip_action, which checks the trip again
 // (supabase/migrations/20261211093400_urride_push_answer_buttons.sql).
+// An Android phone also posts here by itself when a chat message arrives on it
+// ("received"): the sender then sees two ticks, with KunThai open or closed
+// (public.push_message_received, 20261225090000_receipts_campaigns_roles.sql).
 //
 // Answers 200 { ok: true } when done, 200 { ok: false, reason: "unavailable" }
 // when the request was taken, cancelled or has expired (the phone says "This
@@ -49,7 +52,9 @@ Deno.serve(async (request) => {
   if (!claims) return json({ ok: false, reason: "invalid" }, 401);
 
   const admin = createClient(supabaseUrl, serviceRoleKey, { auth: { persistSession: false } });
-  const { data, error } = await admin.rpc("push_trip_action", { p_action: claims.a, p_trip: claims.t, p_user: claims.u });
+  const { data, error } = claims.a === "received"
+    ? await admin.rpc("push_message_received", { p_outbox: claims.t, p_user: claims.u })
+    : await admin.rpc("push_trip_action", { p_action: claims.a, p_trip: claims.t, p_user: claims.u });
   if (error) {
     console.error("[push-action] could not answer", claims.a, error.code || "");
     return json({ ok: false, reason: "error" }, 500);

@@ -248,6 +248,12 @@ export function normalizePushRoute(route = "") {
 // Every route a push (native or web) can carry, and what a tap opens. Unknown or
 // incomplete routes fall back to a safe screen instead of doing nothing.
 const URMALL_SCREENS = new Set(["messages", "orders", "business-messages", "business", "admin-roles", "my-listings", "service-jobs", "service-profile", "product-requests"]);
+// A campaign alert opens what its button opens (push_campaign_action_route):
+// a screen, or one post, person, product or store by its id.
+const EXPLORE_SCREENS = new Set(["verification", "profile", "settings", "urfeed", "swip-tab"]);
+const EXPLORE_ITEMS = new Set(["post", "swip", "person"]);
+const URMALL_ITEMS = new Set(["product", "store"]);
+const ITEM_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DUPLICATE_TAP_MS = 30_000;
 
 // -> { route, kind, fallback, reason }. `kind` is safe to log (no ids).
@@ -255,7 +261,7 @@ export function pushTapRoute(route = "") {
   const value = normalizePushRoute(route);
   const fallbackTo = (to, reason) => ({ route: to, kind: to.split(":")[0], fallback: true, reason });
   if (!value) return fallbackTo("notifications", "missing route");
-  const [kind, id = ""] = value.split(":");
+  const [kind, id = "", item = ""] = value.split(":");
   switch (kind) {
     case "conversation":
       return id ? { route: value, kind, fallback: false, reason: "" } : fallbackTo("messages", "conversation without id");
@@ -267,11 +273,14 @@ export function pushTapRoute(route = "") {
     case "explore":
       // Explore verification: "explore:verification" opens Account
       // Verification; "explore:profile" (direct verification) the profile.
-      return id === "verification" || id === "profile"
+      if (EXPLORE_ITEMS.has(id) && ITEM_ID.test(item)) {
+        return { route: value, kind: `explore:${id}`, fallback: false, reason: "" };
+      }
+      return EXPLORE_SCREENS.has(id)
         ? { route: `explore:${id}`, kind: `explore:${id}`, fallback: false, reason: "" }
         : fallbackTo("notifications", "unknown Explore screen");
     case "urmall":
-      return !id || URMALL_SCREENS.has(id)
+      return !id || URMALL_SCREENS.has(id) || (URMALL_ITEMS.has(id) && ITEM_ID.test(item))
         ? { route: value, kind: id ? `urmall:${id}` : "urmall", fallback: false, reason: "" }
         : fallbackTo("urmall", "unknown UrMall screen");
     default:
@@ -303,7 +312,7 @@ export function isDuplicateTap(recent, key, now = Date.now(), windowMs = DUPLICA
 export function bannerContextsForRoute(route = "") {
   const value = normalizePushRoute(route);
   if (value.startsWith("conversation:")) return [value];
-  if (value === "notifications") return ["explore-notification:", "explore:", "platform-notification:"];
+  if (value === "notifications" || value.startsWith("explore:")) return ["explore-notification:", "explore:", "platform-notification:"];
   if (value === "orders" || value.startsWith("urmall")) return ["marketplace:"];
   if (value.startsWith("urride")) return ["transport:"];
   return [];

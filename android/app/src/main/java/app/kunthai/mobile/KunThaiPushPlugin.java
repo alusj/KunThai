@@ -10,7 +10,8 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 /**
  * The web app's side of the answer buttons on UrRide pushes
  * (src/Backend/services/pushAnswerButtons.js): features() tells it this build
- * draws them, so its push token is saved with 'trip_actions'; setLabels()
+ * draws them, so its push token is saved with 'trip_actions' (and with
+ * 'message_receipts': it confirms chat messages); setLabels()
  * hands over the button and note words in KunThai's language.
  */
 @CapacitorPlugin(name = "KunThaiPush")
@@ -19,6 +20,8 @@ public class KunThaiPushPlugin extends Plugin {
     public void features(PluginCall call) {
         JSArray features = new JSArray();
         features.put("trip_actions");
+        // Tells KunThai itself when a chat message arrives (KunThaiMessagingService).
+        features.put("message_receipts");
         JSObject result = new JSObject();
         result.put("features", features);
         call.resolve(result);

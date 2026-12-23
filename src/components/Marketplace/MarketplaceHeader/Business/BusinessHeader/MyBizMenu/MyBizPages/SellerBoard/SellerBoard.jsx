@@ -77,8 +77,10 @@ function canOpenBoardItem(key, permissions) {
   if (!permissions) return true;
   if (key === "messages") return permissions.canReplyMessages;
   if (key === "products") return permissions.canAddProducts;
-  if (key === "delivery" || key === "verification") return permissions.isOwner || permissions.canEditBusiness;
-  if (key === "reports") return permissions.isOwner;
+  if (key === "delivery") return permissions.isOwner || permissions.canEditBusiness;
+  // Verification requests and reports are the owner's (the database accepts
+  // them from the owner only).
+  if (key === "verification" || key === "reports") return permissions.isOwner;
   return permissions.canAccessDashboard;
 }
 
@@ -134,7 +136,7 @@ export default function SellerBoard({ onBack, permissions = null }) {
           if (view === "orders") {
             return (
               <BoardShell title={t("urmall.biz.board.items.ordersT")} onBack={goBackBoardView}>
-                <BusinessStats initialView="orders" />
+                <BusinessStats initialView="orders" canDeleteOrders={!permissions || permissions.isOwner} />
               </BoardShell>
             );
           }

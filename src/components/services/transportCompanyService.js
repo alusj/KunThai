@@ -36,7 +36,7 @@ export const COMPANY_OPERATOR_ROLES = {
   },
   dispatcher: {
     label: "Dispatcher",
-    description: "Can open Fleet HQ, view the waiting queue, and coordinate bookings.",
+    description: "Can open Fleet HQ, see every booking, move a waiting booking to another operator, or decline it.",
     permissions: {
       view_company_hq: true,
       view_all_bookings: true,
@@ -46,7 +46,7 @@ export const COMPANY_OPERATOR_ROLES = {
   },
   fleet_manager: {
     label: "Fleet manager",
-    description: "Can review fleets, operators, bookings, and company activity.",
+    description: "Can add and edit vehicles, assign operators to them, and see bookings and company activity.",
     permissions: {
       view_company_hq: true,
       view_all_bookings: true,
@@ -1540,7 +1540,14 @@ export async function saveTransportCompanyAccount(account, { onProgress } = {}) 
   const user = await getCurrentUser("Sign in before submitting your company registration.");
   const addOperatorMode = account?.actionMode === "add_operator";
   const addRentalMode = account?.actionMode === "add_rental";
-  const incrementalFleetMode = addOperatorMode || addRentalMode;
+  // One vehicle added or edited on its own, also by a fleet manager: the
+  // company, its owner and its other vehicles are never written.
+  const addFleetMode = account?.actionMode === "add_fleet";
+  const editFleetMode = account?.actionMode === "edit_fleet";
+  const incrementalFleetMode = addOperatorMode || addRentalMode || addFleetMode || editFleetMode;
+  // A fleet manager without operator rights cannot read or send invitations:
+  // the operators already on a vehicle stay exactly as they are.
+  const canManageOperators = !incrementalFleetMode || account?.access?.canManageOperators !== false;
   const submittedFleetCodes = incrementalFleetMode && Array.isArray(account.submittedFleetCodes)
     ? new Set(account.submittedFleetCodes) : null;
   const profile = await getOnboardingProfile(user).catch(() => null);
@@ -1587,7 +1594,7 @@ export async function saveTransportCompanyAccount(account, { onProgress } = {}) 
 
   // Only invitations that still hold an operator space count: revoked,
   // rejected or cancelled operators stay listed on the fleet as history.
-  const requestedOperatorKeys = uniqueValues(normalized.fleets.flatMap((fleet) =>
+  const requestedOperatorKeys = !canManageOperators ? [] : uniqueValues(normalized.fleets.flatMap((fleet) =>
     (fleet.operators || [])
       .map(normalizeInvite)
       .filter((invite) => OPEN_INVITE_STATUSES.includes(String(invite.status || "").toLowerCase()) && !isInviteExpired(invite))
@@ -1730,15 +1737,23 @@ export async function saveTransportCompanyAccount(account, { onProgress } = {}) 
       return null;
     });
 
-    await insertSelectSingle(
+    // Who added or changed which vehicle: the owner reads (and is told) this.
+    const changedFleet = normalized.fleets.find((fleet) => submittedFleetCodes?.has(fleet.fleetCode));
+    const changedFleetName = changedFleet?.fleetName || changedFleet?.plateNumber || changedFleet?.fleetCode || "a vehicle";
+    const actorName = normalized.access?.fullName || profile?.displayName || profile?.fullName || normalized.companyName || "Fleet HQ";
+    // An edit is recorded after it is saved, so the owner never hears of a
+    // change that failed.
+    const recordActivity = () => insertSelectSingle(
       "transport_company_activities",
       {
         company_id: companyId,
         actor_user_id: user.id,
-        activity_type: addRentalMode ? "rental_fleet_added" : addOperatorMode ? "operator_invite_created" : "registration",
-        title: addRentalMode ? "Rental fleet added" : addOperatorMode ? "Operator invitation created" : "Company registration submitted",
+        activity_type: addRentalMode ? "rental_fleet_added" : addFleetMode ? "vehicle_added" : editFleetMode ? "vehicle_updated" : addOperatorMode ? "operator_invite_created" : "registration",
+        title: addRentalMode ? "Rental fleet added" : addFleetMode ? "Vehicle added" : editFleetMode ? "Vehicle updated" : addOperatorMode ? "Operator invitation created" : "Company registration submitted",
         body: addRentalMode
           ? `${normalized.companyName || "Company"} added a self-drive rental vehicle without an operator assignment.`
+          : addFleetMode || editFleetMode
+            ? `${actorName} ${addFleetMode ? "added" : "changed the details of"} ${changedFleetName}.`
           : addOperatorMode
             ? `${normalized.companyName || "Company"} added a new fleet operator request.`
             : `${normalized.companyName || "Company"} submitted Fleet HQ registration.`,
@@ -1746,6 +1761,7 @@ export async function saveTransportCompanyAccount(account, { onProgress } = {}) 
           companyCode: normalized.companyCode,
           fleetCount: normalized.fleets.length,
           inviteCount: normalized.fleets.reduce((sum, fleet) => sum + (fleet.operators || []).length, 0),
+          ...(addFleetMode || editFleetMode ? { fleetCode: changedFleet?.fleetCode || "", fleetName: changedFleetName } : {}),
         },
       },
       ["actor_user_id", "activity_type", "body", "metadata"],
@@ -1753,6 +1769,7 @@ export async function saveTransportCompanyAccount(account, { onProgress } = {}) 
       if (!isMissingTable(error)) throw error;
       return null;
     });
+    if (!addFleetMode && !editFleetMode) await recordActivity();
 
     if (companyId) {
       const submittedFleets = normalized.fleets.filter((fleet) => !submittedFleetCodes || submittedFleetCodes.has(fleet.fleetCode));
@@ -1779,7 +1796,7 @@ export async function saveTransportCompanyAccount(account, { onProgress } = {}) 
             public_fleet_photos: fleet.publicFleetPhotos || [],
             documents: fleet.documents,
             safety_answers: fleet.serviceCategory === "Rental" ? { ...fleet.safetyAnswers, rentalCurrency: getActiveCountryProfile(normalized.country).currency.code } : fleet.safetyAnswers,
-            operators: fleet.operators || [],
+            ...(canManageOperators ? { operators: fleet.operators || [] } : {}),
             verification_status: fleet.status || "pending_review",
             is_visible_to_passengers: Boolean(fleet.isVisibleToPassengers),
             updated_at: new Date().toISOString(),
@@ -1824,8 +1841,12 @@ export async function saveTransportCompanyAccount(account, { onProgress } = {}) 
         }),
       };
 
+      // Editing a vehicle sends only operators added in this edit; the ones it
+      // already has keep their invitations untouched.
+      const invitedOperators = (fleet) => (!canManageOperators ? []
+        : (fleet.operators || []).filter((operator) => !editFleetMode || isNewInvite(normalizeInvite(operator))));
       const inviteRows = submittedFleets.flatMap((fleet) =>
-        (fleet.operators || []).map((operator) => {
+        invitedOperators(fleet).map((operator) => {
           const invite = normalizeInvite(operator);
           const requestId = invite.requestId || `${fleet.fleetCode}-${compact(invite.publicId)}`;
           const documents = invite.documents || {};
@@ -1872,6 +1893,8 @@ export async function saveTransportCompanyAccount(account, { onProgress } = {}) 
         if (inviteError) throw inviteError;
       }
     }
+    // The vehicle is saved: a failed note about it must not read as a failed save.
+    if (addFleetMode || editFleetMode) await recordActivity().catch(() => null);
 
     report({ stage: "finishing", total: uploadTotal });
     const cloudAccount = normalizeCompanyAccount({ ...normalized, id: companyId || normalized.id, storageMode: "cloud" }, user.id);
@@ -2592,6 +2615,45 @@ export async function deleteTransportCompany(companyAccount = null, confirmName 
   localStorage.removeItem(scopedKey(COMPANY_ACCOUNT_PREFIX, user.id));
   invalidateCache("operator-dashboard");
   return null;
+}
+
+// The operators a waiting booking could move to: { waiting, movable, options }.
+export async function fetchCompanyDispatchOptions(tripId) {
+  const { data, error } = await supabase.rpc("transport_company_dispatch_options", { p_trip: tripId });
+  if (error) throw dispatchError(error);
+  return {
+    waiting: data?.waiting !== false,
+    movable: data?.movable !== false,
+    options: Array.isArray(data?.options) ? data.options : [],
+  };
+}
+
+// action: "decline", or "move" with the vehicle it goes to.
+export async function dispatchCompanyBooking(tripId, action, companyFleetId = null) {
+  const { data, error } = await supabase.rpc("dispatch_transport_company_trip", {
+    p_trip: tripId,
+    p_action: action,
+    p_company_fleet_id: companyFleetId,
+  });
+  if (error) throw dispatchError(error);
+  return data || { ok: true };
+}
+
+const DISPATCH_ERROR_KEYS = [
+  ["no longer waiting", "dispatchNotWaiting"],
+  ["is offline now", "dispatchOffline"],
+  ["on another trip", "dispatchBusy"],
+  ["Several operators already", "dispatchOpenRequest"],
+  ["cannot take bookings now", "dispatchCannotTake"],
+  ["same kind of vehicle", "dispatchCannotTake"],
+  ["Choose another operator of this company", "dispatchCannotTake"],
+  ["Only the company owner, an admin or a dispatcher", "dispatchNoAccess"],
+];
+
+function dispatchError(error) {
+  const text = String(error?.message || "");
+  const known = DISPATCH_ERROR_KEYS.find(([fragment]) => text.includes(fragment));
+  return new Error(known ? t(`urrideFleetHq.${known[1]}`) : friendlyErrorMessage(error, t("urrideFleetHq.dispatchFailed")));
 }
 
 export async function getTransportCompanyBookingQueue(companyAccount = null) {

@@ -171,6 +171,8 @@ export function useExploreMessageStatus(currentUserId = "") {
     window.addEventListener(EXPLORE_MESSAGE_CACHE_CLEARED_EVENT, clearMessageStatusCache);
     window.addEventListener("storage", reloadMessages);
     document.addEventListener("visibilitychange", reloadWhenVisible);
+    // The internet is back: what was sent meanwhile arrives now.
+    window.addEventListener("online", reloadWhenVisible);
 
     const interval = window.setInterval(reloadActivity, 30000);
 
@@ -183,6 +185,7 @@ export function useExploreMessageStatus(currentUserId = "") {
       window.removeEventListener(EXPLORE_MESSAGE_CACHE_CLEARED_EVENT, clearMessageStatusCache);
       window.removeEventListener("storage", reloadMessages);
       document.removeEventListener("visibilitychange", reloadWhenVisible);
+      window.removeEventListener("online", reloadWhenVisible);
       window.clearInterval(interval);
     };
   }, [currentUserId]);

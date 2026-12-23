@@ -951,6 +951,8 @@ export default function Explore({ active = true, onNavigateMain, onScreenModeCha
         if (tab !== "Swip") {
           setSwipPreviewTarget("");
         }
+        // From a tapped phone alert: the tab itself, not a screen left open on it.
+        if (event.detail?.closeMenus === true) exploreNav.closeMenuScreens();
         exploreNav.setActiveTab(tab);
       }
     }
