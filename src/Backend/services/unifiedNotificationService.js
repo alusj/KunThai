@@ -384,7 +384,8 @@ export function openUnifiedNotification(item) {
     } else if (target === "verification") {
       requestExploreScreen("Profile");
     } else if (target === "explore:verification") {
-      requestExploreScreen("AccountVerification");
+      // An invitation is answered at the top of their profile.
+      requestExploreScreen(item?.actionData?.invitationId && !item?.actionData?.applicationId ? "Profile" : "AccountVerification");
     } else if (target === "explore:spaces") {
       // Space team notices: invitations are answered, and Spaces opened, from
       // the Profile screen.

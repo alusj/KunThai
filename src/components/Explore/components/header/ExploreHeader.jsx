@@ -201,6 +201,7 @@ export default function ExploreHeader({ currentProfile, onAlertsClick, onNavigat
                 onClick={toggleCreateMenu}
               />
               <PremiumHeaderButton
+                className="kt-explore-bell"
                 badgeMotion="ring"
                 badge={bellBadgeCount}
                 icon={Bell}

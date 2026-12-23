@@ -8,44 +8,43 @@ import { invalidateIdentities } from "../../../../Backend/services/explore/verif
 import { CELEBRATION_EVENT, CELEBRATION_TYPES, celebrationFirstName, verificationMomentKind } from "../../../../Backend/services/explore/verificationCelebration";
 import { respondToVerificationInvitation } from "../../../../Backend/services/explore/exploreVerificationService";
 import { useI18n } from "../../../../i18n";
+import { rememberInvitation } from "../../../../Backend/services/explore/invitationSeen";
+import InvitationDrop from "./InvitationDrop";
 import { VerificationBadgeIcon } from "./VerificationBadge";
 
 // Once-only verification cards on Explore:
 // - the congratulations card after KunThai verifies an account directly (the
 //   badge is already live: the card is a moment, never a step to accept);
-// - the invitation card when an officer invites someone to apply (it opens
-//   the invitation in Account Verification; nothing is accepted from here).
+// - the invitation to apply, which has no card: it drops out of the
+//   notification button and leads to their profile, where they answer it
+//   (ProfileVerificationButton plays it there when the profile is open).
 // A card waits until Explore is on screen and the app is visible, then marks
 // its notification as shown so it never appears again; the Notification
 // Centre keeps the entry. Invitations respect "floating notifications off".
-
-const SECTOR_KEYS = {
-  government: "verificationApply.sectorGovernment",
-  private: "verificationApply.sectorPrivate",
-  business: "verificationApply.sectorBusiness",
-  ngo: "verificationApply.sectorNgo",
-};
-
-function formatDay(value, locale) {
-  const date = new Date(value || "");
-  if (Number.isNaN(date.getTime())) return "";
-  try {
-    return date.toLocaleDateString(locale || undefined, { day: "numeric", month: "long", year: "numeric" });
-  } catch {
-    return date.toDateString();
-  }
-}
 
 function markShown(id, extra = {}) {
   const now = new Date().toISOString();
   return supabase.from("platform_notifications").update({ displayed_at: now, seen_at: now, ...extra }).eq("id", id).then(() => {}, () => {});
 }
 
+// The row of the notification button, opening away from it; the top corner
+// when the button is not on screen.
+function dropPlace() {
+  const rect = document.querySelector(".kt-explore-bell")?.getBoundingClientRect();
+  const width = Math.min(320, window.innerWidth - 24);
+  if (!rect || !rect.width || rect.bottom <= 0) return { top: "calc(var(--kt-safe-area-top) + 0.75rem)", insetInlineEnd: "0.75rem", width };
+  const top = rect.top + (rect.height - 40) / 2;
+  return document.documentElement.dir === "rtl"
+    ? { top, left: Math.max(12, rect.left + (rect.width - 40) / 2), width }
+    : { top, right: Math.max(12, window.innerWidth - rect.right + (rect.width - 40) / 2), width };
+}
+
 export default function VerificationCelebrationHost({ userId, currentPage }) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const reduceMotion = useReducedMotion();
   const [pending, setPending] = useState(null);
   const [card, setCard] = useState(null);
+  const [drop, setDrop] = useState(null); // { category, style }
   const shownRef = useRef(new Set());
   const dialogRef = useRef(null);
 
@@ -99,6 +98,15 @@ export default function VerificationCelebrationHost({ userId, currentPage }) {
       if (document.visibilityState !== "visible") return;
       timer = setTimeout(async () => {
         const row = pending;
+        if (verificationMomentKind(row) === "invitation" && document.querySelector(".kt-explore-screen-panel")) {
+          // Another screen covers Explore. On their own profile the header
+          // plays it; anywhere else it waits for the notification button.
+          if (!document.querySelector("[data-own-profile-header]")) { schedule(); return; }
+          shownRef.current.add(row.id);
+          setPending(null);
+          markShown(row.id);
+          return;
+        }
         shownRef.current.add(row.id);
         setPending(null);
         if (verificationMomentKind(row) === "invitation") {
@@ -107,6 +115,12 @@ export default function VerificationCelebrationHost({ userId, currentPage }) {
           const result = await respondToVerificationInvitation(row.action_data.invitationId, "presented").catch(() => null);
           markShown(row.id);
           if (result?.status !== "active") return;
+          setDrop({
+            id: row.action_data.invitationId,
+            category: row.action_data.kind === "professional" ? row.action_data.suggestedSector || "business" : "standard",
+            style: dropPlace(),
+          });
+          return;
         } else {
           invalidateIdentities([userId]);
           markShown(row.id);
@@ -134,22 +148,29 @@ export default function VerificationCelebrationHost({ userId, currentPage }) {
     if (!card) return;
     markShown(card.id, { status: "read", read_at: new Date().toISOString(), actioned_at: new Date().toISOString() });
     setCard(null);
-    requestExploreScreen(verificationMomentKind(card) === "invitation" ? "AccountVerification" : "Profile");
-  }, [card]);
-
-  const later = useCallback(() => {
-    if (card && verificationMomentKind(card) === "invitation") {
-      respondToVerificationInvitation(card.action_data.invitationId, "later").catch(() => null);
-    }
-    setCard(null);
+    requestExploreScreen("Profile");
   }, [card]);
 
   if (typeof document === "undefined") return null;
-  const kind = card ? verificationMomentKind(card, 0) : "";
-  const invite = kind === "invitation";
-  const data = card?.action_data || {};
-  const name = card ? celebrationFirstName(card.body, data) : "";
-  const badgeCategory = invite && data.kind === "professional" && data.suggestedSector ? data.suggestedSector : "standard";
+  const name = card ? celebrationFirstName(card.body, card.action_data || {}) : "";
+
+  if (drop) {
+    return createPortal(
+      <div className="fixed z-[1400] h-10" style={drop.style}>
+        <InvitationDrop
+          category={drop.category}
+          onDone={() => setDrop(null)}
+          onOpen={() => {
+            // Seen here already: the profile goes straight to the buttons.
+            rememberInvitation(drop.id, { played: true });
+            setDrop(null);
+            requestExploreScreen("Profile");
+          }}
+        />
+      </div>,
+      document.body,
+    );
+  }
 
   return createPortal(
     <AnimatePresence>
@@ -193,29 +214,22 @@ export default function VerificationCelebrationHost({ userId, currentPage }) {
                 animate={{ scale: 1, rotate: 0, opacity: 1 }}
                 transition={{ type: "spring", stiffness: 220, damping: 14, delay: 0.15 }}
               >
-                <VerificationBadgeIcon category={badgeCategory} size={56} title={t(`exploreVerification.${badgeCategory}`)} />
+                <VerificationBadgeIcon category="standard" size={56} title={t("exploreVerification.standard")} />
               </motion.span>
             </div>
-            <p className="relative mt-4 text-[12px] font-black uppercase tracking-[0.16em] text-sky-700 dark:text-sky-300">{t(invite ? "exploreVerification.inviteEyebrow" : "exploreVerification.celebrateEyebrow")}</p>
-            <h2 id="kt-celebration-title" className="relative mt-1 text-[22px] font-black leading-7 text-slate-950 dark:text-white">{t(invite ? (data.kind === "professional" ? "exploreVerification.inviteTitleProfessional" : "exploreVerification.inviteTitle") : "exploreVerification.celebrateTitle")}</h2>
+            <p className="relative mt-4 text-[12px] font-black uppercase tracking-[0.16em] text-sky-700 dark:text-sky-300">{t("exploreVerification.celebrateEyebrow")}</p>
+            <h2 id="kt-celebration-title" className="relative mt-1 text-[22px] font-black leading-7 text-slate-950 dark:text-white">{t("exploreVerification.celebrateTitle")}</h2>
             <p className="relative mt-4 text-[15px] font-semibold text-slate-800 dark:text-slate-100">
               {name ? t("exploreVerification.celebrateHello", { name }) : t("exploreVerification.celebrateHelloNoName")}
             </p>
-            <p className="relative mt-1 text-[14px] font-medium leading-6 text-slate-600 dark:text-slate-300">{t(invite ? (data.kind === "professional" ? "exploreVerification.inviteBodyProfessional" : "exploreVerification.inviteBody") : "exploreVerification.celebrateBody")}</p>
-            {invite ? (
-              <p className="relative mt-3 text-[13px] font-medium text-slate-500 dark:text-slate-400">
-                {data.suggestedSector ? `${t("verificationApply.invitationSector", { sector: t(SECTOR_KEYS[data.suggestedSector] || "verificationApply.sectorBusiness") })} · ` : ""}
-                {t("verificationApply.invitationExpires", { date: formatDay(data.expiresAt, locale) })}
-              </p>
-            ) : (
-              <p className="relative mt-3 text-[13px] font-medium text-slate-500 dark:text-slate-400">{t("exploreVerification.celebrateThanks")}</p>
-            )}
+            <p className="relative mt-1 text-[14px] font-medium leading-6 text-slate-600 dark:text-slate-300">{t("exploreVerification.celebrateBody")}</p>
+            <p className="relative mt-3 text-[13px] font-medium text-slate-500 dark:text-slate-400">{t("exploreVerification.celebrateThanks")}</p>
             <div className="relative mt-6 flex flex-col gap-2">
               <button type="button" onClick={openTarget} className="kt-pressable h-12 rounded-2xl bg-[#2583EF] text-[15px] font-black text-white shadow-[0_8px_20px_rgba(37,131,239,0.35)] outline-none focus-visible:ring-2 focus-visible:ring-sky-300">
-                {t(invite ? "exploreVerification.inviteView" : "exploreVerification.celebrateViewProfile")}
+                {t("exploreVerification.celebrateViewProfile")}
               </button>
-              <button type="button" onClick={later} className="kt-pressable h-11 rounded-2xl text-[14px] font-bold text-slate-600 dark:text-slate-300">
-                {t(invite ? "verificationApply.laterInvitation" : "exploreVerification.celebrateContinue")}
+              <button type="button" onClick={() => setCard(null)} className="kt-pressable h-11 rounded-2xl text-[14px] font-bold text-slate-600 dark:text-slate-300">
+                {t("exploreVerification.celebrateContinue")}
               </button>
             </div>
           </motion.section>

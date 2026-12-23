@@ -131,3 +131,7 @@ With a test account and an officer account:
 - Nobody can start an application without an invitation, also while
   "applications open" is on. Two settings on the `explore_verification` flag
   change this without a migration: `inviteAtFollowers` (5000), `inviteOnly` (true).
+- The invitation has no card. An animation drops from the notification button
+  on Explore and in the top corner of the profile header, once each; then the
+  header shows "Apply for verification" and "Cancel". Cancel only puts it away:
+  a small badge with a red dot stays until the invitation expires.

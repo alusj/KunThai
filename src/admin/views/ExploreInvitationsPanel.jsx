@@ -375,7 +375,7 @@ function NewInvitation({ settings, onSent }) {
             {form.message.trim() ? <p className="mt-1 text-sm font-medium italic text-zinc-700">“{form.message.trim().replace(/(https?:\/\/|www\.)\S+/gi, "").trim()}”</p> : null}
             <p className="mt-1 text-xs font-semibold text-zinc-500">{translateUi(byEmail
               ? "An email from KunThai Verification with a link. They sign in or create an account with that email, then accept, decline or decide later in Account Verification."
-              : "A card on Explore, a notification, a push message and a button at the top of their profile. They can accept, decline or decide later.")}</p>
+              : "An animation from the notification button on Explore and at the top of their profile, a notification and a push message. They can apply, decline or decide later.")}</p>
           </div>
         </div>
 

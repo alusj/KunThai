@@ -108,7 +108,7 @@ function AppealBox({ onSend, t }) {
   );
 }
 
-export default function AccountVerificationScreen({ profileName = "", initialInvitationId = "" }) {
+export default function AccountVerificationScreen({ profileName = "", initialInvitationId = "", initialApplication = null }) {
   const { t, locale } = useI18n();
   const v = (key, vars) => t(`verificationApply.${key}`, vars);
   // Last loaded copy first, so the status shows at once; load() refreshes it.
@@ -116,7 +116,7 @@ export default function AccountVerificationScreen({ profileName = "", initialInv
   const [loading, setLoading] = useState(() => !overview);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
-  const [form, setForm] = useState(null); // application being edited
+  const [form, setForm] = useState(initialApplication); // application being edited
   const [confirming, setConfirming] = useState("");
   const viewedRef = useRef(new Set());
 

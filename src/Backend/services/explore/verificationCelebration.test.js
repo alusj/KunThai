@@ -10,7 +10,7 @@ test("only direct-grant notifications marked to celebrate start the congratulati
   assert.equal(isCelebrationNotification(null), false);
 });
 
-test("open invitations start the invitation card; expired ones do not", () => {
+test("open invitations play the drop; expired ones do not", () => {
   const now = Date.parse("2026-12-21T12:00:00Z");
   const row = (expiresAt) => ({ notification_type: "verification_invitation", action_data: { invitationId: "i1", expiresAt } });
   assert.equal(verificationMomentKind(row("2026-12-28T12:00:00Z"), now), "invitation");

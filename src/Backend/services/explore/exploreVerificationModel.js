@@ -162,13 +162,20 @@ export function missingForSubmit(application, { limits = DEFAULT_LIMITS, reuseId
 // What the header of one's own profile shows, most pressing first: an
 // invitation to answer, an application on its way, else the badge they hold
 // (the way back to manage it). null: nothing, not even an empty space.
-export function profileVerificationEntry(overview, now = Date.now()) {
+// `away`: ids of invitations they put away with Cancel.
+export function profileVerificationEntry(overview, now = Date.now(), away = []) {
   if (!overview) return null;
-  const invitation = (overview.invitations || []).filter((item) => item.status === "active" && Date.parse(item.expiresAt) > now)
-    .sort((a, b) => (a.kind === "standard" ? 0 : 1) - (b.kind === "standard" ? 0 : 1))[0];
-  if (invitation) return { type: "invitation", category: invitation.kind === "professional" ? invitation.suggestedSector || "business" : "standard" };
+  const invitations = (overview.invitations || []).filter((item) => item.status === "active" && Date.parse(item.expiresAt) > now)
+    .sort((a, b) => (a.kind === "standard" ? 0 : 1) - (b.kind === "standard" ? 0 : 1));
+  const invited = (item, put) => ({
+    type: "invitation", invitationId: item.id, away: put,
+    category: item.kind === "professional" ? item.suggestedSector || "business" : "standard",
+  });
+  const invitation = invitations.find((item) => !away.includes(item.id));
+  if (invitation) return invited(invitation, false);
   const application = (overview.applications || []).find((item) => OPEN_STATUSES.includes(item.status));
   if (application) return { type: "application", status: application.status, category: application.sector || "standard" };
+  if (invitations[0]) return invited(invitations[0], true);
   const credentials = (overview.credentials || []).filter((item) => ["active", "suspended", "revoked", "expired"].includes(item.status));
   const credential = credentials.find((item) => item.kind === "professional" && item.status === "active")
     || credentials.find((item) => item.status === "active") || credentials[0];

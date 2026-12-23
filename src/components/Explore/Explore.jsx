@@ -179,6 +179,8 @@ export default function Explore({ active = true, onNavigateMain, onScreenModeCha
   const [profileError, setProfileError] = useState("");
   const [profileFetched, setProfileFetched] = useState(false);
   const [viewedProfile, setViewedProfile] = useState(null);
+  // The application just started from the profile header, opened as its form.
+  const [verificationApplication, setVerificationApplication] = useState(null);
   const loadedAccountIdRef = useRef("");
   const [messageRecipient, setMessageRecipient] = useState(null);
   const [messageRecipientOwnerId, setMessageRecipientOwnerId] = useState("");
@@ -2184,7 +2186,7 @@ export default function Explore({ active = true, onNavigateMain, onScreenModeCha
     }
 
     if (screenKey === "AccountVerification") {
-      return <AccountVerificationScreen profileName={personalProfile?.displayName || personalProfile?.name || ""} />;
+      return <AccountVerificationScreen initialApplication={verificationApplication} profileName={personalProfile?.displayName || personalProfile?.name || ""} />;
     }
 
     if (screenKey === "JoinKunThai") {
@@ -2285,7 +2287,11 @@ export default function Explore({ active = true, onNavigateMain, onScreenModeCha
               subtitle={t(`screens.${screenKey}Subtitle`)}
               // Verification is by invitation: it is offered here, never in the menu.
               action={screenKey === "Profile" && !activeSpaceProfile && !isGuestMode()
-                ? <ProfileVerificationButton onOpen={() => openMenuScreen("AccountVerification")} />
+                ? <ProfileVerificationButton
+                  onOpen={() => { setVerificationApplication(null); openMenuScreen("AccountVerification"); }}
+                  // The invitation is accepted: straight to the form.
+                  onApply={(application) => { setVerificationApplication(application); openMenuScreen("AccountVerification"); }}
+                />
                 : null}
               onBack={active || exiting ? (active ? goBackFullScreen : () => {}) : undefined}
             />

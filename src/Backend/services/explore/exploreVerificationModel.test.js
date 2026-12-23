@@ -84,17 +84,22 @@ test("missing fields for a submission", () => {
 
 test("the profile header shows an invitation first, then the application, then the badge", () => {
   const now = Date.parse("2026-12-23T00:00:00Z");
-  const invite = (kind, extra = {}) => ({ kind, status: "active", expiresAt: "2027-01-20T00:00:00Z", ...extra });
+  const invite = (kind, extra = {}) => ({ id: kind, kind, status: "active", expiresAt: "2027-01-20T00:00:00Z", ...extra });
   assert.equal(profileVerificationEntry(null, now), null);
   assert.equal(profileVerificationEntry({ invitations: [], applications: [], credentials: [] }, now), null, "not invited: nothing");
   // Invited to both: the general one leads.
-  assert.deepEqual(profileVerificationEntry({ invitations: [invite("professional", { suggestedSector: "ngo" }), invite("standard")] }, now), { type: "invitation", category: "standard" });
-  assert.deepEqual(profileVerificationEntry({ invitations: [invite("professional", { suggestedSector: "ngo" })] }, now), { type: "invitation", category: "ngo" });
+  assert.deepEqual(profileVerificationEntry({ invitations: [invite("professional", { suggestedSector: "ngo" }), invite("standard")] }, now), { type: "invitation", invitationId: "standard", away: false, category: "standard" });
+  assert.deepEqual(profileVerificationEntry({ invitations: [invite("professional", { suggestedSector: "ngo" })] }, now), { type: "invitation", invitationId: "professional", away: false, category: "ngo" });
   assert.equal(profileVerificationEntry({ invitations: [invite("standard", { expiresAt: "2026-12-01T00:00:00Z" })] }, now), null, "expired");
   const applications = [{ kind: "standard", status: "under_review" }];
   assert.deepEqual(profileVerificationEntry({ applications }, now), { type: "application", status: "under_review", category: "standard" });
   const credentials = [{ kind: "standard", status: "active" }, { kind: "professional", status: "active", sector: "government" }];
   assert.deepEqual(profileVerificationEntry({ credentials }, now), { type: "badge", category: "government" });
+  // Put away with Cancel: the next invitation, then the application, then a small reminder.
+  const both = [invite("professional", { suggestedSector: "ngo" }), invite("standard")];
+  assert.equal(profileVerificationEntry({ invitations: both }, now, ["standard"]).invitationId, "professional");
+  assert.equal(profileVerificationEntry({ invitations: both, applications }, now, ["standard", "professional"]).type, "application");
+  assert.deepEqual(profileVerificationEntry({ invitations: [invite("standard")] }, now, ["standard"]), { type: "invitation", invitationId: "standard", away: true, category: "standard" });
   // A declined application stays reachable, for the appeal.
   assert.equal(profileVerificationEntry({ applications: [{ kind: "standard", status: "rejected" }] }, now).type, "badge");
 });

@@ -1,6 +1,6 @@
-// Once-only verification cards on Explore: the congratulations card after
-// direct verification, and the invitation card when an officer invites
-// someone to apply. Which notifications start them, and how the banner host
+// Once-only verification moments on Explore: the congratulations card after
+// direct verification, and the invitation that drops from the notification
+// button (no card). Which notifications start them, and how the banner host
 // hands one over instead of showing a generic banner.
 
 export const CELEBRATION_EVENT = "kunthai-verification-celebration";
@@ -11,8 +11,7 @@ export function verificationMomentKind(row, now = Date.now()) {
   if (!row) return "";
   const data = row.action_data || {};
   if (row.notification_type === "verification_direct_granted" && data.celebrate) return "celebration";
-  // An automatic invitation (5,000 followers) waits on their profile instead.
-  if (row.notification_type === "verification_invitation" && data.invitationId && !data.automatic) {
+  if (row.notification_type === "verification_invitation" && data.invitationId) {
     const expires = Date.parse(data.expiresAt || "");
     return Number.isFinite(expires) && expires <= now ? "" : "invitation";
   }

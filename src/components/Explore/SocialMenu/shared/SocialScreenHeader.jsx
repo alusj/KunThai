@@ -7,7 +7,7 @@ export default function SocialScreenHeader({ action = null, compact = false, eye
   // Compact: the back button and the title on one line, nothing else.
   if (compact) {
     return (
-      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 px-3 py-2 backdrop-blur sm:px-5">
+      <header data-own-profile-header={action ? "" : undefined} className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 px-3 py-2 backdrop-blur sm:px-5">
         <div className="flex min-w-0 items-center gap-3">
           {onBack ? (
             <AppBackTab
