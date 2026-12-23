@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  identityEmblem,
   BADGE_COLORS,
   assuranceKey,
   badgeCategory,
@@ -69,4 +70,13 @@ test("only real user ids are looked up", () => {
 test("assurance wording keys", () => {
   assert.equal(assuranceKey("A1"), "exploreVerification.assuranceA1");
   assert.equal(assuranceKey("A9"), "");
+});
+
+test("the sign beside the lines: a flag for Government, a picture for the others", () => {
+  assert.deepEqual(identityEmblem(normalizeIdentityRow({ badge_category: "government", country_iso: "gh" })), { type: "flag", countryIso: "GH" });
+  assert.equal(identityEmblem(normalizeIdentityRow({ badge_category: "government" })), null);
+  assert.deepEqual(identityEmblem({ category: "ngo", countryIso: "GH", emblemPath: "a/b.jpg" }), { type: "picture", path: "a/b.jpg" });
+  assert.equal(identityEmblem({ category: "business", countryIso: "GH", emblemPath: "" }), null);
+  assert.equal(identityEmblem({ category: "standard", emblemPath: "a/b.jpg" }), null);
+  assert.equal(identityEmblem(), null);
 });

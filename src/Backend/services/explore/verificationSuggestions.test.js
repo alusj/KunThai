@@ -47,10 +47,10 @@ test("the chosen official title puts its own short title first", () => {
 
 test("short institution names come from the official name and respect the limits", () => {
   const forms = displayInstitutionSuggestions("Ministry of Health and Sanitation", institutionWords, institutionChars);
-  assert.deepEqual(forms, ["MoHS", "Ministry of Health"]);
-  assert.deepEqual(displayInstitutionSuggestions("National Revenue Authority", institutionWords, institutionChars), ["NRA"]);
+  assert.deepEqual(forms, ["Ministry of Health and Sanitation", "MoHS", "Ministry of Health"]);
+  assert.deepEqual(displayInstitutionSuggestions("National Revenue Authority", institutionWords, institutionChars), ["National Revenue Authority", "NRA"]);
   assert.deepEqual(displayInstitutionSuggestions("KunThai", institutionWords, institutionChars), ["KunThai"]);
-  assert.deepEqual(displayInstitutionSuggestions("UN Development Programme", institutionWords, institutionChars), ["UNDP"]);
+  assert.deepEqual(displayInstitutionSuggestions("UN Development Programme", institutionWords, institutionChars), ["UN Development Programme", "UNDP"]);
   assert.deepEqual(displayInstitutionSuggestions("", institutionWords, institutionChars), []);
 });
 

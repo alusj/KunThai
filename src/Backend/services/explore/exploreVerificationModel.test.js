@@ -41,7 +41,7 @@ test("display counters count words and characters", () => {
 });
 
 test("limits use settings and fall back to defaults", () => {
-  assert.deepEqual(limitsFrom({ positionWords: 4 }), { positionWords: 4, positionChars: 20, institutionWords: 3, institutionChars: 18, minimumAge: 18 });
+  assert.deepEqual(limitsFrom({ positionWords: 4 }), { positionWords: 4, positionChars: 24, institutionWords: 7, institutionChars: 40, minimumAge: 18 });
 });
 
 test("age check uses the date the person turns the minimum age", () => {
@@ -75,13 +75,18 @@ test("missing fields for a submission", () => {
 
   const professional = {
     kind: "professional", sector: "private", profession: "Nurse", official_position: "Senior Nursing Officer",
-    official_institution: "Korle Bu Teaching Hospital", display_position: "Senior Nurse", display_institution: "Korle Bu",
+    official_institution: "Korle Bu Teaching Hospital", institution_country_iso: "GH", display_position: "Senior Nurse", display_institution: "Korle Bu",
     evidence: [{ kind: "staff_id", evidenceClass: "professional" }],
   };
   assert.deepEqual(missingForSubmit(professional, { reuseIdentity: true, consent: true }), []);
-  assert.deepEqual(missingForSubmit({ ...professional, display_institution: "Korle Bu Teaching Hospital Accra" }, { reuseIdentity: true }),
+  assert.deepEqual(missingForSubmit({ ...professional, display_institution: "Korle Bu Teaching Hospital, Guggisberg Avenue, Accra" }, { reuseIdentity: true }),
     ["displayInstitution", "consent"]);
   assert.ok(missingForSubmit(professional, { reuseIdentity: false, consent: true }).includes("idFront"));
+  assert.deepEqual(missingForSubmit({ ...professional, profession: "" }, { reuseIdentity: true, consent: true }), []);
+  // The highest offices may send an official web page instead of a document.
+  const minister = { ...professional, sector: "government", official_position: "Minister", evidence: [], institutional_website: "https://mof.gov" };
+  assert.deepEqual(missingForSubmit(minister, { reuseIdentity: true, consent: true, officialPageEnough: true }), []);
+  assert.ok(missingForSubmit(minister, { reuseIdentity: true, consent: true }).length === 1);
 });
 
 test("the selfie video: professional, or when an officer asks", () => {

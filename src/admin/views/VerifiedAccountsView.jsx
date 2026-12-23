@@ -8,6 +8,8 @@ import VerifiedActionCard from "../components/VerifiedActionCard";
 import { PageHeading } from "./AdminViews";
 import { Avatar } from "./ExploreDirectVerificationPanel";
 import { UserWorkspaceDrawer } from "./UsersView";
+import useVerifiedIdentity from "../../Backend/hooks/useVerifiedIdentity";
+import IdentityEmblem from "../../components/Explore/shared/verification/IdentityEmblem";
 import { VerificationBadgeIcon } from "../../components/Explore/shared/verification/VerificationBadge";
 import { inlineErrorMessage } from "../../Backend/services/friendlyErrorService";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../i18n/index.js";
@@ -21,6 +23,12 @@ function badgeNote(badge) {
   const days = daysUntil(badge.expiresAt);
   if (days === null || days > 30) return "";
   return days <= 0 ? translateUi("Expires today") : `${translateUi("Expires in")} ${days} ${translateUi(days === 1 ? "day" : "days")}`;
+}
+
+// The flag or small picture everyone sees beside this person's title.
+function PublicEmblem({ userId }) {
+  const identity = useVerifiedIdentity(userId);
+  return <IdentityEmblem identity={identity} size={20} institution={identity?.displayInstitution} />;
 }
 
 function AccountRow({ row, canOpen, onOpen, onOpenNames, onAnswered }) {
@@ -45,6 +53,7 @@ function AccountRow({ row, canOpen, onOpen, onOpenNames, onAnswered }) {
                 </span>
               );
             })}
+            {row.badges.some((badge) => badge.kind === "professional") ? <PublicEmblem userId={row.userId} /> : null}
             {limited ? <span className="rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-black text-red-800">{translateUi(titleCase(row.accountStatus))}</span> : null}
             {row.deactivated ? <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-[11px] font-black text-zinc-700">{translateUi("Deactivated by the person")}</span> : null}
           </span>

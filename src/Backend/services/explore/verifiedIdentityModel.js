@@ -32,6 +32,8 @@ export function normalizeIdentityRow(row = {}) {
     displayInstitution: String(row.display_institution || "").trim(),
     assuranceLevel: row.assurance_level || "",
     publicUserId: row.public_user_id || "",
+    countryIso: String(row.country_iso || "").toUpperCase(),
+    emblemPath: String(row.emblem_path || ""),
   };
 }
 
@@ -65,6 +67,22 @@ export function headerLines(identity, variant = "post") {
       return { professional: true, showUsername: true, position: identity.displayPosition, institution: identity.displayInstitution };
     default:
       return { professional: false, showUsername: true, position: "", institution: "" };
+  }
+}
+
+// The small sign beside the two lines: the country's flag for Government, the
+// picture they added for the other sectors, or nothing.
+export function identityEmblem({ category, countryIso, emblemPath } = {}) {
+  if (category === "government") return /^[A-Z]{2}$/.test(countryIso || "") ? { type: "flag", countryIso } : null;
+  return PROFESSIONAL_SECTORS.includes(category) && emblemPath ? { type: "picture", path: emblemPath } : null;
+}
+
+export function localCountryName(iso, locale) {
+  if (!iso) return "";
+  try {
+    return new Intl.DisplayNames([locale || "en"], { type: "region" }).of(iso) || iso;
+  } catch {
+    return iso;
   }
 }
 

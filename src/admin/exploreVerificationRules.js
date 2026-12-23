@@ -66,12 +66,12 @@ export const CHECKLISTS = {
     ["identity_assurance_satisfied", "Identity confirmed (documents above, or an existing verified identity)"],
     ["institution_confirmed", "The institution exists and is correctly named"],
     ["affiliation_confirmed", "The person currently works with or for the institution"],
-    ["profession_confirmed", "Profession confirmed"],
+    ["profession_confirmed", "Profession confirmed, or not required"],
     ["position_confirmed", "Official position confirmed"],
     ["sector_confirmed", "Sector is correct"],
     ["documents_reviewed", "Supporting documents reviewed"],
     ["display_position_approved", "Short position title is accurate and not misleading"],
-    ["display_institution_approved", "Short institution name is accurate and not misleading"],
+    ["display_institution_approved", "Short institution name (and flag or picture) is accurate and not misleading"],
     ["licence_confirmed_or_not_applicable", "Professional licence confirmed, or not required"],
     ["display_consent_obtained", "The applicant agreed to show these details publicly"],
   ],
@@ -114,6 +114,30 @@ export function sourcesProblem(sources = []) {
     return "Documents alone are not enough: record at least one independent confirmation.";
   }
   return "";
+}
+
+// What the applicant answered for their sector, in the order they were asked.
+export const SECTOR_DETAIL_LABELS = [
+  ["level", "Part of government"],
+  ["department", "Department"],
+  ["constituency", "Constituency"],
+  ["businessType", "Type of business"],
+  ["worksFor", "Works for"],
+  ["licenceNumber", "Licence number"],
+  ["scope", "Where it works"],
+  ["registrationNumber", "Registration number"],
+  ["city", "City"],
+];
+const SECTOR_DETAIL_VALUES = {
+  national: "National government", regional: "State, province or region", parliament: "Parliament", council: "City or district council",
+  courts: "Courts", security: "Police, army or security", embassy: "Embassy", agency: "Public agency",
+  company: "A company", self: "Themselves", local: "In one country", international: "International",
+};
+
+export function sectorDetailRows(details = {}) {
+  return SECTOR_DETAIL_LABELS.filter(([key]) => details?.[key]).map(([key, label]) => [
+    key, label, ["level", "worksFor", "scope"].includes(key) ? SECTOR_DETAIL_VALUES[details[key]] || details[key] : details[key],
+  ]);
 }
 
 export const INFO_ITEMS = [

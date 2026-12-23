@@ -6,7 +6,7 @@ import supabase, { SUPABASE_API } from "../../lib/supabaseClient";
 // than a card that waits forever.
 const STALL_MS = 45_000;
 
-export async function uploadPrivateFile(bucket, path, file, onProgress) {
+export async function uploadPrivateFile(bucket, path, file, onProgress, maxAge = 60) {
   const { data } = await supabase.auth.getSession();
   const token = data?.session?.access_token;
   if (!token) throw new Error("Sign in to manage verification.");
@@ -29,7 +29,7 @@ export async function uploadPrivateFile(bucket, path, file, onProgress) {
     request.setRequestHeader("authorization", `Bearer ${token}`);
     request.setRequestHeader("apikey", SUPABASE_API.anonKey);
     request.setRequestHeader("content-type", file.type);
-    request.setRequestHeader("cache-control", "max-age=60");
+    request.setRequestHeader("cache-control", `max-age=${maxAge}`);
     request.setRequestHeader("x-upsert", "false");
     request.upload.onprogress = (event) => {
       movedAt = Date.now();

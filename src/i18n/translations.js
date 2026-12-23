@@ -85,6 +85,7 @@ import { EXPLORE_VERIFICATION } from "./exploreVerification";
 import { NAME_CHANGE } from "./nameChange";
 import { SPACE_VOICE } from "./spaceVoice";
 import { VERIFICATION_APPLY } from "./verificationApply";
+import { VERIFICATION_SECTORS } from "./verificationSectors";
 
 export const TRANSLATIONS = {
   en: {
@@ -60345,6 +60346,12 @@ for (const [locale, section] of Object.entries(SPACE_VOICE)) {
 for (const [locale, section] of Object.entries(VERIFICATION_APPLY)) {
   if (TRANSLATIONS[locale]) {
     TRANSLATIONS[locale].verificationApply = section;
+  }
+}
+
+for (const [locale, section] of Object.entries(VERIFICATION_SECTORS)) {
+  if (TRANSLATIONS[locale]) {
+    TRANSLATIONS[locale].verificationSectors = section;
   }
 }
 

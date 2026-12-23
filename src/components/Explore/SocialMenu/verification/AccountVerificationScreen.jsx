@@ -19,6 +19,7 @@ import {
   credentialStatusKey,
   sectorKey,
 } from "../../../../Backend/services/explore/exploreVerificationModel";
+import { LinesWithEmblem } from "../../shared/verification/IdentityEmblem";
 import { VerificationBadgeIcon } from "../../shared/verification/VerificationBadge";
 import VerificationApplicationForm from "./VerificationApplicationForm";
 
@@ -389,8 +390,10 @@ export default function AccountVerificationScreen({ profileName = "", initialInv
                     <div className="flex items-start gap-2">
                       <VerificationBadgeIcon category={affiliation.sector} size={18} />
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[11px] font-medium leading-[14px] text-slate-700">{affiliation.display_position}</span>
-                        <span className="block truncate text-[10px] leading-[13px] text-slate-500">{affiliation.display_institution}</span>
+                        <LinesWithEmblem identity={{ category: affiliation.sector, countryIso: affiliation.country_iso, emblemPath: affiliation.emblem_path }} institution={affiliation.display_institution}>
+                          <span className="block truncate text-[11px] font-medium leading-[14px] text-slate-700">{affiliation.display_position}</span>
+                          <span className="block truncate text-[10px] leading-[13px] text-slate-500">{affiliation.display_institution}</span>
+                        </LinesWithEmblem>
                         <span className="mt-1 block text-xs font-medium text-slate-500">{affiliation.official_position} · {affiliation.official_institution}</span>
                       </span>
                       {affiliation.is_primary ? (

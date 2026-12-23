@@ -2,6 +2,7 @@ import supabase from "../../lib/supabaseClient";
 import { prepareMedia } from "../media/prepareMedia";
 import { invalidateIdentities } from "./verifiedIdentityService";
 import { uploadPrivateFile } from "./verificationUpload";
+import { EMBLEM_BUCKET, shrinkEmblem } from "./verificationEmblem";
 import { writeCachedMyVerification } from "./myVerificationCache";
 import { EVIDENCE_MAX_BYTES, EVIDENCE_MIME_TYPES, VIDEO_MIME_TYPES, evidenceExtension } from "./exploreVerificationModel";
 
@@ -111,10 +112,27 @@ export async function uploadVerificationEvidence(applicationId, kind, picked, { 
   }
 }
 
+// The small picture beside a business, private or NGO title. Shown to everyone,
+// so it goes to its own public place, already shrunk.
+export async function uploadVerificationEmblem(applicationId, picked) {
+  const file = await shrinkEmblem(picked);
+  const userId = await currentUserId();
+  const path = `${userId}/${applicationId}/emblem-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`;
+  await uploadPrivateFile(EMBLEM_BUCKET, path, file, undefined, 31_536_000);
+  try {
+    return await rpc("explore_verification_register_emblem", {
+      p_application_id: applicationId, p_storage_path: path, p_mime_type: file.type, p_size_bytes: file.size,
+    });
+  } catch (error) {
+    await supabase.storage.from(EMBLEM_BUCKET).remove([path]).catch(() => null);
+    throw error;
+  }
+}
+
 export async function removeVerificationEvidence(evidence) {
   const application = await rpc("explore_verification_remove_evidence", { p_evidence_id: evidence.id });
   if (evidence.storagePath) {
-    await supabase.storage.from(BUCKET).remove([evidence.storagePath]).catch(() => null);
+    await supabase.storage.from(evidence.kind === "emblem" ? EMBLEM_BUCKET : BUCKET).remove([evidence.storagePath]).catch(() => null);
   }
   return application;
 }

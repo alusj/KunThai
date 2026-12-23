@@ -1,7 +1,7 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 
 import { useI18n } from "../../../../i18n";
-import { GLOBAL_COUNTRY_PROFILES } from "../../../../data/globalCountryProfiles";
+import { getCountryProfile } from "../../../../data/globalCountryProfiles";
 import { inlineErrorMessage } from "../../../../Backend/services/friendlyErrorService";
 import { saveVerificationDraft, submitVerification } from "../../../../Backend/services/explore/exploreVerificationService";
 import {
@@ -9,24 +9,37 @@ import {
   EVIDENCE_LABEL_KEYS,
   ID_DOCUMENT_TYPES,
   SECTORS,
-  SECTOR_EVIDENCE,
   applicationStatusKey,
   displayCounter,
   limitsFrom,
   missingForSubmit,
   videoRule,
   reusableIdentityCredential,
-  sectorKey,
 } from "../../../../Backend/services/explore/exploreVerificationModel";
 import {
   displayInstitutionSuggestions,
   displayPositionSuggestions,
-  officialPositionSuggestions,
-  professionSuggestions,
 } from "../../../../Backend/services/explore/verificationSuggestions";
+import {
+  SELF_EMPLOYED,
+  answerCountry,
+  evidenceFor,
+  fullWorkplace,
+  isHighOffice,
+  linesFrom,
+  questionKeys,
+  sectorDetailsFor,
+  settleAnswers,
+  workplacePlan,
+} from "../../../../Backend/services/explore/verificationSectors";
+import { emblemOf } from "../../../../Backend/services/explore/verificationEmblem";
 import { BADGE_COLORS } from "../../../../Backend/services/explore/verifiedIdentityModel";
 import { VerificationBadgeIcon } from "../../shared/verification/VerificationBadge";
+import { LinesWithEmblem } from "../../shared/verification/IdentityEmblem";
+import EmblemField from "./EmblemField";
 import EvidenceSlot from "./EvidenceSlot";
+import { CountrySelect, Field, inputClass } from "./formParts";
+import SectorQuestions from "./SectorQuestions";
 import SuggestionField from "./SuggestionField";
 
 const FIELD_MAP = [
@@ -47,20 +60,23 @@ const FIELD_MAP = [
 ];
 
 function fieldsFrom(application) {
-  return Object.fromEntries(FIELD_MAP.map(([camel, snake]) => [camel, application?.[snake] ?? ""]));
+  const fields = Object.fromEntries(FIELD_MAP.map(([camel, snake]) => [camel, application?.[snake] ?? ""]));
+  // Written for them when they have no practice name, so not shown as typed.
+  if (application?.sector_details?.worksFor === "self" && fields.officialInstitution === SELF_EMPLOYED) fields.officialInstitution = "";
+  return fields;
 }
 
-const inputClass = "mt-1 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium text-slate-900 outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-100 disabled:bg-slate-50";
+function countryNameOf(iso) {
+  return iso ? getCountryProfile(iso)?.name || "" : "";
+}
 
-function Field({ label, hint = "", children, footer = null }) {
-  return (
-    <label className="block">
-      <span className="text-[13px] font-semibold text-slate-800">{label}</span>
-      {children}
-      {hint ? <span className="mt-1 block text-xs font-medium leading-5 text-slate-500">{hint}</span> : null}
-      {footer}
-    </label>
-  );
+// Saved words that differ from the ones made from the answers are their own.
+function answersFrom(application, limits) {
+  const fields = fieldsFrom(application);
+  const details = { ...(application?.sector_details || {}) };
+  const made = linesFrom(application?.sector || "", fields, details, limits);
+  const own = (key) => Boolean(fields[key]) && fields[key] !== made[key];
+  return { fields, details, ownWords: own("displayPosition") || own("displayInstitution") };
 }
 
 function Section({ title, children }) {
@@ -69,21 +85,6 @@ function Section({ title, children }) {
       <h3 className="text-[15px] font-black text-slate-950">{title}</h3>
       {children}
     </section>
-  );
-}
-
-function CountrySelect({ value, onChange, disabled }) {
-  const countries = useMemo(
-    () => [...GLOBAL_COUNTRY_PROFILES].sort((a, b) => String(a.name).localeCompare(String(b.name))),
-    [],
-  );
-  return (
-    <select className={inputClass} value={value || ""} onChange={(event) => onChange(event.target.value)} disabled={disabled}>
-      <option value="">—</option>
-      {countries.map((country) => (
-        <option key={country.iso2} value={country.iso2}>{country.name}</option>
-      ))}
-    </select>
   );
 }
 
@@ -97,10 +98,10 @@ function Counter({ counter, t }) {
   );
 }
 
-// What the post header will look like (14–11–10), before anything is approved.
-function HeaderPreview({ name, sector, position, institution, t }) {
+// What a post will look like, before anything is approved.
+function HeaderPreview({ name, sector, position, institution, countryIso, emblemPath, t }) {
   return (
-    <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-3">
+    <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-3" data-header-preview>
       <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500">{t("verificationApply.previewTitle")}</p>
       <div className="flex items-center gap-3 rounded-xl bg-white px-3 py-3">
         <span className="h-11 w-11 flex-none rounded-full bg-sky-100" />
@@ -109,23 +110,30 @@ function HeaderPreview({ name, sector, position, institution, t }) {
             <span className="min-w-0 truncate text-[14px] font-semibold leading-[18px] text-slate-950">{name || "—"}</span>
             {BADGE_COLORS[sector] ? <VerificationBadgeIcon category={sector} size={14} /> : null}
           </span>
-          <span className="block max-w-full truncate text-[11px] font-medium leading-[14px] text-slate-600" style={{ marginTop: 1 }}>
-            {position || "—"}
-          </span>
-          <span className="block max-w-full truncate text-[10px] font-normal leading-[13px] text-slate-500" style={{ marginTop: 1 }}>
-            {institution || "—"} · 2h
-          </span>
+          <LinesWithEmblem identity={{ category: sector, countryIso, emblemPath }} institution={institution}>
+            <span className="block max-w-full truncate text-[11px] font-medium leading-[14px] text-slate-600" style={{ marginTop: 1 }}>
+              {position || "—"}
+            </span>
+            <span className="block max-w-full truncate text-[10px] font-normal leading-[13px] text-slate-500" style={{ marginTop: 1 }}>
+              {institution || "—"} · 2h
+            </span>
+          </LinesWithEmblem>
         </span>
       </div>
     </div>
   );
 }
 
+const PICK_KEYS = { government: "pickGovernment", business: "pickBusiness", private: "pickPrivate", ngo: "pickNgo" };
+
 export default function VerificationApplicationForm({ application: initial, overview, profileName = "", onChanged, onDone }) {
   const { t } = useI18n();
   const v = (key, vars) => t(`verificationApply.${key}`, vars);
   const [application, setApplication] = useState(initial);
-  const [fields, setFields] = useState(() => fieldsFrom(initial));
+  const limits = limitsFrom(overview?.settings);
+  const [answers, setAnswers] = useState(() => answersFrom(initial, limits));
+  const otherSectors = useRef({});
+  const { fields, details } = answers;
   const [sector, setSector] = useState(initial?.sector || "");
   const reusable = reusableIdentityCredential(overview?.credentials || []);
   const [reuse, setReuse] = useState(() => initial?.kind === "professional" && Boolean(initial?.reuse_credential_id || (reusable && !initial?.legal_name)));
@@ -134,29 +142,70 @@ export default function VerificationApplicationForm({ application: initial, over
   const [error, setError] = useState("");
   const [savedAt, setSavedAt] = useState(0);
 
-  const limits = limitsFrom(overview?.settings);
   const professional = application?.kind === "professional";
   const editable = EDITABLE_STATUSES.includes(application?.status);
   const useReuse = professional && reuse && Boolean(reusable);
 
+  const country = answerCountry(fields);
+  const workplace = fullWorkplace(sector, fields, details);
   const merged = useMemo(() => {
     const next = { ...application, sector: professional ? sector || null : null };
     FIELD_MAP.forEach(([camel, snake]) => { next[snake] = fields[camel]; });
+    if (professional) next.official_institution = workplace;
     return next;
-  }, [application, fields, sector, professional]);
+  }, [application, fields, sector, professional, workplace]);
+  const highOffice = isHighOffice(sector, fields.officialPosition);
   const video = videoRule(application, overview?.settings);
-  const missing = missingForSubmit(merged, { limits, reuseIdentity: useReuse, consent, video });
+  const missing = missingForSubmit(merged, { limits, reuseIdentity: useReuse, consent, video, officialPageEnough: highOffice })
+    // Before a sector is chosen its questions are not on screen yet.
+    .filter((key) => !professional || sector || !["officialPosition", "officialInstitution", "institutionCountry", "displayPosition", "displayInstitution", "evidenceHint"].includes(key))
+    // The two short lines come from the answers above them.
+    .filter((key) => answers.ownWords || !((key === "displayPosition" && !fields.officialPosition.trim()) || (key === "displayInstitution" && !workplace)));
   const positionCounter = displayCounter(fields.displayPosition, limits.positionWords, limits.positionChars);
   const suggestions = useMemo(() => ({
-    profession: professionSuggestions(sector),
-    officialPosition: officialPositionSuggestions(sector),
     displayPosition: displayPositionSuggestions(sector, fields.officialPosition, limits.positionWords, limits.positionChars),
-    displayInstitution: displayInstitutionSuggestions(fields.officialInstitution, limits.institutionWords, limits.institutionChars),
-  }), [sector, fields.officialPosition, fields.officialInstitution, limits.positionWords, limits.positionChars, limits.institutionWords, limits.institutionChars]);
+    displayInstitution: displayInstitutionSuggestions(workplace, limits.institutionWords, limits.institutionChars),
+  }), [sector, fields.officialPosition, workplace, limits.positionWords, limits.positionChars, limits.institutionWords, limits.institutionChars]);
   const institutionCounter = displayCounter(fields.displayInstitution, limits.institutionWords, limits.institutionChars);
 
+  // No ready-made short form fits: they write the two lines themselves.
+  const made = linesFrom(sector, fields, details, limits);
+  const nothingFits = Boolean((fields.officialPosition.trim() && !made.displayPosition) || (workplace && !made.displayInstitution));
+  const editWords = answers.ownWords || nothingFits;
+  const labels = questionKeys(sector, details);
+  const missingLabel = (key) => {
+    if (key === "officialPosition") return t(`verificationSectors.${labels.role}`);
+    if (key === "institutionCountry") return labels.country === "country" ? v("country") : t(`verificationSectors.${labels.country}`);
+    if (key === "officialInstitution") return t(`verificationSectors.${labels.workplace}`);
+    return v(key);
+  };
+  const documents = [...new Set([
+    ...evidenceFor(sector, fields.officialPosition, details),
+    ...(application?.evidence || []).filter((item) => item.evidenceClass === "professional").map((item) => item.kind),
+  ])];
+
+  function answer(patch) {
+    setAnswers((current) => (professional
+      ? settleAnswers(current, patch, { sector, limits, countryNameOf })
+      : { ...current, fields: { ...current.fields, ...patch.fields } }));
+    setSavedAt(0);
+  }
+
   function update(key, value) {
-    setFields((current) => ({ ...current, [key]: value }));
+    answer({ fields: { [key]: value } });
+  }
+
+  // Each sector keeps its own answers, so a tap on another one loses nothing.
+  function chooseSector(next) {
+    if (next === sector) return;
+    otherSectors.current[sector] = answers;
+    const kept = otherSectors.current[next];
+    const blank = { officialPosition: "", officialInstitution: "", displayPosition: "", displayInstitution: "" };
+    const keep = !sector ? {} : kept
+      ? Object.fromEntries(Object.keys(blank).map((key) => [key, kept.fields[key]]))
+      : blank;
+    setAnswers({ fields: { ...fields, ...keep }, details: kept?.details || {}, ownWords: Boolean(kept?.ownWords) });
+    setSector(next);
     setSavedAt(0);
   }
 
@@ -169,6 +218,13 @@ export default function VerificationApplicationForm({ application: initial, over
   async function save() {
     const payload = { ...fields, reuseCredentialId: useReuse ? reusable.id : "" };
     if (!payload.dateOfBirth) delete payload.dateOfBirth;
+    if (professional) {
+      const state = sector === "government" && workplacePlan({ level: details.level || "national", role: fields.officialPosition, countryIso: country, countryName: countryNameOf(country), limits }).kind === "state";
+      payload.officialInstitution = workplace;
+      payload.institutionCountryIso = country;
+      payload.profession = sector === "private" && details.worksFor === "self" ? fields.officialPosition : "";
+      payload.sectorDetails = sectorDetailsFor(sector, details, { state });
+    }
     const next = await saveVerificationDraft({
       applicationId: application.id,
       kind: application.kind,
@@ -242,13 +298,13 @@ export default function VerificationApplicationForm({ application: initial, over
                   key={key}
                   type="button"
                   disabled={!editable}
-                  onClick={() => { setSector(key); setSavedAt(0); }}
+                  onClick={() => chooseSector(key)}
                   aria-pressed={active}
-                  className={`kt-pressable rounded-2xl border p-3 text-left transition ${active ? "bg-white shadow-sm" : "border-slate-200 bg-slate-50"}`}
+                  className={`kt-pressable flex flex-col justify-start rounded-2xl border p-3 text-left transition ${active ? "bg-white shadow-sm" : "border-slate-200 bg-slate-50"}`}
                   style={active ? { borderColor: BADGE_COLORS[key], boxShadow: `0 0 0 2px ${BADGE_COLORS[key]}33` } : undefined}
                 >
                   <span className="flex items-center gap-1.5 text-sm font-black text-slate-950">
-                    <VerificationBadgeIcon category={key} size={16} /> {t(sectorKey(key))}
+                    <VerificationBadgeIcon category={key} size={16} /> <span className="min-w-0 leading-5">{t(`verificationSectors.${PICK_KEYS[key]}`)}</span>
                   </span>
                   <span className="mt-1 block text-[11px] font-medium leading-4 text-slate-500">
                     {v(`sector${key === "ngo" ? "Ngo" : key[0].toUpperCase() + key.slice(1)}Body`)}
@@ -301,71 +357,51 @@ export default function VerificationApplicationForm({ application: initial, over
         <EvidenceSlot application={application} kind="selfie_video" required={video === "required"} editable={editable} onChange={applyChange} hint={v("selfieVideoHint")} />
       ) : null}
 
-      {professional ? (
+      {professional && sector ? (
         <Section title={v("sectionProfessional")}>
-          <SuggestionField
-            label={v("profession")}
-            hint={v("professionHint")}
-            value={fields.profession}
-            suggestions={suggestions.profession}
-            maxLength={80}
-            disabled={!editable}
-            onChange={(value) => update("profession", value)}
-            v={v}
-          />
-          <SuggestionField
-            label={v("officialPosition")}
-            hint={v("officialPositionHint")}
-            value={fields.officialPosition}
-            suggestions={suggestions.officialPosition}
-            maxLength={160}
-            disabled={!editable}
-            onChange={(value) => update("officialPosition", value)}
-            v={v}
-          />
-          <SuggestionField
-            label={v("displayPosition")}
-            hint={v("displayPositionHint")}
-            value={fields.displayPosition}
-            suggestions={suggestions.displayPosition}
-            maxLength={40}
-            disabled={!editable}
-            onChange={(value) => update("displayPosition", value)}
-            footer={<Counter counter={positionCounter} t={t} />}
-            v={v}
-          />
-          {/* No list can know every ministry, company or NGO, so the full name is typed. */}
-          <SuggestionField
-            label={v("officialInstitution")}
-            hint={v("officialInstitutionHint")}
-            value={fields.officialInstitution}
-            suggestions={[]}
-            maxLength={200}
-            disabled={!editable}
-            onChange={(value) => update("officialInstitution", value)}
-            v={v}
-          />
-          <SuggestionField
-            label={v("displayInstitution")}
-            hint={v("displayInstitutionHint")}
-            value={fields.displayInstitution}
-            suggestions={suggestions.displayInstitution}
-            maxLength={40}
-            disabled={!editable}
-            onChange={(value) => update("displayInstitution", value)}
-            footer={<Counter counter={institutionCounter} t={t} />}
-            v={v}
-          />
+          <SectorQuestions sector={sector} fields={fields} details={details} limits={limits} countryNameOf={countryNameOf} disabled={!editable} answer={answer} />
           <HeaderPreview
             name={profileName || fields.legalName}
             sector={sector}
             position={fields.displayPosition.trim()}
             institution={fields.displayInstitution.trim()}
+            countryIso={country}
+            emblemPath={emblemOf(application)?.storagePath || ""}
             t={t}
           />
-          <Field label={v("institutionCountry")}>
-            <CountrySelect value={fields.institutionCountryIso} disabled={!editable} onChange={(value) => update("institutionCountryIso", value)} />
-          </Field>
+          {sector === "government" ? (
+            country ? <p className="text-xs font-medium leading-5 text-slate-500">{t("verificationSectors.flagNote")}</p> : null
+          ) : <EmblemField application={application} editable={editable} onChange={applyChange} />}
+          {editWords ? (
+            <>
+              <SuggestionField
+                label={v("displayPosition")}
+                hint={v("displayPositionHint")}
+                value={fields.displayPosition}
+                suggestions={suggestions.displayPosition}
+                maxLength={60}
+                disabled={!editable}
+                onChange={(value) => answer({ fields: { displayPosition: value }, ownWords: true })}
+                footer={<Counter counter={positionCounter} t={t} />}
+                v={v}
+              />
+              <SuggestionField
+                label={v("displayInstitution")}
+                hint={v("displayInstitutionHint")}
+                value={fields.displayInstitution}
+                suggestions={suggestions.displayInstitution}
+                maxLength={60}
+                disabled={!editable}
+                onChange={(value) => answer({ fields: { displayInstitution: value }, ownWords: true })}
+                footer={<Counter counter={institutionCounter} t={t} />}
+                v={v}
+              />
+            </>
+          ) : editable ? (
+            <button type="button" onClick={() => answer({ ownWords: true })} className="kt-pressable min-h-10 text-sm font-bold text-sky-700">
+              {t("verificationSectors.changeWords")}
+            </button>
+          ) : null}
           <Field label={v("institutionalEmail")}>
             <input type="email" className={inputClass} value={fields.institutionalEmail} maxLength={160} disabled={!editable} onChange={(event) => update("institutionalEmail", event.target.value)} />
           </Field>
@@ -378,10 +414,11 @@ export default function VerificationApplicationForm({ application: initial, over
         </Section>
       ) : null}
 
-      {professional ? (
+      {professional && sector ? (
         <Section title={v("sectionEvidence")}>
           <p className="text-xs font-medium leading-5 text-slate-500">{v("evidenceHint")}</p>
-          {(SECTOR_EVIDENCE[sector] || SECTOR_EVIDENCE.private).map((kind) => (
+          {highOffice ? <p className="rounded-xl bg-sky-50 px-3 py-2 text-xs font-semibold leading-5 text-sky-900">{t("verificationSectors.highOfficeProof")}</p> : null}
+          {documents.map((kind) => (
             <EvidenceSlot key={kind} application={application} kind={kind} editable={editable} onChange={applyChange} />
           ))}
         </Section>
@@ -397,7 +434,7 @@ export default function VerificationApplicationForm({ application: initial, over
         ) : null}
         {editable && missing.length ? (
           <ul className="list-disc space-y-0.5 pl-5 text-xs font-semibold text-slate-500">
-            {missing.map((key) => <li key={key}>{v(key)}</li>)}
+            {missing.map((key) => <li key={key}>{missingLabel(key)}</li>)}
           </ul>
         ) : null}
         {error ? <p role="alert" className="text-sm font-semibold text-rose-700">{error}</p> : null}

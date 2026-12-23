@@ -5,7 +5,8 @@ import { X } from "lucide-react";
 
 import supabase from "../../../../Backend/lib/supabaseClient";
 import { useI18n } from "../../../../i18n";
-import { BADGE_COLORS, PROFESSIONAL_SECTORS, assuranceKey, badgeLabelKey } from "../../../../Backend/services/explore/verifiedIdentityModel";
+import { BADGE_COLORS, PROFESSIONAL_SECTORS, assuranceKey, badgeLabelKey, localCountryName } from "../../../../Backend/services/explore/verifiedIdentityModel";
+import IdentityEmblem from "./IdentityEmblem";
 
 // One badge shape for every category; colour tells them apart, and the
 // accessible label names the category so colour is never the only cue.
@@ -41,6 +42,7 @@ export function VerificationBadgeIcon({ category, size = 14, title = "" }) {
   );
 }
 
+const EXPLANATIONS = { government: "explainGovernment", business: "explainBusiness", private: "explainPrivate", ngo: "explainNgo" };
 const CARD_WIDTH = 300;
 const GAP = 8;
 
@@ -52,15 +54,6 @@ function formatDate(value, locale) {
     return date.toLocaleDateString(locale || undefined, { day: "numeric", month: "short", year: "numeric" });
   } catch {
     return date.toISOString().slice(0, 10);
-  }
-}
-
-function countryName(iso, locale) {
-  if (!iso) return "";
-  try {
-    return new Intl.DisplayNames([locale || "en"], { type: "region" }).of(iso) || iso;
-  } catch {
-    return iso;
   }
 }
 
@@ -161,6 +154,10 @@ export default function VerificationBadge({ category, userId = "", size = 14, in
 
   const shownCategory = card?.category || category;
   const professional = PROFESSIONAL_SECTORS.includes(shownCategory);
+  // "KunThai checked that …", with the full title and workplace.
+  const explanation = professional && card?.officialPosition && card?.officialInstitution
+    ? t(`verificationSectors.${EXPLANATIONS[shownCategory]}`, { position: card.officialPosition, institution: card.officialInstitution })
+    : "";
   const assurance = card ? t(assuranceKey(card.assuranceLevel) || "exploreVerification.assuranceA1") : "";
 
   return (
@@ -229,14 +226,18 @@ export default function VerificationBadge({ category, userId = "", size = 14, in
                     ) : null}
                     {state === "ready" && card ? (
                       <>
-                        <p className="mt-3 text-[13px] font-medium leading-5 text-slate-700">{assurance}</p>
+                        {explanation ? (
+                          <div className="mt-3 flex items-start gap-3" data-verification-explanation>
+                            <IdentityEmblem identity={{ category: shownCategory, countryIso: card.countryIso, emblemPath: card.emblemPath }} size={52} institution={card.officialInstitution} className="mt-0.5" />
+                            <p className="min-w-0 break-words text-[13px] font-semibold leading-5 text-slate-900">{explanation}</p>
+                          </div>
+                        ) : null}
+                        <p className={explanation ? "mt-2 text-[12px] font-medium leading-[18px] text-slate-600" : "mt-3 text-[13px] font-medium leading-5 text-slate-700"}>{assurance}</p>
                         <div className="mt-2">
                           {professional ? (
                             <>
                               <Fact label={t("exploreVerification.profession")} value={card.profession} />
-                              <Fact label={t("exploreVerification.position")} value={card.officialPosition} />
-                              <Fact label={t("exploreVerification.institution")} value={card.officialInstitution} />
-                              <Fact label={t("exploreVerification.country")} value={countryName(card.countryIso, locale)} />
+                              <Fact label={t("exploreVerification.country")} value={localCountryName(card.countryIso, locale)} />
                             </>
                           ) : null}
                           <Fact label={t("exploreVerification.status")} value={t("exploreVerification.statusActive")} />

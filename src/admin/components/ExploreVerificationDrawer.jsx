@@ -7,6 +7,7 @@ import {
   decideExploreVerification,
   exploreEvidenceUrl,
   getExploreVerificationApplication,
+  removeExploreVerificationEmblem,
   setExploreCredentialStatus,
 } from "../exploreVerificationAdminService";
 import {
@@ -24,8 +25,13 @@ import {
   credentialActionsFor,
   formatBytes,
   needsSecondApproval,
+  sectorDetailRows,
 } from "../exploreVerificationRules";
 import { displayCounter, isAdult } from "../../Backend/services/explore/exploreVerificationModel";
+import { emblemOf, emblemUrl } from "../../Backend/services/explore/verificationEmblem";
+import { isHighOffice } from "../../Backend/services/explore/verificationSectors";
+import { LinesWithEmblem } from "../../components/Explore/shared/verification/IdentityEmblem";
+import { getCountryProfile } from "../../data/globalCountryProfiles";
 import { inlineErrorMessage } from "../../Backend/services/friendlyErrorService";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../i18n/index.js";
 
@@ -43,6 +49,7 @@ const EVIDENCE_LABELS = {
   ngo_registration: "NGO registration",
   professional_licence: "Professional licence",
   other: "Other document",
+  emblem: "Picture beside the title",
 };
 
 const ID_TYPE_LABELS = {
@@ -102,6 +109,21 @@ function ageFrom(dateOfBirth) {
   let age = today.getUTCFullYear() - year;
   if (today.getUTCMonth() + 1 < month || (today.getUTCMonth() + 1 === month && today.getUTCDate() < day)) age -= 1;
   return age;
+}
+
+function RemovePicture({ busy, onRemove }) {
+  useUiLocale();
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState("");
+  if (!open) {
+    return <button type="button" onClick={() => setOpen(true)} className="mt-2 text-xs font-black text-red-700 underline">{translateUi("Remove this picture")}</button>;
+  }
+  return (
+    <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+      <input value={reason} onChange={(event) => setReason(event.target.value)} maxLength={300} aria-label={translateUi("Why? The person will see this.")} placeholder={translateUi("Why? The person will see this.")} className={inputClass} />
+      <button type="button" disabled={busy || reason.trim().length < 5} onClick={() => onRemove(reason.trim())} className="h-9 flex-none rounded-md bg-red-700 px-3 text-sm font-black text-white disabled:opacity-50">{translateUi("Remove")}</button>
+    </div>
+  );
 }
 
 function EvidenceRow({ item, onOpen, opening, asked = null }) {
@@ -369,7 +391,7 @@ export default function ExploreVerificationDrawer({ applicationId, access, curre
     setOpening(item.id);
     setError("");
     try {
-      const url = await exploreEvidenceUrl(item.storagePath);
+      const url = item.kind === "emblem" ? emblemUrl(item.storagePath) : await exploreEvidenceUrl(item.storagePath);
       if (String(item.mimeType).startsWith("image/")) setViewer({ url, label: EVIDENCE_LABELS[item.kind] || item.kind });
       else window.open(url, "_blank", "noopener,noreferrer");
     } catch (problem) {
@@ -388,6 +410,8 @@ export default function ExploreVerificationDrawer({ applicationId, access, curre
   const canAssign = application && can("explore_verification.decide") && !ownApplication && OPEN_REVIEW_STATUSES.includes(application.status);
   const age = ageFrom(application?.date_of_birth);
   const professional = application?.kind === "professional";
+  const picture = emblemOf({ evidence });
+  const workCountry = application?.institution_country_iso || application?.country_iso || "";
 
   return (
     <aside className="fixed inset-0 z-50 flex justify-end bg-zinc-950/40" role="dialog" aria-modal="true" aria-label={translateUi("Verification application")}>
@@ -486,14 +510,26 @@ export default function ExploreVerificationDrawer({ applicationId, access, curre
 
               {professional ? (
                 <Section title="Professional details">
+                  {isHighOffice(application.sector, application.official_position) ? (
+                    <div className="mb-3"><Warning text="High office. Confirm it on an official government website before you approve." /></div>
+                  ) : null}
+                  <div className="mb-4 rounded-md border border-zinc-200 bg-zinc-50 px-3 py-2.5" data-officer-preview>
+                    <p className="mb-1.5 text-[11px] font-black uppercase text-zinc-400">{translateUi("How it looks on posts")}</p>
+                    <LinesWithEmblem identity={{ category: application.sector, countryIso: workCountry, emblemPath: picture?.storagePath }} institution={application.display_institution}>
+                      <span className="block truncate text-[13px] font-semibold leading-[17px] text-zinc-900">{application.display_position || "—"}</span>
+                      <span className="block truncate text-[12px] leading-[16px] text-zinc-500">{application.display_institution || "—"}</span>
+                    </LinesWithEmblem>
+                    {picture && can("explore_verification.decide") && !ownApplication ? <RemovePicture busy={busy} onRemove={(reason) => run(() => removeExploreVerificationEmblem(application.id, reason), "Picture removed.")} /> : null}
+                  </div>
                   <dl className="grid gap-3 sm:grid-cols-2">
                     <Fact label="Sector" value={translateUi(categoryLabel(application.kind, application.sector))} />
-                    <Fact label="Profession" value={application.profession} />
+                    {application.profession ? <Fact label="Profession" value={application.profession} /> : null}
                     <Fact label="Official position" value={application.official_position} />
                     <Fact label="Official institution" value={application.official_institution} />
                     <Fact label="Short position on posts" value={<>{application.display_position} <DisplayCounterLine text={application.display_position} maxWords={limits.positionWords} maxChars={limits.positionChars} /></>} />
                     <Fact label="Short institution on posts" value={<>{application.display_institution} <DisplayCounterLine text={application.display_institution} maxWords={limits.institutionWords} maxChars={limits.institutionChars} /></>} />
-                    <Fact label="Institution country" value={application.institution_country_iso} />
+                    <Fact label="Institution country" value={workCountry ? `${getCountryProfile(workCountry)?.name || workCountry} (${workCountry})` : ""} />
+                    {sectorDetailRows(application.sector_details).map(([key, label, value]) => <Fact key={key} label={label} value={["level", "worksFor", "scope"].includes(key) ? translateUi(value) : value} />)}
                     <Fact label="Institutional email" value={application.institutional_email} />
                     <Fact label="Institution website" value={application.institutional_website ? <a href={/^https?:\/\//i.test(application.institutional_website) ? application.institutional_website : `https://${application.institutional_website}`} target="_blank" rel="noopener noreferrer nofollow" className="inline-flex items-center gap-1 text-emerald-700 underline">{application.institutional_website}<ExternalLink size={12} /></a> : ""} />
                     <Fact label="Public display agreed" value={application.public_display_consent_at ? formatDateTime(application.public_display_consent_at) : translateUi("No")} />

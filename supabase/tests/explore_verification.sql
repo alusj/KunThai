@@ -1234,6 +1234,113 @@ do $$ begin
   if has_function_privilege('authenticated', 'public.admin_write_user_status(uuid, text, text, text[], timestamptz)', 'execute') then raise exception 'internal'; end if;
 end $$;
 
+-- 16f. Questions per sector, the flag and the picture (2026-12-24) ------------------------------
+reset role;
+create table pg_temp.before_f as select * from public.explore_public_verification;
+\i supabase/migrations/20261224090000_explore_verification_sectors.sql
+\i supabase/migrations/20261224090000_explore_verification_sectors.sql
+do $$ begin
+  if exists (select 1 from pg_temp.before_f b join public.explore_public_verification n using (user_id)
+    where (b.display_position, b.display_institution, b.sector, b.show_professional) is distinct from (n.display_position, n.display_institution, n.sector, n.show_professional)) then
+    raise exception 'badges already given must not change'; end if;
+  if not public.explore_verification_high_office('Deputy Minister') or not public.explore_verification_high_office(' Vice President')
+    or not public.explore_verification_high_office('Ministre de la Santé') or not public.explore_verification_high_office('МИНИСТР') or not public.explore_verification_high_office('وزير الصحة')
+    or public.explore_verification_high_office('Ministerial driver') or public.explore_verification_high_office('Director') then raise exception 'high office'; end if;
+end $$;
+update public.admin_feature_flags set configuration = configuration || '{"videoForProfessional": false}' where flag_key = 'explore_verification';
+insert into auth.users(id) values ('e7000000-0000-0000-0000-000000000001'), ('e7000000-0000-0000-0000-000000000002') on conflict do nothing;
+insert into public.explore_verification_applications(user_id, kind, source, sector, legal_name, date_of_birth, country_iso, id_document_type)
+values ('e7000000-0000-0000-0000-000000000001', 'professional', 'admin_invitation', 'government', 'Chief Minister', '1970-01-01', 'SL', 'passport'),
+  ('e7000000-0000-0000-0000-000000000002', 'professional', 'admin_invitation', 'business', 'Shop Owner', '1980-01-01', 'SL', 'passport');
+insert into pg_temp.ids select 'sec-' || sector, id from public.explore_verification_applications where user_id::text like 'e7000000%';
+create function pg_temp.emblem(p_app text, p_file text) returns text language plpgsql as $$
+declare v_path text := auth.uid()::text || '/' || (select v from pg_temp.ids where k = p_app)::text || '/' || p_file;
+begin
+  insert into storage.objects(bucket_id, name, owner) values ('explore-verification-emblems', v_path, auth.uid());
+  return v_path;
+end $$;
+set role authenticated;
+
+-- Government: no profession, an official page in place of a document, no picture.
+select pg_temp.as_user('e7000000-0000-0000-0000-000000000001');
+select public.explore_verification_register_evidence((select v from pg_temp.ids where k = 'sec-government'), kind,
+  pg_temp.upload(auth.uid(), (select v from pg_temp.ids where k = 'sec-government'), kind || '.jpg'), 'image/jpeg', 1000) from unnest(array['id_front', 'selfie']) kind;
+do $$ declare a jsonb := public.explore_verification_save_draft((select v from pg_temp.ids where k = 'sec-government'), 'professional', 'government', jsonb_build_object(
+  'officialPosition', 'Director', 'displayPosition', 'Director', 'officialInstitution', 'Government of Sierra Leone',
+  'displayInstitution', 'Government of Sierra Leone', 'institutionCountryIso', 'SL', 'institutionalWebsite', 'https://statehouse.gov.sl',
+  'sectorDetails', jsonb_build_object('level', 'national', 'department', '', 'isAdmin', 'true', 'city', repeat('x', 300)))); begin
+  if a -> 'sector_details' <> jsonb_build_object('level', 'national', 'city', repeat('x', 120)) then raise exception 'known answers only: %', a -> 'sector_details'; end if;
+end $$;
+select pg_temp.expect_error($$select public.explore_verification_submit((select v from pg_temp.ids where k = 'sec-government'), true)$$, 'at least one document');
+select public.explore_verification_save_draft((select v from pg_temp.ids where k = 'sec-government'), 'professional', null, '{"officialPosition":"Chief Minister","displayPosition":"Chief Minister"}');
+select pg_temp.expect_error($$select public.explore_verification_register_emblem((select v from pg_temp.ids where k = 'sec-government'),
+  pg_temp.emblem('sec-government', 'g.png'), 'image/png', 1000)$$, 'Business, Private and NGO only');
+select public.explore_verification_submit((select v from pg_temp.ids where k = 'sec-government'), true);
+
+-- Business: one small picture at a time, never in place of a document.
+select pg_temp.as_user('e7000000-0000-0000-0000-000000000002');
+select public.explore_verification_save_draft((select v from pg_temp.ids where k = 'sec-business'), 'professional', 'business', jsonb_build_object(
+  'officialPosition', 'Founder', 'displayPosition', 'Founder', 'officialInstitution', 'Kaft Limited', 'displayInstitution', 'Kaft Limited',
+  'institutionCountryIso', 'SL', 'sectorDetails', jsonb_build_object('businessType', 'Technology', 'registrationNumber', 'C.F. 12/2020')));
+select public.explore_verification_register_evidence((select v from pg_temp.ids where k = 'sec-business'), kind,
+  pg_temp.upload(auth.uid(), (select v from pg_temp.ids where k = 'sec-business'), kind || '.jpg'), 'image/jpeg', 1000) from unnest(array['id_front', 'selfie']) kind;
+select pg_temp.expect_error($$select public.explore_verification_register_evidence((select v from pg_temp.ids where k = 'sec-business'), 'emblem', 'x', 'image/png', 1000)$$, 'Unknown document type');
+select pg_temp.expect_error($$select public.explore_verification_register_emblem((select v from pg_temp.ids where k = 'sec-business'),
+  pg_temp.emblem('sec-business', 'big.png'), 'image/png', 400000)$$, 'small square picture');
+select pg_temp.expect_error($$select public.explore_verification_register_emblem((select v from pg_temp.ids where k = 'sec-business'),
+  'e7000000-0000-0000-0000-000000000001/x/y.png', 'image/png', 1000)$$, 'not in your application folder');
+select pg_temp.expect_error($$insert into storage.objects(bucket_id, name) values ('explore-verification-emblems',
+  'e7000000-0000-0000-0000-000000000001/' || (select v from pg_temp.ids where k = 'sec-government') || '/x.png')$$, 'row-level security');
+select public.explore_verification_register_emblem((select v from pg_temp.ids where k = 'sec-business'), pg_temp.emblem('sec-business', 'one.png'), 'image/png', 1000);
+select public.explore_verification_register_emblem((select v from pg_temp.ids where k = 'sec-business'), pg_temp.emblem('sec-business', 'two.webp'), 'image/webp', 1000);
+select pg_temp.expect_error($$select public.explore_verification_submit((select v from pg_temp.ids where k = 'sec-business'), true)$$, 'at least one document');
+select public.explore_verification_register_evidence((select v from pg_temp.ids where k = 'sec-business'), 'business_registration',
+  pg_temp.upload(auth.uid(), (select v from pg_temp.ids where k = 'sec-business'), 'reg.pdf'), 'application/pdf', 1000);
+select public.explore_verification_submit((select v from pg_temp.ids where k = 'sec-business'), true);
+-- Sent: the picture can no longer be changed.
+select pg_temp.expect_error($$select pg_temp.emblem('sec-business', 'late.png')$$, 'row-level security');
+do $$ begin
+  delete from storage.objects where bucket_id = 'explore-verification-emblems' and name like '%two.webp';
+  if not exists (select 1 from storage.objects where name like '%two.webp') then raise exception 'a sent picture must stay'; end if;
+end $$;
+
+-- Officers approve; everyone sees the flag or the picture, each on its own sector.
+select pg_temp.as_user('b0000000-0000-0000-0000-00000000000b');
+do $$ declare e jsonb := public.admin_explore_verification_get((select v from pg_temp.ids where k = 'sec-business')) -> 'evidence'; begin
+  if (select count(*) from jsonb_array_elements(e) x where x ->> 'kind' = 'emblem' and x ->> 'storagePath' like '%two.webp') <> 1
+    or (select count(*) from jsonb_array_elements(e) x where x ->> 'kind' = 'emblem') <> 1 then raise exception 'one picture for the officer: %', e; end if;
+end $$;
+select public.admin_explore_verification_decide((select v from pg_temp.ids where k = 'sec-business'), 'approve', '{"identity_assurance_satisfied":true,"institution_confirmed":true,"affiliation_confirmed":true,"profession_confirmed":true,"position_confirmed":true,"sector_confirmed":true,"documents_reviewed":true,"display_position_approved":true,"display_institution_approved":true,"licence_confirmed_or_not_applicable":true,"display_consent_obtained":true}', '[{"method":"business_registry","detail":"Found in the registry"}]');
+insert into pg_temp.ids select 'secApr', (public.admin_explore_verification_decide((select v from pg_temp.ids where k = 'sec-government'), 'approve', '{"identity_assurance_satisfied":true,"institution_confirmed":true,"affiliation_confirmed":true,"profession_confirmed":true,"position_confirmed":true,"sector_confirmed":true,"documents_reviewed":true,"display_position_approved":true,"display_institution_approved":true,"licence_confirmed_or_not_applicable":true,"display_consent_obtained":true}',
+  '[{"method":"official_website","detail":"State House page"}]') ->> 'approvalId')::uuid;
+select pg_temp.as_user('c0000000-0000-0000-0000-00000000000c');
+select public.admin_explore_verification_review_approval((select v from pg_temp.ids where k = 'secApr'), true, 'Agree.');
+select pg_temp.as_user('f0000000-0000-0000-0000-00000000000f');
+do $$ declare g record; b record; begin
+  select * into g from public.explore_public_identities(array['e7000000-0000-0000-0000-000000000001'::uuid]);
+  select * into b from public.explore_public_identities(array['e7000000-0000-0000-0000-000000000002'::uuid]);
+  if g.display_position <> 'Chief Minister' or g.display_institution <> 'Government of Sierra Leone' or g.country_iso <> 'SL' or g.emblem_path <> '' then raise exception 'government %', g; end if;
+  if b.badge_category <> 'business' or b.emblem_path not like '%two.webp' then raise exception 'business %', b; end if;
+  if public.explore_verification_badge_card('e7000000-0000-0000-0000-000000000002') ->> 'emblemPath' not like '%two.webp' then raise exception 'card'; end if;
+end $$;
+select pg_temp.expect_error($$select public.admin_explore_verification_remove_emblem((select v from pg_temp.ids where k = 'sec-business'), 'Not their logo')$$, 'Not authorized');
+
+-- An officer takes the picture away; the badge stays.
+select pg_temp.as_user('b0000000-0000-0000-0000-00000000000b');
+select pg_temp.expect_error($$select public.admin_explore_verification_remove_emblem((select v from pg_temp.ids where k = 'sec-business'), 'no')$$, 'Give a reason');
+select public.admin_explore_verification_remove_emblem((select v from pg_temp.ids where k = 'sec-business'), 'Not their logo');
+select pg_temp.expect_error($$select public.admin_explore_verification_remove_emblem((select v from pg_temp.ids where k = 'sec-business'), 'Not their logo')$$, 'no picture');
+do $$ declare b record; begin
+  select * into b from public.explore_public_identities(array['e7000000-0000-0000-0000-000000000002'::uuid]);
+  if b.badge_category <> 'business' or b.emblem_path <> '' then raise exception 'picture gone, badge kept: %', b; end if;
+end $$;
+reset role;
+do $$ begin
+  if not exists (select 1 from public.explore_verification_evidence_due_for_purge() where storage_bucket = 'explore-verification-emblems' and storage_path like '%two.webp') then
+    raise exception 'removed pictures are deleted by the daily job'; end if;
+end $$;
+update public.admin_feature_flags set configuration = configuration - 'videoForProfessional' where flag_key = 'explore_verification';
+
 -- 17. Security sweep (Phase 10) -------------------------------------------------------------
 do $$
 declare
@@ -1241,7 +1348,7 @@ declare
     'explore_name_change_check', 'explore_my_name_change', 'explore_name_change_reason', 'explore_cancel_name_change',
     'explore_verification_badge_card', 'explore_verification_can_read_evidence', 'explore_verification_can_upload',
     'explore_verification_check_invitation', 'explore_verification_claim_invitation', 'explore_verification_my_overview', 'explore_verification_open_appeal',
-    'explore_verification_public_settings', 'explore_verification_register_evidence', 'explore_verification_remove_credential',
+    'explore_verification_public_settings', 'explore_verification_register_emblem', 'explore_verification_register_evidence', 'explore_verification_remove_credential',
     'explore_verification_remove_evidence', 'explore_verification_respond_correction', 'explore_verification_respond_invitation',
     'explore_verification_save_draft', 'explore_verification_set_primary_affiliation', 'explore_verification_set_professional_visibility',
     'explore_verification_register_video', 'explore_verification_submit', 'explore_verification_video_challenge', 'explore_verification_withdraw'];

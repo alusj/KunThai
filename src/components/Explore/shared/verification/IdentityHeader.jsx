@@ -1,12 +1,13 @@
 import { useI18n } from "../../../../i18n";
 import useVerifiedIdentity from "../../../../Backend/hooks/useVerifiedIdentity";
 import { badgeCategory, headerLines } from "../../../../Backend/services/explore/verifiedIdentityModel";
+import { LinesWithEmblem } from "./IdentityEmblem";
 import VerificationBadge from "./VerificationBadge";
 
 // The one name header for Explore (text only; the avatar stays with each
 // surface). Professional accounts that show their credentials get the
 // 14–11–10 header: name and sector badge, then position, then institution,
-// each on its own line with ellipsis. Everyone else gets name (and badge)
+// each on its own line with ellipsis, beside their flag or small picture. Everyone else gets name (and badge)
 // over @username.
 //
 // variant: post | swip | comment | profile | search | list
@@ -77,6 +78,12 @@ export default function IdentityHeader({
     rows.push({ key: "username", text: handle ? joinMeta(handle, meta) : meta, cls: USERNAME[tone] });
   }
 
+  const renderRow = (row, index) => (
+    <span key={row.key} className={`block max-w-full truncate ${row.cls}`} style={{ marginTop: index === 0 && variant === "profile" ? 2 : 1 }}>
+      {row.text}
+    </span>
+  );
+
   return (
     <span className={`block min-w-0 ${className}`} data-identity-header={variant}>
       <span className="flex min-w-0 items-center gap-1">
@@ -84,15 +91,13 @@ export default function IdentityHeader({
         {category ? <VerificationBadge category={category} userId={identity ? userId : ""} size={badgeSize} interactive={Boolean(identity)} /> : null}
         {nameSuffix}
       </span>
-      {rows.map((row, index) => (
-        <span
-          key={row.key}
-          className={`block max-w-full truncate ${row.cls}`}
-          style={{ marginTop: index === 0 ? (variant === "profile" ? 2 : 1) : 1 }}
-        >
-          {row.text}
-        </span>
-      ))}
+      {rows.filter((row) => row.key === "username").map(renderRow)}
+      {lines.professional ? (
+        // A comment has one line, so no sign there.
+        <LinesWithEmblem identity={lines.institution ? identity : null} size={variant === "profile" ? 32 : 24} institution={lines.institution}>
+          {rows.filter((row) => row.key !== "username").map(renderRow)}
+        </LinesWithEmblem>
+      ) : null}
     </span>
   );
 }

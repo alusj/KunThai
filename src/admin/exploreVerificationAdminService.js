@@ -77,6 +77,12 @@ export async function decideExploreVerification(applicationId, decision, details
   }, "Unable to save the decision.");
 }
 
+// Takes a wrong or misleading picture away; the badge itself stays.
+export async function removeExploreVerificationEmblem(applicationId, reason) {
+  if (isAdminPreview()) return { removed: true };
+  return call("admin_explore_verification_remove_emblem", { p_application_id: applicationId, p_reason: reason }, "Unable to remove this picture.");
+}
+
 export async function setExploreCredentialStatus(credentialId, action, reason) {
   if (isAdminPreview()) return { status: action === "revoke" ? "pending_second_approval" : action };
   return call("admin_explore_verification_set_credential_status", {
@@ -337,6 +343,7 @@ const preview = {
         official_position: row.official_position, official_institution: row.official_institution,
         display_position: row.display_position, display_institution: row.display_institution, institution_country_iso: row.country_iso,
         institutional_email: row.kind === "professional" ? "m.bangura@nra.gov.sl" : "", institutional_website: row.kind === "professional" ? "https://nra.gov.sl" : "",
+        sector_details: row.sector === "government" ? { level: "agency", department: "Domestic taxes" } : row.sector === "ngo" ? { scope: "international", registrationNumber: "NGO-0412" } : {},
         explanation: row.kind === "professional" ? "Appointed in March 2024; the appointment letter is attached." : "",
         public_display_consent_at: row.kind === "professional" ? daysAgo(3) : null, correction_status: "none",
         assigned_to: row.assigned_to, review_round: row.review_round, submitted_at: row.submitted_at, reuse_credential_id: null,

@@ -85,6 +85,35 @@ function ImageFlag({ code, className }) {
   );
 }
 
+// A country's real flag in its own proportions, for places where it stands for
+// the state itself (Government verification). The drawings below are simplified.
+export function OfficialFlag({ code, height = 16, alt = "", className = "" }) {
+  const [failed, setFailed] = useState(false);
+  const iso = String(code || "").toLowerCase();
+  if (!/^[a-z]{2}$/.test(iso)) return null;
+  if (failed) {
+    return (
+      <span role="img" aria-label={alt || undefined} className={`inline-flex flex-none ${className}`} style={{ height, width: height * 1.5 }}>
+        <LetterFlag code={iso} className="h-full w-full rounded-[2px]" />
+      </span>
+    );
+  }
+  const big = height > 24;
+  return (
+    <img
+      src={`https://flagcdn.com/w${big ? 160 : 80}/${iso}.png`}
+      srcSet={big ? `https://flagcdn.com/w320/${iso}.png 2x` : `https://flagcdn.com/w160/${iso}.png 2x`}
+      alt={alt}
+      decoding="async"
+      draggable={false}
+      className={`flex-none object-contain ${className}`}
+      // Nepal's flag is not a rectangle, so it gets no outline.
+      style={{ height, width: "auto", minWidth: height * 0.8, maxWidth: height * 2, borderRadius: iso === "np" ? 0 : 2, boxShadow: iso === "np" ? "none" : "0 0 0 1px rgba(15, 23, 42, 0.14)" }}
+      onError={() => setFailed(true)}
+    />
+  );
+}
+
 function FlagSvg({ code, className }) {
   switch (code) {
     case "SL":

@@ -22,15 +22,6 @@ export const ID_DOCUMENT_TYPES = Object.freeze([
 
 export const SECTORS = Object.freeze(["government", "private", "business", "ngo"]);
 
-// Evidence each sector suggests (all optional individually; at least one is
-// required, and the officer may ask for more).
-export const SECTOR_EVIDENCE = Object.freeze({
-  government: ["staff_id", "appointment_letter", "employment_confirmation", "other"],
-  private: ["staff_id", "employment_confirmation", "professional_licence", "other"],
-  business: ["business_registration", "ownership_proof", "director_appointment", "other"],
-  ngo: ["staff_id", "appointment_letter", "employment_confirmation", "ngo_registration", "other"],
-});
-
 export const EVIDENCE_LABEL_KEYS = Object.freeze({
   id_front: "idFront",
   id_back: "idBack",
@@ -103,7 +94,7 @@ export function displayCounter(text, maxWords, maxChars) {
   return { words, chars, maxWords, maxChars, over: words > maxWords || chars > maxChars, empty: !trimmed };
 }
 
-export const DEFAULT_LIMITS = Object.freeze({ positionWords: 3, positionChars: 20, institutionWords: 3, institutionChars: 18, minimumAge: 18 });
+export const DEFAULT_LIMITS = Object.freeze({ positionWords: 4, positionChars: 24, institutionWords: 7, institutionChars: 40, minimumAge: 18 });
 
 export function limitsFrom(settings = {}) {
   return {
@@ -152,7 +143,7 @@ export function openApplication(applications = [], kind) {
 }
 
 // What still stops a submission, as translation keys (empty = ready).
-export function missingForSubmit(application, { limits = DEFAULT_LIMITS, reuseIdentity = false, consent = false, video = "none" } = {}) {
+export function missingForSubmit(application, { limits = DEFAULT_LIMITS, reuseIdentity = false, consent = false, video = "none", officialPageEnough = false } = {}) {
   if (!application) return ["actionFailed"];
   const missing = [];
   const evidence = application.evidence || [];
@@ -170,14 +161,16 @@ export function missingForSubmit(application, { limits = DEFAULT_LIMITS, reuseId
   if (video === "required" && !hasUsableVideo(application)) missing.push("selfieVideo");
   if (application.kind === "professional") {
     if (!application.sector) missing.push("sector");
-    if (!String(application.profession || "").trim()) missing.push("profession");
     if (!String(application.official_position || "").trim()) missing.push("officialPosition");
     if (!String(application.official_institution || "").trim()) missing.push("officialInstitution");
     const position = displayCounter(application.display_position, limits.positionWords, limits.positionChars);
     const institution = displayCounter(application.display_institution, limits.institutionWords, limits.institutionChars);
     if (position.empty || position.over) missing.push("displayPosition");
     if (institution.empty || institution.over) missing.push("displayInstitution");
-    if (!evidence.some((item) => item.evidenceClass === "professional")) missing.push("evidenceHint");
+    if (!application.institution_country_iso && !application.country_iso) missing.push("institutionCountry");
+    // A minister's official web page may stand in for a document.
+    const officialPage = officialPageEnough && String(application.institutional_website || "").trim();
+    if (!officialPage && !evidence.some((item) => item.evidenceClass === "professional")) missing.push("evidenceHint");
     if (!consent && !application.public_display_consent_at) missing.push("consent");
   }
   return missing;

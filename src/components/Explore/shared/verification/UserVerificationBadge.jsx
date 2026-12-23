@@ -1,5 +1,6 @@
 import useVerifiedIdentity from "../../../../Backend/hooks/useVerifiedIdentity";
 import { badgeCategory, headerLines } from "../../../../Backend/services/explore/verifiedIdentityModel";
+import { LinesWithEmblem } from "./IdentityEmblem";
 import VerificationBadge from "./VerificationBadge";
 
 // The badge alone, for layouts that keep their own name line (profile
@@ -24,12 +25,14 @@ export function ProfessionalCredentialLines({ userId = "", variant = "profile", 
   const large = variant === "profile";
   return (
     <span className={`block min-w-0 ${className}`} data-professional-credentials={variant}>
-      <span className={`block max-w-full truncate ${large ? "text-[13px] leading-[17px]" : "text-[11px] leading-[14px]"} font-medium text-slate-700`}>
-        {lines.position}
-      </span>
-      <span className={`block max-w-full truncate ${large ? "text-[12px] leading-[16px]" : "text-[10px] leading-[13px]"} font-normal text-slate-500`} style={{ marginTop: 1 }}>
-        {lines.institution}
-      </span>
+      <LinesWithEmblem identity={identity} size={large ? 32 : 24} institution={lines.institution}>
+        <span className={`block max-w-full truncate ${large ? "text-[13px] leading-[17px]" : "text-[11px] leading-[14px]"} font-medium text-slate-700`}>
+          {lines.position}
+        </span>
+        <span className={`block max-w-full truncate ${large ? "text-[12px] leading-[16px]" : "text-[10px] leading-[13px]"} font-normal text-slate-500`} style={{ marginTop: 1 }}>
+          {lines.institution}
+        </span>
+      </LinesWithEmblem>
     </span>
   );
 }
