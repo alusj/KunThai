@@ -397,6 +397,8 @@ export default function ProfileScreen({
         surface={surface}
         currentUserId={currentUserId}
         spaces={spaces}
+        followedUsers={followedUsers}
+        toggleFollow={toggleFollow}
         emptyTitle={surface === "swip" ? t("profile.noSwipTitle") : t("profile.noFeedTitle")}
         emptyMessage={surface === "swip" ? t("profile.noSwipMsg") : t("profile.noFeedMsg")}
         onHide={editable ? undefined : (postId) => {

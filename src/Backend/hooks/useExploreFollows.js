@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { shortErrorToast } from "../services/friendlyErrorService";
 
 import {
@@ -9,6 +9,7 @@ import {
   normalizeIdentityTarget,
   syncExploreFollow,
 } from "../services/exploreService";
+import { isIdentityFollowed, withFollow } from "../services/explore/followState";
 import { guardGuestAction, isGuestMode } from "../services/guestModeService";
 import { haptics } from "../services/feedbackService";
 import { showToast } from "../services/toastService";
@@ -32,8 +33,27 @@ function writeStoredFollows(value) {
 export function useExploreFollows(currentUserId) {
   const [followedUsers, setFollowedUsers] = useState(() => (isGuestMode() ? new Set() : readStoredFollows()));
 
+  // Connections changed since the list was last asked for: an answer that was
+  // already on its way must not undo a tap.
+  const changesRef = useRef(new Map());
+
+  // A connection made on another screen (a profile, a post) shows here too.
+  useEffect(() => {
+    function handleFollowChanged(event) {
+      const { identityKey, active } = event.detail || {};
+      if (!identityKey) return;
+      changesRef.current.set(identityKey, Boolean(active));
+      setFollowedUsers((current) => (
+        isIdentityFollowed(current, identityKey) === Boolean(active) ? current : withFollow(current, identityKey, active)
+      ));
+    }
+    window.addEventListener(EXPLORE_FOLLOW_CHANGED_EVENT, handleFollowChanged);
+    return () => window.removeEventListener(EXPLORE_FOLLOW_CHANGED_EVENT, handleFollowChanged);
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
+    changesRef.current = new Map();
 
     if (isGuestMode()) {
       setFollowedUsers(new Set());
@@ -48,7 +68,10 @@ export function useExploreFollows(currentUserId) {
           return;
         }
 
-        const next = new Set(items);
+        let next = new Set(items);
+        changesRef.current.forEach((active, key) => {
+          next = withFollow(next, key, active);
+        });
         setFollowedUsers(next);
         writeStoredFollows(next);
       })
@@ -74,15 +97,9 @@ export function useExploreFollows(currentUserId) {
     // setState updater left it unset until React ran the updater, so the
     // server could receive the wrong direction.
     const previous = new Set(followedUsers);
-    const nextActive = !previous.has(target.key) && !previous.has(target.id);
-    const next = new Set(previous);
-    if (nextActive) {
-      next.add(target.key);
-      if (target.type !== SPACE_IDENTITY_TYPE) next.add(target.id);
-    } else {
-      next.delete(target.key);
-      next.delete(target.id);
-    }
+    const nextActive = !isIdentityFollowed(previous, target);
+    const next = withFollow(previous, target, nextActive);
+    changesRef.current.set(target.key, nextActive);
     setFollowedUsers(next);
     writeStoredFollows(next);
 
@@ -112,8 +129,10 @@ export function useExploreFollows(currentUserId) {
         }
       }
     } catch (error) {
-      setFollowedUsers(previous);
-      writeStoredFollows(previous);
+      // Only this connection goes back; others tapped meanwhile stay.
+      changesRef.current.set(target.key, !nextActive);
+      setFollowedUsers((current) => withFollow(current, target, !nextActive));
+      writeStoredFollows(withFollow(readStoredFollows(), target, !nextActive));
       showToast(shortErrorToast(error, "Connection not updated"), "error");
       return !nextActive;
     }

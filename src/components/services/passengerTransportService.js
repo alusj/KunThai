@@ -38,12 +38,13 @@ function writeLocalJson(key, value) {
   }
 }
 
-export function getActiveTrips() {
-  return [];
-}
+// Finished trips from the last load, so the history shows at once when it is
+// opened again. Only for the same signed-in passenger, only until the app closes.
+let tripHistoryMemory = { passengerId: "", trips: [] };
 
-export function getPassengerTrips() {
-  return [];
+export function getTripHistory() {
+  const passengerId = savedSessionUserId();
+  return passengerId && tripHistoryMemory.passengerId === passengerId ? tripHistoryMemory.trips : [];
 }
 
 export function getSavedOperators() {
@@ -220,9 +221,21 @@ async function fetchTripOperatorContacts(trips = []) {
   return new Map((data || []).map((contact) => [contact.trip_id, contact]));
 }
 
-async function mapTrip(row, operatorContact = null) {
+// Each operator is asked for once, however many trips were with them, and one
+// that can't be loaded never hides the whole list.
+async function mapTrips(rows = []) {
+  const contacts = await fetchTripOperatorContacts(rows);
+  const fleets = new Map();
+  rows.forEach((row) => {
+    if (row.fleet_id && !fleets.has(row.fleet_id)) {
+      fleets.set(row.fleet_id, fetchTransportFleetById(row.fleet_id).catch(() => null));
+    }
+  });
+  return Promise.all(rows.map(async (row) => mapTrip(row, contacts.get(row.id), await fleets.get(row.fleet_id))));
+}
+
+function mapTrip(row, operatorContact = null, fleet = null) {
   const tripType = row.trip_type || row.trip_mode;
-  const fleet = row.fleet_id ? await fetchTransportFleetById(row.fleet_id) : null;
   const operatorPhone = operatorContact?.operator_phone || fleet?.operatorPhone || "";
   const operatorName = operatorContact?.operator_name || fleet?.operatorName || "";
   return {
@@ -295,8 +308,7 @@ export async function fetchActiveTrips() {
   }
 
   const trips = collapseOpenBookingTrips(data || []);
-  const contacts = await fetchTripOperatorContacts(trips);
-  return Promise.all(trips.map((trip) => mapTrip(trip, contacts.get(trip.id))));
+  return mapTrips(trips);
 }
 
 // A delivery the operator just closed ("Delivered") stays on the sender's
@@ -330,8 +342,7 @@ export async function fetchRecentDeliveredParcels() {
   if (error) return [];
   const dismissed = new Set(readLocalJson(DISMISSED_PARCELS_KEY, []));
   const rows = (data || []).filter((row) => (row.trip_type || row.trip_mode) === "delivery" && !dismissed.has(String(row.id)));
-  const contacts = await fetchTripOperatorContacts(rows);
-  return Promise.all(rows.map((row) => mapTrip(row, contacts.get(row.id))));
+  return mapTrips(rows);
 }
 
 export async function fetchActiveTripCount({ force = false } = {}) {
@@ -382,8 +393,9 @@ export async function fetchPassengerTrips() {
   }
 
   const trips = collapseOpenBookingTrips(data || []);
-  const contacts = await fetchTripOperatorContacts(trips);
-  return Promise.all(trips.map((trip) => mapTrip(trip, contacts.get(trip.id))));
+  const mapped = await mapTrips(trips);
+  tripHistoryMemory = { passengerId, trips: mapped.filter((trip) => trip.group === "previous") };
+  return mapped;
 }
 
 export function subscribePassengerTrips(onChange) {

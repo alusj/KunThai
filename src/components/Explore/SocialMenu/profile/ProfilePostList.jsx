@@ -1,4 +1,5 @@
 import { canManageExplorePost } from "../../../../Backend/services/explore/profilePostsModel";
+import { isPostAuthorFollowed, togglePostAuthorFollow } from "../../../../Backend/services/explore/followState";
 import { useI18n } from "../../../../i18n";
 import EmptyState from "../../shared/EmptyState";
 import ErrorState from "../../shared/ErrorState";
@@ -52,9 +53,12 @@ export default function ProfilePostList({
   spaces = [],
   emptyTitle,
   emptyMessage,
+  followedUsers,
+  toggleFollow,
   onReport,
   onHide,
 }) {
+  const { t } = useI18n();
   const actions = buildListActions(list, reactions);
   const status = <PostListStatus list={list} emptyTitle={emptyTitle} emptyMessage={emptyMessage} />;
   if (!list.posts.length) return status;
@@ -93,6 +97,9 @@ export default function ProfilePostList({
             post={post}
             currentUserId={currentUserId}
             isOwner={canManage(post)}
+            // Without a way to connect, the button must not show at all.
+            followed={toggleFollow ? isPostAuthorFollowed(followedUsers, post) : true}
+            onFollow={toggleFollow ? () => togglePostAuthorFollow(post, { followedUsers, toggleFollow, connectedText: t("feed.connectedToast") }) : undefined}
             liked={actions.likedPosts.has(post.id)}
             saved={actions.savedPosts.has(post.id)}
             onLike={() => actions.toggleLike(post.id)}

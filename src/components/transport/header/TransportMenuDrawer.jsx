@@ -29,7 +29,7 @@ import EmergencySheet from "../../emergency/EmergencySheet";
 import {
   fetchPassengerTrips,
   getActiveTransportPlace,
-  getPassengerTrips,
+  getTripHistory,
   getTransportPassengerSettings,
   getTransportSavedPlaces,
   removeTransportSavedPlace,
@@ -432,15 +432,14 @@ function PassengerDrawerNavItem({ icon, title, description, onClick }) {
 function MyTripsPage({ onViewFleet, onOpenSupport }) {
   useI18n();
   const [activeTab, setActiveTab] = useState("pending");
-  const [trips, setTrips] = useState(() => getPassengerTrips());
+  const [trips, setTrips] = useState(() => getTripHistory());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
   useEffect(() => {
     let alive = true;
 
-    function loadTrips({ quiet = false } = {}) {
-      if (!quiet) setLoading(true);
+    function loadTrips() {
       setError("");
 
       return fetchPassengerTrips()
@@ -450,7 +449,6 @@ function MyTripsPage({ onViewFleet, onOpenSupport }) {
       .catch((err) => {
         if (alive) {
           setError(inlineErrorMessage(err, t("urride.menu.trips.loadError")));
-          setTrips([]);
         }
       })
       .finally(() => {
@@ -459,12 +457,12 @@ function MyTripsPage({ onViewFleet, onOpenSupport }) {
     }
 
     function refreshTrips() {
-      loadTrips({ quiet: true });
+      loadTrips();
     }
 
     function refreshPendingTrips() {
       setActiveTab("pending");
-      loadTrips({ quiet: true });
+      loadTrips();
     }
 
     loadTrips();
@@ -508,9 +506,9 @@ function MyTripsPage({ onViewFleet, onOpenSupport }) {
         />
       </div>
 
-      {error ? (
+      {error && !visibleTrips.length ? (
         <EmptyState title={t("urride.menu.trips.errorTitle")} body={error} />
-      ) : loading ? (
+      ) : loading && !visibleTrips.length ? (
         <EmptyState title={t("urride.menu.trips.loadingTitle")} body={t("urride.menu.trips.loadingBody")} />
       ) : visibleTrips.length === 0 ? (
         <EmptyState

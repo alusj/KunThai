@@ -50,3 +50,9 @@ test("Trips separates active trips from trip history and supports saving after c
   assert.match(tripsScreen, /trip\.rawStatus === "completed"/);
   assert.match(tripsScreen, /<SaveOperatorButton fleet=\{trip\.fleet\}/);
 });
+
+test("a refreshed trip list never closes the history tab the passenger opened", () => {
+  // Only a new request (a live card or an alert) may choose the Active tab.
+  assert.equal(tripsScreen.match(/setActiveTab\("active"\)/g).length, 1);
+  assert.match(tripsScreen, /setActiveTab\("active"\);\s*\}, \[initialActionRequest\]\);/);
+});

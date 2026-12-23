@@ -2,6 +2,8 @@ import { useMemo, useState } from "react";
 import { HiOutlineFolderPlus } from "react-icons/hi2";
 
 import { useExploreFeed } from "../../../../Backend/hooks/useExploreFeed";
+import { useExploreFollows } from "../../../../Backend/hooks/useExploreFollows";
+import { isPostAuthorFollowed, togglePostAuthorFollow } from "../../../../Backend/services/explore/followState";
 import { useSavedPosts } from "../../../../Backend/hooks/useProfilePosts";
 import { useSavedCollections } from "../../../../Backend/hooks/useSavedCollections";
 import { readActiveExploreIdentity } from "../../../../Backend/services/explore/spaceService";
@@ -31,6 +33,7 @@ export default function SavedPostsScreen({ currentUserId, hideHeader = false }) 
   const [pickerPostId, setPickerPostId] = useState("");
   const reactions = useExploreFeed("feed");
   const list = useSavedPosts(currentUserId);
+  const { followedUsers, toggleFollow } = useExploreFollows(currentUserId);
   const collections = useSavedCollections(currentUserId);
   const actions = buildListActions(list, reactions);
   const actingAsSpace = readActiveExploreIdentity()?.type === SPACE_IDENTITY_TYPE;
@@ -125,6 +128,8 @@ export default function SavedPostsScreen({ currentUserId, hideHeader = false }) 
                     <FeedPost
                       post={post}
                       currentUserId={currentUserId}
+                      followed={isPostAuthorFollowed(followedUsers, post)}
+                      onFollow={() => togglePostAuthorFollow(post, { followedUsers, toggleFollow, connectedText: t("feed.connectedToast") })}
                       liked={actions.likedPosts.has(post.id)}
                       saved
                       isOwner={isOwner}

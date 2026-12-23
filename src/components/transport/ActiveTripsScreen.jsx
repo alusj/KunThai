@@ -37,8 +37,7 @@ import {
   fetchActiveTrips,
   fetchPassengerTrips,
   fetchRecentDeliveredParcels,
-  getActiveTrips,
-  getPassengerTrips,
+  getTripHistory,
   subscribePassengerTrips,
 } from "../services/passengerTransportService";
 import { showToast } from "../../Backend/services/toastService";
@@ -90,77 +89,79 @@ function formatLastSeen(timestamp, now) {
   return minutes < 1 ? t("urrideParcel.justNow") : t("urrideParcel.minutesAgo", { count: minutes });
 }
 
+const NO_TRIPS = [];
+
 export default function ActiveTripsScreen({ onBack, onViewFleet, onShowVerification, onOpenEmergencyArea, onOpenParcelMap, onFindAnotherOperator, initialActionRequest = null }) {
   useI18n();
   const now = useNowTick();
-  const initialTrips = getActiveTrips();
-  const [trips, setTrips] = useState(() => initialTrips);
-  const [loading, setLoading] = useState(() => initialTrips.length === 0);
+  const [activeTab, setActiveTab] = useState("active");
+  // Each tab keeps its own list (null = not loaded yet), so switching never
+  // shows one tab's trips, or its loading card, under the other.
+  const [lists, setLists] = useState(() => {
+    const history = getTripHistory();
+    return { active: null, history: history.length ? history : null };
+  });
   const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState("");
+  const [errors, setErrors] = useState({ active: "", history: "" });
   const [actionMessage, setActionMessage] = useState("");
   const [actionScreen, setActionScreen] = useState(null);
   const [completedTrip, setCompletedTrip] = useState(null);
-  const [activeTab, setActiveTab] = useState("active");
   const handledInitialActionRef = useRef("");
-  const tripsRef = useRef(trips);
+  const latestLoadRef = useRef({ active: 0, history: 0 });
+  const shownLoadRef = useRef({ active: 0, history: 0 });
+  const trips = lists[activeTab] || NO_TRIPS;
+  const activeTrips = lists.active || NO_TRIPS;
+  const loading = lists[activeTab] === null;
+  const error = loading ? errors[activeTab] : "";
 
-  useEffect(() => {
-    tripsRef.current = trips;
-  }, [trips]);
+  const loadTrips = useCallback(async () => {
+    const tab = activeTab;
+    const load = latestLoadRef.current[tab] + 1;
+    latestLoadRef.current[tab] = load;
+    const isLatest = () => latestLoadRef.current[tab] === load;
 
-  const loadTrips = useCallback(async ({ quiet = false } = {}) => {
-    const historyMode = activeTab === "history";
-    const localTrips = historyMode
-      ? getPassengerTrips().filter((trip) => trip.group === "previous")
-      : getActiveTrips();
-    const hasExistingTrips = tripsRef.current.length > 0 || localTrips.length > 0;
-
+    setRefreshing(true);
+    setErrors((current) => ({ ...current, [tab]: "" }));
     try {
-      if (localTrips.length) {
-        setTrips(localTrips);
-        tripsRef.current = localTrips;
-      }
-      if (quiet || hasExistingTrips) {
-        setLoading(false);
-        setRefreshing(true);
-      } else {
-        setLoading(true);
-        setRefreshing(false);
-      }
-      setError("");
       // Active tab: live trips plus deliveries the operator has just closed,
       // which wait there for the sender's review.
-      const remoteTrips = historyMode
+      const next = tab === "history"
         ? (await fetchPassengerTrips()).filter((trip) => trip.group === "previous")
         : await Promise.all([fetchRecentDeliveredParcels(), fetchActiveTrips()]).then(([delivered, active]) => [...delivered, ...active]);
-      setTrips(remoteTrips);
-    } catch (err) {
-      setError(hasExistingTrips ? "" : inlineErrorMessage(err, t("urride.activeTrips.loadError")));
-      if (!hasExistingTrips) {
-        setTrips([]);
+      // Every answer newer than the one on screen counts: during a live trip a
+      // new load starts often, and waiting for the last one could never end.
+      if (load > shownLoadRef.current[tab]) {
+        shownLoadRef.current[tab] = load;
+        setLists((current) => ({ ...current, [tab]: next }));
       }
+    } catch (err) {
+      // A list already on screen stays; the error only shows when there is none.
+      if (isLatest()) setErrors((current) => ({ ...current, [tab]: inlineErrorMessage(err, t("urride.activeTrips.loadError")) }));
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (isLatest()) setRefreshing(false);
     }
   }, [activeTab]);
 
   useEffect(() => {
     loadTrips();
-    return subscribePassengerTrips(() => loadTrips({ quiet: true }));
+    return subscribePassengerTrips(loadTrips);
   }, [loadTrips]);
+
+  // A trip opened from its live card or an alert is on the Active tab. Once
+  // per request: never when the lists refresh, or the history tab the
+  // passenger chose would close again as soon as it loaded.
+  useEffect(() => {
+    if (initialActionRequest?.tripId) setActiveTab("active");
+  }, [initialActionRequest]);
 
   useEffect(() => {
     const requestedTripId = initialActionRequest?.tripId;
-    if (!requestedTripId || !trips.length) return;
-
-    setActiveTab("active");
+    if (!requestedTripId || !activeTrips.length) return;
 
     const key = `${requestedTripId}:${initialActionRequest.type || "hub"}`;
     if (handledInitialActionRef.current === key) return;
 
-    const trip = trips.find((item) => String(item.id) === String(requestedTripId));
+    const trip = activeTrips.find((item) => String(item.id) === String(requestedTripId));
     if (!trip) return;
     const type = initialActionRequest.type || "hub";
 
@@ -186,7 +187,7 @@ export default function ActiveTripsScreen({ onBack, onViewFleet, onShowVerificat
       type,
       trip,
     });
-  }, [initialActionRequest, trips]);
+  }, [initialActionRequest, activeTrips]);
 
   async function runTripAction(action, successMessage, options = {}) {
     try {
@@ -204,7 +205,7 @@ export default function ActiveTripsScreen({ onBack, onViewFleet, onShowVerificat
         options.afterSuccess();
         return;
       }
-      await loadTrips({ quiet: true });
+      await loadTrips();
     } catch (err) {
       const message = err.message || t("urride.activeTrips.updateError");
       setActionMessage(message);
@@ -228,7 +229,7 @@ export default function ActiveTripsScreen({ onBack, onViewFleet, onShowVerificat
     showToast("Thanks for your review", "success");
     setCompletedTrip(null);
     setActionScreen(null);
-    await loadTrips({ quiet: true });
+    await loadTrips();
   }
 
   if (actionScreen) {
@@ -254,7 +255,7 @@ export default function ActiveTripsScreen({ onBack, onViewFleet, onShowVerificat
     <div className="kt-mobile-viewport kt-safe-screen bg-gray-50" data-back-swipe-scope>
       <ScreenHeader
         refreshing={refreshing}
-        onRefresh={() => loadTrips({ quiet: true })}
+        onRefresh={() => loadTrips()}
         onBack={onBack}
       />
 
@@ -277,7 +278,7 @@ export default function ActiveTripsScreen({ onBack, onViewFleet, onShowVerificat
 
         {error ? (
           <EmptyState title={t("urride.activeTrips.errorTitle")} body={error} />
-        ) : loading && !trips.length ? (
+        ) : loading ? (
           <EmptyState title={activeTab === "history" ? t("urride.activeTrips.loadingHistoryTitle") : t("urride.activeTrips.loadingTitle")} body={activeTab === "history" ? t("urride.activeTrips.loadingHistoryBody") : t("urride.activeTrips.loadingBody")} />
         ) : trips.length === 0 ? (
           <EmptyState title={activeTab === "history" ? t("urride.activeTrips.emptyHistoryTitle") : t("urride.activeTrips.emptyTitle")} body={activeTab === "history" ? t("urride.activeTrips.emptyHistoryBody") : t("urride.activeTrips.emptyBody")} />

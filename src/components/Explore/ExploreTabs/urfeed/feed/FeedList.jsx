@@ -10,6 +10,7 @@ import { fetchExploreConnections, getPostIdentity, recordExploreAdvertEvent, rec
 import { useI18n } from "../../../../../i18n";
 import Avatar from "../../../shared/Avatar";
 import EmptyState from "../../../shared/EmptyState";
+import { isPostAuthorFollowed, togglePostAuthorFollow } from "../../../../../Backend/services/explore/followState";
 import FeedPost from "./components/FeedPost";
 import SuggestionFilterMenu from "../../../shared/SuggestionFilterMenu";
 import {
@@ -91,15 +92,8 @@ export default function FeedList({
     />
   ) : null;
 
-  async function handleFollow(post) {
-    const identity = getPostIdentity(post);
-    const active = await toggleFollow(identity);
-
-    if (active && identity.id) {
-      return t("feed.connectedToast");
-    }
-
-    return active === false ? "Connection removed" : "";
+  function handleFollow(post) {
+    return togglePostAuthorFollow(post, { followedUsers, toggleFollow, connectedText: t("feed.connectedToast") });
   }
 
   if ((loading || error) && !hasMore && !posts?.length) {
@@ -174,7 +168,7 @@ export default function FeedList({
                 accountType: post.actor_type === "space" ? "space" : "personal",
               })
             }
-            followed={Boolean(getPostIdentity(post).key && (followedUsers.has(getPostIdentity(post).key) || followedUsers.has(post.user_id)))}
+            followed={isPostAuthorFollowed(followedUsers, post)}
             onFollow={() => handleFollow(post)}
             isOwner={Boolean(currentUserId && post.user_id === currentUserId)}
             />
