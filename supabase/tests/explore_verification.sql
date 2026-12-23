@@ -54,6 +54,12 @@ create table public.explore_profiles(
 );
 grant select, update on public.explore_profiles to authenticated;
 
+create table public.explore_posts(id uuid primary key default gen_random_uuid(), user_id uuid, actor_type text default 'profile',
+  author_name text, author_avatar_url text, body text);
+create table public.explore_post_comments(id uuid primary key default gen_random_uuid(), user_id uuid, actor_type text default 'profile',
+  author_name text, author_avatar_url text);
+grant select, insert, update on public.explore_posts, public.explore_post_comments to authenticated;
+
 create table public.admin_roles(id uuid primary key default gen_random_uuid(), role_key text unique not null, name text not null,
   description text not null default '', rank smallint not null default 10, is_system boolean not null default true,
   created_at timestamptz not null default now(), updated_at timestamptz not null default now());
@@ -79,7 +85,8 @@ create table public.platform_notifications(id uuid primary key default gen_rando
   sector text, notification_type text, title text, body text, priority text, status text, category text, workspace text,
   action_target text, action_data jsonb, channels text[], presentation text, dedupe_key text, created_at timestamptz default now());
 create unique index platform_notifications_user_dedupe_idx on public.platform_notifications(user_id, dedupe_key) where dedupe_key is not null;
-create table public.platform_account_controls(user_id uuid, status text, reason text, expires_at timestamptz);
+create table public.platform_account_controls(user_id uuid primary key, status text, reason text, restricted_sectors text[] not null default array['all'],
+  expires_at timestamptz, updated_by uuid, created_at timestamptz not null default now(), updated_at timestamptz not null default now());
 create table public.admin_staff_profiles(user_id uuid primary key references auth.users on delete cascade, staff_number text not null);
 create function public.admin_assignment_is_active(assignment public.admin_assignments) returns boolean language sql stable as $$
   select assignment.status = 'active' and (assignment.expires_at is null or assignment.expires_at > now())
@@ -996,10 +1003,242 @@ select pg_temp.as_user('e2000000-0000-0000-0000-000000000002');
 select pg_temp.expect_error($$select public.explore_verification_submit((select v from pg_temp.ids where k = 'vidS'))$$, 'Record the short video');
 reset role;
 
+-- 16d. Name changes on verified accounts (2026-12-23) -----------------------------------------
+\i supabase/migrations/20261223170000_explore_verified_name_changes.sql
+\i supabase/migrations/20261223170000_explore_verified_name_changes.sql
+insert into auth.users(id, email, raw_user_meta_data) values
+  ('e3000000-0000-0000-0000-000000000001', 'n1@x.test', '{"display_name":"Aminata Fatu Kamara","city":"Freetown"}'),
+  ('e3000000-0000-0000-0000-000000000002', 'n2@x.test', '{}'), ('e3000000-0000-0000-0000-000000000003', 'n3@x.test', '{}'),
+  ('e3000000-0000-0000-0000-000000000004', 'n4@x.test', '{}');
+insert into public.explore_profiles(user_id, display_name, username, avatar_url) values
+  ('e3000000-0000-0000-0000-000000000001', 'Aminata Fatu Kamara', 'n1', 'old.jpg'),
+  ('e3000000-0000-0000-0000-000000000002', 'Amina Sesay', 'n2', ''), ('e3000000-0000-0000-0000-000000000003', 'Amira Conteh', 'n3', ''),
+  ('e3000000-0000-0000-0000-000000000004', 'Plain Person', 'n4', '');
+insert into public.explore_verification_credentials(user_id, kind, source, assurance_level) values
+  ('e3000000-0000-0000-0000-000000000001', 'standard', 'legacy', 'A1'), ('e3000000-0000-0000-0000-000000000002', 'standard', 'legacy', 'A1');
+set session_replication_role = replica;
+insert into public.explore_verification_applications(user_id, kind, status, legal_name, decided_at, reference)
+values ('e3000000-0000-0000-0000-000000000001', 'standard', 'approved', 'Aminata Fatu Kamara-Bah', now(), 'VER-NAMETEST');
+set session_replication_role = origin;
+do $$
+declare
+  t record;
+  v jsonb;
+begin
+  for t in select * from (values
+    ('Aminata Kamara', 'AMINATA  kamará', true, 'same'), ('Aminata Kamara', 'Kamara Aminata', true, 'word_order'),
+    ('Aminata Fatu Kamara', 'Aminata Bah', true, 'matches_id'), ('Mary Ann Cole', 'Mary Cole', true, 'short_form'),
+    ('Mary Cole', 'Mary J. Cole', true, 'initial'), ('Mary Koroma', 'Mary Korroma', true, 'spelling'),
+    ('Mohamed Jalloh', 'Mohammed Jalloh', true, 'spelling'), ('Mary Koromma Cole', 'Mary Korompa Cole', true, 'spelling'),
+    ('Musa Cole', 'Muse Cole', false, 'different_name'), ('Mary Koroma', 'Mary Karuma', false, 'different_name'),
+    ('Mary Kamara', 'Mary Samara', false, 'different_name'), ('Amina Cole', 'Amira Cole', false, 'different_name'),
+    ('Mary Cole', 'Mary', false, 'different_name'), ('Mary Cole', 'Mary Cole Foundation', false, 'different_name'),
+    ('Mary Cole', 'Mary Cole Support', false, 'reserved_word'), ('Mary Bangs', 'Mary Bank', false, 'reserved_word'),
+    ('Mary Cole', 'Mary Cole ✓', false, 'different_name'), ('Mary Cole', 'Mаry Cole', false, 'different_name'),
+    ('Mary Cole', 'Amina Sesay', false, 'other_verified'), ('Mary Cole', '', false, 'different_name'),
+    ('আমিনা খাতুন', 'আমিনা বেগম', false, 'different_name'), ('محمد علي', 'مُحَمَّد علي', true, 'same')
+  ) x(a, b, instant, reason) loop
+    v := public.explore_name_verdict('e3000000-0000-0000-0000-000000000001', t.a, t.b);
+    if (v ->> 'instant')::boolean <> t.instant or v ->> 'reason' <> t.reason then
+      raise exception 'name rule: "%" to "%" gave %', t.a, t.b, v;
+    end if;
+  end loop;
+end $$;
+set role authenticated;
+select pg_temp.as_user('e3000000-0000-0000-0000-000000000004');
+update public.explore_profiles set display_name = 'Someone Else' where user_id = auth.uid();
+select pg_temp.as_user('e3000000-0000-0000-0000-000000000001');
+insert into public.explore_posts(user_id, author_name, author_avatar_url) values (auth.uid(), 'President Office', 'fake.jpg');
+insert into public.explore_posts(user_id, actor_type, author_name) values (auth.uid(), 'space', 'My Space');
+insert into public.explore_post_comments(user_id, author_name) values (auth.uid(), 'President Office');
+update public.explore_profiles set avatar_url = 'photo2.jpg' where user_id = auth.uid();
+update public.explore_profiles set display_name = 'Aminata Kamara' where user_id = auth.uid();
+do $$ begin
+  if (select public.explore_name_change_check('Bank Support')) ->> 'instant' <> 'false' then raise exception 'the app must be told first'; end if;
+  if (select count(*) from public.explore_posts where author_name in ('Aminata Fatu Kamara', 'My Space')) <> 2 then raise exception 'post name copy'; end if;
+end $$;
+-- An older app: name and photo in one save. Both wait; asking twice makes one request.
+insert into public.explore_profiles(user_id, display_name, avatar_url) values (auth.uid(), 'Bank Support', 'bank.jpg')
+on conflict (user_id) do update set display_name = excluded.display_name, avatar_url = excluded.avatar_url;
+update public.explore_profiles set display_name = 'Bank Support', avatar_url = 'bank.jpg' where user_id = auth.uid();
+do $$ begin
+  if (select display_name || '|' || avatar_url from public.explore_profiles where user_id = auth.uid()) <> 'Aminata Kamara|photo2.jpg' then raise exception 'old name and photo must stay'; end if;
+  if (select public.explore_my_name_change()) ->> 'status' <> 'pending' or not ((select public.explore_my_name_change()) ->> 'withPhoto')::boolean then raise exception 'pending change'; end if;
+end $$;
+select pg_temp.expect_error($$select public.explore_name_change_reason('because')$$, 'at least 10');
+select public.explore_name_change_reason('I now run the bank''s support page.');
+select pg_temp.expect_error($$select * from public.explore_name_changes$$, 'permission denied');
+select pg_temp.expect_error($$select public.explore_name_apply(auth.uid(), 'Bank Support', null)$$, 'permission denied');
+select pg_temp.expect_error($$select public.admin_explore_verification_name_changes()$$, 'Not authorized');
+reset role;
+-- Deleting and creating the profile again is not a way round, nor is the sign-in account.
+delete from public.explore_profiles where user_id = 'e3000000-0000-0000-0000-000000000002';
+select pg_temp.as_user(null);
+insert into public.explore_profiles(user_id, display_name) values ('e3000000-0000-0000-0000-000000000002', 'Police Office');
+do $$ begin
+  if (select display_name from public.explore_profiles where user_id = 'e3000000-0000-0000-0000-000000000002') <> 'Amina Sesay' then raise exception 'recreated profile kept a new name'; end if;
+  if (select count(*) from public.explore_name_changes where status = 'pending') <> 2 then raise exception 'pending requests'; end if;
+  if (select count(*) from public.platform_notifications where notification_type = 'name_change_pending') <> 2 then raise exception 'the person must be told why, once'; end if;
+end $$;
+set role authenticated;
+select pg_temp.as_user('b0000000-0000-0000-0000-00000000000b');
+do $$
+declare r jsonb := public.admin_explore_verification_name_changes('pending');
+begin
+  if jsonb_array_length(r -> 'rows') <> 2 or r -> 'counts' ->> 'instant' <> '1' then raise exception 'officer list %', r -> 'counts'; end if;
+  if r -> 'rows' -> 0 ->> 'legalName' <> 'Aminata Fatu Kamara-Bah' or r -> 'rows' -> 0 ->> 'newAvatarUrl' <> 'bank.jpg' or r -> 'rows' -> 0 ->> 'userReason' not like 'I now run%' then raise exception 'officer row %', r -> 'rows' -> 0; end if;
+end $$;
+insert into pg_temp.ids select 'nc1', (public.admin_explore_verification_name_changes('pending') -> 'rows' -> 0 ->> 'id')::uuid;
+select pg_temp.expect_error($$select public.admin_explore_verification_decide_name((select v from pg_temp.ids where k = 'nc1'), 'decline', '')$$, 'Give a reason');
+select public.admin_explore_verification_decide_name((select v from pg_temp.ids where k = 'nc1'), 'decline', 'This is not the name on your ID.');
+select pg_temp.as_user('e3000000-0000-0000-0000-000000000001');
+-- Declined: not asked again, and the photo on its own is instant.
+update public.explore_profiles set display_name = 'Bank Support', avatar_url = 'photo3.jpg' where user_id = auth.uid();
+do $$ begin
+  if (select display_name || '|' || avatar_url from public.explore_profiles where user_id = auth.uid()) <> 'Aminata Kamara|photo3.jpg' then raise exception 'declined name'; end if;
+  if (select public.explore_my_name_change()) ->> 'status' <> 'declined' then raise exception 'declined answer'; end if;
+end $$;
+-- A real new name, approved: profile, posts, comments and sign-in account follow.
+update public.explore_profiles set display_name = 'Hawa Conteh', avatar_url = 'hawa.jpg' where user_id = auth.uid();
+select pg_temp.as_user('b0000000-0000-0000-0000-00000000000b');
+insert into pg_temp.ids select 'nc2', (c ->> 'id')::uuid from jsonb_array_elements(public.admin_explore_verification_name_changes('pending') -> 'rows') c where c ->> 'newName' = 'Hawa Conteh';
+select public.admin_explore_verification_decide_name((select v from pg_temp.ids where k = 'nc2'), 'approve');
+select pg_temp.expect_error($$select public.admin_explore_verification_decide_name((select v from pg_temp.ids where k = 'nc2'), 'approve')$$, 'already been answered');
+reset role;
+do $$ begin
+  if (select display_name || '|' || avatar_url from public.explore_profiles where user_id = 'e3000000-0000-0000-0000-000000000001') <> 'Hawa Conteh|hawa.jpg' then raise exception 'approved name'; end if;
+  if (select count(*) from public.explore_posts where author_name = 'Hawa Conteh') <> 1 or (select count(*) from public.explore_posts where author_name = 'My Space') <> 1
+    or (select author_name from public.explore_post_comments) <> 'Hawa Conteh' then raise exception 'posts follow the approved name'; end if;
+  if (select raw_user_meta_data ->> 'display_name' || (raw_user_meta_data ->> 'city') from auth.users where email = 'n1@x.test') <> 'Hawa ContehFreetown' then raise exception 'sign-in account'; end if;
+end $$;
+-- One letter at a time never drifts away from the approved name; an instant change can be undone.
+set role authenticated;
+select pg_temp.as_user('e3000000-0000-0000-0000-000000000001');
+update public.explore_profiles set display_name = 'Hawa Contah' where user_id = auth.uid();
+update public.explore_profiles set display_name = 'Hawa Contaz' where user_id = auth.uid();
+do $$ begin
+  if (select display_name from public.explore_profiles where user_id = auth.uid()) <> 'Hawa Contah' then raise exception 'drift'; end if;
+end $$;
+select public.explore_cancel_name_change();
+select pg_temp.as_user('b0000000-0000-0000-0000-00000000000b');
+insert into pg_temp.ids select 'nc3', (c ->> 'id')::uuid from jsonb_array_elements(public.admin_explore_verification_name_changes('instant') -> 'rows') c where c ->> 'newName' = 'Hawa Contah';
+select public.admin_explore_verification_decide_name((select v from pg_temp.ids where k = 'nc3'), 'undo', 'Please keep the approved spelling.');
+reset role;
+do $$ begin
+  if (select display_name from public.explore_profiles where user_id = 'e3000000-0000-0000-0000-000000000001') <> 'Hawa Conteh' then raise exception 'undo'; end if;
+end $$;
+delete from auth.users where id = 'e3000000-0000-0000-0000-000000000002';
+
+-- 16e. Team limits and protected verified accounts (2026-12-23) ---------------------------------
+create function public.admin_authority_level(requested_sector text default null, user_uuid uuid default auth.uid()) returns smallint
+language sql stable security definer set search_path = public as $$ select 4::smallint $$;
+create function public.admin_has_role(role_keys text[], user_uuid uuid default auth.uid()) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.admin_assignments a join public.admin_roles r on r.id = a.role_id
+    where a.user_id = user_uuid and a.status = 'active' and r.role_key = any(role_keys)) $$;
+create or replace function public.is_kunthai_admin() returns boolean language sql stable security definer set search_path = public as
+  $$ select exists (select 1 from public.admin_assignments where user_id = auth.uid() and status = 'active') $$;
+\i supabase/migrations/20261223180000_admin_verified_account_protection.sql
+\i supabase/migrations/20261223180000_admin_verified_account_protection.sql
+insert into public.admin_permissions(permission_key, name) values ('users.view', 'v'), ('users.manage', 'm') on conflict do nothing;
+insert into public.admin_roles(role_key, name) values ('transport_manager', 'T'), ('marketplace_manager', 'M');
+insert into public.admin_role_permissions select r.id, p from public.admin_roles r, unnest(array['users.view', 'users.manage']) p
+where r.role_key in ('transport_manager', 'marketplace_manager', 'chief_admin', 'super_admin') on conflict do nothing;
+insert into auth.users(id, email) values ('e4000000-0000-0000-0000-000000000001', 't1@x.test'), ('e4000000-0000-0000-0000-000000000002', 't2@x.test'),
+  ('e4000000-0000-0000-0000-000000000003', 'm1@x.test'), ('e4000000-0000-0000-0000-000000000004', 'c2@x.test');
+insert into public.admin_assignments(user_id, role_id, sector_scopes)
+select v.u::uuid, r.id, v.s from (values ('e4000000-0000-0000-0000-000000000001', 'transport_manager', array['transport']),
+  ('e4000000-0000-0000-0000-000000000002', 'transport_manager', array['transport']),
+  ('e4000000-0000-0000-0000-000000000003', 'marketplace_manager', array['marketplace']),
+  ('e4000000-0000-0000-0000-000000000004', 'super_admin', array['all'])) v(u, k, s) join public.admin_roles r on r.role_key = v.k;
+set role authenticated;
+-- An ordinary account: each team only its own section.
+select pg_temp.as_user('e4000000-0000-0000-0000-000000000001');
+select pg_temp.expect_error($$select public.admin_set_user_status('e3000000-0000-0000-0000-000000000004', 'suspended', 'bad driver')$$, 'Only a Chief or Super Admin');
+select pg_temp.expect_error($$select public.admin_set_user_status('e3000000-0000-0000-0000-000000000004', 'restricted', 'bad driver')$$, 'Only a Chief or Super Admin');
+select pg_temp.expect_error($$select public.admin_set_user_status('e3000000-0000-0000-0000-000000000004', 'restricted', 'bad driver', array['marketplace'])$$, 'your own section');
+select public.admin_set_user_status('e3000000-0000-0000-0000-000000000004', 'restricted', 'bad driver', array['transport'], now() + interval '9 days');
+select pg_temp.as_user('e4000000-0000-0000-0000-000000000003');
+select pg_temp.expect_error($$select public.admin_set_user_status('e3000000-0000-0000-0000-000000000004', 'warned', 'careful')$$, 'Another team');
+select public.admin_set_user_status('e3000000-0000-0000-0000-000000000004', 'restricted', 'bad shop', array['marketplace'], now() + interval '2 days');
+reset role;
+do $$ begin
+  if (select restricted_sectors @> array['marketplace', 'transport'] and expires_at > now() + interval '8 days' from public.platform_account_controls
+    where user_id = 'e3000000-0000-0000-0000-000000000004') is not true then raise exception 'the other team''s restriction must stay'; end if;
+end $$;
+set role authenticated;
+select public.admin_set_user_status('e3000000-0000-0000-0000-000000000004', 'active', 'fixed');
+do $$ begin
+  if public.admin_account_protection('e3000000-0000-0000-0000-000000000004') ->> 'verified' <> 'false' then raise exception 'not verified'; end if;
+end $$;
+reset role;
+do $$ begin
+  if (select status || restricted_sectors::text from public.platform_account_controls where user_id = 'e3000000-0000-0000-0000-000000000004') <> 'restricted{transport}' then raise exception 'a team lifts only its own'; end if;
+end $$;
+set role authenticated;
+select pg_temp.as_user('c0000000-0000-0000-0000-00000000000c');
+select public.admin_set_user_status('e3000000-0000-0000-0000-000000000004', 'suspended', 'serious');
+select pg_temp.as_user('e4000000-0000-0000-0000-000000000001');
+select pg_temp.expect_error($$select public.admin_set_user_status('e3000000-0000-0000-0000-000000000004', 'active', 'fixed')$$, 'A Chief or Super Admin set');
+-- Undo: only the latest change, and only by somebody who may set the earlier status.
+reset role;
+create temp table logs as select id, before_state ->> 'status' b, after_state ->> 'status' a, row_number() over (order by created_at, ctid) n
+  from public.admin_audit_logs where action_key = 'user.status_changed' and resource_id = 'e3000000-0000-0000-0000-000000000004';
+grant select on logs to authenticated;
+set role authenticated;
+select pg_temp.expect_error($$select public.admin_undo_audit_action((select id from pg_temp.logs order by n limit 1))$$, 'changed again');
+select pg_temp.as_user('c0000000-0000-0000-0000-00000000000c');
+select public.admin_undo_audit_action((select id from pg_temp.logs where a = 'suspended'), 'mistake');
+reset role;
+do $$ begin
+  if (select status || restricted_sectors::text from public.platform_account_controls where user_id = 'e3000000-0000-0000-0000-000000000004') <> 'restricted{transport}' then raise exception 'undo brings the earlier status back'; end if;
+end $$;
+set role authenticated;
+select pg_temp.as_user('e4000000-0000-0000-0000-000000000001');
+-- A verified account: two admins.
+select pg_temp.expect_error($$select public.admin_set_user_status('e3000000-0000-0000-0000-000000000001', 'restricted', 'bad driver', array['transport'])$$, 'This account is verified');
+select pg_temp.expect_error($$select public.admin_request_verified_action('e3000000-0000-0000-0000-000000000001', 'restricted', 'A complaint about a ride', array['transport'], null, true)$$, 'Only a Chief');
+insert into pg_temp.ids select 'va1', (public.admin_request_verified_action('e3000000-0000-0000-0000-000000000001', 'restricted', 'A complaint about a ride', array['transport']) ->> 'approvalId')::uuid;
+select pg_temp.expect_error($$select public.admin_review_verified_action((select v from pg_temp.ids where k = 'va1'), true)$$, 'different admin');
+select pg_temp.as_user('e4000000-0000-0000-0000-000000000003');
+select pg_temp.expect_error($$select public.admin_review_verified_action((select v from pg_temp.ids where k = 'va1'), true)$$, 'your own section');
+select pg_temp.as_user('e4000000-0000-0000-0000-000000000002');
+do $$ begin
+  if not (public.admin_account_protection('e3000000-0000-0000-0000-000000000001') -> 'pending' ->> 'canReview')::boolean then raise exception 'a colleague may answer'; end if;
+end $$;
+select public.admin_review_verified_action((select v from pg_temp.ids where k = 'va1'), true, 'I agree');
+select pg_temp.expect_error($$select public.admin_verified_accounts()$$, 'Not authorized');
+-- Emergency lock, then declined: the transport restriction from before comes back.
+select pg_temp.as_user('c0000000-0000-0000-0000-00000000000c');
+insert into pg_temp.ids select 'va2', (public.admin_request_verified_action('e3000000-0000-0000-0000-000000000001', 'suspended', 'It looks hacked to me', array['all'], null, true) ->> 'approvalId')::uuid;
+do $$ declare r jsonb := public.admin_verified_accounts('', 'attention'); begin
+  if r -> 'rows' -> 0 ->> 'accountStatus' <> 'suspended' or not (r -> 'rows' -> 0 -> 'pendingAction' ->> 'locked')::boolean then raise exception 'list %', r; end if;
+  if (public.admin_verified_accounts('hawa') ->> 'total')::int <> 1 or (public.admin_verified_accounts('nobody') ->> 'total')::int <> 0 then raise exception 'search'; end if;
+end $$;
+select pg_temp.as_user('e4000000-0000-0000-0000-000000000004');
+select pg_temp.expect_error($$select public.admin_review_verified_action((select v from pg_temp.ids where k = 'va2'), false)$$, 'Give a reason');
+select public.admin_review_verified_action((select v from pg_temp.ids where k = 'va2'), false, 'The owner confirmed it was them.');
+select public.admin_set_user_status('e3000000-0000-0000-0000-000000000001', 'warned', 'A warning needs one admin.');
+reset role;
+insert into pg_temp.ids select 'undo', id from public.admin_audit_logs where action_key = 'user.status_changed'
+  and resource_id = 'e3000000-0000-0000-0000-000000000001' and after_state ->> 'status' = 'warned';
+set role authenticated;
+select pg_temp.expect_error($$select public.admin_undo_audit_action((select v from pg_temp.ids where k = 'undo'))$$, 'This account is verified');
+reset role;
+do $$ begin
+  if not exists (select 1 from public.admin_audit_logs where action_key = 'user.status_changed' and before_state ->> 'status' = 'suspended'
+    and after_state ->> 'status' = 'restricted' and after_state ->> 'restricted_sectors' = '["transport"]') then raise exception 'status before the lock must come back'; end if;
+  if (select count(*) from public.admin_audit_logs where action_key = 'verified_account.opened') <> 1 then raise exception 'opening is recorded'; end if;
+  if exists (select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace and has_function_privilege('anon', p.oid, 'execute')
+    and p.proname in ('admin_set_user_status', 'admin_request_verified_action', 'admin_review_verified_action', 'admin_account_protection', 'admin_verified_accounts')) then raise exception 'anon'; end if;
+  if has_function_privilege('authenticated', 'public.admin_write_user_status(uuid, text, text, text[], timestamptz)', 'execute') then raise exception 'internal'; end if;
+end $$;
+
 -- 17. Security sweep (Phase 10) -------------------------------------------------------------
 do $$
 declare
   user_facing text[] := array[
+    'explore_name_change_check', 'explore_my_name_change', 'explore_name_change_reason', 'explore_cancel_name_change',
     'explore_verification_badge_card', 'explore_verification_can_read_evidence', 'explore_verification_can_upload',
     'explore_verification_check_invitation', 'explore_verification_claim_invitation', 'explore_verification_my_overview', 'explore_verification_open_appeal',
     'explore_verification_public_settings', 'explore_verification_register_evidence', 'explore_verification_remove_credential',
@@ -1019,17 +1258,17 @@ begin
   if bad is not null then raise exception 'anon can reach tables: %', bad; end if;
 
   select string_agg(p.oid::regprocedure::text, ', ') into bad from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-  where n.nspname = 'public' and p.proname like '%explore_verification%' and p.prosecdef
+  where n.nspname = 'public' and (p.proname like '%explore_verification%' or p.proname like 'explore_%name%') and p.prosecdef
     and not exists (select 1 from unnest(coalesce(p.proconfig, '{}')) c where c like 'search_path=%');
   if bad is not null then raise exception 'security definer functions without a fixed search_path: %', bad; end if;
 
   select string_agg(p.oid::regprocedure::text, ', ') into bad from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-  where n.nspname = 'public' and p.proname like '%explore_verification%' and p.prosecdef and has_function_privilege('anon', p.oid, 'execute');
+  where n.nspname = 'public' and (p.proname like '%explore_verification%' or p.proname like 'explore_%name%') and p.prosecdef and has_function_privilege('anon', p.oid, 'execute');
   if bad is not null then raise exception 'anon can run privileged functions: %', bad; end if;
 
   -- Internal helpers (logging, notifications, purge, payloads) stay server-side.
   select string_agg(p.proname, ', ') into bad from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-  where n.nspname = 'public' and p.proname like 'explore_verification%' and p.prosecdef
+  where n.nspname = 'public' and (p.proname like 'explore_verification%' or p.proname like 'explore_%name%') and p.prosecdef
     and has_function_privilege('authenticated', p.oid, 'execute') and not p.proname = any(user_facing);
   if bad is not null then raise exception 'signed-in users can run internal functions: %', bad; end if;
 

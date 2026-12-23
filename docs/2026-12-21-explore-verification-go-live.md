@@ -149,3 +149,26 @@ With a test account and an officer account:
 - Migration: `supabase/migrations/20261223150000_explore_verification_selfie_video.sql`
   (additive, safe to run again). Until it runs the app never asks for a video.
   `videoForProfessional: false` on the flag's configuration makes it optional.
+
+## Update 2026-12-23: name changes and protected accounts
+
+Two migrations, in this order. Both are safe to run again.
+
+1. `20261223170000_explore_verified_name_changes.sql`: on accounts with a badge a
+   photo or a small correction of the name is instant. A different name (alone or
+   with a photo) waits for an officer, and the person gives a reason that only the
+   verification team reads. The rule is a database trigger, so older app versions
+   follow it too: there the person gets a notice, and the newer profile form asks
+   for the missing reason. `explore_name_verdict()` holds the rule.
+2. `20261223180000_admin_verified_account_protection.sql`: Explore, UrMall and
+   UrRide admins restrict accounts only in their own section. On verified accounts
+   every restriction needs a second admin with the same rights. A Chief or Super
+   Admin can lock a hacked account for 24 hours at once. The Undo button follows
+   the same rules.
+
+Admin pages: Explore verification > Name changes, and Verified accounts.
+
+Needed people: two Chief or Super Admins, otherwise nobody can agree to an action
+on a whole verified account (the 24-hour lock still works).
+
+Usernames (@handle) are not covered by the name rule.

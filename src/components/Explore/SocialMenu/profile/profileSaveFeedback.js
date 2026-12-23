@@ -45,3 +45,11 @@ export function notifyProfileUploadProblems(updated = {}, { t }) {
   }
   return "";
 }
+
+// Verified account, different name: saved, except the name (and a photo sent
+// with it), which waits for an officer. Returns the inline message or "".
+export function notifyNameSentForApproval(updated = {}, { t }) {
+  if (!updated.pendingName) return "";
+  showToast(t("nameChange.sentToast"), "success");
+  return t("nameChange.sentMsg");
+}

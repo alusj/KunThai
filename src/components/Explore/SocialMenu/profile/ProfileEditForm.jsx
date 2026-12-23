@@ -3,6 +3,7 @@ import { FaFacebookF, FaInstagram, FaTiktok, FaTwitter, FaWhatsapp, FaYoutube } 
 import { detectSocialPlatform, normalizeSocialLinks } from "../../../../Backend/services/explore/socialLinks";
 import { useI18n } from "../../../../i18n";
 import DialCodeInput from "../../../shared/DialCodeInput";
+import NameChangeNotice from "./NameChangeNotice";
 
 const platformIcons = {
   facebook: FaFacebookF,
@@ -61,6 +62,7 @@ export default function ProfileEditForm({ onChange, values }) {
 
   return (
     <section className="grid gap-3 rounded-[24px] border border-slate-200 bg-white p-4 shadow-sm sm:grid-cols-2">
+      {isSpace ? null : <NameChangeNotice version={values.updatedAt || ""} />}
       <FormField label={isSpace ? t("exploreProfileFix.spaceNameLabel") : t("exploreProfileFix.displayNameLabel")}>
         <input
           value={values.displayName || ""}

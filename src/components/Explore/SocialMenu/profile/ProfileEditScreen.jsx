@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 
+import { onlyNameEdited, unchangedFields } from "../../../../Backend/services/explore/nameChangeService";
 import { SPACE_IDENTITY_TYPE, getProfileIdentity, updateExploreProfile, updateExploreSpace } from "../../../../Backend/services/exploreService";
 import { shouldReplaceEditedProfile } from "../../../../Backend/services/explore/profilePostsModel";
 import { copyProfileLink, profileShareTarget } from "./profileLinks";
 import ShareProfileSheet from "../../../shared/share/ShareProfileSheet";
-import { notifyProfileSaveError, notifyProfileUploadProblems } from "./profileSaveFeedback";
+import { useNameChangeGate } from "./useNameChangeGate";
+import { notifyNameSentForApproval, notifyProfileSaveError, notifyProfileUploadProblems } from "./profileSaveFeedback";
 import { haptics } from "../../../../Backend/services/feedbackService";
 import { showToast } from "../../../../Backend/services/toastService";
 import { useI18n } from "../../../../i18n";
@@ -33,6 +35,7 @@ export default function ProfileEditScreen({
   const coverInputRef = useRef(null);
   const profileIdentity = getProfileIdentity(values);
   const isSpace = profileIdentity.type === SPACE_IDENTITY_TYPE;
+  const { confirmName, dialog: nameDialog } = useNameChangeGate(profile?.displayName);
 
   // The parent rebuilds `profile` on unrelated refreshes. Keep the person's
   // unsaved edits unless it is a different profile or a newer saved version.
@@ -49,19 +52,30 @@ export default function ProfileEditScreen({
   }
 
   async function saveProfile() {
+    let next = values;
     try {
       setSaving(true);
+      const nameAnswer = isSpace ? { reason: "" } : await confirmName(values.displayName, values.avatarUrl !== profile?.avatarUrl);
+      if (!nameAnswer) {
+        // The current name stays; any other edit is still saved.
+        const kept = { ...values, displayName: profile?.displayName || "" };
+        setValues(kept);
+        if (onlyNameEdited(values, profile)) return;
+        next = kept;
+      }
       const updated = isSpace
         ? await updateExploreSpace(values.spaceId || profileIdentity.id, values)
         : await updateExploreProfile({
           ...authProfile,
-          ...values,
+          ...next,
           userId: currentUserId || values.userId || authProfile?.userId || "",
+          unchanged: unchangedFields(next, profile),
+          nameReason: nameAnswer?.reason || "",
         });
       dirtyRef.current = false;
       setValues(updated);
       onProfileUpdate?.(updated);
-      const uploadProblem = notifyProfileUploadProblems(updated, { t });
+      const uploadProblem = notifyProfileUploadProblems(updated, { t }) || notifyNameSentForApproval(updated, { t });
       setFeedback(uploadProblem || (isSpace ? t("profile.spaceUpdated") : t("profile.profileUpdated")));
       haptics.light("explore");
       if (!uploadProblem) {
@@ -96,6 +110,7 @@ export default function ProfileEditScreen({
 
   return (
     <div className="w-full space-y-4 px-4 py-4 sm:px-6 lg:px-8">
+      {nameDialog}
       <ProfileHeaderCard
         editable
         editing

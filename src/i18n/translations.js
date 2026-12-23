@@ -82,6 +82,7 @@ import { UI_TRANSLATIONS } from "./ui";
 import { REGIONS } from "./regions";
 import { ADDRESS_BOOK } from "./addressBook";
 import { EXPLORE_VERIFICATION } from "./exploreVerification";
+import { NAME_CHANGE } from "./nameChange";
 import { VERIFICATION_APPLY } from "./verificationApply";
 
 export const TRANSLATIONS = {
@@ -60325,6 +60326,12 @@ for (const [locale, section] of Object.entries(PHONE_OWNERSHIP)) {
 for (const [locale, section] of Object.entries(EXPLORE_VERIFICATION)) {
   if (TRANSLATIONS[locale]) {
     TRANSLATIONS[locale].exploreVerification = section;
+  }
+}
+
+for (const [locale, section] of Object.entries(NAME_CHANGE)) {
+  if (TRANSLATIONS[locale]) {
+    TRANSLATIONS[locale].nameChange = section;
   }
 }
 

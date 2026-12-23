@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
+import { onlyNameEdited, unchangedFields } from "../../../../Backend/services/explore/nameChangeService";
 import { fetchSpaceCreditWallet, shareSpaceInviteLink, transferSpaceVisibilityCredits } from "../../../../Backend/services/visibilityCreditService";
 
 import { useExploreFeed } from "../../../../Backend/hooks/useExploreFeed";
@@ -22,7 +23,8 @@ import { useI18n } from "../../../../i18n";
 import ProfilePostList from "./ProfilePostList";
 import { copyProfileLink, profileShareTarget } from "./profileLinks";
 import ShareProfileSheet from "../../../shared/share/ShareProfileSheet";
-import { notifyProfileSaveError, notifyProfileUploadProblems } from "./profileSaveFeedback";
+import { useNameChangeGate } from "./useNameChangeGate";
+import { notifyNameSentForApproval, notifyProfileSaveError, notifyProfileUploadProblems } from "./profileSaveFeedback";
 import Avatar from "../../shared/Avatar";
 import EmptyState from "../../shared/EmptyState";
 import ActivityScreen from "../activity/ActivityScreen";
@@ -83,6 +85,7 @@ export default function ProfileScreen({
   const feed = useExploreFeed("feed");
   const profileIdentity = getProfileIdentity(values);
   const isSpace = profileIdentity.type === SPACE_IDENTITY_TYPE;
+  const { confirmName, dialog: nameDialog } = useNameChangeGate(profile?.displayName);
   // spaceId -> "accept" | "decline" while an invitation answer is saving.
   const [respondingSpaces, setRespondingSpaces] = useState({});
   const spaceChips = isSpace ? spaces.filter((space) => space.membershipStatus === "pending") : spaces;
@@ -197,21 +200,31 @@ export default function ProfileScreen({
   // changes: fields saved with the rest (a new photo picked from the photo
   // viewer is saved at once, with nothing else to edit).
   async function saveProfile(changes = null) {
-    const nextValues = changes ? { ...values, ...changes } : values;
+    let nextValues = changes ? { ...values, ...changes } : values;
     if (changes) setValues(nextValues);
     try {
       setSaving(true);
+      const nameAnswer = isSpace ? { reason: "" } : await confirmName(nextValues.displayName, nextValues.avatarUrl !== profile?.avatarUrl);
+      if (!nameAnswer) {
+        // The current name stays; any other edit is still saved.
+        const nameOnly = onlyNameEdited(nextValues, profile);
+        nextValues = { ...nextValues, displayName: profile?.displayName || "" };
+        setValues(nextValues);
+        if (nameOnly) return;
+      }
       const updated = isSpace
         ? await updateExploreSpace(nextValues.spaceId || profileIdentity.id, nextValues)
         : await updateExploreProfile({
           ...authProfile,
           ...nextValues,
           userId: currentUserId || nextValues.userId || authProfile?.userId || "",
+          unchanged: unchangedFields(nextValues, profile),
+          nameReason: nameAnswer?.reason || "",
         });
       setValues(updated);
       onProfileUpdate?.(updated);
       setEditing(false);
-      const uploadProblem = notifyProfileUploadProblems(updated, { t });
+      const uploadProblem = notifyProfileUploadProblems(updated, { t }) || notifyNameSentForApproval(updated, { t });
       setFeedback(uploadProblem || (isSpace ? t("profile.spaceUpdated") : t("profile.profileUpdated")));
       if (!uploadProblem) showToast(isSpace ? "Space has been updated" : t("profile.profileUpdated"), "success");
     } catch (error) {
@@ -510,6 +523,7 @@ export default function ProfileScreen({
             ))}
           </section>
         ) : null}
+        {nameDialog}
         <ProfileHeaderCard
           currentUserId={currentUserId}
           editable={editable}

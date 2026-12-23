@@ -75,6 +75,7 @@ const ICONS = {
   ScrollText,
   Settings,
   ShieldAlert,
+  ShieldCheck,
   ShoppingBag,
   Store,
   UserCog,

@@ -35,7 +35,10 @@ import {
   searchAdminUsers,
   setAdminUserStatus,
 } from "../adminService";
+import { getAccountProtection, requestVerifiedAccountAction } from "../exploreVerificationAdminService";
+import { accountControlLimits } from "../exploreVerificationRules";
 import SuggestedTextSelect from "../components/SuggestedTextSelect";
+import VerifiedActionCard from "../components/VerifiedActionCard";
 import {
   AccountsPanel as IdentityAccountsPanel,
   ActivityPanel as IdentityActivityPanel,
@@ -241,10 +244,18 @@ function CreditsPanel({ user, workspace, canGrant, busy, onGrant }) {
   );
 }
 
-function AccountSecurityPanel({ user, access, busy, onSaved }) {
+function AccountSecurityPanel({ user, access, busy, onSaved, protection, onAnswered }) {
   useUiLocale();
   const [form, setForm] = useState({ status: user.account_status || "active", reason: user.status_reason || "", sectors: user.restricted_sectors?.length ? user.restricted_sectors : ["all"], expiresAt: isoToDateTimeLocal(user.status_expires_at) });
+  const [lockNow, setLockNow] = useState(false);
   const canManage = access.permissions.includes("users.manage");
+  // The server checks all of this again; here it only hides what would be refused.
+  const limits = accountControlLimits(protection);
+  const secondAdmin = limits.needsSecondAdmin(form.status);
+  const statusAllowed = limits.statuses.includes(form.status);
+  const chosenSectors = form.sectors.filter((sector) => limits.sectors.includes(sector));
+  const sectors = chosenSectors.length ? chosenSectors : limits.sectors.slice(0, 1);
+  const reasonReady = form.reason.trim().length >= (secondAdmin ? 10 : 1);
 
   useEffect(() => {
     setForm({ status: user.account_status || "active", reason: user.status_reason || "", sectors: user.restricted_sectors?.length ? user.restricted_sectors : ["all"], expiresAt: isoToDateTimeLocal(user.status_expires_at) });
@@ -261,15 +272,28 @@ function AccountSecurityPanel({ user, access, busy, onSaved }) {
 
   return (
     <div className="space-y-5">
+      {protection?.pending ? <VerifiedActionCard action={protection.pending} onAnswered={onAnswered} /> : null}
       <section className="rounded-lg border border-zinc-200 p-4">
         <div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="text-sm font-black text-zinc-950">{i18nText("ui.literals.k30469cd0a9f7")}</h3><p className="mt-1 text-xs font-medium text-zinc-500">{i18nText("ui.literals.k4938bf38ebf9")}</p></div><span className={`rounded-full px-2.5 py-1 text-xs font-black ${statusTone(user.account_status)}`}>{titleCase(user.account_status || i18nText("ui.literals.k2bb6b986c5d6"))}</span></div>
-        {canManage ? <form onSubmit={(event) => { event.preventDefault(); onSaved(form); }} className="mt-5 space-y-4">
-          <div className="grid gap-3 sm:grid-cols-2"><label><span className="mb-1.5 block text-xs font-black text-zinc-600">{i18nText("ui.literals.kbae7d5be7082")}</span><select value={form.status} onChange={(event) => setForm((current) => ({ ...current, status: event.target.value }))} className="h-11 w-full rounded-lg border border-zinc-300 bg-white px-3 text-sm font-bold"><option value="active">{i18nText("ui.literals.ka733b809d2f1")}</option><option value="warned">{i18nText("ui.literals.k4111e19b1d62")}</option><option value="restricted">{i18nText("ui.literals.kaa2a08d2afa2")}</option><option value="suspended">{i18nText("ui.literals.k794696a72066")}</option><option value="banned">{i18nText("ui.literals.kc8cd83f62e9d")}</option></select></label><label><span className="mb-1.5 block text-xs font-black text-zinc-600">{i18nText("ui.literals.k2316b27368f6")}</span><input type="datetime-local" value={form.expiresAt} onChange={(event) => setForm((current) => ({ ...current, expiresAt: event.target.value }))} className="h-11 w-full rounded-lg border border-zinc-300 bg-white px-3 text-sm font-semibold" /></label></div>
-          {form.status === "restricted" ? <fieldset><legend className="text-xs font-black text-zinc-600">{i18nText("ui.literals.k590b1f2f2d1a")}</legend><div className="mt-2 grid grid-cols-2 gap-2">{ADMIN_SECTORS.map((sector) => <label key={sector.value} className="flex h-10 items-center gap-2 rounded-lg border border-zinc-200 px-3 text-sm font-semibold"><input type="checkbox" checked={form.sectors.includes(sector.value)} onChange={() => toggleSector(sector.value)} className="accent-emerald-700" />{translateUi(sector.label)}</label>)}</div></fieldset> : null}
+        {canManage && !protection?.pending ? <form onSubmit={(event) => { event.preventDefault(); onSaved({ ...form, sectors, secondAdmin, lockNow: secondAdmin && limits.wholeAccount && lockNow }); }} className="mt-5 space-y-4">
+          <div className="grid gap-3 sm:grid-cols-2"><label><span className="mb-1.5 block text-xs font-black text-zinc-600">{i18nText("ui.literals.kbae7d5be7082")}</span><select value={form.status} onChange={(event) => setForm((current) => ({ ...current, status: event.target.value }))} className="h-11 w-full rounded-lg border border-zinc-300 bg-white px-3 text-sm font-bold"><option value="active" disabled={!limits.statuses.includes("active")}>{i18nText("ui.literals.ka733b809d2f1")}</option><option value="warned" disabled={!limits.statuses.includes("warned")}>{i18nText("ui.literals.k4111e19b1d62")}</option><option value="restricted" disabled={!limits.statuses.includes("restricted")}>{i18nText("ui.literals.kaa2a08d2afa2")}</option><option value="suspended" disabled={!limits.statuses.includes("suspended")}>{i18nText("ui.literals.k794696a72066")}</option><option value="banned" disabled={!limits.statuses.includes("banned")}>{i18nText("ui.literals.kc8cd83f62e9d")}</option></select></label><label><span className="mb-1.5 block text-xs font-black text-zinc-600">{i18nText("ui.literals.k2316b27368f6")}</span><input type="datetime-local" value={form.expiresAt} onChange={(event) => setForm((current) => ({ ...current, expiresAt: event.target.value }))} className="h-11 w-full rounded-lg border border-zinc-300 bg-white px-3 text-sm font-semibold" /></label></div>
+          {form.status === "restricted" ? <fieldset><legend className="text-xs font-black text-zinc-600">{i18nText("ui.literals.k590b1f2f2d1a")}</legend><div className="mt-2 grid grid-cols-2 gap-2">{ADMIN_SECTORS.filter((sector) => limits.sectors.includes(sector.value)).map((sector) => <label key={sector.value} className="flex h-10 items-center gap-2 rounded-lg border border-zinc-200 px-3 text-sm font-semibold"><input type="checkbox" checked={sectors.includes(sector.value)} onChange={() => toggleSector(sector.value)} className="accent-emerald-700" />{translateUi(sector.label)}</label>)}</div></fieldset> : null}
           <SuggestedTextSelect label={i18nText("ui.literals.ke1085dd6f3b7")} suggestions={ACCOUNT_CONTROL_REASON_SUGGESTIONS} onSelect={(text) => setForm((current) => ({ ...current, reason: text }))} />
           <label className="block"><span className="mb-1.5 block text-xs font-black text-zinc-600">{i18nText("ui.literals.k7573dfb8a544")}</span><textarea required rows={3} value={form.reason} onChange={(event) => setForm((current) => ({ ...current, reason: event.target.value }))} className="w-full resize-none rounded-lg border border-zinc-300 p-3 text-sm font-medium outline-none focus:border-emerald-600" /></label>
-          <button type="submit" disabled={busy || !form.reason.trim()} className="inline-flex h-10 items-center gap-2 rounded-lg bg-zinc-950 px-4 text-sm font-black text-white hover:bg-zinc-800 disabled:opacity-50">{busy ? <LoaderCircle className="animate-spin" size={16} /> : <ShieldCheck size={16} />} {i18nText("ui.literals.kefad14b0e4b3")}</button>
-        </form> : <p className="mt-4 text-sm font-medium text-zinc-500">{i18nText("ui.literals.k5ee05b299ce6")}</p>}
+          {limits.wholeAccount ? null : <p className="text-xs font-semibold leading-5 text-zinc-500">{translateUi("You can act on your own section. Only a Chief or Super Admin can act on the whole account.")}</p>}
+          {secondAdmin ? (
+            <div className="rounded-lg border border-amber-200 bg-amber-50 p-3">
+              <p className="text-xs font-bold leading-5 text-amber-900">{translateUi("This account is verified. A second admin must agree before this happens. Explain it in at least 10 characters.")}</p>
+              {limits.wholeAccount ? (
+                <label className="mt-2 flex items-start gap-2 text-xs font-bold leading-5 text-zinc-900">
+                  <input type="checkbox" checked={lockNow} onChange={(event) => setLockNow(event.target.checked)} className="mt-0.5 h-4 w-4 flex-none accent-red-700" />
+                  {translateUi("Emergency: close the account now for 24 hours while the second admin looks (for example, it is hacked).")}
+                </label>
+              ) : null}
+            </div>
+          ) : null}
+          <button type="submit" disabled={busy || !statusAllowed || !reasonReady} className="inline-flex h-10 items-center gap-2 rounded-lg bg-zinc-950 px-4 text-sm font-black text-white hover:bg-zinc-800 disabled:opacity-50">{busy ? <LoaderCircle className="animate-spin" size={16} /> : <ShieldCheck size={16} />} {secondAdmin ? translateUi("Ask a second admin") : i18nText("ui.literals.kefad14b0e4b3")}</button>
+        </form> : protection?.pending ? null : <p className="mt-4 text-sm font-medium text-zinc-500">{i18nText("ui.literals.k5ee05b299ce6")}</p>}
       </section>
       <section className="rounded-lg border border-zinc-200 p-4"><h3 className="text-sm font-black text-zinc-950">{i18nText("ui.literals.kbf0497820deb")}</h3><div className="mt-3 flex flex-wrap gap-2"><VerificationBadge verified={user.email_verified}>{i18nText("ui.literals.k84add5b29527")} {user.email_verified ? i18nText("ui.literals.kec734b651574") : i18nText("ui.literals.kc75397d79fa6")}</VerificationBadge><VerificationBadge verified={user.phone_verified}>{i18nText("ui.literals.k77064d526523")} {user.phone_verified ? i18nText("ui.literals.kec734b651574") : i18nText("ui.literals.kc75397d79fa6")}</VerificationBadge></div><p className="mt-4 text-xs font-medium leading-5 text-zinc-500">{i18nText("ui.literals.k16c2c05a31d2")}</p></section>
     </div>
@@ -282,13 +306,14 @@ function HistoryPanel({ audit }) {
   return <div className="space-y-3">{audit.map((item) => <article key={item.id} className="rounded-lg border border-zinc-200 p-3"><div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-black text-zinc-950">{titleCase(item.action_key?.replaceAll(".", " "))}</p><span className="text-[11px] font-semibold text-zinc-400">{formatRelativeTime(item.created_at)}</span></div><p className="mt-2 text-xs font-medium leading-5 text-zinc-600">{item.reason || i18nText("ui.literals.kd50951b3a5d2")}</p><p className="mt-2 text-[10px] font-black uppercase text-zinc-400">{titleCase(item.sector || i18nText("ui.literals.k3c72abbe626f"))}</p></article>)}</div>;
 }
 
-function UserWorkspaceDrawer({ user, initialTab, access, onClose, onUserUpdated }) {
+export function UserWorkspaceDrawer({ user, initialTab, access, onClose, onUserUpdated }) {
   useUiLocale();
   const [tab, setTab] = useState(initialTab || "overview");
   const [workspace, setWorkspace] = useState(EMPTY_WORKSPACE);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [protection, setProtection] = useState(null);
   const canGrant = access.permissions.includes("visibility_credits.manage");
   const tabs = [
     { id: "overview", label: i18nText("ui.literals.k0efc2e6be4c2"), icon: UserRound },
@@ -317,7 +342,16 @@ function UserWorkspaceDrawer({ user, initialTab, access, onClose, onUserUpdated 
     }
   }
 
-  useEffect(() => { loadWorkspace(); }, [user.user_id]); // eslint-disable-line react-hooks/exhaustive-deps
+  function loadProtection() {
+    return getAccountProtection(user.user_id).then((value) => setProtection(value || null)).catch(() => setProtection(null));
+  }
+
+  function refreshAccount() {
+    loadProtection();
+    return loadWorkspace(true);
+  }
+
+  useEffect(() => { setProtection(null); loadProtection(); loadWorkspace(); }, [user.user_id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setTab(initialTab || "overview"); }, [initialTab, user.user_id]);
   useEffect(() => {
     const closeOnEscape = (event) => { if (event.key === "Escape") onClose(); };
@@ -330,6 +364,12 @@ function UserWorkspaceDrawer({ user, initialTab, access, onClose, onUserUpdated 
   async function saveControl(form) {
     setBusy(true); setError("");
     try {
+      if (form.secondAdmin) {
+        await requestVerifiedAccountAction({ userId: user.user_id, status: form.status, reason: form.reason.trim(), sectors: form.status === "restricted" ? form.sectors : ["all"], expiresAt: dateTimeLocalToIso(form.expiresAt), lockNow: form.lockNow });
+        await refreshAccount();
+        showToast(i18nText("nameChange.askedSecondAdmin"), "success", { title: "User" });
+        return;
+      }
       const updated = await setAdminUserStatus({ userId: user.user_id, status: form.status, reason: form.reason.trim(), sectors: form.status === "restricted" ? form.sectors : ["all"], expiresAt: dateTimeLocalToIso(form.expiresAt) });
       const patch = { account_status: updated.status, status_reason: updated.reason, restricted_sectors: updated.restricted_sectors, status_expires_at: updated.expires_at };
       setWorkspace((current) => ({ ...current, user: { ...(current.user || user), ...patch } }));
@@ -356,6 +396,12 @@ function UserWorkspaceDrawer({ user, initialTab, access, onClose, onUserUpdated 
       <aside className="absolute inset-y-0 right-0 flex w-full max-w-3xl flex-col bg-white shadow-2xl">
         <header className="flex min-h-20 items-center justify-between gap-3 border-b border-zinc-200 px-4 sm:px-6"><div className="flex min-w-0 items-center gap-3"><UserAvatar user={currentUser} size="h-11 w-11" textSize="text-base" /><div className="min-w-0"><p className="truncate text-base font-black text-zinc-950">{currentUser.display_name || i18nText("ui.literals.k5c0de372dcf7")}</p><p className="mt-1 truncate text-xs font-semibold text-zinc-500">{currentUser.email || currentUser.phone || i18nText("ui.literals.k43f32b9b9d6c")}</p></div></div><button type="button" title={i18nText("ui.literals.kbbfa773e5a63")} onClick={onClose} className="grid h-10 w-10 shrink-0 place-items-center rounded-md text-zinc-500 hover:bg-zinc-100"><X size={20} /></button></header>
         <nav aria-label={i18nText("ui.literals.kbe0d5637c8b6")} className="kuntai-scrollbar-none flex shrink-0 gap-1 overflow-x-auto border-b border-zinc-200 px-3 py-2 sm:px-5">{tabs.map((item) => <button key={item.id} type="button" onClick={() => setTab(item.id)} className={`inline-flex h-9 shrink-0 items-center gap-2 rounded-lg px-3 text-xs font-black ${tab === item.id ? "bg-zinc-950 text-white" : "text-zinc-600 hover:bg-zinc-100"}`}><item.icon size={15} />{translateUi(item.label)}</button>)}</nav>
+        {protection?.verified ? (
+          <p className="flex items-start gap-2 border-b border-sky-100 bg-sky-50 px-4 py-2 text-xs font-bold leading-5 text-sky-900 sm:px-6" data-protected-account>
+            <ShieldCheck size={15} className="mt-0.5 flex-none" /> {translateUi("Verified and protected. Restricting this account needs two admins, and opening it is recorded.")}
+            {protection.pending && tab !== "security" ? <button type="button" onClick={() => setTab("security")} className="ms-auto flex-none font-black underline">{translateUi("Request waiting")}</button> : null}
+          </p>
+        ) : null}
         <div className="kuntai-scrollbar-none flex-1 overflow-y-auto p-4 sm:p-6">
           {loading ? <WorkspaceLoading /> : null}
           {!loading && tab === "overview" ? <OverviewPanel user={currentUser} workspace={workspace} /> : null}
@@ -366,7 +412,7 @@ function UserWorkspaceDrawer({ user, initialTab, access, onClose, onUserUpdated 
           {!loading && tab === "content" ? <ContentPanel content={workspace.content || []} /> : null}
           {!loading && tab === "cases" ? <CasesPanel cases={workspace.cases || []} /> : null}
           {!loading && tab === "credits" ? <CreditsPanel user={currentUser} workspace={workspace} canGrant={canGrant} busy={busy} onGrant={grantCredits} /> : null}
-          {!loading && tab === "security" ? <AccountSecurityPanel user={currentUser} access={access} busy={busy} onSaved={saveControl} /> : null}
+          {!loading && tab === "security" ? <AccountSecurityPanel user={currentUser} access={access} busy={busy} onSaved={saveControl} protection={protection} onAnswered={refreshAccount} /> : null}
           {!loading && tab === "activity" ? <IdentityActivityPanel workspace={workspace} /> : null}
           {!loading && tab === "history" ? <HistoryPanel audit={workspace.audit || []} /> : null}
         </div>

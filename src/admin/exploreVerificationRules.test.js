@@ -170,3 +170,21 @@ test("email invitation form rules match the database", async () => {
   assert.match(emailInvitationProblem({ ...form, email: "a b@c.org" }, settings), /valid email/);
   assert.match(emailInvitationProblem({ ...form, validDays: 30 }, settings), /how long/);
 });
+
+test("a team admin only gets their own section; verified accounts need a second admin", async () => {
+  const { accountControlLimits, verifiedActionParts, NAME_REASON_LABELS } = await import("./exploreVerificationRules.js");
+  const team = accountControlLimits({ verified: true, wholeAccount: false, sectors: ["transport"] });
+  assert.deepEqual(team.statuses, ["active", "warned", "restricted"]);
+  assert.deepEqual(team.sectors, ["transport"]);
+  assert.equal(team.needsSecondAdmin("restricted"), true);
+  assert.equal(team.needsSecondAdmin("active"), false);
+  const chief = accountControlLimits({ verified: false, wholeAccount: true, sectors: [] });
+  assert.ok(chief.statuses.includes("banned") && !chief.needsSecondAdmin("banned"));
+  assert.deepEqual(verifiedActionParts({ status: "restricted", sectors: ["transport"] }), ["Restrict", "UrRide"]);
+
+  const { readFileSync } = await import("node:fs");
+  const sql = readFileSync(new URL("../../supabase/migrations/20261223170000_explore_verified_name_changes.sql", import.meta.url), "utf8");
+  const reasons = new Set([...sql.matchAll(/'instant', (?:true|false), 'reason', '([a-z_]+)'/g)].map((match) => match[1]));
+  reasons.delete("free");
+  assert.deepEqual([...reasons].sort(), Object.keys(NAME_REASON_LABELS).sort());
+});

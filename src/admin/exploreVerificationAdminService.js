@@ -217,6 +217,49 @@ export async function reconfirmExploreCredential(credentialId, note) {
   return call("admin_explore_verification_reconfirm", { p_credential_id: credentialId, p_note: note }, "Unable to re-confirm this badge.");
 }
 
+// --- Name changes and verified accounts (2026-12-23) ---------------------------
+
+export async function getExploreNameChanges(filter = "pending") {
+  if (isAdminPreview()) {
+    const rows = preview.nameChanges.filter((row) => (filter === "decided" ? ["approved", "declined", "undone"].includes(row.status) : row.status === filter));
+    return structuredClone({ counts: { pending: 1, instant: 1, decided: 1 }, rows });
+  }
+  return (await call("admin_explore_verification_name_changes", { p_filter: filter }, "Unable to load name changes.")) || { counts: {}, rows: [] };
+}
+
+export async function decideExploreNameChange(changeId, action, note = "") {
+  if (isAdminPreview()) return { status: action };
+  return call("admin_explore_verification_decide_name", { p_change_id: changeId, p_action: action, p_note: note }, "Unable to answer this name change.");
+}
+
+export async function getVerifiedAccounts({ search = "", filter = "all", limit = 50, offset = 0 } = {}) {
+  if (isAdminPreview()) return structuredClone(preview.verifiedAccounts);
+  return (await call("admin_verified_accounts", { p_search: search, p_filter: filter, p_limit: limit, p_offset: offset }, "Unable to load verified accounts."))
+    || { counts: {}, total: 0, rows: [] };
+}
+
+// What the signed-in admin may do with this account. Opening a verified one is
+// recorded by the database.
+export async function getAccountProtection(userId) {
+  if (isAdminPreview()) {
+    const row = preview.verifiedAccounts.rows.find((item) => item.userId === userId);
+    return structuredClone({ ...preview.protection, verified: Boolean(row), pending: row?.pendingAction ? preview.protection.pending : null });
+  }
+  return call("admin_account_protection", { p_user: userId }, "Unable to check this account.");
+}
+
+export async function requestVerifiedAccountAction({ userId, status, reason, sectors, expiresAt = null, lockNow = false }) {
+  if (isAdminPreview()) return { approvalId: "preview", locked: lockNow };
+  return call("admin_request_verified_action", {
+    p_user: userId, p_status: status, p_reason: reason, p_sectors: sectors, p_expires_at: expiresAt || null, p_lock_now: lockNow,
+  }, "Unable to send this request.");
+}
+
+export async function reviewVerifiedAccountAction(approvalId, approve, note = "") {
+  if (isAdminPreview()) return { status: approve ? "approved" : "rejected" };
+  return call("admin_review_verified_action", { p_approval_id: approvalId, p_approve: approve, p_note: note }, "Unable to answer this request.");
+}
+
 export async function getExploreRetention() {
   if (isAdminPreview()) return structuredClone(preview.retention);
   return call("admin_explore_verification_retention", {}, "Unable to load document retention.");
@@ -238,6 +281,30 @@ const now = Date.now();
 const daysAgo = (days) => new Date(now - days * 86400000).toISOString();
 
 const preview = {
+  nameChanges: [
+    { id: "n1", userId: "user-1", publicUserId: "KTU-7F31-90C2-AB10", username: "mohamed", displayName: "Mohamed Kamara", avatarUrl: "", approvedName: "Mohamed Kamara",
+      oldName: "Mohamed Kamara", newName: "Freetown Bank Support", newAvatarUrl: "", legalName: "Mohamed Sorie Kamara", status: "pending", reason: "reserved_word", userReason: "I now manage the help page for the bank.",
+      note: "", decidedBy: "", createdAt: daysAgo(1), decidedAt: null, canDecide: true, canUndo: false },
+    { id: "n2", userId: "u22", publicUserId: "KTU-1C0D-77EE-AB12", username: "kemoh", displayName: "Kemoh Sessay", avatarUrl: "", approvedName: "Kemoh Sesay",
+      oldName: "Kemoh Sesay", newName: "Kemoh Sessay", newAvatarUrl: "", legalName: "", status: "instant", reason: "spelling",
+      note: "", decidedBy: "", createdAt: daysAgo(2), decidedAt: null, canDecide: false, canUndo: true },
+    { id: "n3", userId: "u30", publicUserId: "KTU-0A0B-0C0D-0E0F", username: "emmerson", displayName: "Emmerson Bockarie", avatarUrl: "", approvedName: "Emmerson",
+      oldName: "Emmerson", newName: "Emmerson Bockarie", newAvatarUrl: "", legalName: "Emmerson Amidu Bockarie", status: "approved", reason: "different_name",
+      note: "", decidedBy: "Musa Kargbo", createdAt: daysAgo(6), decidedAt: daysAgo(5), canDecide: false, canUndo: false },
+  ],
+  protection: { verified: true, wholeAccount: true, sectors: ["explore", "marketplace", "transport"], pending: {
+    id: "va1", status: "suspended", sectors: ["all"], expiresAt: null, locked: true, reason: "The owner says somebody else is signed in.",
+    requestedBy: "Fatmata Sesay", createdAt: daysAgo(0.2), mine: false, canReview: true } },
+  verifiedAccounts: { counts: { all: 3, attention: 1, expiring: 1, paused: 0, limited: 1 }, total: 3, rows: [
+    { userId: "user-1", publicUserId: "KTU-7F31-90C2-AB10", displayName: "Mohamed Kamara", username: "mohamed", avatarUrl: "", deactivated: false, since: daysAgo(90),
+      badges: [{ id: "b1", kind: "standard", sector: null, status: "active", expiresAt: null }], accountStatus: "suspended", pendingName: "Freetown Bank Support",
+      pendingAction: { id: "va1", status: "suspended", sectors: ["all"], locked: true, reason: "The owner says somebody else is signed in.", requestedBy: "Fatmata Sesay", createdAt: daysAgo(0.2), canReview: true } },
+    { userId: "user-3", publicUserId: "KTU-9B11-02FE-7A41", displayName: "Aminata Jalloh", username: "aminata", avatarUrl: "", deactivated: false, since: daysAgo(340),
+      badges: [{ id: "b2", kind: "standard", sector: null, status: "active", expiresAt: null }, { id: "b3", kind: "professional", sector: "ngo", status: "active", expiresAt: daysAgo(-20) }],
+      accountStatus: "active", pendingName: "", pendingAction: null },
+    { userId: "user-2", publicUserId: "KTU-4D20-88AE-19F1", displayName: "Kallon Home", username: "kallon", avatarUrl: "", deactivated: false, since: daysAgo(12),
+      badges: [{ id: "b4", kind: "professional", sector: "business", status: "active", expiresAt: daysAgo(-350) }], accountStatus: "active", pendingName: "", pendingAction: null },
+  ] },
   stats: {
     applications: { total: 14, pending: 5, underReview: 3, infoRequested: 1, approved: 4, rejected: 1, withdrawn: 0, awaitingSecondApproval: 1,
       bySector: { standard: 6, government: 3, private: 2, business: 2, ngo: 1 } },

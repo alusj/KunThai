@@ -70,6 +70,7 @@ export const ADMIN_NAV_GROUPS = [
     items: [
       { id: "verification", label: "Verification", icon: "BadgeCheck", permission: "verification.view" },
       { id: "explore-verification", label: "Explore verification", icon: "BadgeCheck", permission: "explore_verification.view", sector: "explore" },
+      { id: "verified-accounts", label: "Verified accounts", icon: "ShieldCheck", permission: "explore_verification.view", sector: "explore" },
       { id: "reports", label: "Reports and safety", icon: "ShieldAlert", permission: "reports.view" },
       { id: "support", label: "Support and disputes", icon: "LifeBuoy", permission: "support.view" },
       { id: "message-supervision", label: "UrMall message review", icon: "MessagesSquare", permission: "marketplace.messages.review", sector: "marketplace" },

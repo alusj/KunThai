@@ -1,4 +1,5 @@
 import supabase from "../../lib/supabaseClient";
+import { heldNameChange, sendNameChangeReason } from "./nameChangeService";
 import { isMissingColumn, isMissingTable } from "./errors";
 import {
   isInlineImageUrl,
@@ -221,7 +222,7 @@ async function readStoredProfileRow(userId) {
   try {
     const { data } = await supabase
       .from("explore_profiles")
-      .select("username, avatar_url, cover_url")
+      .select("display_name, username, avatar_url, cover_url")
       .eq("user_id", userId)
       .maybeSingle();
     return data || {};
@@ -230,7 +231,10 @@ async function readStoredProfileRow(userId) {
   }
 }
 
-export async function updateExploreProfile(patch) {
+// `unchanged` names the fields the person did not touch ("displayName",
+// "avatarUrl"): they keep what the server has now, which an officer may have
+// approved while this screen was open.
+export async function updateExploreProfile({ unchanged = [], nameReason = "", ...patch }) {
   const user = await getAuthUser();
 
   if (!user) {
@@ -246,7 +250,7 @@ export async function updateExploreProfile(patch) {
   const previousAvatar = storedRow.avatar_url || getMetadataAvatar(current) || "";
   const previousCover = storedRow.cover_url || getMetadataCover(current) || "preset:gradient";
   const [avatar, cover] = await Promise.all([
-    resolveProfileImage(patch.avatarUrl ?? previousAvatar, previousAvatar, "profile", user.id),
+    resolveProfileImage(unchanged.includes("avatarUrl") ? previousAvatar : patch.avatarUrl ?? previousAvatar, previousAvatar, "profile", user.id),
     resolveProfileImage(patch.coverUrl ?? previousCover, previousCover, "profile-cover", user.id),
   ]);
   const avatarUrl = avatar.url || "";
@@ -258,6 +262,7 @@ export async function updateExploreProfile(patch) {
     avatarUrl,
     coverUrl,
   };
+  if (unchanged.includes("displayName") && storedRow.display_name) nextProfile.displayName = storedRow.display_name;
 
   // Usernames are checked only when changed, so an older handle that predates
   // the rules can still be kept.
@@ -294,6 +299,16 @@ export async function updateExploreProfile(patch) {
   // KunThai ID is what tells accounts apart.
   const savedRow = await upsertExploreProfile(user.id, updated);
   if (savedRow?.updated_at) updated.updatedAt = savedRow.updated_at;
+  // Verified account, different name: the old name (and photo) stay until an
+  // officer approves the new one.
+  const held = heldNameChange(updated, savedRow);
+  updated.pendingName = held?.askedName || "";
+  if (held) {
+    updated.displayName = held.displayName;
+    updated.avatarUrl = held.avatarUrl;
+    // The request itself is saved; without its reason the profile form asks again.
+    if (nameReason) await sendNameChangeReason(nameReason).catch(() => {});
+  }
 
   const authData = {
     ...current,
@@ -307,9 +322,9 @@ export async function updateExploreProfile(patch) {
     account_type: updated.accountType,
     bio: updated.bio || "",
     social_links: updated.socialLinks,
-    avatar_url: avatarUrl,
+    avatar_url: updated.avatarUrl,
     cover_url: coverUrl,
-    picture: avatarUrl || current.picture || "",
+    picture: updated.avatarUrl || current.picture || "",
   };
 
   const { error } = await supabase.auth.updateUser({ data: authData });

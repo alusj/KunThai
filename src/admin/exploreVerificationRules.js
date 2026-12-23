@@ -385,3 +385,43 @@ export function emailInvitationProblem(form = {}, settings = {}) {
   if (String(form.message || "").length > MAX_INVITATION_MESSAGE) return `Keep the message under ${MAX_INVITATION_MESSAGE} characters.`;
   return "";
 }
+
+// Why a new name on a verified account was instant, or waits for an officer.
+// Must match explore_name_verdict() in the database.
+export const NAME_REASON_LABELS = {
+  same: "Only capitals, accents or spaces changed",
+  word_order: "Same words, other order",
+  matches_id: "Matches the name on the approved ID",
+  short_form: "Shorter form of the same name",
+  initial: "Only an initial changed",
+  spelling: "One-letter spelling fix",
+  different_name: "Different name",
+  reserved_word: "Contains a word people trust as official",
+  other_verified: "Another verified account uses this name",
+};
+export const NAME_STATUS_LABELS = { pending: "Waiting", instant: "Instant", approved: "Approved", declined: "Declined", undone: "Put back", cancelled: "Cancelled" };
+export const NAME_FILTERS = [["pending", "Waiting"], ["instant", "Small changes"], ["decided", "Answered"]];
+
+export const VERIFIED_FILTERS = [
+  ["all", "All"], ["attention", "Needs action"], ["expiring", "Expires within 30 days"], ["paused", "Badge paused"], ["limited", "Restricted or suspended"],
+  ["standard", "Standard"], ...Object.entries(SECTOR_LABELS),
+];
+
+// "Suspend · whole account" for a request on a verified account.
+const ACTION_LABELS = { restricted: "Restrict", suspended: "Suspend", banned: "Ban" };
+const AREA_LABELS = { all: "whole account", explore: "Explore", marketplace: "UrMall", transport: "UrRide" };
+export function verifiedActionParts(action = {}) {
+  const sectors = action.status === "restricted" ? action.sectors || ["all"] : ["all"];
+  return [ACTION_LABELS[action.status] || "Change", ...sectors.map((sector) => AREA_LABELS[sector] || sector)];
+}
+
+// What an admin may choose for an account. The database checks it again.
+export function accountControlLimits(protection) {
+  const whole = protection ? Boolean(protection.wholeAccount) : true;
+  return {
+    wholeAccount: whole,
+    statuses: whole ? ["active", "warned", "restricted", "suspended", "banned"] : ["active", "warned", "restricted"],
+    sectors: whole ? ["all", "explore", "marketplace", "transport"] : protection.sectors || [],
+    needsSecondAdmin: (status) => Boolean(protection?.verified) && ["restricted", "suspended", "banned"].includes(status),
+  };
+}
