@@ -36,7 +36,7 @@ import ProfileOpeningSkeleton from "./ProfileSkeletons";
 import { useProfilePhotoPreview } from "./useProfilePhotoPreview";
 import ProfileTabs from "./ProfileTabs";
 import { uiText as translateUi } from "../../../../i18n/index.js";
-import SpaceActivityBadge from "../../shared/SpaceActivityBadge";
+import ProfileSwitcher from "./ProfileSwitcher";
 import OfferServiceRow from "../../../Marketplace/people/OfferServiceRow";
 
 const PROFILE_TAB_ORDER = ["feed", "swip", "saved", "activity"];
@@ -88,7 +88,7 @@ export default function ProfileScreen({
   const { confirmName, dialog: nameDialog } = useNameChangeGate(profile?.displayName);
   // spaceId -> "accept" | "decline" while an invitation answer is saving.
   const [respondingSpaces, setRespondingSpaces] = useState({});
-  const spaceChips = isSpace ? spaces.filter((space) => space.membershipStatus === "pending") : spaces;
+  const spaceInvites = spaces.filter((space) => space.membershipStatus === "pending");
   const displayedValues = useProfilePhotoPreview(values);
   const shareTarget = profileShareTarget(displayedValues);
   const followStats = useExploreFollowStats(profileIdentity);
@@ -450,25 +450,15 @@ export default function ProfileScreen({
         {!loadError && !accountUnavailable && (profile || editing) ? (
           // Mounted while held, so the card's own details load at the same time.
           <div className={holdForPosts && !editing ? "hidden" : "w-full space-y-3"}>
-        {/* Acting as a Space: one tap back to the personal profile, the same
-            card the Space dashboard shows. */}
-        {editable && isSpace && typeof onSwitchIdentity === "function" ? (
-          <section className="flex items-center justify-between gap-3 rounded-[24px] border border-slate-200 bg-white p-3 shadow-sm">
-            <div className="flex min-w-0 items-center gap-3">
-              <Avatar name={personalProfile?.displayName} src={personalProfile?.avatarUrl} size="sm" />
-              <div className="min-w-0">
-                <p className="truncate text-sm font-black text-slate-950">{personalProfile?.displayName || translateUi("Your profile")}</p>
-                <p className="truncate text-xs font-bold text-slate-500">{translateUi("Personal profile minimized while this Space is active")}</p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => onSwitchIdentity(null, { openProfile: true })}
-              className="kt-pressable h-10 flex-none rounded-2xl bg-slate-950 px-4 text-sm font-black text-white"
-            >
-              {translateUi("Switch back")}
-            </button>
-          </section>
+        {/* One button to the person's Space and back; a list with several. */}
+        {editable && typeof onSwitchIdentity === "function" ? (
+          <ProfileSwitcher
+            activeSpaceId={isSpace ? profileIdentity.id : ""}
+            activity={spaceActivity}
+            onSwitch={onSwitchIdentity}
+            personalProfile={isSpace ? personalProfile : displayedValues}
+            spaces={spaces}
+          />
         ) : null}
         {/* Viewing a Space you own/administer from outside it: the page stays
             public, with one tap to act as the Space and manage it. */}
@@ -487,38 +477,20 @@ export default function ProfileScreen({
             </button>
           </section>
         ) : null}
-        {/* One slim row: each Space is a chip that opens it. */}
         {/* Invitations stay visible while acting as a Space, so Accept / Decline
             is never hidden behind the identity that happens to be active. */}
-        {editable && spaceChips.length ? (
+        {editable && spaceInvites.length ? (
           <section className="flex items-center gap-2 overflow-x-auto kuntai-scrollbar-none">
-            <p className="flex-none text-xs font-bold text-slate-500">{t("profile.yourSpaces")}</p>
-            {spaceChips.map((space) => (
+            {spaceInvites.map((space) => (
               <div key={space.spaceId} className="flex flex-none items-center gap-1.5 rounded-full border border-slate-200 bg-white py-1 pl-1 pr-2 shadow-sm">
-                <button
-                  type="button"
-                  disabled={space.membershipStatus === "pending"}
-                  onClick={() => onSwitchIdentity?.(space, { openProfile: true })}
-                  className="kt-pressable flex items-center gap-2 disabled:cursor-default"
-                >
-                  <span className="relative flex-none">
-                    <Avatar name={space.displayName} src={space.avatarUrl} size="xs" />
-                    <SpaceActivityBadge activity={spaceActivity[space.spaceId]} className="absolute -right-2 -top-2" />
-                  </span>
-                  <span className="max-w-[9rem] truncate text-xs font-black text-slate-800">{space.displayName}</span>
+                <Avatar name={space.displayName} src={space.avatarUrl} size="xs" />
+                <span className="max-w-[9rem] truncate text-xs font-black text-slate-800">{space.displayName}</span>
+                <button type="button" disabled={Boolean(respondingSpaces[space.spaceId])} aria-busy={respondingSpaces[space.spaceId] === "accept" || undefined} onClick={() => respondToSpaceInvite(space, true)} className="h-7 rounded-full bg-sky-700 px-2.5 text-[11px] font-black text-white disabled:opacity-70">
+                  {respondingSpaces[space.spaceId] === "accept" ? t("prelaunchFixes.spaceJoining") : t("profile.accept")}
                 </button>
-                {space.membershipStatus === "pending" ? (
-                  <>
-                    <button type="button" disabled={Boolean(respondingSpaces[space.spaceId])} aria-busy={respondingSpaces[space.spaceId] === "accept" || undefined} onClick={() => respondToSpaceInvite(space, true)} className="h-7 rounded-full bg-sky-700 px-2.5 text-[11px] font-black text-white disabled:opacity-70">
-                      {respondingSpaces[space.spaceId] === "accept" ? t("prelaunchFixes.spaceJoining") : t("profile.accept")}
-                    </button>
-                    <button type="button" disabled={Boolean(respondingSpaces[space.spaceId])} aria-busy={respondingSpaces[space.spaceId] === "decline" || undefined} onClick={() => respondToSpaceInvite(space, false)} className="h-7 rounded-full bg-slate-100 px-2.5 text-[11px] font-black text-slate-600 disabled:opacity-70">
-                      {respondingSpaces[space.spaceId] === "decline" ? t("prelaunchFixes.spaceDeclining") : t("profile.decline")}
-                    </button>
-                  </>
-                ) : (
-                  <span className="text-[11px] font-bold text-sky-700">{space.memberRole || t("profile.member")}</span>
-                )}
+                <button type="button" disabled={Boolean(respondingSpaces[space.spaceId])} aria-busy={respondingSpaces[space.spaceId] === "decline" || undefined} onClick={() => respondToSpaceInvite(space, false)} className="h-7 rounded-full bg-slate-100 px-2.5 text-[11px] font-black text-slate-600 disabled:opacity-70">
+                  {respondingSpaces[space.spaceId] === "decline" ? t("prelaunchFixes.spaceDeclining") : t("profile.decline")}
+                </button>
               </div>
             ))}
           </section>

@@ -108,6 +108,8 @@ export default function VideoCard({
 }) {
   const { t, locale } = useI18n();
   const [commentOpen, setCommentOpen] = useState(false);
+  // The comment an alert led to, shown first when the comments open.
+  const [focusCommentId, setFocusCommentId] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [warningRevealed, setWarningRevealed] = useState(false);
   const interactionRules = postInteractionRules(post, { isOwner, followsAuthor: true });
@@ -490,6 +492,7 @@ export default function VideoCard({
   useEffect(() => {
     function handleOpenPostComments(event) {
       if (String(event.detail?.postId || "") !== String(post.id)) return;
+      setFocusCommentId(String(event.detail?.commentId || ""));
       setCommentOpen(true);
     }
 
@@ -1404,7 +1407,11 @@ export default function VideoCard({
         currentUserId={currentUserId}
         open={commentOpen}
         post={post}
-        onClose={() => setCommentOpen(false)}
+        focusCommentId={focusCommentId}
+        onClose={() => {
+          setCommentOpen(false);
+          setFocusCommentId("");
+        }}
         onCountChange={onComment}
         onViewProfile={onViewProfile}
       />

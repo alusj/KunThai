@@ -31,6 +31,8 @@ import {
   notificationWorkspace,
 } from "../../Backend/services/surfaceNotificationModels";
 import { openUnifiedNotification } from "../../Backend/services/unifiedNotificationService";
+import { openSharedExplorePost } from "../../Backend/services/ai/aiEntityNavigation";
+import { getNotificationPostTarget } from "../../Backend/services/explore/notificationTargetService";
 import { announceCelebration } from "../../Backend/services/explore/verificationCelebration";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../i18n/index.js";
 
@@ -208,7 +210,16 @@ export default function NotificationBannerHost({ userId = "" }) {
         tone: "activity",
         contextKey: `explore-notification:${type}`,
         openLabel: "View",
-        onOpen: () => requestExploreScreen("Notifications"),
+        onOpen: () => {
+          // A mention opens the post, Swip or comment it was written in.
+          const target = type === "mention" ? getNotificationPostTarget(row) : null;
+          if (!target) {
+            requestExploreScreen("Notifications");
+            return;
+          }
+          openSharedExplorePost(target);
+          supabase.from("explore_notifications").update({ read: true }).eq("id", row.id).eq("user_id", userId).then(() => {}, () => {});
+        },
       });
     }
 

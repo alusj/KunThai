@@ -11,6 +11,7 @@ import { canShowSeenFor, readExploreSettings } from "../../../../Backend/service
 import { useKeyboardAwareConversation } from "../../../../Backend/hooks/useKeyboardAwareConversation";
 import { useHideAiAssistant } from "../../../../Backend/services/ai/aiScreenContext";
 import { useI18n } from "../../../../i18n";
+import SpaceReplyAuthorButton from "../../shared/spaceReply/SpaceReplyAuthorButton";
 import MessageBubble from "./MessageBubble";
 import SwipeToReply from "../../../shared/messageActions/SwipeToReply";
 import { messageReceiptState } from "../../../shared/messageActions/messageReceiptState.js";
@@ -127,11 +128,12 @@ export default function ConversationScreen({
   const isMine = (message) => (conversation?.spaceInbox
     ? message.senderId !== conversation.customerId
     : message.senderId === currentUserId);
-  // Name the teammate behind a Space reply that someone else on the team sent.
+  // Marks a reply someone else on the team sent. Who it was, the owner and
+  // administrators see with the "!" on the message; the message itself never
+  // carries the name (the customer receives it too).
   const teammateLabel = (message) => {
     if (!conversation?.spaceInbox || message.senderId === currentUserId || !isMine(message)) return "";
-    const staffName = message.metadata?.actor?.staffName || "";
-    return staffName ? translateUi("Sent by {value0}", { value0: staffName }) : translateUi("Sent by your team");
+    return translateUi("Sent by your team");
   };
   const messagesRef = useRef(null);
   // Read receipts: mark the newest of my messages the other side has read.
@@ -390,6 +392,16 @@ export default function ConversationScreen({
             showReceiptLabel={message.id === lastOwnMessageId}
             selected={menu?.message?.id === message.id}
             senderLabel={teammateLabel(message)}
+            replyAuthor={conversation?.spaceInbox && isMine(message) && !message.pending ? (
+              <SpaceReplyAuthorButton
+                currentUserId={currentUserId}
+                id={message.id}
+                kind="message"
+                spaceId={conversation.spaceId}
+                tone="dark"
+                className="ms-1.5"
+              />
+            ) : null}
             otherUserName={otherName}
             quoteAuthor={message.replySnapshot ? authorOf(message.replySnapshot.senderId) : ""}
             onLongPress={openMenu}

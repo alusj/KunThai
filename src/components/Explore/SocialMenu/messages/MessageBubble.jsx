@@ -41,8 +41,10 @@ export default function MessageBubble({
   receipt = "",
   showReceiptLabel = false,
   selected = false,
-  // Space inbox: which teammate sent one of "our" replies ("Sent by Aminata").
+  // Space inbox: one of "our" replies that a teammate sent.
   senderLabel = "",
+  // Space inbox: the "!" that names the teammate (owner and administrators).
+  replyAuthor = null,
   // A Space is not a person: its threads offer no "block sender".
   // "approved" or "declined" once a location request has been answered.
   requestStatus = "",
@@ -72,6 +74,7 @@ export default function MessageBubble({
     <p className={`mt-1 text-[10px] font-bold ${mine ? "text-white/55" : "text-slate-400"}`}>
       {timeLabel}
       {mine && receipt && !message.pending ? <MessageStatus state={receipt} showLabel={showReceiptLabel} tone="dark" /> : null}
+      {replyAuthor}
     </p>
   );
   const pressProps = {

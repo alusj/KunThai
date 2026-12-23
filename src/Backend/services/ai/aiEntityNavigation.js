@@ -140,9 +140,13 @@ export function openSharedExploreProfile({ userId = "", spaceId = "" } = {}) {
  * notification (the exact post pinned first, fetched by id), so Swip never
  * scrolls past other clips or plays another one first.
  */
-export function openSharedExplorePost({ postId = "", tab = "" } = {}) {
+export function openSharedExplorePost({ postId = "", tab = "", openComments = false, commentId = "" } = {}) {
   if (!postId) return;
-  dispatchUntilHandled("explore-open-tab", { tab: tab === "UrFeed" ? "UrFeed" : "Swip", postId, closeMenus: true }, "explore");
+  dispatchUntilHandled(
+    "explore-open-tab",
+    { tab: tab === "UrFeed" ? "UrFeed" : "Swip", postId, closeMenus: true, openComments, commentId },
+    "explore",
+  );
 }
 
 export function openSharedMarketplaceSeller(seller) {

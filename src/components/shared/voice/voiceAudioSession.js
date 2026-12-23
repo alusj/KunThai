@@ -15,6 +15,7 @@
 
 let activeCaptures = 0;
 const RESET_EVENT = "kt-voice-audio-reset";
+const CAPTURE_EVENT = "kt-voice-capture-start";
 
 function audioSession() {
   if (typeof navigator === "undefined") return null;
@@ -36,7 +37,25 @@ function setSessionType(type) {
 // Before asking for the microphone.
 export function beginVoiceCapture() {
   activeCaptures += 1;
+  announceVoiceCapture();
   setSessionType("play-and-record");
+}
+
+// The microphone is opening (a video with sound calls this itself): a voice
+// post that is playing pauses, so it is not recorded.
+export function announceVoiceCapture() {
+  if (typeof window === "undefined" || typeof window.dispatchEvent !== "function") return;
+  try {
+    window.dispatchEvent(new Event(CAPTURE_EVENT));
+  } catch {
+    // Old engines without the Event constructor.
+  }
+}
+
+export function onVoiceCaptureStart(listener) {
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener(CAPTURE_EVENT, listener);
+  return () => window.removeEventListener(CAPTURE_EVENT, listener);
 }
 
 // After every microphone track has been stopped (call once per begin).

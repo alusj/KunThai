@@ -31,7 +31,7 @@ let videos = [];
 globalThis.document = { querySelectorAll: () => videos };
 globalThis.window = { setInterval: () => 1, clearInterval: () => {} };
 
-const { duckExploreVideos, stopAllExploreMedia } = await import("./singleMediaPlayback.js");
+const { duckExploreVideos, keepExploreAudio, pauseOtherExploreMedia, stopAllExploreMedia, voiceCommentAudioHandlers } = await import("./singleMediaPlayback.js");
 
 test("playing a voice comment drops the video to 5% and brings it back", () => {
   const video = fakeVideo({ volume: 0.8 });
@@ -126,4 +126,57 @@ test("stopping all media while recording unmutes the silenced video", () => {
   stopAllExploreMedia(null, { muteVideos: false });
   assert.equal(video.muted, false);
   assert.equal(video.volume, 1);
+});
+
+function fakeAudio() {
+  return {
+    tagName: "AUDIO", paused: false, muted: false, isConnected: true, dataset: {}, currentTime: 12,
+    pause() { this.paused = true; },
+  };
+}
+
+test("a voice post kept playing with the padlock is not stopped with everything else", () => {
+  document.addEventListener = () => {};
+  const audio = fakeAudio();
+  const other = fakeAudio();
+  videos = [audio, other];
+  keepExploreAudio(audio);
+  voiceCommentAudioHandlers.onPlay({ currentTarget: audio });
+  other.paused = false;
+  stopAllExploreMedia();
+  assert.equal(audio.paused, false);
+  assert.equal(audio.currentTime, 12);
+  assert.equal(other.paused, true);
+
+  // A video that starts afterwards is still turned down for it, and keeps
+  // its own volume for later, also when it loops.
+  const video = fakeVideo({ volume: 0.9 });
+  videos = [audio, video];
+  pauseOtherExploreMedia(video, { muteVideos: false });
+  pauseOtherExploreMedia(video, { muteVideos: false });
+  assert.equal(video.volume, 0.05);
+  assert.equal(audio.paused, false);
+  audio.pause();
+  voiceCommentAudioHandlers.onPause({ currentTarget: audio });
+  assert.equal(video.volume, 0.9);
+
+  // Unlocked, it stops like any other.
+  keepExploreAudio(null);
+  audio.paused = false;
+  stopAllExploreMedia();
+  assert.equal(audio.paused, true);
+  videos = [];
+});
+
+test("another voice note the person plays pauses the kept one", () => {
+  const kept = fakeAudio();
+  const reply = fakeAudio();
+  videos = [kept, reply];
+  keepExploreAudio(kept);
+  voiceCommentAudioHandlers.onPlay({ currentTarget: reply });
+  assert.equal(kept.paused, true);
+  assert.equal(reply.paused, false);
+  voiceCommentAudioHandlers.onPause({ currentTarget: reply });
+  keepExploreAudio(null);
+  videos = [];
 });

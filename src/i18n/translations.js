@@ -83,6 +83,7 @@ import { REGIONS } from "./regions";
 import { ADDRESS_BOOK } from "./addressBook";
 import { EXPLORE_VERIFICATION } from "./exploreVerification";
 import { NAME_CHANGE } from "./nameChange";
+import { SPACE_VOICE } from "./spaceVoice";
 import { VERIFICATION_APPLY } from "./verificationApply";
 
 export const TRANSLATIONS = {
@@ -60332,6 +60333,12 @@ for (const [locale, section] of Object.entries(EXPLORE_VERIFICATION)) {
 for (const [locale, section] of Object.entries(NAME_CHANGE)) {
   if (TRANSLATIONS[locale]) {
     TRANSLATIONS[locale].nameChange = section;
+  }
+}
+
+for (const [locale, section] of Object.entries(SPACE_VOICE)) {
+  if (TRANSLATIONS[locale]) {
+    TRANSLATIONS[locale].spaceVoice = section;
   }
 }
 

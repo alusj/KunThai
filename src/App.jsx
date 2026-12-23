@@ -41,6 +41,7 @@ import OperatorPresenceHost from "./components/transport/OperatorPresenceHost";
 import RecoveryPasswordSheet from "./components/auth/RecoveryPasswordSheet";
 import CampaignPresentationHost from "./components/shared/CampaignPresentationHost";
 import CrossServiceActivityHost from "./components/shared/CrossServiceActivityHost";
+import LockedVoiceBar from "./components/shared/voice/LockedVoiceBar";
 import ListingUploadPill from "./components/Marketplace/shared/ListingUploadPill";
 import ScreenshotVoiceCard from "./components/shared/ScreenshotVoiceCard";
 import AiAssistantHost from "./components/ai/AiAssistantHost";
@@ -1501,6 +1502,8 @@ export default function App() {
       {/* KAI floats on every screen, including full-screen flows; a screen can hide it. */}
       {!guestSession ? <AiFloatingButton /> : null}
       <NotificationBannerHost userId={userId} />
+      {/* A voice post kept playing with its padlock. */}
+      <LockedVoiceBar />
       {userId && !guestSession ? <VerificationCelebrationHost userId={userId} currentPage={page} /> : null}
       {userId && !guestSession ? <VerificationInviteLinkHost userId={userId} /> : null}
       {/* UrMall / UrRide registrations that finish (or were cut short) away from their saving screen. */}

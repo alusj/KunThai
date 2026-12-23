@@ -2,10 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { HiOutlineArrowPath, HiOutlinePhoto } from "react-icons/hi2";
 
 import { useI18n } from "../../../../../../i18n";
-import { pauseOtherExploreMedia, releaseVideoElement, stopAllExploreMedia } from "../../../../shared/singleMediaPlayback";
+import { pauseOtherExploreMedia, releaseVideoElement } from "../../../../shared/singleMediaPlayback";
 import { isAdvertPost } from "../../../../shared/advertUtils";
 import ZoomableImage from "../../../../shared/ZoomableImage";
-import VoiceNotePlayer, { VoiceSpeedButton } from "../../../../../shared/voice/VoiceNotePlayer";
+import PostVoiceNote from "../../../../../shared/voice/PostVoiceNote";
 import { clipWindowHandlers, postClipRange } from "../../../../shared/clipWindow";
 import { t as i18nText } from "../../../../../../i18n/index";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../../../../../i18n/index.js";
@@ -15,8 +15,6 @@ export default function PostMedia({ post, imageOnly = false, allowSave = true, o
   const { t } = useI18n();
   const [videoStatus, setVideoStatus] = useState(post.video_url ? "loading" : "idle");
   const [videoRetryKey, setVideoRetryKey] = useState(0);
-  // The voice note's speed (the button in the card's top right corner).
-  const [voiceRate, setVoiceRate] = useState(1);
   const videoRef = useRef(null);
   const videoBoxRef = useRef(null);
   // A video player exists only while its post is on screen or about one
@@ -47,10 +45,6 @@ export default function PostMedia({ post, imageOnly = false, allowSave = true, o
   const reduceData = Boolean(videoSettings.reduceData);
   const autoplay = Boolean(videoSettings.autoplay) && !reduceData;
   const startMuted = videoSettings.defaultMuted !== false;
-
-  useEffect(() => () => {
-    stopAllExploreMedia();
-  }, []);
 
   // Autoplay while at least 60% of the video is on screen; pause when it leaves.
   useEffect(() => {
@@ -132,20 +126,7 @@ export default function PostMedia({ post, imageOnly = false, allowSave = true, o
 
       {post.audio_url && !imageOnly ? (
         <div className="max-w-full overflow-hidden px-4 pb-4">
-          <div className="rounded-[20px] border border-slate-200 bg-slate-50 p-4">
-            <div className="mb-2 flex items-center justify-between gap-2">
-              <p className="text-sm font-bold text-slate-900">{t("post.voiceNote")}</p>
-              <VoiceSpeedButton rate={voiceRate} onChange={setVoiceRate} />
-            </div>
-            <VoiceNotePlayer
-              src={post.audio_url}
-              seed={post.id}
-              durationHint={Number(post.audio_duration_seconds) || 0}
-              preload={reduceData ? "none" : "metadata"}
-              rate={voiceRate}
-              fluid
-            />
-          </div>
+          <PostVoiceNote post={post} autoplay={autoplay} preload={reduceData ? "none" : "metadata"} />
         </div>
       ) : null}
     </>

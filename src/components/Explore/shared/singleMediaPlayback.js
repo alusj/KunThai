@@ -98,8 +98,15 @@ function duckVideo(video) {
   if (!known?.muted) silence(video, known);
 }
 
-// Duck for a video the person just started. Never pauses it.
-function duckVideoVolumeOnly(video) {
+// Duck for a video the person just started. Never pauses it. `known` is a
+// video already turned down (one that loops): its own volume is remembered,
+// not the lowered one.
+function duckVideoVolumeOnly(video, known) {
+  if (known?.muted) {
+    video.muted = true;
+    return true;
+  }
+  if (known && !video.muted && lowerVolume(video, known)) return true;
   if (video.muted || video.volume === 0) return true;
   if (duckTarget() === 0 || volumeIsFixed()) {
     silence(video, null);
@@ -180,6 +187,42 @@ export const voiceCommentAudioHandlers = {
   },
 };
 
+// A voice post kept playing with its padlock (postVoicePlayer.js): opening a
+// screen, changing tabs or scrolling does not stop it, and videos stay quiet
+// under it, also ones that start or get their sound turned on later. Any other
+// voice note the person plays pauses it.
+let keptAudio = null;
+let keptAudioRules = false;
+
+function keptAudioPlaying() {
+  return Boolean(keptAudio && !keptAudio.paused);
+}
+
+function followKeptAudio(event) {
+  const media = event.target;
+  if (!keptAudioPlaying() || media === keptAudio) return;
+  if (media.tagName === "AUDIO") {
+    if (event.type === "play" && !media.muted) keptAudio.pause();
+    return;
+  }
+  if (media.tagName !== "VIDEO") return;
+  // After the video's own handlers have run.
+  window.setTimeout(() => {
+    if (!keptAudioPlaying()) return;
+    if (duckedVideos.get(media)?.muted && !media.muted) media.muted = true;
+    else duckVideo(media);
+  }, 0);
+}
+
+export function keepExploreAudio(audio) {
+  keptAudio = audio || null;
+  if (keptAudioRules || !keptAudio || typeof document === "undefined") return;
+  keptAudioRules = true;
+  // These events do not bubble; listening on the way down catches them all.
+  document.addEventListener("play", followKeptAudio, true);
+  document.addEventListener("volumechange", followKeptAudio, true);
+}
+
 // True while a voice comment is holding this video paused (iOS ducking):
 // autoplay must not restart it underneath the voice.
 export function isExploreVideoHeld(video) {
@@ -196,8 +239,9 @@ export function pauseOtherExploreMedia(activeMedia, { muteVideos = true, include
   // person chose the video, so the voice comment stops as before.
   let keepVoice = false;
   if (activeMedia.tagName === "VIDEO" && duckSources.size) {
-    duckedVideos.delete(activeMedia);
-    keepVoice = duckVideoVolumeOnly(activeMedia);
+    const state = duckedVideos.get(activeMedia);
+    if (state?.paused) duckedVideos.delete(activeMedia);
+    keepVoice = duckVideoVolumeOnly(activeMedia, state?.paused ? null : state);
   }
 
   document.querySelectorAll("audio, video").forEach((media) => {
@@ -231,7 +275,7 @@ export function stopAllExploreMedia(exceptMedia = null, { muteVideos = true } = 
   sweepTimer = 0;
 
   document.querySelectorAll("audio, video").forEach((media) => {
-    if (media === exceptMedia) {
+    if (media === exceptMedia || (media === keptAudio && !media.paused)) {
       return;
     }
 
@@ -248,6 +292,8 @@ export function stopAllExploreMedia(exceptMedia = null, { muteVideos = true } = 
       media.currentTime = start;
     }
   });
+  // The next video that plays is still turned down for it.
+  if (keptAudioPlaying()) duckExploreVideos(keptAudio, "playback");
 }
 
 // A video leaving the page lets go of its decoder now. Dropped without this,

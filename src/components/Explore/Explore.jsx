@@ -39,7 +39,8 @@ import { isNewerProfileVersion } from "../../Backend/services/explore/profilePos
 import { getIdentityKey } from "../../Backend/services/explore/identityService";
 import { cancelPendingVideoReviewJob, resumePendingVideoReviewJobs } from "../../Backend/services/explore/videoReviewService";
 import { EXPLORE_SETTINGS_EVENT, readExploreSettings } from "../../Backend/services/explore/preferencesService";
-import { getExplorePostTargetTab } from "../../Backend/services/explore/notificationTargetService";
+import { setManagedSpaces } from "../../Backend/services/explore/spaceReplyAuthorService";
+import { getExplorePostTargetTab, getNotificationPostTarget } from "../../Backend/services/explore/notificationTargetService";
 import { showToast } from "../../Backend/services/toastService";
 import { useI18n } from "../../i18n";
 
@@ -155,7 +156,6 @@ const RECENT_TAB_KEEP_MS = 4000;
 // The longest a tapped tab's slide waits for that tab to be built.
 const TAB_BUILD_WAIT_MS = 450;
 const LEFT_SIDE_MENU_SCREENS = new Set(["Menu", "Messages"]);
-const COMMENT_TARGET_NOTIFICATION_TYPES = new Set(["comment", "reply", "creator_reply", "thread_reply", "mention"]);
 
 /*
   Explore.jsx
@@ -377,6 +377,10 @@ export default function Explore({ active = true, onNavigateMain, onScreenModeCha
   // Likes, comments, shares and inbox messages on the person's Spaces, for the
   // badge next to each Space while they are on their personal profile.
   const spaceActivity = useSpaceActivity(spaceProfiles.length ? currentUserId : "", activeSpaceProfile?.spaceId || "");
+  // Whose replies show the "who wrote this" button.
+  useEffect(() => {
+    setManagedSpaces(spaceProfiles);
+  }, [spaceProfiles]);
   const otherSpacesActivityTotal = spaceProfiles.reduce((total, space) => (
     space.spaceId === activeSpaceProfile?.spaceId ? total : total + Number(spaceActivity[space.spaceId]?.total || 0)
   ), 0);
@@ -936,7 +940,12 @@ export default function Explore({ active = true, onNavigateMain, onScreenModeCha
         }
         if (event.detail?.postId) {
           // A shared post link closes any open menu screen, like a notification.
-          openPostTargetRef.current?.(event.detail.postId, { tabHint: tab, closeMenus: event.detail.closeMenus === true });
+          openPostTargetRef.current?.(event.detail.postId, {
+            tabHint: tab,
+            closeMenus: event.detail.closeMenus === true,
+            openComments: event.detail.openComments === true,
+            commentId: event.detail.commentId || "",
+          });
           return;
         }
         if (tab !== "Swip") {
@@ -1197,7 +1206,12 @@ export default function Explore({ active = true, onNavigateMain, onScreenModeCha
 
     exploreNav.closeMenuScreens();
 
-    if ((notification?.actor_type === "space" || notification?.actor_space_id) && notification.actor_name) {
+    const postTarget = getNotificationPostTarget(notification);
+    // A mention always lands on what it was written in, also when a Space
+    // wrote it (other alerts from a Space open the Space).
+    const mentioned = notification?.type === "mention" && Boolean(postTarget);
+
+    if (!mentioned && (notification?.actor_type === "space" || notification?.actor_space_id) && notification.actor_name) {
       openViewedProfile({
         identityType: "space",
         identityId: notification.actor_space_id || notification.actor_id || "",
@@ -1221,13 +1235,11 @@ export default function Explore({ active = true, onNavigateMain, onScreenModeCha
       return;
     }
 
-    if (notification?.post_id) {
-      const mediaType = String(notification.media_type || "").toLowerCase();
-      const targetTab = mediaType.includes("video") || mediaType.includes("swip") ? "Swip" : "UrFeed";
-      openExplorePostTarget(notification.post_id, {
-        tabHint: targetTab,
-        openComments: COMMENT_TARGET_NOTIFICATION_TYPES.has(notification.type),
-        commentId: notification.comment_id || notification.target_id || "",
+    if (postTarget) {
+      openExplorePostTarget(postTarget.postId, {
+        tabHint: postTarget.tab,
+        openComments: postTarget.openComments,
+        commentId: postTarget.commentId,
       });
     }
   }
@@ -2075,6 +2087,7 @@ export default function Explore({ active = true, onNavigateMain, onScreenModeCha
           onProfileUpdate={updateCurrentIdentityProfile}
           onSwitchIdentity={switchExploreIdentity}
           onStartChat={startChat}
+          personalProfile={personalProfile}
           spaces={spaceProfiles}
           spaceActivity={spaceActivity}
         />

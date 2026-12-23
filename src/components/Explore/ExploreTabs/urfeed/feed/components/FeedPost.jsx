@@ -91,6 +91,8 @@ export default function FeedPost({
   const [repostOpen, setRepostOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [commentsOpen, setCommentsOpen] = useState(false);
+  // The comment an alert led to, shown first when the comments open.
+  const [focusCommentId, setFocusCommentId] = useState("");
   // Double tap on the photo: the time it happened, while its thumb shows.
   const [likeBurst, setLikeBurst] = useState(0);
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -166,6 +168,7 @@ export default function FeedPost({
   useEffect(() => {
     function handleOpenPostComments(event) {
       if (String(event.detail?.postId || "") !== String(post.id)) return;
+      setFocusCommentId(String(event.detail?.commentId || ""));
       setCommentsOpen(true);
     }
 
@@ -464,6 +467,7 @@ export default function FeedPost({
         onLike={onLike}
         onComment={() => setCommentsOpen((current) => !current)}
         onShare={() => runAction(shareAndNotify)}
+        voiceShown={!contentGated && !advertPost}
       />
 
       {isOwner ? (
@@ -479,7 +483,11 @@ export default function FeedPost({
         currentUserId={currentUserId}
         open={commentsOpen}
         post={post}
-        onClose={() => setCommentsOpen(false)}
+        focusCommentId={focusCommentId}
+        onClose={() => {
+          setCommentsOpen(false);
+          setFocusCommentId("");
+        }}
         onCountChange={onCommentCountChange}
         onViewProfile={onViewProfile}
       />

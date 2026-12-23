@@ -51,6 +51,73 @@ export function VoiceSpeedButton({ rate = 1, onChange, className = "" }) {
 }
 
 /**
+ * What a voice note looks like: play button, waveform (tap to seek) and time.
+ * The sound itself belongs to whoever draws it: VoiceNotePlayer below, or the
+ * shared player for voice posts (PostVoiceNote).
+ */
+export function VoiceNoteFace({ bars, busy = false, children = null, className = "", current = 0, duration = 0, fluid = false, onSeek, onToggle, playing = false, tone = "light" }) {
+  const { t } = useI18n();
+  const toneClass = `kt-voice kt-voice-${TONES.has(tone) ? tone : "light"}`;
+  const progress = duration ? Math.min(1, current / duration) : 0;
+  const shownTime = playing || current > 0 ? formatVoiceTime(current) : formatVoiceTime(duration);
+
+  function seek(event) {
+    event.stopPropagation();
+    if (!duration) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    onSeek?.(Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width)) * duration);
+  }
+
+  return (
+    <div
+      className={`${toneClass} flex ${fluid ? "w-full" : "w-[min(16.5rem,62vw)]"} min-w-[12rem] items-center gap-3 ${className}`}
+      onClick={stop}
+      role="group"
+      aria-label={t("voiceNotes.voiceNote")}
+    >
+      <button
+        type="button"
+        onClick={onToggle}
+        disabled={busy}
+        aria-label={playing ? t("voiceNotes.pause") : t("voiceNotes.play")}
+        className="kt-pressable kt-voice-button grid h-10 w-10 flex-none place-items-center rounded-full shadow-sm transition disabled:opacity-60"
+      >
+        {busy ? (
+          <Loader2 size={18} className="animate-spin" aria-hidden="true" />
+        ) : playing ? (
+          <Pause size={18} fill="currentColor" aria-hidden="true" />
+        ) : (
+          <Play size={18} fill="currentColor" className="translate-x-[1px]" aria-hidden="true" />
+        )}
+      </button>
+      <div className="min-w-0 flex-1">
+        <div
+          className="flex h-8 cursor-pointer items-center gap-[2px]"
+          onClick={seek}
+          role="slider"
+          tabIndex={-1}
+          aria-label={t("voiceNotes.voiceNote")}
+          aria-valuemin={0}
+          aria-valuemax={Math.round(duration) || 0}
+          aria-valuenow={Math.round(current)}
+        >
+          {bars.map((height, index) => (
+            <span
+              key={index}
+              className="kt-voice-bar w-[3px] flex-1 rounded-full transition-colors"
+              data-played={(index + 0.5) / bars.length <= progress ? "true" : "false"}
+              style={{ height: `${Math.round(height * 100)}%` }}
+            />
+          ))}
+        </div>
+        <p className="kt-voice-time mt-0.5 text-[11px] font-bold tabular-nums">{shownTime}</p>
+      </div>
+      {children}
+    </div>
+  );
+}
+
+/**
  * The voice note bubble content used by every chat: a play button, a waveform
  * that fills as it plays (tap or drag it to seek), and the time. It fixes what
  * the bare <audio> control could not: recordings without a stored duration,
@@ -245,23 +312,16 @@ export default function VoiceNotePlayer({ src = "", seed = "", durationHint = 0,
     }
   }, [current, failed, playThroughWebAudio, playing, src]);
 
-  const seekTo = useCallback((event) => {
-    event.stopPropagation();
-    if (!duration) return;
-    const rect = event.currentTarget.getBoundingClientRect();
-    const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
-    const target = ratio * duration;
+  const seekTo = useCallback((target) => {
     setCurrent(target);
     if (fallbackRef.current?.buffer) {
       if (playing) playThroughWebAudio(target).catch(() => setFailed(true));
       return;
     }
     if (audioRef.current) audioRef.current.currentTime = target;
-  }, [duration, playThroughWebAudio, playing]);
+  }, [playThroughWebAudio, playing]);
 
-  const progress = duration ? Math.min(1, current / duration) : 0;
   const busy = loading || decoding || (!src && !failed);
-  const shownTime = playing || current > 0 ? formatVoiceTime(current) : formatVoiceTime(duration);
 
   if (failed) {
     return (
@@ -282,49 +342,18 @@ export default function VoiceNotePlayer({ src = "", seed = "", durationHint = 0,
   }
 
   return (
-    <div
-      className={`${toneClass} flex ${fluid ? "w-full" : "w-[min(16.5rem,62vw)]"} min-w-[12rem] items-center gap-3 ${className}`}
-      onClick={stop}
-      role="group"
-      aria-label={t("voiceNotes.voiceNote")}
+    <VoiceNoteFace
+      bars={bars}
+      busy={busy}
+      className={className}
+      current={current}
+      duration={duration}
+      fluid={fluid}
+      onSeek={seekTo}
+      onToggle={togglePlay}
+      playing={playing}
+      tone={tone}
     >
-      <button
-        type="button"
-        onClick={togglePlay}
-        disabled={busy}
-        aria-label={playing ? t("voiceNotes.pause") : t("voiceNotes.play")}
-        className="kt-pressable kt-voice-button grid h-10 w-10 flex-none place-items-center rounded-full shadow-sm transition disabled:opacity-60"
-      >
-        {busy ? (
-          <Loader2 size={18} className="animate-spin" aria-hidden="true" />
-        ) : playing ? (
-          <Pause size={18} fill="currentColor" aria-hidden="true" />
-        ) : (
-          <Play size={18} fill="currentColor" className="translate-x-[1px]" aria-hidden="true" />
-        )}
-      </button>
-      <div className="min-w-0 flex-1">
-        <div
-          className="flex h-8 cursor-pointer items-center gap-[2px]"
-          onClick={seekTo}
-          role="slider"
-          tabIndex={-1}
-          aria-label={t("voiceNotes.voiceNote")}
-          aria-valuemin={0}
-          aria-valuemax={Math.round(duration) || 0}
-          aria-valuenow={Math.round(current)}
-        >
-          {bars.map((height, index) => (
-            <span
-              key={index}
-              className="kt-voice-bar w-[3px] flex-1 rounded-full transition-colors"
-              data-played={(index + 0.5) / bars.length <= progress ? "true" : "false"}
-              style={{ height: `${Math.round(height * 100)}%` }}
-            />
-          ))}
-        </div>
-        <p className="kt-voice-time mt-0.5 text-[11px] font-bold tabular-nums">{shownTime}</p>
-      </div>
       {src ? (
         <audio
           ref={audioRef}
@@ -354,7 +383,7 @@ export default function VoiceNotePlayer({ src = "", seed = "", durationHint = 0,
           }}
         />
       ) : null}
-    </div>
+    </VoiceNoteFace>
   );
 }
 

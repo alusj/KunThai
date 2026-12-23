@@ -14,6 +14,8 @@ import { useI18n, t as translate } from "../../../../../../i18n";
 import Avatar from "../../../../shared/Avatar";
 import IdentityHeader from "../../../../shared/verification/IdentityHeader";
 import LinkifiedText from "../../../../shared/LinkifiedText";
+import SpaceReplyAuthorButton from "../../../../shared/spaceReply/SpaceReplyAuthorButton";
+import { commentSpaceId } from "../../../../../../Backend/services/explore/spaceReplyAuthorModel";
 import { VoiceNoteWithSpeed } from "../../../../../shared/voice/VoiceNotePlayer";
 import { uiText as translateUi } from "../../../../../../i18n/index.js";
 
@@ -85,7 +87,7 @@ export default function CommentItem({
         <button type="button" onClick={viewCommentProfile} className="kt-pressable flex-none self-start rounded-full" aria-label={t("post.viewProfileAria", { name: authorName })}>
           <Avatar name={authorName} src={comment.author_avatar_url} size="sm" />
         </button>
-        <div className="min-w-0 flex-1 rounded-[20px] bg-slate-50 px-4 py-3">
+        <div data-comment-id={comment.id} className="min-w-0 flex-1 rounded-[20px] bg-slate-50 px-4 py-3">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <button type="button" onClick={viewCommentProfile} className="kt-pressable block max-w-full rounded-lg text-left">
@@ -99,6 +101,9 @@ export default function CommentItem({
                 />
               </button>
             </div>
+            {comment.pending ? null : (
+              <SpaceReplyAuthorButton currentUserId={currentUserId} id={comment.id} kind="comment" spaceId={commentSpaceId(comment)} className="mt-1" />
+            )}
           </div>
 
           {comment.body ? (

@@ -313,10 +313,8 @@ async function getCommentActorContext(userId) {
     actorType: SPACE_IDENTITY_TYPE,
     actorId: space.id,
     spaceId: space.id,
-    actorMetadata: {
-      spaceRole: membership.role || "member",
-      responsibilities,
-    },
+    // Everyone can read a comment, so it says nothing about the teammate.
+    actorMetadata: {},
     authorName: space.name || "Space",
     authorUsername: space.slug || "",
     authorAvatarUrl: space.avatar_url || "",

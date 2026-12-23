@@ -106,7 +106,7 @@ function getReadableAuthorName(profile, userId = "") {
   return userId ? `User ${String(userId).slice(0, 4)}` : "User";
 }
 
-export function useExploreComments(postId, currentUserId = "", post = null, enabled = true) {
+export function useExploreComments(postId, currentUserId = "", post = null, enabled = true, neededCommentId = "") {
   const cachedCommentState = readCommentMemory(postId);
   const [comments, setComments] = useState(() => cachedCommentState.comments);
   const [likedComments, setLikedComments] = useState(() => new Set(cachedCommentState.likedIds));
@@ -128,7 +128,8 @@ export function useExploreComments(postId, currentUserId = "", post = null, enab
       setLikedComments(new Set(cached.likedIds));
       setLoading(false);
       setError("");
-      if (cached.fresh) return;
+      // An alert can lead to a comment newer than the saved list.
+      if (cached.fresh && (!neededCommentId || cached.comments.some((comment) => comment.id === neededCommentId))) return;
     } else {
       setComments([]);
       setLikedComments(new Set());
@@ -156,7 +157,7 @@ export function useExploreComments(postId, currentUserId = "", post = null, enab
     load();
     // load is intentionally scoped to postId and local hook state.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [postId, enabled]);
+  }, [postId, enabled, neededCommentId]);
 
   useEffect(() => {
     if (!enabled) return undefined;

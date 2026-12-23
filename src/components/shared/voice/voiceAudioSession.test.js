@@ -66,7 +66,8 @@ test("the session records while the mic is open and goes back to the speaker onc
   assert.equal(session.type, "playback");
   assert.equal(voiceCaptureActive(), false);
   assert.equal(suspended, 1);
-  assert.deepEqual(events, ["kt-voice-audio-reset"]);
+  // Opening it tells a playing voice post to pause.
+  assert.deepEqual(events, ["kt-voice-capture-start", "kt-voice-audio-reset"]);
   // Stopping again changes nothing.
   stream.getTracks()[1].stop();
   assert.equal(suspended, 1);

@@ -43,7 +43,7 @@ const checkOwnDeactivation = checkOwnAccountDeactivated;
 const SORT_LABEL_KEYS = { newest: "post.sortNewest", top: "post.sortTop", oldest: "post.sortOldest" };
 const SORT_HINT_KEYS = { newest: "post.sortNewestHint", top: "post.sortTopHint", oldest: "post.sortOldestHint" };
 
-export default function CommentsDrawer({ currentUserId, onClose, onCountChange, onViewProfile, open, post }) {
+export default function CommentsDrawer({ currentUserId, focusCommentId = "", onClose, onCountChange, onViewProfile, open, post }) {
   const { t, locale } = useI18n();
   const [replyingTo, setReplyingTo] = useState(null);
   const [summaryOpen, setSummaryOpen] = useState(false);
@@ -57,7 +57,15 @@ export default function CommentsDrawer({ currentUserId, onClose, onCountChange, 
   const [sortMenuOpen, setSortMenuOpen] = useState(false);
   const listRef = useRef(null);
   const sendPreviewTimerRef = useRef(null);
-  const comments = useExploreComments(post?.id, currentUserId, post, open || rendered);
+  const comments = useExploreComments(post?.id, currentUserId, post, open || rendered, focusCommentId);
+  // Opened from an alert about one comment: scroll to it (a reply too) and mark
+  // it for a moment, once, as soon as it has loaded.
+  const pendingFocusRef = useRef("");
+  const focusSourceRef = useRef("");
+  if (focusSourceRef.current !== focusCommentId) {
+    focusSourceRef.current = focusCommentId;
+    pendingFocusRef.current = focusCommentId;
+  }
   // The screen behind the comments stays still: swipes only scroll the
   // comment list itself (or nothing).
   useBodyScrollLock(Boolean(open || rendered));
@@ -109,11 +117,34 @@ export default function CommentsDrawer({ currentUserId, onClose, onCountChange, 
   useEffect(() => {
     if (!rendered || closing) return;
     const node = listRef.current;
-    if (!node) return;
+    // Opened at one comment (an alert): that comment is what is shown.
+    if (!node || pendingFocusRef.current) return;
     // New comments land at the bottom only in posted order; every other sort
     // shows the latest activity from the top.
     node.scrollTo({ top: sortMode === "oldest" ? node.scrollHeight : 0, behavior: "smooth" });
   }, [comments.comments.length, rendered, closing, sortMode]);
+
+  useEffect(() => {
+    const commentId = pendingFocusRef.current;
+    if (!rendered || closing || !commentId) return undefined;
+    if (!comments.comments.some((comment) => comment.id === commentId)) {
+      // Still on its way, or deleted since: then the list is as usual.
+      const giveUp = window.setTimeout(() => { pendingFocusRef.current = ""; }, 8000);
+      return () => window.clearTimeout(giveUp);
+    }
+    // After the sheet has slid up, so the place it scrolls to is final.
+    const timer = window.setTimeout(() => {
+      const list = listRef.current;
+      const target = list?.querySelector(`[data-comment-id="${CSS.escape(commentId)}"]`);
+      if (!list || !target) return;
+      const offset = target.getBoundingClientRect().top - list.getBoundingClientRect().top;
+      list.scrollTo({ top: Math.max(0, list.scrollTop + offset - 24), behavior: "auto" });
+      target.classList.add("kt-notification-post-focus");
+      window.setTimeout(() => target.classList.remove("kt-notification-post-focus"), 2200);
+      pendingFocusRef.current = "";
+    }, 420);
+    return () => window.clearTimeout(timer);
+  }, [comments.comments, rendered, closing, focusCommentId]);
 
   const sheet = useCommentSheet({
     visible: rendered,

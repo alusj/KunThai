@@ -7,6 +7,7 @@ import { haptics } from "../../../../Backend/services/feedbackService";
 import { requestVideoInstruction } from "../../../../Backend/services/explore/exploreVerificationService";
 import { VIDEO_SECONDS } from "../../../../Backend/services/explore/exploreVerificationModel";
 import { pickRecorderMimeType } from "../../../../Backend/services/media/videoTrimService";
+import { announceVoiceCapture } from "../../../shared/voice/voiceAudioSession";
 
 // An instruction left waiting this long is asked for again before recording.
 const INSTRUCTION_FRESH_MS = 5 * 60 * 1000;
@@ -80,6 +81,7 @@ export default function SelfieVideoCapture({ applicationId, onCapture }) {
     setMode("opening");
     try {
       if (!navigator.mediaDevices?.getUserMedia || !pickRecorderMimeType()) throw Object.assign(new Error("camera"), { camera: true });
+      announceVoiceCapture();
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 24, max: 30 } },
         audio: true,

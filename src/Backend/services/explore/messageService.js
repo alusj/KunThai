@@ -412,7 +412,6 @@ async function getMessageActorMetadata(senderProfile, senderId) {
     spaceId,
     actorName: senderProfile.displayName || senderProfile.name || "Space",
     actorAvatarUrl: senderProfile.avatarUrl || senderProfile.avatar_url || "",
-    actorRole: membership.role || "member",
   };
 }
 
