@@ -341,6 +341,12 @@ function BottomShell({ activePage }) {
   );
 }
 
+// Explore's or UrMall's outline alone, without the page around it.
+export function MainScreenSkeleton({ page = "explore", marketplaceSub = "" }) {
+  if (page !== "marketplace") return <ExploreSkeleton />;
+  return marketplaceSub === "business" ? <MarketplaceSellerSkeleton /> : <MarketplaceBuyerSkeleton />;
+}
+
 export default function AppStartupSkeleton({ page = "explore", marketplaceSub = "", notice = null }) {
   useUiLocale();
   // UrRide intentionally has no startup representation. Showing even a static
@@ -366,11 +372,7 @@ export default function AppStartupSkeleton({ page = "explore", marketplaceSub = 
       aria-label={i18nText("ui.literals.k4360a33c8dc2", { value0: page })}
     >
       {notice ? <div className="relative z-40 px-4 pt-3">{translateUi(notice)}</div> : null}
-      {page === "marketplace"
-        ? marketplaceSub === "business"
-          ? <MarketplaceSellerSkeleton />
-          : <MarketplaceBuyerSkeleton />
-        : <ExploreSkeleton />}
+      <MainScreenSkeleton page={page} marketplaceSub={marketplaceSub} />
       <BottomShell activePage={page} />
     </div>
   );

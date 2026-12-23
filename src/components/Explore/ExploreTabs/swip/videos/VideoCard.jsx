@@ -29,7 +29,7 @@ import { isTranslatableText } from "../../../../../Backend/services/ai/exploreAi
 import SwipActionRail from "./SwipActionRail";
 import SwipCaption from "./SwipCaption";
 import VideoProgress from "./VideoProgress";
-import { getKnownSwipVideoFit, getSwipVideoFit, rememberSwipVideoSize, swipCentreIndicator, swipClipStandsReady } from "./swipUtils";
+import { getKnownSwipVideoFit, getSwipVideoFit, rememberSwipVideoSize, swipCentreIndicator, swipClipIsStarting, swipStartNeedsTap } from "./swipUtils";
 import { t as i18nText } from "../../../../../i18n/index";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../../../../i18n/index.js";
 import { inlineErrorMessage } from "../../../../../Backend/services/friendlyErrorService";
@@ -207,18 +207,17 @@ export default function VideoCard({
   const userPausedRef = useRef(false);
   // Shows the play button over a clip the person paused, until it plays again.
   const [pausedByTap, setPausedByTap] = useState(false);
-  // Waiting for a tap: autoplay is off, or the phone refused to start the
-  // clip. Nothing is loading then, so the play button shows, not the spinner.
+  // Waiting for a tap: autoplay is off, or the phone keeps refusing to start
+  // the clip. Nothing is loading then, so the play button shows.
   const [awaitingTap, setAwaitingTap] = useState(false);
-  // A start (play()) on its way: the clip is starting, not standing still.
-  const playPendingRef = useRef(false);
-  // The clip on screen standing still for any other reason (the phone would
-  // not start it by itself): the same button, but only once the clip could
-  // really play and has stood still for two checks in a row. A clip that is
-  // still loading (only its first frame there, or a start on its way) keeps
-  // the spinner and never shows the play button.
-  const [standingReady, setStandingReady] = useState(false);
-  const videoLoadingRef = useRef(true);
+  const awaitingTapRef = useRef(false);
+  awaitingTapRef.current = awaitingTap;
+  // When the phone first refused to start this clip (0: it has not).
+  const refusedSinceRef = useRef(0);
+  // The clip on screen standing still although nobody paused it: it is being
+  // started again (below), so the spinner shows, never the play button. Two
+  // checks in a row, so a start that takes a moment shows nothing.
+  const [starting, setStarting] = useState(false);
   // A sheet or menu over the clip holds it paused on purpose (not loading).
   const coveredRef = useRef(false);
   useEffect(() => {
@@ -226,28 +225,20 @@ export default function VideoCard({
     let standingChecks = 0;
     const timer = window.setInterval(() => {
       const video = videoRef.current;
-      // The content warning holds the clip on purpose: neither button nor spinner.
-      if (!video || primingRef.current || warningGateRef.current) {
-        standingChecks = 0;
-        setStandingReady(false);
-        return;
-      }
-      const ready = swipClipStandsReady(video, {
-        loading: videoLoadingRef.current,
-        playPending: playPendingRef.current,
+      const waiting = swipClipIsStarting(video, {
+        // The content warning holds the clip on purpose as well.
+        covered: coveredRef.current || Boolean(warningGateRef.current),
+        held: Boolean(video) && isExploreVideoHeld(video),
+        priming: primingRef.current,
         userPaused: userPausedRef.current,
+        awaitingTap: awaitingTapRef.current,
       });
-      standingChecks = ready ? standingChecks + 1 : 0;
-      setStandingReady(standingChecks >= 2);
-      // Paused by nobody, not waiting for a tap and not ready to play: it is
-      // loading, so the spinner shows (canplay / playing clear it again).
-      if (!ready && !coveredRef.current && video.paused && !video.ended && !userPausedRef.current && video.readyState < 3) {
-        setVideoLoading(true);
-      }
-    }, 900);
+      standingChecks = waiting ? standingChecks + 1 : 0;
+      setStarting(standingChecks >= 2);
+    }, 450);
     return () => {
       window.clearInterval(timer);
-      setStandingReady(false);
+      setStarting(false);
     };
   }, [active]);
   const primedUrlRef = useRef("");
@@ -461,10 +452,10 @@ export default function VideoCard({
       return true;
     };
 
-    playPendingRef.current = true;
     try {
       await playExploreMedia(video, { muteVideos: false });
       if (leftMeanwhile()) return;
+      refusedSinceRef.current = 0;
       video.muted = !wantSound;
       setNeedsSoundUnlock(false);
       logSwipPlayback(wantSound ? "active video playing with sound" : "active video playing muted", { post_id: post.id });
@@ -476,16 +467,21 @@ export default function VideoCard({
         video.muted = true;
         await video.play();
         if (leftMeanwhile()) return;
+        refusedSinceRef.current = 0;
         setNeedsSoundUnlock(wantSound);
       } catch (fallbackError) {
         setNeedsSoundUnlock(wantSound);
-        // The phone will not start it without a touch: waiting for a tap,
-        // not loading, so the play button shows instead of the spinner.
-        if (fallbackError?.name === "NotAllowedError" && activeRef.current) setAwaitingTap(true);
+        // Refused without a touch. It is tried again every 0.7 s (below) and
+        // the spinner stays meanwhile; the play button comes only once the
+        // phone has kept refusing (it used to come at the first refusal,
+        // over a clip that was still loading).
+        if (fallbackError?.name === "NotAllowedError" && activeRef.current) {
+          const now = performance.now();
+          if (!refusedSinceRef.current) refusedSinceRef.current = now;
+          if (swipStartNeedsTap(refusedSinceRef.current, now)) setAwaitingTap(true);
+        }
         logSwipPlayback("muted autoplay deferred by browser", { post_id: post.id, error: fallbackError });
       }
-    } finally {
-      playPendingRef.current = false;
     }
   }, [clip.end, clip.start, post.id]);
 
@@ -516,6 +512,7 @@ export default function VideoCard({
     setNeedsSoundUnlock(false);
     setVideoLoading(true);
     setAwaitingTap(false);
+    refusedSinceRef.current = 0;
     setFirstFrameReady(false);
     setActionMenuOpen(false);
     setActionMenuClosing(false);
@@ -548,6 +545,7 @@ export default function VideoCard({
     if (active) {
       primingRef.current = false;
       userPausedRef.current = false;
+      refusedSinceRef.current = 0;
       setPausedByTap(false);
       setAwaitingTap(false);
       startPlaybackSignals();
@@ -816,7 +814,7 @@ export default function VideoCard({
       userPausedRef.current = false;
       setPausedByTap(false);
       setAwaitingTap(false);
-      setStandingReady(false);
+      refusedSinceRef.current = 0;
       requestActivePlayback({ sound: true, userGesture: true });
     } else {
       userPausedRef.current = true;
@@ -911,7 +909,6 @@ export default function VideoCard({
   }, [active]);
 
   useEffect(() => {
-    videoLoadingRef.current = videoLoading;
     if (!videoLoading) {
       setShowSpinner(false);
       return undefined;
@@ -1171,7 +1168,7 @@ export default function VideoCard({
     spinnerDue: showSpinner,
     pausedByTap,
     awaitingTap,
-    standingReady,
+    starting,
   });
 
   return (
@@ -1250,7 +1247,8 @@ export default function VideoCard({
           if (!primingRef.current) {
             setPausedByTap(false);
             setAwaitingTap(false);
-            setStandingReady(false);
+            setStarting(false);
+            refusedSinceRef.current = 0;
           }
           if (!primingRef.current) markPlaybackViewed();
           if (!primingRef.current && (activeRef.current || active)) notifyPostedVideoPlaying(post.id);
@@ -1302,9 +1300,9 @@ export default function VideoCard({
         </div>
       ) : null}
 
-      {/* A clip waiting to be played (paused by a tap, waiting for a tap, or
-          standing ready): the play button, so it is clear a tap starts it.
-          Never while the clip is loading: then only the spinner shows.
+      {/* A clip the person paused, or one that cannot start without a tap:
+          the play button. Never while the clip is loading or being started:
+          then only the spinner shows.
           Taps pass through to the clip. */}
       <PausedPlayButton shown={centreIndicator === "play"} />
 

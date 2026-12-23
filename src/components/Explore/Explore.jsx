@@ -168,7 +168,7 @@ const LEFT_SIDE_MENU_SCREENS = new Set(["Menu", "Messages"]);
   - Decides which page to show
 */
 
-export default function Explore({ active = true, onNavigateMain, onScreenModeChange, user = null, authLoading = false }) {
+export default function Explore({ active = true, mainSlide = null, onNavigateMain, onScreenModeChange, user = null, authLoading = false }) {
   useLifecycleAudit("screen", "Explore");
   const [profileOverride, setProfileOverride] = useState(null);
   // Start from the remembered Spaces so a saved Space identity paints on the
@@ -233,13 +233,10 @@ export default function Explore({ active = true, onNavigateMain, onScreenModeCha
   const drawerBackdropRef = useRef(null);
   const dragSettleTimerRef = useRef(null);
   // Finger-drag styles kept on until the drag's result is on screen: a tab
-  // switch clears them in its own commit; a swipe out to UrMall once Explore
-  // has slid away (or as it comes back). Clearing them first put the old tab
+  // switch clears them in its own commit. Clearing them first put the old tab
   // back in the middle for a frame before the switch.
   const tabDragCleanupPendingRef = useRef(false);
   const queuedTabRef = useRef("");
-  const exitDragCleanupPendingRef = useRef(false);
-  const exitDragCleanupTimerRef = useRef(null);
   const clearTabDragStylesRef = useRef(null);
   // A tapped tab's slide in progress ({ tab, frame, timer }), and the tab the
   // bar highlights meanwhile (the switch itself lands when the slide ends).
@@ -700,22 +697,12 @@ export default function Explore({ active = true, onNavigateMain, onScreenModeCha
   useEffect(() => () => {
     window.clearTimeout(dragSettleTimerRef.current);
     window.clearTimeout(leavingTabTimerRef.current);
-    window.clearTimeout(exitDragCleanupTimerRef.current);
     if (tabSlideRef.current) {
       window.cancelAnimationFrame(tabSlideRef.current.frame);
       window.clearTimeout(tabSlideRef.current.timer);
       tabSlideRef.current = null;
     }
   }, []);
-
-  // Back on Explore before the swipe-out cleanup ran: drop the offset before
-  // the first frame.
-  useLayoutEffect(() => {
-    if (!active || !exitDragCleanupPendingRef.current) return;
-    exitDragCleanupPendingRef.current = false;
-    window.clearTimeout(exitDragCleanupTimerRef.current);
-    clearTabDragStylesRef.current?.();
-  }, [active]);
 
   // Start the tab slide once the incoming tab has painted off to the side
   // (UrFeed is long; drawing it again took the whole slide before).
@@ -1688,9 +1675,9 @@ export default function Explore({ active = true, onNavigateMain, onScreenModeCha
     }
 
     if (deltaX < 0) {
-      // No Explore panel to preview; the release hands over to UrMall, with
-      // light drag resistance for feedback.
-      gesture.mode = "exit";
+      // Past the last section: the whole of Explore slides, with UrMall
+      // coming in beside it (App.jsx).
+      gesture.mode = mainSlide?.begin(deltaX) ? "exit" : null;
     }
   }
 
@@ -1714,11 +1701,7 @@ export default function Explore({ active = true, onNavigateMain, onScreenModeCha
     const activeNode = tabPanelRefs.current[activeTab];
 
     if (gesture.mode === "exit") {
-      const deltaX = Math.min(0, rawDeltaX);
-      if (activeNode) {
-        activeNode.style.transition = "none";
-        activeNode.style.transform = `translate3d(${deltaX * 0.35}px, 0, 0)`;
-      }
+      mainSlide?.move(rawDeltaX);
       return;
     }
 
@@ -1942,29 +1925,7 @@ export default function Explore({ active = true, onNavigateMain, onScreenModeCha
     }
 
     if (gesture.mode === "exit") {
-      const activeNode = tabPanelRefs.current[activeTab];
-      const commit = rawDeltaX < -68 || velocity < -TAB_DRAG_COMMIT_VELOCITY;
-      if (commit) {
-        // Continue straight into UrMall. A snap-back animation here used to
-        // compete with the main-page entry transition and caused the small
-        // pause users could feel at the service boundary. The tab stays at its
-        // drag offset while Explore slides away and is reset once it is gone.
-        exitDragCleanupPendingRef.current = true;
-        window.clearTimeout(exitDragCleanupTimerRef.current);
-        exitDragCleanupTimerRef.current = window.setTimeout(() => {
-          if (!exitDragCleanupPendingRef.current) return;
-          exitDragCleanupPendingRef.current = false;
-          clearTabDragStylesRef.current?.();
-        }, NAV_TRANSITION_MS + 300);
-        onNavigateMain?.("marketplace");
-        return;
-      }
-      if (activeNode) {
-        activeNode.style.transition = `transform ${TAB_DRAG_SETTLE_MS}ms ease-out`;
-        activeNode.style.transform = "translate3d(0, 0, 0)";
-        window.clearTimeout(dragSettleTimerRef.current);
-        dragSettleTimerRef.current = window.setTimeout(() => clearTabDragStyles(), TAB_DRAG_SETTLE_MS + 30);
-      }
+      mainSlide?.end(rawDeltaX, velocity);
       return;
     }
 
@@ -1989,7 +1950,7 @@ export default function Explore({ active = true, onNavigateMain, onScreenModeCha
       return;
     }
 
-    clearTabDragStyles();
+    mainSlide?.cancel();
   }
 
   function renderMenuScreen(screenKey) {

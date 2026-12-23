@@ -668,6 +668,32 @@
     transform: translate3d(28%, 0, 0);
   }
 
+  /* The neighbouring main screen while a finger slides to it
+     (MainSlidePreview.jsx): above the screens, below the bottom tabs. */
+  .kt-main-slide-preview {
+    position: fixed;
+    inset: 0;
+    z-index: 45;
+    overflow: hidden;
+    pointer-events: none;
+    visibility: hidden;
+    background: var(--kt-app-bg, #f1f5f9);
+    will-change: transform;
+  }
+
+  .kt-main-slide-copy {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    overflow-anchor: none;
+  }
+
+  /* A still picture: nothing in it plays its entrance again. */
+  .kt-main-slide-copy * {
+    animation: none !important;
+    transition: none !important;
+  }
+
   .kt-main-slide-forward {
     animation: kt-page-slide-forward 260ms var(--kt-ease-standard) backwards;
     backface-visibility: hidden;
@@ -802,6 +828,11 @@
     transition-duration: var(--kt-nav-duration);
     transition-property: transform;
     transition-timing-function: var(--kt-nav-ease);
+  }
+
+  /* Closed, it is parked just off the right edge: no shadow onto the page. */
+  .kt-urmall-screen-panel.translate-x-full {
+    box-shadow: none;
   }
 
   .kt-sheet-enter {

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { getKnownSwipVideoFit, getSwipVideoFit, rememberSwipVideoSize, swipCentreIndicator, swipClipStandsReady } from "./swipUtils.js";
+import { getKnownSwipVideoFit, getSwipVideoFit, rememberSwipVideoSize, SWIP_REFUSED_FOR_MS, swipCentreIndicator, swipClipIsStarting, swipStartNeedsTap } from "./swipUtils.js";
 
 test("phone-format clips fill the screen", () => {
   assert.equal(getSwipVideoFit(1080, 1920), "fill");
@@ -26,37 +26,43 @@ test("known fit comes from stored size, then from a size seen on this device", (
   assert.equal(getKnownSwipVideoFit({ id: "b" }), "fill");
 });
 
-test("a loading clip shows only the spinner, never the play button", () => {
-  // Paused with only its first frame (readyState 2): still loading.
-  const firstFrameOnly = { paused: true, ended: false, readyState: 2 };
-  const standingReady = swipClipStandsReady(firstFrameOnly, {});
-  assert.equal(standingReady, false);
-  assert.equal(swipCentreIndicator({ active: true, loading: true, spinnerDue: true, standingReady }), "spinner");
-  // Enough loaded but a start still on its way, or the player loading again.
-  const ready = { paused: true, ended: false, readyState: 4 };
-  assert.equal(swipClipStandsReady(ready, { playPending: true }), false);
-  assert.equal(swipClipStandsReady(ready, { loading: true }), false);
-  assert.equal(swipClipStandsReady(ready, { priming: true }), false);
-  // Buffering mid-play: not paused, so spinner only.
-  assert.equal(swipClipStandsReady({ paused: false, ended: false, readyState: 2 }, {}), false);
+test("a clip nobody paused shows the spinner while it loads, never the play button", () => {
   assert.equal(swipCentreIndicator({ active: true, loading: true, spinnerDue: true }), "spinner");
-  // Loading again (a new source) wins over an earlier "standing ready".
-  assert.equal(swipCentreIndicator({ active: true, loading: true, spinnerDue: true, standingReady: true }), "spinner");
+  // Paused by nobody, whatever is loaded so far: it is being started.
+  for (const readyState of [0, 1, 2, 3, 4]) {
+    const starting = swipClipIsStarting({ paused: true, ended: false, readyState }, {});
+    assert.equal(starting, true);
+    assert.equal(swipCentreIndicator({ active: true, starting }), "spinner");
+    assert.equal(swipCentreIndicator({ active: true, starting, loading: true }), "spinner");
+  }
+  // Playing: nothing over the clip.
+  assert.equal(swipClipIsStarting({ paused: false, ended: false }, {}), false);
+  assert.equal(swipCentreIndicator({ active: true }), "none");
 });
 
-test("the play button shows for a clip that is waiting to be played", () => {
+test("a clip held on purpose is not loading", () => {
+  const paused = { paused: true, ended: false };
+  assert.equal(swipClipIsStarting(paused, { userPaused: true }), false);
+  assert.equal(swipClipIsStarting(paused, { covered: true }), false);
+  assert.equal(swipClipIsStarting(paused, { held: true }), false);
+  assert.equal(swipClipIsStarting(paused, { priming: true }), false);
+  assert.equal(swipClipIsStarting(paused, { awaitingTap: true }), false);
+  assert.equal(swipClipIsStarting({ paused: true, ended: true }, {}), false);
+});
+
+test("the play button shows for a clip the person paused, or one only a tap can start", () => {
   assert.equal(swipCentreIndicator({ active: true, pausedByTap: true }), "play");
-  // Paused by a tap while it was still loading: the play button, not the spinner.
+  // Paused by a tap while it was still loading.
   assert.equal(swipCentreIndicator({ active: true, pausedByTap: true, loading: true, spinnerDue: true }), "play");
-  // Autoplay off, or the phone refused to start it: waiting for a tap.
-  assert.equal(swipCentreIndicator({ active: true, awaitingTap: true, loading: true, spinnerDue: true }), "play");
-  // Fully loaded and standing still with nothing on its way.
-  const standingReady = swipClipStandsReady({ paused: true, ended: false, readyState: 4 }, {});
-  assert.equal(standingReady, true);
-  assert.equal(swipCentreIndicator({ active: true, standingReady }), "play");
-  // A finished clip or one the person paused is not "standing".
-  assert.equal(swipClipStandsReady({ paused: true, ended: true, readyState: 4 }, {}), false);
-  assert.equal(swipClipStandsReady({ paused: true, ended: false, readyState: 4 }, { userPaused: true }), false);
+  // Autoplay off in Settings, or a phone that keeps refusing.
+  assert.equal(swipCentreIndicator({ active: true, awaitingTap: true }), "play");
+});
+
+test("one refused start is not yet a clip waiting for a tap", () => {
+  assert.equal(swipStartNeedsTap(0, 9000), false);
+  assert.equal(swipStartNeedsTap(1000, 1000), false);
+  assert.equal(swipStartNeedsTap(1000, 1000 + SWIP_REFUSED_FOR_MS - 1), false);
+  assert.equal(swipStartNeedsTap(1000, 1000 + SWIP_REFUSED_FOR_MS), true);
 });
 
 test("an error or an off-screen clip shows no play button", () => {

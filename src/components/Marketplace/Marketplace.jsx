@@ -398,6 +398,9 @@ export default function Marketplace({ active = true, nav, setNav, onActivityChan
   return (
     <div
       className="w-full"
+      // UrMall opens on this first view again; a copy of another one would
+      // change under the person's eyes as a finger slide lands.
+      data-main-snapshot={activeParent === "all" && activeTab === "new" && !searchTakingOver ? undefined : "off"}
       style={{ "--urmall-sticky-header-height": `${headerHidden ? 0 : headerStackHeight}px` }}
     >
       {!productMode && (

@@ -75,6 +75,9 @@ import { clearBrowserBackStack } from "./Backend/hooks/useBrowserBack";
 import { lazyWithRetry } from "./Backend/utils/lazyWithRetry";
 import LazyRouteBoundary from "./components/shared/LazyRouteBoundary";
 import AppStartupSkeleton from "./components/shared/AppStartupSkeleton";
+import MainSlidePreview from "./components/shared/MainSlidePreview";
+import { mainSlideTarget } from "./components/shared/mainSlideModel";
+import { useMainScreenSlide } from "./components/shared/useMainScreenSlide";
 import supabase from "./Backend/lib/supabaseClient";
 import { t as i18nText } from "./i18n/index";
 import { useI18n as useUiLocale } from "./i18n/index.js";
@@ -385,7 +388,35 @@ export default function App() {
     tabPageRef.current = page;
     setTabPage(page);
   }, [page, pageSwitchPending]);
+  // Set further down, once it is known (a full-screen view hides the tabs).
+  const bottomTabsHiddenRef = useRef(false);
+  // The finger slide between the main screens. The tab lights up as the
+  // finger lets go; the screen itself is switched once the slide has ended.
+  const { previewRef: slidePreviewRef, slide: mainSlide } = useMainScreenSlide({
+    contextKey: `${user?.id || ""}:${dashboardResumeKey}`,
+    page,
+    panelRefs: mainPanelRefs,
+    onChoose: (nextPage) => {
+      haptics.light();
+      pageScrollRef.current[page] = window.scrollY || 0;
+      tabPageRef.current = nextPage;
+      setTabPage(nextPage);
+    },
+    onSwitch: (nextPage) => {
+      mainSlide.remember(page);
+      startPageSwitch(() => {
+        setMainPageDirection(PAGE_ORDER.indexOf(nextPage) >= PAGE_ORDER.indexOf(page) ? "forward" : "backward");
+        setPage(nextPage);
+      });
+    },
+  });
   const changePage = useCallback((nextPage) => {
+    // Chosen in the last moment of a finger slide: it follows the landing.
+    const settlingTo = mainSlide.settlingTo();
+    if (settlingTo) {
+      queuedPageRef.current = nextPage === settlingTo ? "" : nextPage;
+      return;
+    }
     // Chosen while a slide runs: it follows once the slide has landed.
     // Cutting the slide short jumped the screens (it looked like a reload
     // when the tabs were tapped quickly one after another).
@@ -400,6 +431,7 @@ export default function App() {
     // A short vibration confirms every move between the three main screens
     // (Explore / UrMall / UrRide), whether by bottom tab or swipe.
     haptics.light();
+    mainSlide.reset();
 
     const currentIndex = PAGE_ORDER.indexOf(page);
     const nextIndex = PAGE_ORDER.indexOf(nextPage);
@@ -412,7 +444,11 @@ export default function App() {
     // minute, while the same build without the slide ran without a restart.
     // The slide code below stays unused for now.
     if (INSTANT_MAIN_SWITCH) {
-      if (tabPageRef.current === page) pageScrollRef.current[page] = window.scrollY || 0;
+      if (tabPageRef.current === page) {
+        pageScrollRef.current[page] = window.scrollY || 0;
+        // How it looks now, for a finger slide back to it.
+        mainSlide.remember(page, !bottomTabsHiddenRef.current);
+      }
       tabPageRef.current = nextPage;
       setTabPage(nextPage);
       startPageSwitch(() => {
@@ -444,7 +480,7 @@ export default function App() {
     setLeavingPage({ page, to: nextPage, direction, scrollY, phase: "pending" });
     setMainPageDirection(direction);
     setPage(nextPage);
-  }, [leavingPage, page]);
+  }, [leavingPage, mainSlide, page]);
   changePageRef.current = changePage;
   // Explore is rebuilt on each return to it: tell UrFeed where it will be
   // scrolled to, so its first frame draws just the posts around there.
@@ -1236,39 +1272,19 @@ export default function App() {
     (page === "explore" && exploreFullScreen) ||
     (page === "marketplace" && (Boolean(marketplaceNav.sub) || marketplaceActivityOpen)) ||
     (page === "transport" && transportActivityOpen);
+  bottomTabsHiddenRef.current = bottomTabsHidden;
 
-  function getSwipeTargetPage(deltaX) {
-    if (deltaX < 0 && page === "marketplace") return "transport";
-    if (deltaX > 0 && page === "transport") return "marketplace";
-    if (deltaX > 0 && page === "marketplace") return "explore";
-    return "";
-  }
-
-  function resetAppSwipePreview() {
-    const node = mainPanelRefs.current[page];
-    if (!node) return;
-    node.style.transition = "transform 160ms ease-out";
-    node.style.transform = "translate3d(0, 0, 0)";
-    window.setTimeout(() => {
-      node.style.transition = "";
-      node.style.transform = "";
-    }, 190);
-  }
-
+  // Explore handles its own fingers (its sections slide first) and hands a
+  // slide past its last section to mainSlide itself.
   function handleAppTouchStart(event) {
+    mainSlide.touched();
     if (event.touches.length !== 1) {
-      appGestureRef.current = null;
-      resetAppSwipePreview();
+      cancelAppSwipe();
       return;
     }
 
-    if (page === "explore" || bottomTabsHidden) {
-      appGestureRef.current = null;
-      return;
-    }
-
-    if (!canStartNavigationGesture(event.target)) {
-      appGestureRef.current = null;
+    appGestureRef.current = null;
+    if (page === "explore" || bottomTabsHidden || !canStartNavigationGesture(event.target)) {
       return;
     }
 
@@ -1277,7 +1293,8 @@ export default function App() {
       startX: touch.clientX,
       startY: touch.clientY,
       lastX: touch.clientX,
-      lastY: touch.clientY,
+      lastTime: event.timeStamp,
+      velocity: 0,
       axis: null,
     };
   }
@@ -1287,8 +1304,7 @@ export default function App() {
     if (event.touches.length !== 1 || navigationGesturesLocked()) {
       // A pinch may begin after a valid one-finger swipe start. Invalidate the
       // whole sequence so lifting either finger can never commit a page change.
-      appGestureRef.current = null;
-      if (gesture) resetAppSwipePreview();
+      cancelAppSwipe();
       return;
     }
     if (!gesture) {
@@ -1296,75 +1312,48 @@ export default function App() {
     }
 
     const touch = event.touches[0];
+    const elapsed = event.timeStamp - gesture.lastTime;
+    if (elapsed > 0) gesture.velocity = (touch.clientX - gesture.lastX) / elapsed;
     gesture.lastX = touch.clientX;
-    gesture.lastY = touch.clientY;
+    gesture.lastTime = event.timeStamp;
 
-    const deltaX = gesture.lastX - gesture.startX;
-    const deltaY = gesture.lastY - gesture.startY;
+    const deltaX = touch.clientX - gesture.startX;
+    const deltaY = touch.clientY - gesture.startY;
 
     if (!gesture.axis) {
       if (Math.abs(deltaX) < 14 && Math.abs(deltaY) < 14) {
         return;
       }
-      gesture.axis = Math.abs(deltaX) > Math.abs(deltaY) * 1.35 ? "x" : "y";
-    }
-
-    if (gesture.axis !== "x" || !getSwipeTargetPage(deltaX)) {
+      gesture.axis = Math.abs(deltaX) > Math.abs(deltaY) * 1.35 && mainSlideTarget(page, deltaX) && mainSlide.begin(deltaX)
+        ? "x"
+        : "y";
       return;
     }
 
-    // The neighbouring page is not mounted, so the active page tracks the
-    // finger with light resistance for immediate feedback and the switch
-    // itself commits on release.
-    const node = mainPanelRefs.current[page];
-    if (node) {
-      node.style.transition = "none";
-      node.style.transform = `translate3d(${deltaX * 0.35}px, 0, 0)`;
-    }
+    if (gesture.axis === "x") mainSlide.move(deltaX);
+  }
+
+  function cancelAppSwipe() {
+    const gesture = appGestureRef.current;
+    appGestureRef.current = null;
+    if (gesture?.axis === "x") mainSlide.cancel();
   }
 
   function handleAppTouchEnd(event) {
     const gesture = appGestureRef.current;
-    appGestureRef.current = null;
 
     // If another finger is still touching the screen, this release belongs to
     // a multi-touch gesture—not to main navigation.
-    if (event?.touches?.length) {
-      resetAppSwipePreview();
+    if (event?.touches?.length || bottomTabsHidden || navigationGesturesLocked()) {
+      cancelAppSwipe();
       return;
     }
 
-    if (!gesture || page === "explore" || bottomTabsHidden || navigationGesturesLocked()) {
-      return;
-    }
-
-    const deltaX = gesture.lastX - gesture.startX;
-    const deltaY = gesture.lastY - gesture.startY;
-    const horizontal = Math.abs(deltaX);
-    const vertical = Math.abs(deltaY);
-
-    if (gesture.axis !== "x" || horizontal < 72 || horizontal < vertical * 1.25) {
-      resetAppSwipePreview();
-      return;
-    }
-
-    const targetPage = getSwipeTargetPage(deltaX);
-    if (targetPage) {
-      // A committed swipe continues directly into the destination animation,
-      // from where the finger let go: the screen stays at its drag offset
-      // (inline transform) while the next one is drawn, then leaves from that
-      // offset (--kt-drag-x in its keyframes). Clearing the offset here first
-      // snapped the screen back to the middle for a frame before it left.
-      const node = mainPanelRefs.current[page];
-      if (node) {
-        node.style.transition = "none";
-        node.style.setProperty("--kt-drag-x", node.style.transform ? `${deltaX * 0.35}px` : "0px");
-      }
-      changePage(targetPage);
-      return;
-    }
-
-    resetAppSwipePreview();
+    appGestureRef.current = null;
+    if (gesture?.axis !== "x") return;
+    // A finger held still before letting go is not a flick.
+    const velocity = event.timeStamp - gesture.lastTime > 80 ? 0 : gesture.velocity;
+    mainSlide.end(gesture.lastX - gesture.startX, velocity);
   }
 
   function pagePanelClass(targetPage) {
@@ -1412,10 +1401,7 @@ export default function App() {
       onTouchStart={handleAppTouchStart}
       onTouchMove={handleAppTouchMove}
       onTouchEnd={handleAppTouchEnd}
-      onTouchCancel={() => {
-        appGestureRef.current = null;
-        resetAppSwipePreview();
-      }}
+      onTouchCancel={cancelAppSwipe}
     >
       <PageTransition active className="kt-mobile-viewport">
         <LazyRouteBoundary
@@ -1433,6 +1419,7 @@ export default function App() {
               <Explore
                 key={`explore-${dashboardResumeKey}`}
                 active={settledPage === "explore"}
+                mainSlide={mainSlide}
                 onNavigateMain={changePage}
                 onScreenModeChange={setExploreFullScreen}
                 user={user}
@@ -1478,6 +1465,7 @@ export default function App() {
             </section>
           ) : null}
           <div ref={mainSpacerRef} aria-hidden="true" />
+          <MainSlidePreview ref={slidePreviewRef} marketplaceSub={marketplaceNav.sub || ""} />
           {areaViewCover ? <div className="fixed inset-0 z-[1399] bg-slate-950" aria-hidden="true" /> : null}
           <BottomTabs badges={tabBadges} forceHidden={bottomTabsHidden} page={tabPage} setPage={changePage} />
         </Suspense>
