@@ -1244,7 +1244,7 @@ do $$ begin
     where (b.display_position, b.display_institution, b.sector, b.show_professional) is distinct from (n.display_position, n.display_institution, n.sector, n.show_professional)) then
     raise exception 'badges already given must not change'; end if;
   if not public.explore_verification_high_office('Deputy Minister') or not public.explore_verification_high_office(' Vice President')
-    or not public.explore_verification_high_office('Ministre de la Santé') or not public.explore_verification_high_office('МИНИСТР') or not public.explore_verification_high_office('وزير الصحة')
+    or not public.explore_verification_high_office('Ministre de la Santé') or not public.explore_verification_high_office('МИНИСТР') or not public.explore_verification_high_office('Ministerin') or not public.explore_verification_high_office('وزير الصحة')
     or public.explore_verification_high_office('Ministerial driver') or public.explore_verification_high_office('Director') then raise exception 'high office'; end if;
 end $$;
 update public.admin_feature_flags set configuration = configuration || '{"videoForProfessional": false}' where flag_key = 'explore_verification';

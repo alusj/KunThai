@@ -78,7 +78,7 @@ insert into public.explore_posts(user_id, body) values (pg_temp.id('person'), 'H
 insert into ids values ('shop', gen_random_uuid()), ('own', gen_random_uuid()), ('op', gen_random_uuid()), ('fleet', gen_random_uuid()), ('cofleet', gen_random_uuid()), ('co', gen_random_uuid()), ('rental', gen_random_uuid()), ('open', gen_random_uuid());
 insert into public.marketplace_businesses values (pg_temp.id('shop'), gen_random_uuid(), 'Big Shop'), (pg_temp.id('own'), pg_temp.id('person'), 'My Shop');
 insert into public.marketplace_orders(business_id, status, total_amount, buyer_id, buyer_name, preview, currency, delivery_location) values
-  (pg_temp.id('shop'), 'completed', 50, pg_temp.id('person'), 'Me', 'Rice', 'SLE', '12 Secret Street'), (pg_temp.id('own'), 'pending', 20, gen_random_uuid(), 'Buyer', 'Oil', 'SLE', 'There');
+  (pg_temp.id('shop'), 'completed', 4242.42, pg_temp.id('person'), 'Me', 'Rice', 'SLE', '12 Secret Street'), (pg_temp.id('own'), 'pending', 20, gen_random_uuid(), 'Buyer', 'Oil', 'SLE', 'There');
 insert into public.marketplace_vertical_bookings(business_id, buyer_id, listing_name, buyer_name, phone, start_date, end_date, note, status) values
   (pg_temp.id('shop'), pg_temp.id('person'), 'Room 4', 'Me', '+23299', '2026-12-01', '2026-12-03', 'private note', 'confirmed');
 insert into public.transport_operators values (pg_temp.id('op'), pg_temp.id('person'), 'Driver Me');
@@ -103,7 +103,7 @@ select pg_temp.ok(public.admin_account_activity(pg_temp.id('person'), 'orders_bo
 select pg_temp.ok(public.admin_account_activity(pg_temp.id('person'), 'rides_taken')::text !~ '(Home|Work|Me|note|2327)' and (public.admin_account_activity(pg_temp.id('person'), 'rides_taken') ->> 'details') = 'false', 'another team sees when and status only');
 select pg_temp.as_user('urride');
 select pg_temp.ok(public.admin_account_activity(pg_temp.id('person'), 'rides_taken')::text ~ 'Home → Work' and public.admin_account_activity(pg_temp.id('person'), 'rides_taken')::text !~ '(23277|my note)', 'no phone or note');
-select pg_temp.ok(public.admin_account_activity(pg_temp.id('person'), 'orders_bought')::text !~ '(Rice|Secret|50)', 'orders stay with UrMall');
+select pg_temp.ok(public.admin_account_activity(pg_temp.id('person'), 'orders_bought')::text !~ '(Rice|Secret|4242\.42)', 'orders stay with UrMall');
 select pg_temp.expect_error($$select public.admin_account_activity(pg_temp.id('person'), 'messages')$$, 'Unknown section');
 select pg_temp.expect_error($$select * from public.admin_account_activity_rows(pg_temp.id('person'), 'orders_bought')$$, 'permission denied');
 select pg_temp.as_user('person');

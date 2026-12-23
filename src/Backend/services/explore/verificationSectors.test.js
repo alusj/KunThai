@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 
 import { GLOBAL_COUNTRY_PROFILES } from "../../../data/globalCountryProfiles.js";
 import { DEFAULT_LIMITS as limits, displayCounter } from "./exploreVerificationModel.js";
@@ -62,7 +63,7 @@ test("titles and workplaces shorten only when they must", () => {
 });
 
 test("the highest offices are recognised in the app's languages", () => {
-  for (const role of ["President", "Deputy Prime Minister", "minister of health", "Vice-President", "Ministre de la Santé", "Presidente", "Ministra", "Министр", "وزير الصحة", "总统", "大臣", "मंत्री", "মন্ত্রী", "Menteri", "Bộ trưởng"]) {
+  for (const role of ["President", "Deputy Prime Minister", "minister of health", "Vice-President", "Ministre de la Santé", "Presidente", "Ministra", "Ministerin", "Bundeskanzlerin", "Министр", "وزير الصحة", "总统", "大臣", "मंत्री", "মন্ত্রী", "Menteri", "Bộ trưởng"]) {
     assert.ok(isHighOffice("government", role), role);
   }
   for (const role of ["Director", "Ministerial driver", "Nurse", "Teacher", ""]) assert.ok(!isHighOffice("government", role), role);
@@ -102,4 +103,12 @@ test("the answers stay true to each other", () => {
   assert.deepEqual(linesFrom("private", { officialPosition: "Lawyer", officialInstitution: "" }, { worksFor: "self" }, limits), { displayPosition: "Lawyer", displayInstitution: "Self-employed" });
   assert.deepEqual(sectorDetailsFor("business", { city: "Lagos", level: "council", registrationNumber: " RC 1 " }), { registrationNumber: "RC 1", city: "Lagos" });
   assert.deepEqual(sectorDetailsFor("government", { department: "Budget" }, { state: true }), { level: "national" });
+});
+
+test("the app and the database know the same high offices", () => {
+  const app = readFileSync(new URL("./verificationSectors.js", import.meta.url), "utf8");
+  const database = readFileSync(new URL("../../../../supabase/migrations/20261224090000_explore_verification_sectors.sql", import.meta.url), "utf8");
+  const patterns = [...app.matchAll(/^const HIGH_OFFICE\w* = \/(.*)\/i;$/gm)].map(([, pattern]) => pattern);
+  assert.equal(patterns.length, 2);
+  patterns.forEach((pattern) => assert.ok(database.includes(`~ '${pattern}'`), pattern.slice(0, 60)));
 });

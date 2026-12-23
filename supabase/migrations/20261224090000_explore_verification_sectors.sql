@@ -82,7 +82,7 @@ language sql
 immutable
 as $$
   select lower(btrim(coalesce(p_position, ''))) ~ '^((acting|deputy|vice|first|second)[ -]+)*(president|prime minister|chief minister|minister|secretary of state|attorney general|speaker|chief justice|head of state|head of government|chancellor|premier|governor|inspector general|chief of defence staff|king|queen|emir|sultan)($|[^a-z])'
-    or lower(btrim(coalesce(p_position, ''))) ~ '^(vice[- ]?)?(présidente?|presidente|presidenta|premi[eè]re? ministre|ministre|primer ministro|primera ministra|primeiro[- ]ministro|primeira[- ]ministra|ministr[oa]|gouverneure?|gobernador|governador|bundeskanzler|bundespräsident|ministerpräsident|presiden|perdana menteri|menteri|gubernur|президент|премьер|министр|губернатор|tổng thống|chủ tịch nước|thủ tướng|bộ trưởng|总统|主席|总理|部长|省长|大統領|首相|総理|大臣|رئيس|الرئيس|وزير|الوزير|ملك|صدر|وزیر|राष्ट्रपति|प्रधान ?मंत्री|मुख्य ?मंत्री|मंत्री|পররাষ্ট্রমন্ত্রী|রাষ্ট্রপতি|প্রধানমন্ত্রী|মন্ত্রী|पंतप्रधान|मुख्यमंत्री)';
+    or lower(btrim(coalesce(p_position, ''))) ~ '^(vice[- ]?)?(présidente?|presidente|presidenta|premi[eè]re? ministre|ministre|primer ministro|primera ministra|primeiro[- ]ministro|primeira[- ]ministra|ministr[oa]|gouverneure?|gobernador|governador|bundeskanzler(in)?|bundespräsident(in)?|ministerpräsident(in)?|bundesminister(in)?|ministerin|presiden|perdana menteri|menteri|gubernur|президент|премьер|министр|губернатор|tổng thống|chủ tịch nước|thủ tướng|bộ trưởng|总统|主席|总理|部长|省长|大統領|首相|総理|大臣|رئيس|الرئيس|وزير|الوزير|ملك|صدر|وزیر|राष्ट्रपति|प्रधान ?मंत्री|मुख्य ?मंत्री|मंत्री|পররাষ্ট্রমন্ত্রী|রাষ্ট্রপতি|প্রধানমন্ত্রী|মন্ত্রী|पंतप्रधान|मुख्यमंत्री)';
 $$;
 
 -- ---------------------------------------------------------------------------
