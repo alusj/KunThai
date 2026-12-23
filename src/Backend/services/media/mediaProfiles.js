@@ -48,6 +48,13 @@ export const MEDIA_PROFILES = Object.freeze({
     image: { maxSide: 2000, quality: 0.9, skipBelow: SKIP_BELOW },
     maxBytes: 20 * MB,
   },
+  // The verification selfie video (explore-verification-evidence): a face and
+  // a voice for seven seconds, small enough for a slow connection.
+  selfieVideo: {
+    image: { maxSide: 1600, quality: 0.85, skipBelow: SKIP_BELOW },
+    video: { maxShortSide: 480, bitrate: 800_000 },
+    maxBytes: 10 * MB,
+  },
   // User Care screenshots (user-care-screenshots).
   care: {
     image: { maxSide: 1600, quality: 0.85, skipBelow: SKIP_BELOW },

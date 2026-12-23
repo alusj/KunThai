@@ -120,6 +120,7 @@ export const INFO_ITEMS = [
   ["id_front", "Clearer front of the identity document"],
   ["id_back", "Back of the identity document"],
   ["selfie", "A new selfie"],
+  ["selfie_video", "A short video recorded in the app"],
   ["identity_details", "Corrected name, date of birth or document details"],
   ["professional_evidence", "More professional evidence"],
   ["professional_details", "Corrected position or institution details"],

@@ -911,6 +911,91 @@ do $$ begin
 end $$;
 insert into public.explore_follows(follower_id, following_id) select ('d1000000-0000-0000-0000-00000000000' || n)::uuid, gen_random_uuid() from generate_series(1, 7) n;
 
+-- 16c. The short video ---------------------------------------------------------------------
+\i supabase/migrations/20261223150000_explore_verification_selfie_video.sql
+\i supabase/migrations/20261223150000_explore_verification_selfie_video.sql
+insert into auth.users(id) values ('e2000000-0000-0000-0000-000000000001'), ('e2000000-0000-0000-0000-000000000002') on conflict do nothing;
+insert into public.explore_verification_applications(user_id, kind, source, sector, legal_name, date_of_birth, country_iso, id_document_type,
+  profession, official_position, official_institution, display_position, display_institution, institution_country_iso)
+values ('e2000000-0000-0000-0000-000000000001', 'professional', 'admin_invitation', 'ngo', 'Vee One', '1980-01-01', 'SL', 'passport',
+  'Aid worker', 'Director', 'Care House', 'Director', 'Care House', 'SL'),
+  ('e2000000-0000-0000-0000-000000000002', 'standard', 'admin_invitation', null, 'Vee Two', '1980-01-01', 'SL', 'passport', '', '', '', '', '', '');
+insert into pg_temp.ids select case kind when 'standard' then 'vidS' else 'vidP' end, id from public.explore_verification_applications
+  where user_id::text like 'e2000000%';
+select pg_temp.as_user('c0000000-0000-0000-0000-00000000000c');
+select public.admin_explore_verification_update_settings(true, '{}');
+set role authenticated;
+select pg_temp.as_user('e2000000-0000-0000-0000-000000000001');
+select public.explore_verification_register_evidence((select v from pg_temp.ids where k = 'vidP'), kind,
+  pg_temp.upload(auth.uid(), (select v from pg_temp.ids where k = 'vidP'), kind || '.jpg'), 'image/jpeg', 1000)
+from unnest(array['id_front', 'selfie', 'staff_id']) kind;
+select pg_temp.expect_error($$select public.explore_verification_submit((select v from pg_temp.ids where k = 'vidP'), true)$$, 'Record the short video');
+select pg_temp.expect_error($$select public.explore_verification_register_evidence((select v from pg_temp.ids where k = 'vidP'), 'selfie_video',
+  'x', 'video/mp4', 1000)$$, 'Unknown document type');
+-- No instruction asked for yet; then one instruction serves one video.
+select pg_temp.expect_error($$select public.explore_verification_register_video((select v from pg_temp.ids where k = 'vidP'),
+  pg_temp.upload(auth.uid(), (select v from pg_temp.ids where k = 'vidP'), 'early.mp4'), 'video/mp4', 1000)$$, 'instruction has expired');
+do $$ declare c jsonb := public.explore_verification_video_challenge((select v from pg_temp.ids where k = 'vidP')); begin
+  if c ->> 'turn' not in ('left', 'right') or c ->> 'digits' !~ '^[1-9]{3}$' then raise exception 'bad instruction %', c; end if;
+end $$;
+select pg_temp.expect_error($$select public.explore_verification_register_video((select v from pg_temp.ids where k = 'vidP'),
+  pg_temp.upload(auth.uid(), (select v from pg_temp.ids where k = 'vidP'), 'v.pdf'), 'application/pdf', 1000)$$, 'Record the video in KunThai');
+select pg_temp.expect_error($$select public.explore_verification_register_video((select v from pg_temp.ids where k = 'vidP'),
+  'e2000000-0000-0000-0000-000000000002/other/v.mp4', 'video/mp4', 1000)$$, 'not in your application folder');
+select public.explore_verification_register_video((select v from pg_temp.ids where k = 'vidP'),
+  pg_temp.upload(auth.uid(), (select v from pg_temp.ids where k = 'vidP'), 'v1.mp4'), 'video/mp4', 900000);
+select pg_temp.expect_error($$select public.explore_verification_register_video((select v from pg_temp.ids where k = 'vidP'),
+  pg_temp.upload(auth.uid(), (select v from pg_temp.ids where k = 'vidP'), 'v2.mp4'), 'video/mp4', 1000)$$, 'instruction has expired');
+select public.explore_verification_video_challenge((select v from pg_temp.ids where k = 'vidP'));
+select public.explore_verification_register_video((select v from pg_temp.ids where k = 'vidP'),
+  pg_temp.upload(auth.uid(), (select v from pg_temp.ids where k = 'vidP'), 'v3.webm'), 'video/webm', 900000);
+select public.explore_verification_submit((select v from pg_temp.ids where k = 'vidP'), true);
+select pg_temp.expect_error($$select public.explore_verification_video_challenge((select v from pg_temp.ids where k = 'vidP'))$$, 'no longer be added');
+-- The officer sees one video and what it should show.
+select pg_temp.as_user('b0000000-0000-0000-0000-00000000000b');
+do $$ declare d jsonb := public.admin_explore_verification_get((select v from pg_temp.ids where k = 'vidP')); begin
+  if (select count(*) from jsonb_array_elements(d -> 'evidence') e where e ->> 'kind' = 'selfie_video' and e ->> 'evidenceClass' = 'identity' and e ->> 'storagePath' like '%v3.webm') <> 1
+    or (select count(*) from jsonb_array_elements(d -> 'evidence') e where e ->> 'kind' = 'selfie_video') <> 1 then
+    raise exception 'one video expected: %', d -> 'evidence'; end if;
+  if length(d -> 'application' -> 'video_challenge' -> 'used' ->> 'digits') <> 3 then raise exception 'the officer needs the instruction'; end if;
+end $$;
+-- Standard: never asked for, until an officer does.
+select pg_temp.as_user('e2000000-0000-0000-0000-000000000002');
+select pg_temp.expect_error($$select public.explore_verification_video_challenge((select v from pg_temp.ids where k = 'vidS'))$$, 'does not need a video');
+select pg_temp.expect_error($$select public.explore_verification_video_challenge((select v from pg_temp.ids where k = 'vidP'))$$, 'not found');
+select public.explore_verification_register_evidence((select v from pg_temp.ids where k = 'vidS'), kind,
+  pg_temp.upload(auth.uid(), (select v from pg_temp.ids where k = 'vidS'), kind || '.jpg'), 'image/jpeg', 1000)
+from unnest(array['id_front', 'selfie']) kind;
+select public.explore_verification_submit((select v from pg_temp.ids where k = 'vidS'));
+select pg_temp.as_user('b0000000-0000-0000-0000-00000000000b');
+select public.admin_explore_verification_decide((select v from pg_temp.ids where k = 'vidS'), 'request_info', '{}', '[]',
+  'Please record a short video.', '', '["selfie_video"]');
+select pg_temp.as_user('e2000000-0000-0000-0000-000000000002');
+select pg_temp.expect_error($$select public.explore_verification_submit((select v from pg_temp.ids where k = 'vidS'))$$, 'Record the short video');
+select public.explore_verification_video_challenge((select v from pg_temp.ids where k = 'vidS'));
+reset role;
+-- An expired instruction, then too many of them.
+update public.explore_verification_applications set video_challenge = jsonb_set(video_challenge, '{next,expiresAt}', to_jsonb(now() - interval '1 minute'))
+  where id = (select v from pg_temp.ids where k = 'vidS');
+set role authenticated;
+select pg_temp.expect_error($$select public.explore_verification_register_video((select v from pg_temp.ids where k = 'vidS'),
+  pg_temp.upload(auth.uid(), (select v from pg_temp.ids where k = 'vidS'), 'late.mp4'), 'video/mp4', 1000)$$, 'instruction has expired');
+select public.explore_verification_video_challenge((select v from pg_temp.ids where k = 'vidS'));
+select public.explore_verification_register_video((select v from pg_temp.ids where k = 'vidS'),
+  pg_temp.upload(auth.uid(), (select v from pg_temp.ids where k = 'vidS'), 'ok.mp4'), 'video/mp4', 1000);
+do $$ begin
+  for i in 1..10 loop perform public.explore_verification_video_challenge((select v from pg_temp.ids where k = 'vidS')); end loop;
+end $$;
+select pg_temp.expect_error($$select public.explore_verification_video_challenge((select v from pg_temp.ids where k = 'vidS'))$$, 'Too many tries');
+select public.explore_verification_submit((select v from pg_temp.ids where k = 'vidS'));
+-- Asked again: the video from before no longer counts.
+select pg_temp.as_user('b0000000-0000-0000-0000-00000000000b');
+select public.admin_explore_verification_decide((select v from pg_temp.ids where k = 'vidS'), 'request_info', '{}', '[]',
+  'We could not hear the numbers.', '', '["selfie_video"]');
+select pg_temp.as_user('e2000000-0000-0000-0000-000000000002');
+select pg_temp.expect_error($$select public.explore_verification_submit((select v from pg_temp.ids where k = 'vidS'))$$, 'Record the short video');
+reset role;
+
 -- 17. Security sweep (Phase 10) -------------------------------------------------------------
 do $$
 declare
@@ -920,7 +1005,7 @@ declare
     'explore_verification_public_settings', 'explore_verification_register_evidence', 'explore_verification_remove_credential',
     'explore_verification_remove_evidence', 'explore_verification_respond_correction', 'explore_verification_respond_invitation',
     'explore_verification_save_draft', 'explore_verification_set_primary_affiliation', 'explore_verification_set_professional_visibility',
-    'explore_verification_submit', 'explore_verification_withdraw'];
+    'explore_verification_register_video', 'explore_verification_submit', 'explore_verification_video_challenge', 'explore_verification_withdraw'];
   bad text;
 begin
   select string_agg(c.relname, ', ') into bad from pg_class c join pg_namespace n on n.oid = c.relnamespace

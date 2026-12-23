@@ -6,6 +6,7 @@ import {
   credentialStatusKey,
   displayCounter,
   evidenceExtension,
+  hasUsableVideo,
   isAdult,
   limitsFrom,
   missingForSubmit,
@@ -13,6 +14,7 @@ import {
   profileVerificationEntry,
   reusableIdentityCredential,
   sectorKey,
+  videoRule,
   wordCount,
 } from "./exploreVerificationModel.js";
 
@@ -80,6 +82,24 @@ test("missing fields for a submission", () => {
   assert.deepEqual(missingForSubmit({ ...professional, display_institution: "Korle Bu Teaching Hospital Accra" }, { reuseIdentity: true }),
     ["displayInstitution", "consent"]);
   assert.ok(missingForSubmit(professional, { reuseIdentity: false, consent: true }).includes("idFront"));
+});
+
+test("the selfie video: professional, or when an officer asks", () => {
+  const settings = { videoForProfessional: true };
+  assert.equal(videoRule({ kind: "professional" }, settings), "required");
+  assert.equal(videoRule({ kind: "standard" }, settings), "none");
+  assert.equal(videoRule({ kind: "standard", info_request: { items: ["selfie_video"] } }, settings), "required");
+  assert.equal(videoRule({ kind: "professional" }, { videoForProfessional: false }), "optional");
+  assert.equal(videoRule({ kind: "professional" }, {}), "none", "a database without the video never asks for it");
+
+  const video = (createdAt) => [{ kind: "selfie_video", createdAt }];
+  const asked = { status: "info_requested", info_requested_at: "2026-12-23T10:00:00Z", info_request: { items: ["selfie_video"] } };
+  assert.equal(hasUsableVideo({ ...asked, evidence: video("2026-12-23T09:00:00Z") }), false, "from before the officer asked");
+  assert.equal(hasUsableVideo({ ...asked, evidence: video("2026-12-23T11:00:00Z") }), true);
+  assert.equal(hasUsableVideo({ status: "draft", evidence: video("2026-12-01T00:00:00Z") }), true);
+  assert.ok(missingForSubmit({ kind: "professional" }, { video: "required" }).includes("selfieVideo"));
+  assert.ok(!missingForSubmit({ kind: "professional" }, { video: "optional" }).includes("selfieVideo"));
+  assert.equal(evidenceExtension({ type: "video/webm", name: "" }), "webm");
 });
 
 test("the profile header shows an invitation first, then the application, then the badge", () => {

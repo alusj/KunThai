@@ -135,3 +135,17 @@ With a test account and an officer account:
   on Explore and in the top corner of the profile header, once each; then the
   header shows "Apply for verification" and "Cancel". Cancel only puts it away:
   a small badge with a red dot stays until the invitation expires.
+
+## Update 2026-12-23 (2): the short selfie video
+
+- Seven seconds, recorded in the app only, for a random instruction the
+  database picks (turn left or right, say three digits; good for 20 minutes and
+  one video). Required for professional verification; for standard only when an
+  officer ticks "A short video recorded in the app" under Request information.
+- Officers see the instruction beside the video and compare it with the
+  document by eye. It is not liveness detection; never describe it as that.
+- Recorded and compressed small (480p, 0.8 Mbps, about 1 MB or less). Private,
+  identity permission, deleted 90 days after the decision.
+- Migration: `supabase/migrations/20261223150000_explore_verification_selfie_video.sql`
+  (additive, safe to run again). Until it runs the app never asks for a video.
+  `videoForProfessional: false` on the flag's configuration makes it optional.

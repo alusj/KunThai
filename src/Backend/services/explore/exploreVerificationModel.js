@@ -5,6 +5,9 @@ export const EVIDENCE_MAX_BYTES = 10 * 1024 * 1024;
 export const EVIDENCE_MIME_TYPES = Object.freeze([
   "image/jpeg", "image/png", "image/webp", "image/heic", "image/heif", "application/pdf",
 ]);
+// The selfie video is recorded in the app, never picked.
+export const VIDEO_MIME_TYPES = Object.freeze(["video/mp4", "video/webm"]);
+export const VIDEO_SECONDS = 7;
 
 export const OPEN_STATUSES = Object.freeze(["draft", "submitted", "under_review", "info_requested", "resubmitted"]);
 export const EDITABLE_STATUSES = Object.freeze(["draft", "info_requested"]);
@@ -32,6 +35,7 @@ export const EVIDENCE_LABEL_KEYS = Object.freeze({
   id_front: "idFront",
   id_back: "idBack",
   selfie: "selfie",
+  selfie_video: "selfieVideo",
   staff_id: "evStaffId",
   appointment_letter: "evAppointmentLetter",
   employment_confirmation: "evEmploymentConfirmation",
@@ -82,6 +86,7 @@ export function evidenceExtension(file) {
   const byType = {
     "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp",
     "image/heic": "heic", "image/heif": "heif", "application/pdf": "pdf",
+    "video/mp4": "mp4", "video/webm": "webm",
   };
   return byType[String(file?.type || "").toLowerCase()] || "bin";
 }
@@ -110,6 +115,24 @@ export function limitsFrom(settings = {}) {
   };
 }
 
+// The selfie video for this application: "required" for professional, and for
+// anyone an officer asked; else "none". The database decides again
+// (explore_verification_video_rule); one without the video says nothing about
+// it in its settings, and then it is never asked for.
+export function videoRule(application, settings = {}) {
+  if (!application || settings?.videoForProfessional === undefined) return "none";
+  if ((application.info_request?.items || []).includes("selfie_video")) return "required";
+  if (application.kind !== "professional") return "none";
+  return settings.videoForProfessional ? "required" : "optional";
+}
+
+// A video that counts: when an officer asked for a new one, newer than that.
+export function hasUsableVideo(application) {
+  const asked = application?.status === "info_requested" && (application.info_request?.items || []).includes("selfie_video");
+  const since = asked ? Date.parse(application.info_requested_at) || 0 : 0;
+  return (application?.evidence || []).some((item) => item.kind === "selfie_video" && (!since || Date.parse(item.createdAt) > since));
+}
+
 export function isAdult(dateOfBirth, minimumAge = 18, today = new Date()) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dateOfBirth || ""))) return false;
   const [year, month, day] = dateOfBirth.split("-").map(Number);
@@ -129,7 +152,7 @@ export function openApplication(applications = [], kind) {
 }
 
 // What still stops a submission, as translation keys (empty = ready).
-export function missingForSubmit(application, { limits = DEFAULT_LIMITS, reuseIdentity = false, consent = false } = {}) {
+export function missingForSubmit(application, { limits = DEFAULT_LIMITS, reuseIdentity = false, consent = false, video = "none" } = {}) {
   if (!application) return ["actionFailed"];
   const missing = [];
   const evidence = application.evidence || [];
@@ -144,6 +167,7 @@ export function missingForSubmit(application, { limits = DEFAULT_LIMITS, reuseId
     if (!has("id_front")) missing.push("idFront");
     if (!has("selfie")) missing.push("selfie");
   }
+  if (video === "required" && !hasUsableVideo(application)) missing.push("selfieVideo");
   if (application.kind === "professional") {
     if (!application.sector) missing.push("sector");
     if (!String(application.profession || "").trim()) missing.push("profession");

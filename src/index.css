@@ -2806,3 +2806,16 @@ video[data-explore-active]::-webkit-media-controls-start-playback-button {
   0%, 100% { opacity: 0; }
   8%, 92% { opacity: 1; }
 }
+
+/* How much of the verification video is left to record. */
+.kt-video-countdown {
+  transform-origin: left center;
+  animation: kt-video-countdown linear both;
+}
+
+[dir="rtl"] .kt-video-countdown { transform-origin: right center; }
+
+@keyframes kt-video-countdown {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}

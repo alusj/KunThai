@@ -14,6 +14,7 @@ import {
   displayCounter,
   limitsFrom,
   missingForSubmit,
+  videoRule,
   reusableIdentityCredential,
   sectorKey,
 } from "../../../../Backend/services/explore/exploreVerificationModel";
@@ -143,7 +144,8 @@ export default function VerificationApplicationForm({ application: initial, over
     FIELD_MAP.forEach(([camel, snake]) => { next[snake] = fields[camel]; });
     return next;
   }, [application, fields, sector, professional]);
-  const missing = missingForSubmit(merged, { limits, reuseIdentity: useReuse, consent });
+  const video = videoRule(application, overview?.settings);
+  const missing = missingForSubmit(merged, { limits, reuseIdentity: useReuse, consent, video });
   const positionCounter = displayCounter(fields.displayPosition, limits.positionWords, limits.positionChars);
   const suggestions = useMemo(() => ({
     profession: professionSuggestions(sector),
@@ -293,6 +295,10 @@ export default function VerificationApplicationForm({ application: initial, over
           <EvidenceSlot application={application} kind="id_back" editable={editable} onChange={applyChange} />
           <EvidenceSlot application={application} kind="selfie" required editable={editable} onChange={applyChange} hint={v("selfieHint")} />
         </Section>
+      ) : null}
+
+      {video !== "none" || (application?.evidence || []).some((item) => item.kind === "selfie_video") ? (
+        <EvidenceSlot application={application} kind="selfie_video" required={video === "required"} editable={editable} onChange={applyChange} hint={v("selfieVideoHint")} />
       ) : null}
 
       {professional ? (

@@ -1,8 +1,9 @@
 import supabase from "../../lib/supabaseClient";
 import { prepareMedia } from "../media/prepareMedia";
 import { invalidateIdentities } from "./verifiedIdentityService";
+import { uploadPrivateFile } from "./verificationUpload";
 import { writeCachedMyVerification } from "./myVerificationCache";
-import { EVIDENCE_MAX_BYTES, EVIDENCE_MIME_TYPES, evidenceExtension } from "./exploreVerificationModel";
+import { EVIDENCE_MAX_BYTES, EVIDENCE_MIME_TYPES, VIDEO_MIME_TYPES, evidenceExtension } from "./exploreVerificationModel";
 
 // Account verification for Explore: thin wrappers over the database
 // functions (every rule is enforced there) plus private evidence uploads to
@@ -64,44 +65,46 @@ async function sha256Hex(file) {
   }
 }
 
-export function checkEvidenceFile(file, { prepared = true } = {}) {
+export function checkEvidenceFile(file, { prepared = true, kind = "" } = {}) {
   if (!file) return "missing";
   const type = String(file.type || "").toLowerCase();
-  if (!EVIDENCE_MIME_TYPES.includes(type)) return "type";
-  // Photos are shrunk before upload, so a heavy original is fine when picked.
-  const limit = !prepared && type.startsWith("image/") ? 50 * 1024 * 1024 : EVIDENCE_MAX_BYTES;
+  if (!(kind === "selfie_video" ? VIDEO_MIME_TYPES : EVIDENCE_MIME_TYPES).includes(type)) return "type";
+  // Photos and videos are shrunk before upload, so a heavy original is fine.
+  const limit = !prepared && !type.startsWith("application/") ? 50 * 1024 * 1024 : EVIDENCE_MAX_BYTES;
   if (file.size > limit) return "size";
   return "";
 }
 
-export async function uploadVerificationEvidence(applicationId, kind, picked) {
-  const pickedProblem = checkEvidenceFile(picked, { prepared: false });
+// The random instruction for the next selfie video: { turn, digits, expiresAt }.
+export async function requestVideoInstruction(applicationId) {
+  return rpc("explore_verification_video_challenge", { p_application_id: applicationId });
+}
+
+// Shrinks, uploads and registers one file. onProgress(0..1) covers all of it.
+export async function uploadVerificationEvidence(applicationId, kind, picked, { onProgress } = {}) {
+  const video = kind === "selfie_video";
+  const pickedProblem = checkEvidenceFile(picked, { prepared: false, kind });
   if (pickedProblem) throw Object.assign(new Error(pickedProblem), { code: `evidence_${pickedProblem}` });
-  // Photos are resized and their location data removed; PDFs pass untouched.
-  const file = await prepareMedia(picked, "document");
-  const problem = checkEvidenceFile(file);
+  // Photos are resized and lose their location, the video is compressed on
+  // the phone (in a browser it was already recorded small), PDFs pass.
+  const share = video ? 0.3 : 0.1;
+  const file = await prepareMedia(picked, video ? "selfieVideo" : "document", { onProgress: (part) => onProgress?.(part * share) });
+  onProgress?.(share);
+  const problem = checkEvidenceFile(file, { kind });
   if (problem) throw Object.assign(new Error(problem), { code: `evidence_${problem}` });
 
   const userId = await currentUserId();
   const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const path = `${userId}/${applicationId}/${kind}-${stamp}.${evidenceExtension(file)}`;
-
-  const upload = await supabase.storage.from(BUCKET).upload(path, file, {
-    cacheControl: "60",
-    contentType: file.type,
-    upsert: false,
-  });
-  if (upload.error) raise(upload.error);
+  await uploadPrivateFile(BUCKET, path, file, (part) => onProgress?.(share + part * (0.96 - share)));
 
   try {
-    return await rpc("explore_verification_register_evidence", {
-      p_application_id: applicationId,
-      p_kind: kind,
-      p_storage_path: path,
-      p_mime_type: file.type,
-      p_size_bytes: file.size,
-      p_sha256: await sha256Hex(file),
-    });
+    const stored = { p_application_id: applicationId, p_storage_path: path, p_mime_type: file.type, p_size_bytes: file.size, p_sha256: await sha256Hex(file) };
+    const application = video
+      ? await rpc("explore_verification_register_video", stored)
+      : await rpc("explore_verification_register_evidence", { ...stored, p_kind: kind });
+    onProgress?.(1);
+    return application;
   } catch (error) {
     await supabase.storage.from(BUCKET).remove([path]).catch(() => null);
     throw error;

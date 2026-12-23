@@ -33,6 +33,7 @@ const EVIDENCE_LABELS = {
   id_front: "Identity document (front)",
   id_back: "Identity document (back)",
   selfie: "Selfie",
+  selfie_video: "Selfie video",
   staff_id: "Staff ID card",
   appointment_letter: "Appointment letter",
   employment_confirmation: "Employment confirmation",
@@ -103,7 +104,7 @@ function ageFrom(dateOfBirth) {
   return age;
 }
 
-function EvidenceRow({ item, onOpen, opening }) {
+function EvidenceRow({ item, onOpen, opening, asked = null }) {
   useUiLocale();
   const Icon = String(item.mimeType).startsWith("image/") ? ImageIcon : FileText;
   return (
@@ -115,6 +116,11 @@ function EvidenceRow({ item, onOpen, opening }) {
           {String(item.mimeType).split("/")[1]?.toUpperCase()} · {formatBytes(item.sizeBytes)} · {formatRelativeTime(item.createdAt)}
           {item.status === "purged" ? ` · ${translateUi("Deleted after the retention period")}` : ""}
         </span>
+        {item.kind === "selfie_video" && asked?.evidenceId === item.id ? (
+          <span className="mt-0.5 block text-xs font-bold text-zinc-800">
+            {translateUi(asked.turn === "right" ? "Must show: head turned to their right, then these numbers said aloud:" : "Must show: head turned to their left, then these numbers said aloud:")} {String(asked.digits || "").split("").join(" ")}
+          </span>
+        ) : null}
       </span>
       {item.canOpen && item.storagePath ? (
         <button type="button" disabled={opening} onClick={() => onOpen(item)} className="flex-none rounded-md border border-zinc-200 px-3 py-1.5 text-xs font-black text-zinc-800 hover:bg-zinc-50 disabled:opacity-50">
@@ -499,7 +505,7 @@ export default function ExploreVerificationDrawer({ applicationId, access, curre
               <Section title="Evidence">
                 {evidence.length ? (
                   <ul className="space-y-2">
-                    {evidence.map((item) => <EvidenceRow key={item.id} item={item} opening={opening === item.id} onOpen={openEvidence} />)}
+                    {evidence.map((item) => <EvidenceRow key={item.id} item={item} asked={application.video_challenge?.used} opening={opening === item.id} onOpen={openEvidence} />)}
                   </ul>
                 ) : <p className="text-sm font-semibold text-zinc-500">{translateUi("No files.")}</p>}
                 <p className="mt-2 text-[11px] font-semibold text-zinc-500">{translateUi("Compare the selfie with the document photo by eye. KunThai does not run face recognition or liveness checks. Links expire after 5 minutes; do not download or share files.")}</p>
