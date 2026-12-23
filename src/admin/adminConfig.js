@@ -46,6 +46,7 @@ export const ADMIN_NAV_GROUPS = [
     items: [
       { id: "overview", label: "Command center", icon: "LayoutDashboard", permission: "dashboard.view" },
       { id: "my-work", label: "My work", icon: "Inbox", permission: "cases.view" },
+      { id: "team-requests", label: "Team requests", icon: "Handshake", permission: "cases.view" },
       { id: "users", label: "Users", icon: "Users", permission: "users.view" },
     ],
   },

@@ -408,7 +408,7 @@ export const VERIFIED_FILTERS = [
 ];
 
 // "Suspend · whole account" for a request on a verified account.
-const ACTION_LABELS = { restricted: "Restrict", suspended: "Suspend", banned: "Ban" };
+const ACTION_LABELS = { warned: "Warn", restricted: "Restrict", suspended: "Suspend", banned: "Ban" };
 const AREA_LABELS = { all: "whole account", explore: "Explore", marketplace: "UrMall", transport: "UrRide" };
 export function verifiedActionParts(action = {}) {
   const sectors = action.status === "restricted" ? action.sectors || ["all"] : ["all"];

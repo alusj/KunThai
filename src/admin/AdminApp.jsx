@@ -4,11 +4,12 @@ import { useAuth } from "../Backend/hooks/useAuth";
 import AdminMfaGate from "./AdminMfaGate";
 import AdminConsoleLock from "./AdminConsoleLock";
 import { ADMIN_NAV_GROUPS, canAccess } from "./adminConfig";
-import { enableAdminPreview, getAdminAccess, getCaseSearchText, getCountryOptions, getDashboardSummary, getWorkspaceCases, isAdminPreview, matchesCaseCountry, searchAdminCasesRemote } from "./adminService";
+import { enableAdminPreview, getAdminAccess, getAdminCaseById, getCaseSearchText, getCountryOptions, getDashboardSummary, getWorkspaceCases, isAdminPreview, matchesCaseCountry, searchAdminCasesRemote } from "./adminService";
 import { filterMyWork, isOpenCase, mergeCaseLists, resolveCaseSummary } from "./adminCaseRules.js";
 import { inlineErrorMessage } from "../Backend/services/friendlyErrorService";
 import AdminShell from "./components/AdminShell";
 import CaseDrawer from "./components/CaseDrawer";
+import TeamCaseDrawer from "./components/TeamCaseDrawer";
 import AiAssistantHost from "../components/ai/AiAssistantHost";
 import AiFloatingButton from "../components/ai/AiFloatingButton";
 import { setAiRole, setAiSurface } from "../Backend/services/ai/aiSurfaceService";
@@ -26,6 +27,9 @@ import DirectoryView from "./views/DirectoryView";
 import VerificationQueueView from "./views/VerificationQueueView";
 import ExploreVerificationView from "./views/ExploreVerificationView";
 import VerifiedAccountsView from "./views/VerifiedAccountsView";
+import TeamRequestsView from "./views/TeamRequestsView";
+import { getTeamInbox } from "./teamworkService";
+import { TEAM_ALERTS } from "./teamworkRules";
 import { verificationAttentionCount } from "./verificationStages.js";
 import StaffView from "./views/StaffView";
 import AuditLogView from "./views/AuditLogView";
@@ -152,9 +156,30 @@ function AdminWorkspace({ access, user, preview }) {
     }
   }, []);
 
+  // Questions between teams, and cases of other teams this one was asked about.
+  const [teamInbox, setTeamInbox] = useState(null);
+  const [teamInboxError, setTeamInboxError] = useState("");
+  const [teamCaseId, setTeamCaseId] = useState("");
+  const canSeeTeamRequests = visiblePages.has("team-requests");
+  const loadTeamInbox = useCallback(() => {
+    if (!canSeeTeamRequests) return;
+    getTeamInbox()
+      .then((value) => { setTeamInbox(value); setTeamInboxError(""); })
+      .catch((problem) => setTeamInboxError(inlineErrorMessage(problem, "Unable to load team requests.")));
+  }, [canSeeTeamRequests]);
+  useEffect(() => { loadTeamInbox(); }, [loadTeamInbox]);
+
+  // The full case when it is this team's, otherwise the copy shared with it.
+  const openTeamCase = useCallback(async (caseId) => {
+    const item = await getAdminCaseById(caseId).catch(() => null);
+    if (item) setSelectedCase(item);
+    else setTeamCaseId(caseId);
+  }, []);
+
   const handleAdminActivity = useCallback((notification) => {
     if (["case_intake", "case_resubmitted"].includes(notification?.notification_type)) refresh(true);
-  }, [refresh]);
+    if (TEAM_ALERTS.includes(notification?.notification_type)) loadTeamInbox();
+  }, [loadTeamInbox, refresh]);
 
   useEffect(() => { refresh(); }, [refresh]);
   useEffect(() => { touchAdminPresence(); }, []);
@@ -203,6 +228,7 @@ function AdminWorkspace({ access, user, preview }) {
   let content;
   if (page === "overview") content = <OverviewView pulse={<PlatformPulse canOpen={(id) => visiblePages.has(id)} onOpen={setPage} peopleCounts={visiblePages.has("urmall-people") ? peopleCounts.counts : null} />} summary={visibleSummary} cases={countryCases} onOpenCase={setSelectedCase} onNavigate={setPage} refreshing={refreshing} onRefresh={() => refresh(true)} />;
   else if (page === "my-work") content = <QueueView title={globalSearch ? i18nText("ui.literals.kc7e7e82fe077", { value0: globalSearch }) : i18nText("ui.literals.k57a125343d6e")} description={globalSearch ? i18nText("ui.literals.k2d6c8f04b6bd") : i18nText("ui.literals.k2d21261b5279")} cases={globalSearch ? searchedCases : myWorkCases} onOpenCase={setSelectedCase} />;
+  else if (page === "team-requests") content = <TeamRequestsView inbox={teamInbox} error={teamInboxError} onReload={loadTeamInbox} onOpenCase={openTeamCase} />;
   else if (page === "users") content = <UsersView access={access} />;
   else if (page === "urmall-businesses") content = <DirectoryView key={`biz-${navKey}`} pageId={page} targetType="marketplace_business" access={access} onOpenCase={setSelectedCase} />;
   else if (page === "urride-operators") content = <DirectoryView key={`op-${navKey}`} pageId={page} targetType="transport_operator" access={access} onOpenCase={setSelectedCase} />;
@@ -233,16 +259,18 @@ function AdminWorkspace({ access, user, preview }) {
       user={user}
       page={page}
       setPage={setPage}
-      navCounts={{ verification: verificationAttentionCount(countryCases), "your-voice": yourVoiceAttentionCount(countryCases), "urmall-people": peopleWaitingCount(peopleCounts.counts) }}
+      navCounts={{ "team-requests": Number(teamInbox?.count) || 0, verification: verificationAttentionCount(countryCases), "your-voice": yourVoiceAttentionCount(countryCases), "urmall-people": peopleWaitingCount(peopleCounts.counts) }}
       caseCount={countryFilter === "all" && typeof summary.openCases === "number" ? summary.openCases : countryCases.filter(isOpenCase).length}
       onActivity={handleAdminActivity}
       onSearch={(value) => { setGlobalSearch(value); setPage("my-work"); }}
+      onOpenCase={openTeamCase}
     >
       {preview ? <div className="mb-4 flex items-center gap-2 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-bold text-sky-800"><Wrench size={15} /> {i18nText("ui.literals.k5455a24271c7")}</div> : null}
       {error ? <div role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">{translateUi(error)}</div> : null}
       <GlobalOperationsFilter countryFilter={countryFilter} countryOptions={countryOptions} onCountryFilterChange={setCountryFilter} totalCases={cases.length} visibleCases={countryCases.length} />
       {content}
-      {selectedCase ? <CaseDrawer key={selectedCase.id} item={selectedCase} access={access} currentUserId={user?.id} onClose={() => setSelectedCase(null)} onUpdated={updateCase} onOpenCase={setSelectedCase} /> : null}
+      {selectedCase ? <CaseDrawer key={selectedCase.id} item={selectedCase} access={access} currentUserId={user?.id} onClose={() => setSelectedCase(null)} onUpdated={updateCase} onOpenCase={setSelectedCase} onTeamChange={loadTeamInbox} onHandedOver={() => { setSelectedCase(null); refresh(true); loadTeamInbox(); }} /> : null}
+      {teamCaseId ? <TeamCaseDrawer caseId={teamCaseId} onClose={() => setTeamCaseId("")} onChanged={loadTeamInbox} /> : null}
       {preview ? null : <AiAssistantHost />}
       {preview ? null : <AiFloatingButton />}
     </AdminShell>

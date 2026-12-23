@@ -15,6 +15,7 @@ import {
   Copy,
   ExternalLink,
   EyeOff,
+  Handshake,
   History,
   Inbox,
   Landmark,
@@ -52,6 +53,7 @@ import {
   undoAdminActivityAction,
   updateAdminActivityNotification,
 } from "../adminService";
+import { teamAlertTarget } from "../teamworkRules";
 import { t as i18nText } from "../../i18n/index";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../i18n/index.js";
 import { inlineErrorMessage } from "../../Backend/services/friendlyErrorService";
@@ -66,6 +68,7 @@ const ICONS = {
   CarTaxiFront,
   ChartNoAxesCombined,
   Compass,
+  Handshake,
   History,
   Inbox,
   Landmark,
@@ -108,7 +111,7 @@ function activityMenuButtonClass(danger = false) {
   return `flex h-9 w-full items-center gap-2 rounded-md px-2.5 text-left text-xs font-black transition disabled:cursor-not-allowed disabled:opacity-50 ${danger ? "text-red-700 hover:bg-red-50" : "text-zinc-700 hover:bg-zinc-100"}`;
 }
 
-export default function AdminShell({ access, user, page, setPage, children, caseCount = 0, navCounts = {}, onActivity, onSearch }) {
+export default function AdminShell({ access, user, page, setPage, children, caseCount = 0, navCounts = {}, onActivity, onSearch, onOpenCase }) {
   const consoleLock = useConsoleLock();
   useUiLocale();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -250,6 +253,12 @@ export default function AdminShell({ access, user, page, setPage, children, case
       } catch (error) {
         setActivityError(inlineErrorMessage(error, "Unable to mark this notification as read."));
       }
+    }
+    const teamTarget = teamAlertTarget(item);
+    if (teamTarget) {
+      navigate("team-requests");
+      if (teamTarget.caseId) onOpenCase?.(teamTarget.caseId);
+      return;
     }
     navigate(item.notification_type === "admin_action" && canOpenActivityAudit(item) ? "audit" : activityQueuePage(item));
   }

@@ -3,10 +3,13 @@ import { CheckCircle2, ClipboardCheck, ExternalLink, FileAudio, FileText, FileVi
 import { ADMIN_SECTORS, CASE_DECISIONS, CASE_STATUSES, caseStatusLabel, formatCaseNumber, formatDateTime, formatRelativeTime, titleCase } from "../adminConfig";
 import { classifyDecisionResult, dateTimeLocalToIso, formatCaseOwner, isSignedUrlStale, isoToDateTimeLocal, sectorAuthorityLevel } from "../adminCaseRules.js";
 import { ACCOUNT_CONTROL_REASON_SUGGESTIONS, INTERNAL_NOTE_SUGGESTIONS, applyCaseContext, getDecisionReasonSuggestions } from "../adminTextSuggestions";
-import { addCaseNote, applyCaseDecision, claimCase, getAdminAccountControl, getAdminCaseContent, getAdminCaseEvidence, getCaseActionHistory, getCaseActivity, getCaseCountryLabel, getCaseDecisionCapabilities, getCaseTypeLabel, getVerificationRequests, requestVerificationDocuments, resignEvidenceUrl, reviewCaseApproval, setAdminUserStatus, transitionCase, undoCaseAction } from "../adminService";
+import { applyCaseDecision, claimCase, getAdminAccountControl, getAdminCaseContent, getAdminCaseEvidence, getCaseActionHistory, getCaseActivity, getCaseCountryLabel, getCaseDecisionCapabilities, getCaseTypeLabel, getVerificationRequests, requestVerificationDocuments, resignEvidenceUrl, reviewCaseApproval, setAdminUserStatus, transitionCase, undoCaseAction } from "../adminService";
 import SuggestedTextSelect from "./SuggestedTextSelect";
 import VerificationReviewPanel, { RequestDocumentsPicker } from "./VerificationReviewPanel";
 import LinkedVerificationPanel from "./LinkedVerificationPanel";
+import JointDecisions from "./JointDecisions";
+import { CaseNoteList, CaseTeams, MentionPicker } from "./CaseTeams";
+import { addTeamCaseNote, getCaseTeamwork } from "../teamworkService";
 import AiAssistButton from "../../components/ai/AiAssistButton";
 import { caseFactsForAi } from "../adminAiModels";
 import { showToast } from "../../Backend/services/toastService";
@@ -42,7 +45,7 @@ async function openFresh(entry, onOpenMedia) {
   if (pending) { pending.opener = null; pending.location.href = fresh.url; } else window.open(fresh.url, "_blank", "noopener,noreferrer");
 }
 
-export default function CaseDrawer({ item, access, currentUserId = "", onClose, onUpdated, onOpenCase }) {
+export default function CaseDrawer({ item, access, currentUserId = "", onClose, onUpdated, onOpenCase, onTeamChange, onHandedOver }) {
   useUiLocale();
   const [activity, setActivity] = useState({ events: [], notes: [], approvals: [] });
   const [status, setStatus] = useState(item?.status || "new");
@@ -67,6 +70,18 @@ export default function CaseDrawer({ item, access, currentUserId = "", onClose, 
   const [verificationRequests, setVerificationRequests] = useState([]);
   const [requestedDocuments, setRequestedDocuments] = useState([]);
   const isVerificationCase = item?.queue === "verification";
+  // Notes with their authors, colleagues to mention and questions to other teams.
+  const [teamwork, setTeamwork] = useState(null);
+  const [mentions, setMentions] = useState([]);
+
+  useEffect(() => {
+    if (!item?.id) return undefined;
+    let active = true;
+    setTeamwork(null);
+    setMentions([]);
+    getCaseTeamwork(item.id).then((value) => { if (active) setTeamwork(value); }).catch(() => null);
+    return () => { active = false; };
+  }, [item?.id, item?.status]);
 
   useEffect(() => {
     if (!item?.id) return undefined;
@@ -153,9 +168,9 @@ export default function CaseDrawer({ item, access, currentUserId = "", onClose, 
   async function saveNote() {
     if (!note.trim()) return;
     await run("note", async () => {
-      const created = await addCaseNote(item.id, note.trim());
-      setActivity((current) => ({ ...current, notes: [created, ...current.notes] }));
+      setTeamwork(await addTeamCaseNote(item.id, note.trim(), mentions));
       setNote("");
+      setMentions([]);
       return item;
     });
   }
@@ -550,6 +565,14 @@ export default function CaseDrawer({ item, access, currentUserId = "", onClose, 
             </section>
           ) : null}
 
+          {teamwork ? <CaseTeams key={item.id} teamwork={teamwork} onChanged={(value) => { setTeamwork(value); onTeamChange?.(); }} onHandedOver={(result) => onHandedOver?.(result)} /> : null}
+          {item.subject_user_id && access.permissions?.includes("users.view") ? (
+            <section className="border-b border-zinc-200 p-4 sm:p-6">
+              <h3 className="mb-2 text-sm font-black text-zinc-950">{translateUi("Joint decision on this account")}</h3>
+              <JointDecisions userId={item.subject_user_id} caseId={item.id} onChanged={onTeamChange} />
+            </section>
+          ) : null}
+
           <section className="p-4 sm:p-6">
             <h3 className="text-sm font-black text-zinc-950">{i18nText("ui.literals.ka2c2ffc93c06")}</h3>
             {canManage ? (
@@ -576,19 +599,20 @@ export default function CaseDrawer({ item, access, currentUserId = "", onClose, 
                   />
                 </div>
                 <textarea value={note} onChange={(event) => setNote(event.target.value)} rows={3} placeholder={i18nText("ui.literals.k8f9b49325c64")} className="mt-3 w-full resize-none rounded-lg border border-zinc-300 p-3 text-sm font-medium text-zinc-900 focus:border-emerald-600 focus:outline-none" />
+                {teamwork ? <MentionPicker colleagues={teamwork.colleagues} selected={mentions} onChange={setMentions} /> : null}
                 <button type="button" disabled={busy || !note.trim()} onClick={saveNote} className="mt-2 inline-flex h-10 items-center gap-2 rounded-lg border border-zinc-300 px-3 text-sm font-black text-zinc-800 hover:bg-zinc-50 disabled:opacity-50">
                   {busy === "note" ? <LoaderCircle className="animate-spin" size={16} /> : <MessageSquareText size={16} />} {i18nText("ui.literals.k757092db3c4b")}
                 </button>
               </div>
             ) : null}
             <div className="mt-5 space-y-3">
-              {activity.notes.map((entry) => (
+              {teamwork ? <CaseNoteList notes={teamwork.notes} /> : activity.notes.map((entry) => (
                 <article key={entry.id} className="border-l-2 border-emerald-500 pl-3">
                   <p className="text-sm font-medium leading-6 text-zinc-700">{entry.body}</p>
                   <p className="mt-1 text-xs font-semibold text-zinc-400">{formatDateTime(entry.created_at)} · {titleCase(entry.visibility)}</p>
                 </article>
               ))}
-              {!activity.notes.length ? <p className="text-sm font-medium text-zinc-500">{i18nText("ui.literals.k1ab3561c5ec2")}</p> : null}
+              {!(teamwork?.notes || activity.notes).length ? <p className="text-sm font-medium text-zinc-500">{i18nText("ui.literals.k1ab3561c5ec2")}</p> : null}
             </div>
           </section>
         </div>

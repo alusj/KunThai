@@ -897,11 +897,6 @@ export async function reviewCaseApproval(approvalId, approved, reason, caseId = 
   return runAdminMutation(async () => unwrap(await supabase.rpc("admin_review_approval", { approval_uuid: approvalId, approve_action: approved, review_reason: reason }), "Unable to review this approval."), { action: approved ? "case.approval_granted" : "case.approval_rejected", caseId });
 }
 
-export async function addCaseNote(caseId, body, visibility = "internal") {
-  if (isAdminPreview()) return runAdminMutation(() => previewDelay({ id: crypto.randomUUID(), case_id: caseId, body, visibility, created_at: new Date().toISOString() }), { action: "case.note_added", caseId });
-  return runAdminMutation(async () => unwrap(await supabase.rpc("admin_add_case_note", { case_uuid: caseId, note_body: body, note_visibility: visibility }), "Unable to add the note."), { action: "case.note_added", caseId });
-}
-
 export async function searchAdminUsers(input = "") {
   const options = typeof input === "string" ? { search: input } : (input || {});
   const search = String(options.search || "").trim();

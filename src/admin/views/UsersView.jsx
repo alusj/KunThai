@@ -10,9 +10,11 @@ import {
   FileText,
   History,
   KeyRound,
+  Layers,
   LoaderCircle,
   Mail,
   MoreHorizontal,
+  Scale,
   Search,
   ShieldCheck,
   ShoppingBag,
@@ -39,6 +41,8 @@ import { getAccountProtection, requestVerifiedAccountAction } from "../exploreVe
 import { accountControlLimits } from "../exploreVerificationRules";
 import SuggestedTextSelect from "../components/SuggestedTextSelect";
 import VerifiedActionCard from "../components/VerifiedActionCard";
+import AccountActivityPanel from "../components/AccountActivityPanel";
+import JointDecisions from "../components/JointDecisions";
 import {
   AccountsPanel as IdentityAccountsPanel,
   ActivityPanel as IdentityActivityPanel,
@@ -317,6 +321,7 @@ export function UserWorkspaceDrawer({ user, initialTab, access, onClose, onUserU
   const canGrant = access.permissions.includes("visibility_credits.manage");
   const tabs = [
     { id: "overview", label: i18nText("ui.literals.k0efc2e6be4c2"), icon: UserRound },
+    { id: "everything", label: translateUi("All activity"), icon: Layers },
     { id: "accounts", label: i18nText("ui.literals.kfe4aa186f76a"), icon: KeyRound },
     { id: "urmall", label: "UrMall", icon: ShoppingBag },
     { id: "urride", label: "UrRide", icon: Truck },
@@ -325,6 +330,7 @@ export function UserWorkspaceDrawer({ user, initialTab, access, onClose, onUserU
     { id: "cases", label: i18nText("ui.literals.keccd8c22c736"), icon: FileText },
     { id: "credits", label: i18nText("ui.literals.kbfac50d6424b"), icon: CircleDollarSign },
     { id: "security", label: i18nText("ui.literals.k85dfa32c97d8"), icon: ShieldCheck },
+    { id: "joint", label: translateUi("Joint decisions"), icon: Scale },
     { id: "activity", label: i18nText("ui.literals.k81c0d915fa6d"), icon: Activity },
     ...(access.permissions.includes("audit.view") ? [{ id: "history", label: i18nText("ui.literals.k90ccd6497400"), icon: History }] : []),
   ];
@@ -403,8 +409,10 @@ export function UserWorkspaceDrawer({ user, initialTab, access, onClose, onUserU
           </p>
         ) : null}
         <div className="kuntai-scrollbar-none flex-1 overflow-y-auto p-4 sm:p-6">
-          {loading ? <WorkspaceLoading /> : null}
+          {loading && !["everything", "joint"].includes(tab) ? <WorkspaceLoading /> : null}
           {!loading && tab === "overview" ? <OverviewPanel user={currentUser} workspace={workspace} /> : null}
+          {tab === "everything" ? <AccountActivityPanel userId={user.user_id} /> : null}
+          {tab === "joint" ? <JointDecisions userId={user.user_id} onChanged={refreshAccount} /> : null}
           {!loading && tab === "accounts" ? <IdentityAccountsPanel user={currentUser} workspace={workspace} /> : null}
           {!loading && tab === "urmall" ? <IdentityUrMallPanel workspace={workspace} /> : null}
           {!loading && tab === "urride" ? <IdentityUrRidePanel workspace={workspace} /> : null}
