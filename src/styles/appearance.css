@@ -544,7 +544,10 @@ html.dark [class*="bg-[linear-gradient(180deg,#f0fdf4"] {
   background-image: linear-gradient(180deg, #071526 0%, #020617 100%) !important;
 }
 
-html.dark [style*="linear-gradient(120deg"] {
+/* A new Space's cover box before a photo is picked. By its own class, never by
+   its inline style: a cover photo is drawn over a gradient too, and matching
+   the gradient hid every cover in dark mode. */
+html.dark .kt-cover-empty {
   background-image: linear-gradient(120deg, #0c2238 0%, #0f172a 52%, #132238 100%) !important;
 }
 

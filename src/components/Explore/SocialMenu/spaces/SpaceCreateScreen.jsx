@@ -186,7 +186,7 @@ export default function SpaceCreateScreen({ hideHeader = false, onCreated }) {
 
       <form ref={formRef} onSubmit={submitSpace} noValidate className="rounded-[28px] border border-slate-200 bg-white p-5 shadow-sm">
         <div
-          className="relative mb-5 h-32 overflow-hidden rounded-[24px] border border-slate-200 bg-slate-100"
+          className={`relative mb-5 h-32 overflow-hidden rounded-[24px] border border-slate-200 bg-slate-100 ${form.coverUrl?.startsWith("data:") ? "" : "kt-cover-empty"}`}
           style={{
             backgroundImage: form.coverUrl?.startsWith("data:")
               ? `linear-gradient(120deg, rgba(15,23,42,0.10), rgba(255,255,255,0.12)), url("${form.coverUrl}")`

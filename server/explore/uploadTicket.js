@@ -24,7 +24,7 @@ const EXTENSIONS = {
   "video/quicktime": "mov",
   "video/x-m4v": "m4v",
 };
-const MEDIA_TYPES = { video: "video/", image: "image/", profile: "image/", audio: "audio/" };
+const MEDIA_TYPES = { video: "video/", image: "image/", profile: "image/", "profile-cover": "image/", audio: "audio/" };
 
 export class UploadTicketError extends Error {
   constructor(status, code, message) {

@@ -26,3 +26,9 @@ test("an untyped file gets the kind's default type", () => {
     contentType: "video/mp4",
   });
 });
+
+test("profile and Space covers get a ticket, photos only", () => {
+  const plan = planUpload({ userId: "u1", mediaType: "profile-cover", contentType: "image/jpeg", size: 9, now: 1 });
+  assert.deepEqual(plan, { path: "u1/profile-cover-1.jpg", contentType: "image/jpeg" });
+  assert.throws(() => planUpload({ userId: "u1", mediaType: "profile-cover", contentType: "video/mp4", size: 9 }), UploadTicketError);
+});
