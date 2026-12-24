@@ -30,6 +30,7 @@ import { urMallShareToastOptions } from "../../../../Backend/services/shareCtaSe
 import { haptics, sounds } from "../../../../Backend/services/feedbackService";
 import { createEmptyVerticalMedia } from "../../../../Backend/services/marketplace/verticalMediaValidation";
 import { consumePendingVerticalEditor, subscribeVerticalEditor } from "../../../../Backend/services/marketplace/verticalEditorBus";
+import { VerticalListingsSkeleton } from "./SellerDashboardSkeleton";
 import VerticalMediaFields from "./VerticalMediaFields";
 import ProductInsightsScreen from "./BusinessCatalog/ProductInsightsScreen";
 import PlanFeatureGate from "../../../shared/PlanFeatureGate";
@@ -908,22 +909,6 @@ function SectionHeading({ children, eyebrow, title }) {
   useUiLocale(); return <div className="flex items-center justify-between gap-3"><div><p className="text-xs font-black uppercase tracking-wide text-emerald-700">{eyebrow}</p><h2 className="mt-1 text-xl font-black text-gray-950">{translateUi(title)}</h2></div>{children}</div>; }
 function PrimaryButton({ className, label, onClick }) {
   useUiLocale(); return <button type="button" onClick={onClick} className={`flex h-11 shrink-0 items-center gap-2 rounded-2xl px-4 text-sm font-black text-white ${className}`}><Plus size={18} /> {translateUi(label)}</button>; }
-function VerticalListingsSkeleton({ variant = "property" }) {
-  useUiLocale();
-  return [0, 1].map((item) => (
-    <article key={item} className="overflow-hidden rounded-2xl border border-gray-200 bg-white" data-loading-region={`${variant}-listing`}>
-      {variant === "property" ? <div className="kt-startup-shimmer h-44 w-full" /> : null}
-      <div className={`flex gap-3 p-3 ${variant === "meal" ? "pr-14" : "p-4"}`}>
-        {variant === "meal" ? <div className="kt-startup-shimmer h-20 w-20 shrink-0 rounded-xl" /> : null}
-        <div className="min-w-0 flex-1 space-y-2.5 py-1">
-          <div className="kt-startup-shimmer h-4 w-4/5 rounded-full" />
-          <div className="kt-startup-shimmer h-3 w-3/5 rounded-full" />
-          <div className="kt-startup-shimmer h-3 w-2/5 rounded-full" />
-        </div>
-      </div>
-    </article>
-  ));
-}
 function MealCard({ business, item, canManage = true, onDelete, onEdit, onInsights, onPromote, onToggle }) {
   useUiLocale();
   const gallery = item.image_urls || [];

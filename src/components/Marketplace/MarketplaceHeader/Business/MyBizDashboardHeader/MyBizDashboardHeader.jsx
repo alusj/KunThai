@@ -1,4 +1,5 @@
 import { useSellerOverview } from "../../../../../Backend/hooks/useSellerOverview";
+import { sellerSetupComplete } from "../../../../../Backend/services/marketplace/sellerDashboardShape";
 import BusinessProfileCard from "./BusinessProfileCard";
 import HealthScoreCard from "./HealthScoreCard";
 
@@ -14,13 +15,12 @@ export default function MyBizDashboardHeader({
   const fallbackOverview = useSellerOverview({ enabled: !overview });
   const { business, storeStatus, health, today, loading } = overview || fallbackOverview;
 
-  // These are informational cards, not a loading surface. Keep them out of the
-  // layout until their real values exist; listing sections below own the only
-  // seller-dashboard skeletons.
+  // Not a loading surface: SellerDashboardSkeleton draws these cards' outline
+  // until their real values exist.
   if (loading || !business || !storeStatus || !health || !today) return null;
 
   // Everything submitted: the setup card goes and the profile shows Trusted.
-  const setupComplete = Number(health.score || 0) >= 100 || (health.missingItems || []).length === 0;
+  const setupComplete = sellerSetupComplete(health);
 
   return (
     <div className="space-y-4">

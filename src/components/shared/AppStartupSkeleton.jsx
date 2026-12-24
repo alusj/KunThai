@@ -1,5 +1,4 @@
 import {
-  ArrowLeft,
   Bell,
   Compass,
   Image,
@@ -7,13 +6,11 @@ import {
   Megaphone,
   MessageCircle,
   Mic,
-  PackageCheck,
   Plus,
   Search,
   Send,
   ShoppingBag,
   Sparkles,
-  Store,
   Truck,
   Users,
   Video,
@@ -21,6 +18,8 @@ import {
 
 import { t } from "../../i18n";
 import { peekInitialExploreTab } from "../../Backend/hooks/useExploreNavigation";
+import { storedSellerDashboardShape } from "../../Backend/services/marketplace/sellerDashboardShape";
+import SellerDashboardSkeleton from "../Marketplace/MarketplaceHeader/Business/SellerDashboardSkeleton";
 import PremiumHeader from "./PremiumHeader";
 import { t as i18nText } from "../../i18n/index";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../i18n/index.js";
@@ -99,34 +98,6 @@ function MarketplaceHeaderShell() {
         )}
       />
     </div>
-  );
-}
-
-function SellerHeaderShell() {
-  useUiLocale();
-  return (
-    <header className="sticky top-0 z-30 border-b border-gray-200 bg-white" data-static-shell="seller-header">
-      <div className="flex h-16 w-full items-center justify-between gap-2 px-4 sm:px-6 lg:px-8">
-        <div className="flex min-w-0 items-center gap-3">
-          <span className="kt-glass grid h-10 w-10 shrink-0 place-items-center text-gray-700" aria-hidden="true">
-            <ArrowLeft size={19} />
-          </span>
-          <span className="hidden truncate text-sm font-semibold text-gray-900 sm:block">{t("urmall.biz.header.sellerDashboard")}</span>
-        </div>
-
-        <span className="grid h-10 w-16 shrink-0 place-items-center rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-700" data-static-shell="seller-business-switcher" aria-hidden="true">
-          <Store size={18} />
-        </span>
-
-        <div className="flex items-center gap-2 text-gray-700" aria-hidden="true">
-          <span className="grid h-10 w-10 place-items-center rounded-lg bg-gray-950 text-white"><Plus size={18} /></span>
-          <span className="hidden h-10 w-10 place-items-center rounded-lg border border-gray-200 bg-white min-[390px]:grid"><PackageCheck size={18} /></span>
-          <span className="hidden h-10 w-10 place-items-center rounded-lg border border-gray-200 bg-white min-[440px]:grid"><MessageCircle size={18} /></span>
-          <span className="grid h-10 w-10 place-items-center rounded-lg border border-gray-200 bg-white"><Bell size={18} /></span>
-          <span className="grid h-10 w-10 place-items-center rounded-lg border border-gray-200 bg-white"><Menu size={19} /></span>
-        </div>
-      </div>
-    </header>
   );
 }
 
@@ -287,35 +258,12 @@ function MarketplaceBuyerSkeleton() {
   );
 }
 
-function SellerTabsShell() {
-  useUiLocale();
-  return (
-    <nav className="grid grid-cols-3 gap-1.5 rounded-2xl border border-gray-200 bg-white p-1.5 shadow-sm" data-static-shell="seller-tabs">
-      {[
-        t("urmall.biz.cat.titleStore"),
-        t("urmall.biz.cat.titleCatalog"),
-        t("urmall.biz.cat.titleDraft"),
-      ].map((label, index) => (
-        <span key={label} className={`grid min-h-10 place-items-center rounded-xl px-2 text-xs font-black ${index === 0 ? "bg-slate-950 text-white" : "text-gray-500"}`}>
-          {translateUi(label)}
-        </span>
-      ))}
-    </nav>
-  );
-}
-
+// The seller dashboard's own outline, shaped by the shop open last time.
 function MarketplaceSellerSkeleton() {
-  useUiLocale();
   return (
-    <>
-      <SellerHeaderShell />
-      <main className="space-y-4 px-4 pb-28 pt-4">
-        <SellerTabsShell />
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3" data-loading-region="seller-items">
-          {Array.from({ length: 6 }, (_, index) => <ProductCardSkeleton key={index} />)}
-        </div>
-      </main>
-    </>
+    <div className="kt-mobile-viewport kt-safe-screen bg-gray-50">
+      <SellerDashboardSkeleton shape={storedSellerDashboardShape()} />
+    </div>
   );
 }
 
@@ -373,7 +321,8 @@ export default function AppStartupSkeleton({ page = "explore", marketplaceSub = 
     >
       {notice ? <div className="relative z-40 px-4 pt-3">{translateUi(notice)}</div> : null}
       <MainScreenSkeleton page={page} marketplaceSub={marketplaceSub} />
-      <BottomShell activePage={page} />
+      {/* The seller dashboard has no bottom tabs. */}
+      {page === "marketplace" && marketplaceSub === "business" ? null : <BottomShell activePage={page} />}
     </div>
   );
 }

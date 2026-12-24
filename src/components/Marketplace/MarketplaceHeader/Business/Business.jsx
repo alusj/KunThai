@@ -2,7 +2,7 @@
    MyBiz Header
 ========================= */
 import { useActionFeedbackScope } from "../../../../Backend/services/buttonFeedback";
-import { ArrowLeft, Bell, Menu, MessageSquare, PackageCheck, Plus, ShieldCheck, Store } from "lucide-react";
+import { MessageSquare, Plus, ShieldCheck, Store } from "lucide-react";
 
 import MyBizHeader from "./BusinessHeader/MyBizHeader";
 import { clearSellerMemories, registerSellerAccountReset } from "../../../../Backend/hooks/sellerMemoryRegistry";
@@ -28,6 +28,7 @@ import SellerGrowthTips from "./SellerGrowthTips";
 import BusinessStats from "./BusinessStats/BusinessStats";
 import AddProductForm from "./ProductForm/AddProductForm";
 import SellerWorkspaceTabs from "./SellerWorkspaceTabs";
+import SellerDashboardSkeleton from "./SellerDashboardSkeleton";
 import EnforcementNoticeBanner from "../../../shared/EnforcementNoticeBanner";
 import ProductSuccessToast from "./ProductSuccessToast";
 //import RecentOrders from "./RecentOrders";
@@ -61,6 +62,7 @@ import {
   setActiveRegisteredBusiness,
 } from "../../../../Backend/services/marketplace/sellerRegistrationService";
 import { consumeSellerOrdersAreaViewReturn } from "../../../../Backend/services/marketplace/navigationHandoffService";
+import { sellerDashboardShape } from "../../../../Backend/services/marketplace/sellerDashboardShape";
 import { getBusinessPermissions, getAllowedWorkspaceTabs } from "../../../../Backend/services/marketplace/businessPermissions";
 import { requestOpenVerticalEditor } from "../../../../Backend/services/marketplace/verticalEditorBus";
 import { showToast } from "../../../../Backend/services/toastService";
@@ -900,12 +902,11 @@ export default function Business({ initialScreen = "", initialChat = null, initi
   }
 
   if (loading || sellerDashboardInitialLoading || businessesPending) {
-    // The overview cache keeps stats persistent across visits. On the first
-    // dashboard open, keep all controls static and reserve shimmer exclusively
-    // for the changing inventory/media cards.
+    // An outline of this same dashboard: known labels and controls are real,
+    // only what belongs to the seller shimmers.
     return (
       <div className={`${dashboardRevealClass} kt-mobile-viewport kt-safe-screen bg-gray-50`} style={dashboardRevealStyle} aria-busy="true">
-        <SellerDashboardSkeleton onBack={onBack} />
+        <SellerDashboardSkeleton onBack={onBack} shape={sellerDashboardShape(sellerOverview, businessKind)} />
       </div>
     );
   }
@@ -1153,75 +1154,6 @@ export default function Business({ initialScreen = "", initialChat = null, initi
       {hasBusiness && visibleScreen !== "dashboard" ? <Fragment key={`business-screen-${businessEpoch}`}>{renderSellerScreen()}</Fragment> : null}
 
     </div>
-  );
-}
-
-// The seller shell itself is stable UI, so only server-backed inventory/media
-// cards shimmer. Header actions, the business icon, workspace tabs, and the
-// dashboard information cards must not masquerade as loading data.
-function SellerDashboardSkeleton({ onBack }) {
-  useUiLocale();
-  return (
-    <>
-      <header className="sticky top-0 z-30 border-b border-gray-200 bg-white" data-static-shell="seller-header">
-        <div className="flex h-16 w-full items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
-          <div className="flex min-w-0 items-center gap-3">
-            <button
-              type="button"
-              onClick={onBack}
-              className="kt-glass grid h-10 w-10 shrink-0 place-items-center text-gray-700"
-              aria-label={t("common.back")}
-            >
-              <ArrowLeft size={19} />
-            </button>
-            <span className="hidden truncate text-sm font-semibold text-gray-900 sm:block">
-              {t("urmall.biz.header.sellerDashboard")}
-            </span>
-          </div>
-
-          <div
-            className="grid h-10 w-16 shrink-0 place-items-center rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-700"
-            data-static-shell="seller-business-switcher"
-            aria-hidden="true"
-          >
-            <Store size={18} />
-          </div>
-
-          <div className="flex items-center gap-2 text-gray-700" aria-hidden="true">
-            <span className="grid h-10 w-10 place-items-center rounded-lg bg-gray-950 text-white"><Plus size={18} /></span>
-            <span className="hidden h-10 w-10 place-items-center rounded-lg border border-gray-200 bg-white min-[390px]:grid"><PackageCheck size={18} /></span>
-            <span className="hidden h-10 w-10 place-items-center rounded-lg border border-gray-200 bg-white min-[440px]:grid"><MessageSquare size={18} /></span>
-            <span className="grid h-10 w-10 place-items-center rounded-lg border border-gray-200 bg-white"><Bell size={18} /></span>
-            <span className="grid h-10 w-10 place-items-center rounded-lg border border-gray-200 bg-white"><Menu size={19} /></span>
-          </div>
-        </div>
-      </header>
-      <div className="w-full space-y-4 px-4 py-5 sm:px-6 lg:px-8">
-        <nav className="grid grid-cols-3 gap-1.5 rounded-2xl border border-gray-200 bg-white p-1.5 shadow-sm" data-static-shell="seller-tabs">
-          {[
-            t("urmall.biz.cat.titleStore"),
-            t("urmall.biz.cat.titleCatalog"),
-            t("urmall.biz.cat.titleDraft"),
-          ].map((label, index) => (
-            <span key={label} className={`grid min-h-10 place-items-center rounded-xl px-2 text-xs font-black ${index === 0 ? "bg-slate-950 text-white" : "text-gray-500"}`}>
-              {translateUi(label)}
-            </span>
-          ))}
-        </nav>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3" data-loading-region="seller-items">
-          {[0, 1, 2, 3, 4, 5].map((item) => (
-            <div key={item} className="overflow-hidden rounded-[20px] border border-gray-200 bg-white">
-              <div className="kt-startup-shimmer aspect-[4/3] w-full" />
-              <div className="space-y-2 p-3">
-                <div className="kt-startup-shimmer h-4 w-4/5 rounded-full" />
-                <div className="kt-startup-shimmer h-3 w-1/2 rounded-full" />
-                <div className="kt-startup-shimmer h-5 w-2/5 rounded-full" />
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-    </>
   );
 }
 

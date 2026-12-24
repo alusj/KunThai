@@ -10,6 +10,8 @@ const skeletonSource = readFileSync(new URL("../../components/shared/AppStartupS
 const sellerDashboardSource = readFileSync(new URL("../../components/Marketplace/MarketplaceHeader/Business/Business.jsx", import.meta.url), "utf8");
 const sellerInfoSource = readFileSync(new URL("../../components/Marketplace/MarketplaceHeader/Business/MyBizDashboardHeader/MyBizDashboardHeader.jsx", import.meta.url), "utf8");
 const sellerLogoSource = readFileSync(new URL("../../components/Marketplace/MarketplaceHeader/Business/MyBizDashboardHeader/BusinessLogo.jsx", import.meta.url), "utf8");
+const sellerSkeletonSource = readFileSync(new URL("../../components/Marketplace/MarketplaceHeader/Business/SellerDashboardSkeleton.jsx", import.meta.url), "utf8");
+const sellerCatalogSource = readFileSync(new URL("../../components/Marketplace/MarketplaceHeader/Business/BusinessCatalog/BusinessCatalog.jsx", import.meta.url), "utf8");
 const verticalSellerSource = readFileSync(new URL("../../components/Marketplace/MarketplaceHeader/Business/VerticalSellerDashboard.jsx", import.meta.url), "utf8");
 const transportHeaderSource = readFileSync(new URL("../../components/transport/header/Header.jsx", import.meta.url), "utf8");
 
@@ -60,11 +62,21 @@ test("startup loading keeps stable chrome and actions out of the shimmer", () =>
   assert.doesNotMatch(skeletonSource, /function BottomShellSkeleton/);
 });
 
-test("seller loading is limited to changing inventory for every business type", () => {
-  assert.match(sellerDashboardSource, /data-static-shell="seller-business-switcher"/);
-  assert.doesNotMatch(sellerDashboardSource, /data-loading-region="business-switcher"/);
-  assert.match(sellerDashboardSource, /data-static-shell="seller-tabs"/);
-  assert.match(sellerDashboardSource, /data-loading-region="seller-items"/);
+test("the seller dashboard loads as an outline of itself, for every business type", () => {
+  // User request 2026-12-24: the loading screen must look like the dashboard.
+  // One outline serves the dashboard, its product list and the first screen.
+  assert.match(sellerDashboardSource, /<SellerDashboardSkeleton onBack=\{onBack\} shape=\{sellerDashboardShape\(/);
+  assert.match(sellerCatalogSource, /return <SellerStoreSkeleton mode=\{mode\} \/>/);
+  assert.match(skeletonSource, /<SellerDashboardSkeleton shape=\{storedSellerDashboardShape\(\)\} \/>/);
+  // Known controls and labels are real; the seller's own details shimmer.
+  assert.match(sellerSkeletonSource, /data-static-shell="seller-business-switcher"/);
+  assert.match(sellerSkeletonSource, /data-static-shell="seller-tabs"/);
+  assert.match(sellerSkeletonSource, /data-loading-region="seller-profile"/);
+  assert.match(sellerSkeletonSource, /data-loading-region="seller-items"/);
+  for (const kind of ["restaurant", "hotel", "property_agent"]) assert.match(sellerSkeletonSource, new RegExp(`  ${kind}: \\{`));
+  // It is in the first screen's bundle: no data services, no full dashboard.
+  assert.doesNotMatch(sellerSkeletonSource, /from "[^"]*(?:Service|BusinessProfileCard|VerticalSellerDashboard|supabase[^"]*)"/);
+  // Real cards never shimmer themselves.
   assert.match(sellerInfoSource, /return null/);
   assert.doesNotMatch(sellerLogoSource, /animate-pulse|kt-startup-shimmer/);
   assert.match(verticalSellerSource, /VerticalListingsSkeleton variant="meal"/);
