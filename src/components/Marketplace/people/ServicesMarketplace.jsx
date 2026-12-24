@@ -1,6 +1,7 @@
 // Services near the buyer.
-//   mode="row"  "Services near you" strip inside the UrMall grid (full width),
-//               shown while the area has at least one provider.
+//   mode="row"  "Services near you" inside the UrMall grid (full width): one
+//               provider per slide with dots below, moving like the Sponsored
+//               card. Shown while the area has at least one provider.
 //   mode="tab"  the Services tab: only categories that have providers.
 import { useEffect, useMemo, useState } from "react";
 import { BadgeCheck, ChevronRight, MapPin, Star, Wrench } from "lucide-react";
@@ -13,6 +14,7 @@ import { ensureBuyerLocation, useBuyerLocation } from "../../../Backend/utils/bu
 import { resizedImageUrl } from "../../../Backend/lib/imageProxy";
 import { useI18n } from "../../../i18n";
 import { t } from "../../../i18n/index.js";
+import { useSlideCarousel } from "../../shared/useSlideCarousel.js";
 import { openPeopleScreen } from "./peopleEvents";
 import { Avatar, ChoiceChips, EmptyNote, primaryButtonClass } from "./peopleUi";
 import { useMyServiceStatus } from "./peopleHooks";
@@ -20,6 +22,10 @@ import ServiceStatusPill from "./ServiceStatusPill";
 import { SERVICE_CATEGORY_ORDER, serviceCategoryIcon, serviceDistance, servicePriceLine } from "./serviceIcons";
 
 const FRESH_MS = 60_000;
+// Providers in the "Services near you" slides, nearest first.
+const ROW_SLIDES = 12;
+// Work photos under a provider's details; the rest are on their own screen.
+const CARD_PHOTOS = 4;
 
 // Providers near the buyer, kept between visits and saved on the phone for
 // the place they were fetched (peopleListCache.js): the "Services near you"
@@ -79,37 +85,88 @@ function openProvider(provider) {
   openPeopleScreen("service-provider", { provider, providerId: provider.userId });
 }
 
-export function ServiceProviderCard({ provider, compact = false }) {
+// `photosNow`: fetch the work photos before the card is on screen.
+export function ServiceProviderCard({ provider, photosNow = false }) {
   const Icon = serviceCategoryIcon(provider.categories[0]);
+  const photos = provider.portfolioUrls.slice(0, CARD_PHOTOS);
   const trades = serviceTradeLabels(provider).join(" · ");
   return (
     <button
       type="button"
       onClick={() => openProvider(provider)}
-      className={`kt-pressable group flex min-w-0 items-start gap-3 overflow-hidden rounded-lg border border-gray-200 bg-white p-3 text-left shadow-sm transition hover:border-emerald-200 hover:shadow-md ${compact ? "w-full shrink-0 snap-start snap-always" : "w-full"}`}
+      // Slides are as tall as the tallest one. Details start at the same height
+      // on each, so they don't jump; a card with no photos is centred instead.
+      className={`kt-pressable group flex w-full min-w-0 flex-col gap-3 overflow-hidden rounded-lg border border-gray-200 bg-white p-3 text-left shadow-sm transition hover:border-emerald-200 hover:shadow-md ${photos.length ? "justify-start" : "justify-center"}`}
     >
-      <div className="relative">
-        <Avatar person={provider.person} size="h-14 w-14" />
-        <span className="absolute -bottom-1 -right-1 flex h-6 w-6 items-center justify-center rounded-lg bg-sky-700 text-white ring-2 ring-white">
-          <Icon size={13} />
-        </span>
+      <div className="flex w-full min-w-0 items-start gap-3">
+        <div className="relative">
+          <Avatar person={provider.person} size="h-14 w-14" />
+          <span className="absolute -bottom-1 -right-1 flex h-6 w-6 items-center justify-center rounded-lg bg-sky-700 text-white ring-2 ring-white">
+            <Icon size={13} />
+          </span>
+        </div>
+        <div className="min-w-0 flex-1">
+          {/* Nothing is cut off: every trade, the name and the price line wrap. */}
+          <p className="break-words text-sm font-black text-gray-950">{provider.businessName || provider.person.name}</p>
+          <p className="mt-0.5 break-words text-[11px] font-black uppercase leading-4 tracking-wide text-sky-700">{trades}</p>
+          <p className="mt-0.5 flex items-center gap-1 text-[11px] font-bold text-gray-500">
+            <span className="inline-flex items-center gap-0.5 text-amber-600"><Star size={11} fill="currentColor" />{provider.ratingCount ? provider.ratingAvg.toFixed(1) : t("urmall.browse.ratingNew")}</span>
+            <span>·</span>
+            <span className="truncate">{t("urmallPeople.card.jobsDone", { count: provider.completedJobs })}</span>
+            {provider.certifiedCategories.length ? <BadgeCheck size={12} className="shrink-0 text-emerald-600" /> : null}
+          </p>
+          <p className="mt-0.5 flex items-start gap-1 text-[11px] font-bold leading-4 text-gray-500">
+            <MapPin size={11} className="mt-0.5 shrink-0 text-emerald-600" />
+            <span className="min-w-0 break-words">{[serviceDistance(provider.distanceKm), servicePriceLine(provider)].filter(Boolean).join(" · ")}</span>
+          </p>
+        </div>
       </div>
-      <div className="min-w-0 flex-1">
-        {/* Nothing is cut off: every trade, the name and the price line wrap. */}
-        <p className="break-words text-sm font-black text-gray-950">{provider.businessName || provider.person.name}</p>
-        <p className="mt-0.5 break-words text-[11px] font-black uppercase leading-4 tracking-wide text-sky-700">{trades}</p>
-        <p className="mt-0.5 flex items-center gap-1 text-[11px] font-bold text-gray-500">
-          <span className="inline-flex items-center gap-0.5 text-amber-600"><Star size={11} fill="currentColor" />{provider.ratingCount ? provider.ratingAvg.toFixed(1) : t("urmall.browse.ratingNew")}</span>
-          <span>·</span>
-          <span className="truncate">{t("urmallPeople.card.jobsDone", { count: provider.completedJobs })}</span>
-          {provider.certifiedCategories.length ? <BadgeCheck size={12} className="shrink-0 text-emerald-600" /> : null}
-        </p>
-        <p className="mt-0.5 flex items-start gap-1 text-[11px] font-bold leading-4 text-gray-500">
-          <MapPin size={11} className="mt-0.5 shrink-0 text-emerald-600" />
-          <span className="min-w-0 break-words">{[serviceDistance(provider.distanceKm), servicePriceLine(provider)].filter(Boolean).join(" · ")}</span>
-        </p>
-      </div>
+      {/* Small on purpose (at most 66 px each): a look at the work, not a
+          product photo. Only what the provider added; none, no row. */}
+      {photos.length ? (
+        <div className="grid w-full max-w-[18rem] grid-cols-4 gap-2">
+          {photos.map((url) => <ProviderPortfolioThumb key={url} url={url} now={photosNow} />)}
+        </div>
+      ) : null}
     </button>
+  );
+}
+
+// One provider per slide; the dots below show how many there are. A dot can be
+// pressed too, for people on a computer with no finger to swipe.
+function ServiceSlides({ providers }) {
+  const { activeIndex, canSlide, gestureProps, goTo, trackStyle, viewportRef } = useSlideCarousel(providers.length);
+  return (
+    <>
+      {/* select-none: a finger held on a card pauses it instead of selecting a word. */}
+      <div ref={viewportRef} className="select-none overflow-hidden" data-gesture-lock="services-carousel" {...gestureProps}>
+        <div className="flex" style={trackStyle}>
+          {providers.map((provider, index) => (
+            <div key={provider.userId} className="flex w-full shrink-0 px-0.5 pb-1">
+              {/* The next slide's photos are fetched ahead, or they would
+                  appear only after it has slid in. */}
+              <ServiceProviderCard provider={provider} photosNow={index <= activeIndex + 1} />
+            </div>
+          ))}
+        </div>
+      </div>
+      {canSlide ? (
+        <div className="mt-1 flex justify-center">
+          {providers.map((provider, index) => (
+            <button
+              key={provider.userId}
+              type="button"
+              onClick={() => goTo(index)}
+              aria-label={provider.businessName || provider.person.name}
+              aria-current={index === activeIndex}
+              className="px-[3px] py-1.5"
+            >
+              <span className={`block h-1.5 rounded-full transition-all ${index === activeIndex ? "w-5 bg-sky-600" : "w-1.5 bg-gray-300"}`} />
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </>
   );
 }
 
@@ -172,10 +229,7 @@ export default function ServicesMarketplace({ mode = "row" }) {
             </button>
           )}
         </div>
-        {/* One card per screen width; swipe for the next one. */}
-        <div className="flex snap-x snap-mandatory gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" data-horizontal-scroll>
-          {providers.slice(0, 12).map((provider) => <ServiceProviderCard key={provider.userId} provider={provider} compact />)}
-        </div>
+        <ServiceSlides providers={providers.slice(0, ROW_SLIDES)} />
       </section>
     );
   }
@@ -222,6 +276,6 @@ export default function ServicesMarketplace({ mode = "row" }) {
   );
 }
 
-export function ProviderPortfolioThumb({ url }) {
-  return <img src={resizedImageUrl(url, { width: 360, quality: 70 })} alt="" loading="lazy" className="aspect-square w-full rounded-lg bg-gray-100 object-cover" />;
+export function ProviderPortfolioThumb({ url, now = false }) {
+  return <img src={resizedImageUrl(url, { width: 360, quality: 70 })} alt="" loading={now ? "eager" : "lazy"} draggable={false} className="aspect-square w-full rounded-lg border border-gray-200 bg-gray-100 object-cover" />;
 }

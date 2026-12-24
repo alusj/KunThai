@@ -253,7 +253,7 @@ export default {
   },
   services: {
     nearTitle: "近くのサービス",
-    nearBody: "地域の人がスキルを提供しています",
+    nearBody: "スキルを提供している人たち",
     offerYours: "自分も提供する",
     tabTitle: "近くのサービス",
     tabBody: "本人確認済みの近くの人たち。見積もりを依頼し、合意して、仕事を評価しましょう。",

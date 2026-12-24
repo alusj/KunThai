@@ -253,7 +253,7 @@ export default {
   },
   services: {
     nearTitle: "Services near you",
-    nearBody: "Local people offering their skills",
+    nearBody: "People offering their skills",
     offerYours: "Offer yours",
     tabTitle: "Services near you",
     tabBody: "ID-checked people nearby. Ask for a quote, agree on it, then rate the job.",

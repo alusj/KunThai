@@ -248,7 +248,7 @@ export default {
   },
   services: {
     nearTitle: "附近的服务",
-    nearBody: "身边提供手艺的人",
+    nearBody: "提供手艺的人",
     offerYours: "提供你的服务",
     tabTitle: "附近的服务",
     tabBody: "附近已核实身份的服务者。先询价，再确认，完成后评价。",

@@ -253,7 +253,7 @@ export default {
   },
   services: {
     nearTitle: "Layanan di dekat Anda",
-    nearBody: "Warga sekitar yang menawarkan keahliannya",
+    nearBody: "Orang-orang yang menawarkan keahliannya",
     offerYours: "Tawarkan milik Anda",
     tabTitle: "Layanan di dekat Anda",
     tabBody: "Orang di sekitar yang identitasnya sudah diperiksa. Minta penawaran, sepakati, lalu beri nilai pekerjaannya.",

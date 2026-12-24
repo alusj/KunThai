@@ -26,3 +26,20 @@ export function groupPromotedProducts(products = []) {
   }
   return { perSlide, slides };
 }
+
+// The price written on a Sponsored photo: what the buyer pays now. Products
+// carry it themselves (a running discount wins); meals and properties carry it
+// on their listing row. Null when the seller set no price, so the photo never
+// says "0".
+export function promotedPrice(ad) {
+  if (!ad) return null;
+  const listing = ad.item || ad;
+  const full = Number(listing.price) || 0;
+  const discounted = Number(listing.discountPrice) || 0;
+  const amount = discounted > 0 && discounted < full ? discounted : full;
+  if (amount <= 0) return null;
+  return {
+    amount,
+    currency: listing.currency || ad.countryCode || ad.country || "",
+  };
+}

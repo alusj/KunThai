@@ -253,7 +253,7 @@ export default {
   },
   services: {
     nearTitle: "Services près de chez vous",
-    nearBody: "Des gens du coin qui proposent leur savoir-faire",
+    nearBody: "Des gens qui proposent leur savoir-faire",
     offerYours: "Proposer le vôtre",
     tabTitle: "Services près de chez vous",
     tabBody: "Des personnes proches dont l'identité est vérifiée. Demandez un devis, acceptez-le, puis notez la prestation.",

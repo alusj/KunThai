@@ -253,7 +253,7 @@ export default {
   },
   services: {
     nearTitle: "Dienstleistungen in deiner Nähe",
-    nearBody: "Leute aus der Gegend bieten ihr Können an",
+    nearBody: "Leute bieten ihr Können an",
     offerYours: "Deinen anbieten",
     tabTitle: "Dienstleistungen in deiner Nähe",
     tabBody: "Leute in der Nähe mit geprüfter Identität. Angebot anfragen, zusagen und danach die Arbeit bewerten.",

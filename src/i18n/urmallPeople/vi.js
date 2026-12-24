@@ -253,7 +253,7 @@ export default {
   },
   services: {
     nearTitle: "Dịch vụ gần bạn",
-    nearBody: "Người quanh đây cung cấp tay nghề",
+    nearBody: "Những người cung cấp tay nghề",
     offerYours: "Cung cấp dịch vụ của bạn",
     tabTitle: "Dịch vụ gần bạn",
     tabBody: "Người gần bạn đã được kiểm tra danh tính. Hỏi báo giá, đồng ý, rồi đánh giá công việc.",
