@@ -87,7 +87,7 @@ export function PremiumHeaderButton({
       aria-label={label || title}
       title={title || label}
       className={`kt-premium-icon-button kt-pressable ${wide ? "kt-premium-icon-button-wide" : "kt-premium-icon-button-square"} ${
-        active ? tone.solid : "border-slate-200 bg-white/90 text-slate-700 hover:border-slate-300 hover:bg-white hover:text-slate-950"
+        active ? `kt-glass-tint ${tone.solid}` : "kt-glass text-slate-700 hover:text-slate-950"
       } ${className}`}
     >
       {Icon ? (

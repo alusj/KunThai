@@ -519,7 +519,7 @@ function PolicyReader({ policy, onBack, onOpen, onOpenHelp, onOpenPrivacy, onOpe
       <button
         type="button"
         onClick={onBack}
-        className="mb-4 inline-flex h-11 items-center gap-2 rounded-full border border-slate-200 bg-white px-4 text-sm font-black text-slate-800 shadow-sm transition hover:bg-slate-50 focus:outline-none focus:ring-4 focus:ring-sky-100"
+        className="kt-glass mb-4 inline-flex h-11 items-center gap-2 px-4 text-sm font-black text-slate-800 focus:outline-none focus:ring-4 focus:ring-sky-100"
       >
         <HiOutlineArrowLeft className="text-xl" />
         {i18nText("ui.literals.k142f14211573")}

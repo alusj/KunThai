@@ -174,7 +174,7 @@ export default function MarketplaceHeader({
         // (a Personal account never sees "Register business" in it).
         loading || (!hasBusiness && accountTypeLoading) ? (
           <div
-            className="kt-premium-icon-button kt-premium-icon-button-square kt-startup-shimmer rounded-2xl border-slate-200 bg-slate-200/70"
+            className="kt-premium-icon-button kt-premium-icon-button-square kt-startup-shimmer rounded-full border-slate-200 bg-slate-200/70"
             data-loading-region="seller-entry"
             aria-hidden="true"
           />

@@ -97,7 +97,7 @@ export default function Radar({ onOpenChange, onViewFleet }) {
       <PremiumHeaderButton
         active
         accent="emerald"
-        className={scanning ? "after:absolute after:inset-0 after:rounded-2xl after:bg-emerald-300/40 after:content-[''] after:animate-ping" : ""}
+        className={scanning ? "after:absolute after:inset-0 after:rounded-full after:bg-emerald-300/40 after:content-[''] after:animate-ping" : ""}
         icon={Target}
         label={t("urride.radar.button")}
         onClick={runScan}

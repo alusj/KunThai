@@ -571,7 +571,7 @@ export default function Browse({ activeTab = "new", onProductModeChange, onClose
               type="button"
               onClick={() => onCloseSearch?.()}
               aria-label={t("urmall.header.closeSearch")}
-              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-700 shadow-sm"
+              className="kt-glass inline-flex h-9 w-9 shrink-0 items-center justify-center text-gray-700"
             >
               <ArrowLeft size={18} />
             </button>

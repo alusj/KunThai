@@ -5,12 +5,14 @@ import { useBrowserBack } from "../../Backend/hooks/useBrowserBack";
 import { useBackSwipeRegistration } from "../../Backend/hooks/useBackSwipe";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../i18n/index.js";
 
+// The glass (border, fill, round shape) comes from kt-glass in styles/glass.css
+// and wins over any background or border in `className`, which is for placing it.
 export default function AppBackTab({
   onBack,
   label = "Back",
   historyKey = "kuntai-screen",
   className = "",
-  iconSize = 36,
+  iconSize = 32,
   useHistoryLayer = true,
   enableSwipe = true,
   swipeOptions,
@@ -40,10 +42,10 @@ export default function AppBackTab({
       onClick={handleBack}
       aria-label={translateUi(label)}
       data-back-swipe-control="true"
-      className={`kt-touchable flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-transparent bg-transparent text-slate-900 transition hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 ${className}`}
+      className={`kt-glass kt-touchable flex h-11 w-11 shrink-0 items-center justify-center text-slate-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 ${className}`}
       style={style}
     >
-      <ChevronLeft size={iconSize} strokeWidth={4.5} absoluteStrokeWidth aria-hidden="true" />
+      <ChevronLeft size={iconSize} strokeWidth={3.5} absoluteStrokeWidth aria-hidden="true" />
     </button>
   );
 }

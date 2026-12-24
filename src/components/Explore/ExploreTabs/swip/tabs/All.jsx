@@ -646,7 +646,7 @@ export default function All({ active = true, standby = false, placeRef, currentU
           type="button"
           onClick={onReturnToRepost}
           aria-label={t("swip.backToRepost")}
-          className="kt-pressable absolute left-3 top-3 z-40 flex h-11 items-center gap-2 rounded-full border border-white/15 bg-slate-950/55 px-4 text-sm font-black text-white shadow-2xl backdrop-blur-xl"
+          className="kt-glass kt-glass-clear kt-pressable absolute left-3 top-3 z-40 flex h-11 items-center gap-2 px-4 text-sm font-black"
         >
           <ArrowLeft size={19} />
           {t("swip.back")}

@@ -253,7 +253,7 @@ export default function HeaderMenu({ open, onClose, onNavigate }) {
           <button
             type="button"
             onClick={onClose}
-            className="flex h-11 w-11 flex-none items-center justify-center rounded-full border border-slate-200 bg-white text-xl text-slate-800 shadow-sm"
+            className="kt-glass flex h-11 w-11 flex-none items-center justify-center text-xl text-slate-800"
             aria-label={t("nav.backToExplore")}
           >
             <HiOutlineArrowLeft />

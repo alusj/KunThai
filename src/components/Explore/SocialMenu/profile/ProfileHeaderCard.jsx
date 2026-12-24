@@ -1043,7 +1043,7 @@ export default function ProfileHeaderCard({
                 <button
                   type="button"
                   onClick={() => { setBuyCreditsMethod(""); setMomoError(""); }}
-                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-slate-100 text-xl text-slate-700 transition hover:bg-sky-50 hover:text-sky-700"
+                  className="kt-glass flex h-11 w-11 shrink-0 items-center justify-center text-xl text-slate-700"
                   aria-label={t("profile.chooseAnotherPaymentMethod")}
                 >
                   <HiOutlineArrowLeft />
@@ -1205,7 +1205,7 @@ export default function ProfileHeaderCard({
                 <button
                   type="button"
                   onClick={() => { setBuyCreditsMethod(""); setMomoError(""); }}
-                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-slate-100 text-xl text-slate-700 transition hover:bg-sky-50 hover:text-sky-700"
+                  className="kt-glass flex h-11 w-11 shrink-0 items-center justify-center text-xl text-slate-700"
                   aria-label={t("profile.chooseAnotherPaymentMethod")}
                 >
                   <HiOutlineArrowLeft />
@@ -1347,7 +1347,7 @@ export default function ProfileHeaderCard({
                 <button
                   type="button"
                   onClick={() => setBuyCreditsMethod("")}
-                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-slate-100 text-xl text-slate-700 transition hover:bg-sky-50 hover:text-sky-700"
+                  className="kt-glass flex h-11 w-11 shrink-0 items-center justify-center text-xl text-slate-700"
                   aria-label={t("profile.chooseAnotherPaymentMethod")}
                 >
                   <HiOutlineArrowLeft />

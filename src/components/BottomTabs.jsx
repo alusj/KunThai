@@ -1,10 +1,11 @@
 // web/src/components/BottomTabs.jsx
 
-import { createElement, useEffect, useRef, useState } from "react";
+import { createElement, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Compass, ShoppingBag, Truck } from "lucide-react";
 
 import { useI18n } from "../i18n";
 import { uiText as translateUi } from "../i18n/index.js";
+import { currentGlass, dropletMotion, prefersStillness } from "../Backend/services/glassPress";
 
 const tabs = [
   { id: "explore", label: "Explore", icon: Compass },
@@ -23,6 +24,9 @@ const SHOW_DISTANCE = 52;
 const MIN_SCROLL_Y = 96;
 const TOGGLE_COOLDOWN_MS = 280;
 
+// Where the highlight sits for a tab: one tab width plus the 0.25rem gap each.
+const dropPosition = (index) => `calc(${index} * (100% + 0.25rem))`;
+
 export default function BottomTabs({ badges = {}, forceHidden = false, page, setPage }) {
   const { t } = useI18n();
   const [scrollHidden, setScrollHidden] = useState(false);
@@ -34,6 +38,24 @@ export default function BottomTabs({ badges = {}, forceHidden = false, page, set
   const lastToggleAtRef = useRef(0);
   const frameRef = useRef(null);
   const activeIndex = Math.max(0, tabs.findIndex((tab) => tab.id === page));
+  const dropRef = useRef(null);
+  const dropIndexRef = useRef(activeIndex);
+
+  // iPhone: the droplet stretches to the next tab (glassPress.js). Elsewhere
+  // the CSS transition on kt-glass-drop slides it. Both only move a transform,
+  // which the compositor animates while the next screen draws.
+  useLayoutEffect(() => {
+    const previous = dropIndexRef.current;
+    dropIndexRef.current = activeIndex;
+    const drop = dropRef.current;
+    if (previous === activeIndex || !drop?.animate || currentGlass() !== "liquid" || prefersStillness()) return;
+    // A second tap before it settles carries on from where the droplet is.
+    const moving = drop.getAnimations().length > 0;
+    const from = moving ? `${new DOMMatrixReadOnly(getComputedStyle(drop).transform).m41}px` : dropPosition(previous);
+    drop.getAnimations().forEach((animation) => animation.cancel());
+    const { keyframes, options } = dropletMotion(from, dropPosition((previous + activeIndex) / 2), dropPosition(activeIndex));
+    drop.animate(keyframes, options);
+  }, [activeIndex]);
 
   useEffect(() => {
     function commitHidden(nextHidden, target, y) {
@@ -111,18 +133,12 @@ export default function BottomTabs({ badges = {}, forceHidden = false, page, set
       type="button"
       onClick={() => setPage(id)}
       aria-current={page === id ? "page" : undefined}
-      className={`kt-pressable flex min-h-[48px] w-full flex-col items-center justify-center gap-0.5 rounded-[20px] px-1.5 py-1.5 text-[11px] font-black select-none ${
-        page === id ? "text-white dark:text-slate-950" : "text-slate-500 hover:text-slate-950 dark:text-slate-400 dark:hover:text-white"
-      }`}
+      className="kt-glass-tab kt-pressable flex min-h-[48px] w-full select-none flex-col items-center justify-center gap-0.5 rounded-[26px] px-1.5 py-1.5 text-[11px] font-black"
     >
-      <span
-        className={`grid h-7 w-7 place-items-center rounded-xl ${
-          page === id ? "bg-white/10 dark:bg-slate-950/10" : "bg-white/[0.82] dark:bg-white/10"
-        } relative`}
-      >
-        {createElement(icon, { size: 18, strokeWidth: 2.25, absoluteStrokeWidth: true })}
+      <span className="relative grid h-7 w-7 place-items-center">
+        {createElement(icon, { size: 20, strokeWidth: page === id ? 2.5 : 2.1, absoluteStrokeWidth: true })}
         {Number(badges[id] || 0) > 0 ? (
-          <span className="absolute -right-2 -top-1 grid min-h-5 min-w-5 place-items-center rounded-full bg-rose-600 px-1 text-[9px] font-black leading-none text-white ring-2 ring-white">
+          <span className="absolute -right-3 -top-1.5 grid min-h-5 min-w-5 place-items-center rounded-full bg-rose-600 px-1 text-[9px] font-black leading-none text-white ring-2 ring-white">
             {Number(badges[id]) > 9 ? "9+" : Number(badges[id])}
           </span>
         ) : null}
@@ -147,16 +163,17 @@ export default function BottomTabs({ badges = {}, forceHidden = false, page, set
       aria-hidden={hidden}
       aria-label={t("nav.mainNavigation")}
     >
-      <div className="relative mx-auto grid max-w-md grid-cols-3 gap-1 rounded-[26px] border border-white/80 bg-white/65 p-1 shadow-2xl shadow-slate-950/15 ring-1 ring-slate-950/10 backdrop-blur-2xl supports-[backdrop-filter]:bg-white/55 dark:border-slate-700/60 dark:bg-slate-900/85 dark:shadow-black/40 dark:ring-white/10 dark:supports-[backdrop-filter]:bg-slate-900/75">
+      <div className="kt-glass-bar relative mx-auto grid max-w-md grid-cols-3 gap-1 rounded-[30px] p-1">
         {/* The highlight moves with a transform, which the compositor animates
             on its own: animating `left` ran on the main thread, so a jump from
             UrRide to Explore froze half-way (over UrMall) while Explore drew
             its first frame. Each step is one tab width plus the 0.25rem gap. */}
         <span
-          className="pointer-events-none absolute bottom-1 left-1 top-1 z-0 rounded-[22px] bg-slate-950/90 shadow-lg shadow-slate-950/20 transition-transform duration-300 ease-out will-change-transform dark:bg-white dark:shadow-black/40"
+          ref={dropRef}
+          className="kt-glass-drop pointer-events-none absolute bottom-1 left-1 top-1 z-0 rounded-[26px] will-change-transform"
           style={{
             width: "calc((100% - 1rem) / 3)",
-            transform: `translate3d(calc(${activeIndex} * (100% + 0.25rem)), 0, 0)`,
+            transform: `translate3d(${dropPosition(activeIndex)}, 0, 0)`,
           }}
           aria-hidden="true"
         />

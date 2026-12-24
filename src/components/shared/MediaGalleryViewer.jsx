@@ -270,7 +270,7 @@ export default function MediaGalleryViewer({
           onClick={requestCloseFromBack}
           onPointerDown={(event) => event.stopPropagation()}
           onPointerUp={(event) => event.stopPropagation()}
-          className="pointer-events-auto grid h-11 w-11 flex-none place-items-center rounded-full border border-white/15 bg-black/35 text-white shadow-xl backdrop-blur-md transition hover:bg-black/55"
+          className="kt-glass kt-glass-clear kt-glass-float pointer-events-auto grid h-11 w-11 flex-none place-items-center"
           aria-label={translateUi(copy.close)}
         >
           <ArrowLeft size={22} />

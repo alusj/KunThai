@@ -2571,9 +2571,7 @@ function NearbyAreaScreenContent({
               label={mapLocked ? t("urride.areaView.mapLocked") : backLabel}
               historyKey="transport-nearby-area"
               enableSwipe={false}
-              className={`h-12 w-12 rounded-2xl shadow-lg ${
-                mapLocked ? "bg-slate-900 text-white opacity-70" : "bg-white/95 text-slate-900 hover:bg-white"
-              }`}
+              className={`h-12 w-12 ${mapLocked ? "kt-glass-clear opacity-70" : "kt-glass-float"}`}
               iconSize={22}
             />
 

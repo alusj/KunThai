@@ -175,7 +175,7 @@ function ProfileSwipViewer({ posts, startIndex, feed, currentUserId, isOwner, on
           type="button"
           onClick={() => goBack()}
           aria-label={t("common.back")}
-          className="kt-pressable absolute left-3 top-[calc(var(--kt-safe-area-top,0px)+0.75rem)] z-40 grid h-11 w-11 place-items-center rounded-full border border-white/15 bg-slate-950/55 text-white shadow-2xl backdrop-blur-xl"
+          className="kt-glass kt-glass-clear kt-pressable absolute left-3 top-[calc(var(--kt-safe-area-top,0px)+0.75rem)] z-40 grid h-11 w-11 place-items-center"
         >
           <ArrowLeft size={20} />
         </button>

@@ -22,7 +22,7 @@ export default function AppBackButton({
       type="button"
       onClick={handleBack}
       aria-label={translateUi(label)}
-      className={`kt-icon-button kt-touchable flex h-10 w-10 shrink-0 rounded-xl ${className}`}
+      className={`kt-glass kt-touchable flex h-10 w-10 shrink-0 items-center justify-center text-slate-900 ${className}`}
     >
       <HiOutlineArrowLeft size={iconSize} />
     </button>

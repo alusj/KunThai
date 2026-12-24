@@ -264,7 +264,7 @@ function DoorTop({ onBack }) {
   return (
     <div className="kt-door__top">
       {onBack ? (
-        <button type="button" className="kt-door__back" onClick={onBack} aria-label={t("auth.back")}>
+        <button type="button" className="kt-door__back kt-glass kt-glass-clear" onClick={onBack} aria-label={t("auth.back")}>
           <ChevronLeft size={26} aria-hidden="true" />
         </button>
       ) : (

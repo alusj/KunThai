@@ -7,6 +7,7 @@ import './index.css'
 import App from './App.jsx'
 import "./styles/bankTheme.css";
 import "./styles/appearance.css";
+import "./styles/glass.css";
 import ToastProvider from "./components/Explore/shared/ToastProvider.jsx";
 import { AppearanceProvider } from "./components/AppearanceProvider.jsx";
 import { initNativePushNotifications, registerKunThaiServiceWorker } from "./Backend/services/pushService.js";
@@ -29,6 +30,7 @@ import { installLongAwayRestart } from "./Backend/services/longAwayRestart";
 import { installNativeBackButton, resetBrowserBackState } from "./Backend/hooks/useBrowserBack";
 import { installMediaReleaseOnHide } from "./components/Explore/shared/singleMediaPlayback";
 import { installButtonFeedback } from "./Backend/services/buttonFeedback";
+import { glassKind, installGlassPress } from "./Backend/services/glassPress";
 import { installSmallCopyFallback } from "./Backend/lib/smallImageCopy";
 import { installImageMemory } from "./Backend/lib/imageMemory";
 import { installNativeVideoPicker } from "./Backend/services/media/nativeVideoPicker";
@@ -41,6 +43,8 @@ consumeFreshStart();
 // Platform-specific CSS (index.css): "android", "ios" or "web".
 try {
   document.documentElement.dataset.ktPlatform = Capacitor.getPlatform();
+  // Liquid glass on iPhone, solid glass everywhere else (styles/glass.css).
+  document.documentElement.dataset.ktGlass = glassKind(Capacitor.getPlatform(), navigator);
 } catch {
   // Unknown platform: the shared rules apply.
 }
@@ -68,6 +72,8 @@ installNativeShare();
 // Actions in the UrMall and UrRide business admin screens: a spinner on the button
 // while it runs, then a success or error haptic (buttonFeedback.js).
 installButtonFeedback();
+// Glass buttons swell and wobble (iPhone) or dip and snap back (Android).
+installGlassPress();
 // A photo's small copy that cannot be loaded falls back to the original.
 installSmallCopyFallback();
 // Photos already shown are drawn at once when a screen is built again, and

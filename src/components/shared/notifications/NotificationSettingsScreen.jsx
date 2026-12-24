@@ -350,7 +350,7 @@ export default function NotificationSettingsScreen({ open, onClose, sector = "ex
           type="button"
           onClick={onClose}
           aria-label={i18nText("ui.literals.kb52b36b7269f")}
-          className="kt-touchable flex h-11 w-11 items-center justify-center rounded-full text-slate-800"
+          className="kt-glass kt-touchable flex h-11 w-11 shrink-0 items-center justify-center text-slate-800"
         >
           <ChevronLeft size={26} />
         </button>

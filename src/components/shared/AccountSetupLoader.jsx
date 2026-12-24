@@ -220,7 +220,7 @@ export default function AccountSetupLoader({ open, sector = "urmall", kind, prog
                   type="button"
                   onClick={onBack}
                   aria-label={t("registrationSaving.backAria")}
-                  className="kt-pressable flex h-11 items-center gap-1.5 rounded-full border border-white/15 bg-white/10 pl-2.5 pr-4 text-sm font-black text-white backdrop-blur transition hover:bg-white/15 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                  className="kt-glass kt-glass-clear kt-pressable flex h-11 items-center gap-1.5 pl-2.5 pr-4 text-sm font-black focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
                 >
                   <ChevronLeft size={20} strokeWidth={3} aria-hidden="true" />
                   {t("registrationSaving.back")}

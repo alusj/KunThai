@@ -33,10 +33,10 @@ function SkeletonBlock({ className = "" }) {
 function StaticHeaderButton({ accent = "slate", icon: Icon }) {
   useUiLocale();
   const activeClass = accent === "sky"
-    ? "border-sky-600 bg-sky-600 text-white shadow-sky-700/20"
+    ? "kt-glass-tint border-sky-600 bg-sky-600 text-white shadow-sky-700/20"
     : accent === "emerald"
-      ? "border-emerald-600 bg-emerald-600 text-white shadow-emerald-700/20"
-      : "border-slate-200 bg-white/90 text-slate-700";
+      ? "kt-glass-tint border-emerald-600 bg-emerald-600 text-white shadow-emerald-700/20"
+      : "kt-glass text-slate-700";
 
   return (
     <span
@@ -51,7 +51,7 @@ function StaticHeaderButton({ accent = "slate", icon: Icon }) {
 function AccountIconSkeleton() {
   useUiLocale();
   return (
-    <SkeletonBlock className="kt-premium-icon-button kt-premium-icon-button-square rounded-2xl border-slate-200 bg-slate-200/70" />
+    <SkeletonBlock className="kt-premium-icon-button kt-premium-icon-button-square rounded-full border-slate-200 bg-slate-200/70" />
   );
 }
 
@@ -108,7 +108,7 @@ function SellerHeaderShell() {
     <header className="sticky top-0 z-30 border-b border-gray-200 bg-white" data-static-shell="seller-header">
       <div className="flex h-16 w-full items-center justify-between gap-2 px-4 sm:px-6 lg:px-8">
         <div className="flex min-w-0 items-center gap-3">
-          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-gray-200 bg-white text-gray-700" aria-hidden="true">
+          <span className="kt-glass grid h-10 w-10 shrink-0 place-items-center text-gray-700" aria-hidden="true">
             <ArrowLeft size={19} />
           </span>
           <span className="hidden truncate text-sm font-semibold text-gray-900 sm:block">{t("urmall.biz.header.sellerDashboard")}</span>
@@ -329,9 +329,9 @@ function BottomShell({ activePage }) {
 
   return (
     <div className="fixed inset-x-6 bottom-3 z-30" data-static-shell="bottom-navigation">
-      <div className="relative mx-auto grid max-w-md grid-cols-3 gap-1 rounded-[26px] border border-white/80 bg-white/85 p-1 shadow-2xl backdrop-blur dark:border-slate-700/60 dark:bg-slate-900/90">
+      <div className="kt-glass-bar relative mx-auto grid max-w-md grid-cols-3 gap-1 rounded-[30px] p-1">
         {tabs.map(({ id, icon: Icon, label }) => (
-          <span key={id} className={`relative z-10 flex min-h-[48px] flex-col items-center justify-center gap-0.5 rounded-[20px] px-1.5 py-1.5 text-[11px] font-black ${id === activePage ? "bg-slate-950/90 text-white dark:bg-white dark:text-slate-950" : "text-slate-500 dark:text-slate-400"}`}>
+          <span key={id} aria-current={id === activePage ? "page" : undefined} className={`kt-glass-tab relative z-10 flex min-h-[48px] flex-col items-center justify-center gap-0.5 rounded-[26px] px-1.5 py-1.5 text-[11px] font-black ${id === activePage ? "kt-glass-drop" : ""}`}>
             <Icon size={18} strokeWidth={2.25} />
             <span>{translateUi(label)}</span>
           </span>
