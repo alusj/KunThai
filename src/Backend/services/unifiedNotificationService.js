@@ -4,6 +4,7 @@ import { openExploreResult, openMarketplaceProduct, openMarketplaceSeller } from
 import { platformRowBelongsInInbox } from "./campaigns/campaignDeliveryService";
 import { campaignCategoryIsOptional, campaignRowInbox } from "./campaigns/campaignModel";
 import { isDashboardCopy } from "./notificationDashboardRouting";
+import { urmallNotificationTarget } from "./marketplace/urmallNotificationTarget.js";
 
 export const UNIFIED_NOTIFICATIONS_UPDATED_EVENT = "kuntai-unified-notifications-updated";
 
@@ -409,35 +410,13 @@ export function openUnifiedNotification(item) {
       requestExploreScreen("");
       const tab = target === "explore:swip-tab" ? "Swip" : "UrFeed";
       window.setTimeout(() => window.dispatchEvent(new CustomEvent("explore-open-tab", { detail: { tab } })), 60);
-    } else if (target.startsWith("urmall:product")) {
-      if (!item?.actionData?.productId) return false;
-      openMarketplaceProduct({ id: item.actionData.productId });
-    } else if (target.startsWith("urmall:store")) {
-      if (!item?.actionData?.businessId) return false;
-      openMarketplaceSeller({ id: item.actionData.businessId });
-    } else if (target.startsWith("urmall:service-jobs")) {
-      // A service job request, quote or update: open that job.
-      const jobId = item?.actionData?.jobId || target.slice("urmall:service-jobs:".length) || "";
-      requestMarketplaceScreen("service-jobs", { jobId });
-    } else if (target.startsWith("urmall:product-requests")) {
-      // A shop has the product the buyer asked for: open their requests.
-      const requestId = item?.actionData?.requestId || target.slice("urmall:product-requests:".length) || "";
-      requestMarketplaceScreen("product-requests", { requestId });
-    } else if (target === "urmall:service-profile") {
-      // Service profile approved, certified or needing changes.
-      requestMarketplaceScreen("service-profile");
-    } else if (target.startsWith("urmall:my-listings")) {
-      // A "From people" listing: still for sale?, taken down, removed.
-      const listingId = item?.actionData?.listingId || target.slice("urmall:my-listings:".length) || "";
-      requestMarketplaceScreen("my-listings", { listingId });
-    } else if (target.startsWith("urmall:messages")) {
-      requestMarketplaceScreen("messages", { conversationId: item?.conversationId || item?.actionData?.conversationId || item?.rawId || "" });
-    } else if (target.startsWith("urmall:orders")) requestMarketplaceScreen("orders", { orderId: item?.orderId || item?.rawId || "" });
-    else if (target.startsWith("urmall:admin-roles")) requestMarketplaceScreen("admin-roles");
-    else if (target.startsWith("urmall:business-messages")) requestMarketplaceScreen("business-messages");
-    else if (target.startsWith("urmall:business")) requestMarketplaceScreen("business");
-    else if (target.startsWith("urmall") || item?.source === "marketplace") requestMarketplaceScreen("");
-    else if (target.startsWith("urride") || item?.source === "transport") {
+    } else if (target.startsWith("urmall") || item?.source === "marketplace") {
+      const opens = urmallNotificationTarget(item);
+      if (!opens) return false;
+      if (opens.productId) openMarketplaceProduct({ id: opens.productId });
+      else if (opens.businessId) openMarketplaceSeller({ id: opens.businessId });
+      else requestMarketplaceScreen(opens.screen, opens.detail);
+    } else if (target.startsWith("urride") || item?.source === "transport") {
       window.dispatchEvent(new CustomEvent("kuntai-return-main-page", { detail: { page: "transport", target: target === "urride" ? "urride:home" : target } }));
     } else if (target.startsWith("messages")) requestExploreScreen("Messages");
     else requestExploreScreen("Notifications");

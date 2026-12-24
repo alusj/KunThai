@@ -78,7 +78,7 @@ export async function fetchSellerHeaderState() {
     // Unread admin campaigns aimed at the seller dashboard.
     const campaignNotificationItems = (campaignItems || [])
       .filter((item) => item.status === "unread")
-      .map((item) => ({ id: `seller-campaign:${item.id}`, unread: true, created_at: item.created_at || null, title: item.title || "", body: item.body || "" }));
+      .map((item) => ({ id: `seller-campaign:${item.id}`, unread: true, created_at: item.created_at || null, title: item.title || "", body: item.body || "", row: item }));
     const notificationItems = [...campaignNotificationItems, ...attentionNotificationItems, ...activityNotificationItems];
 
     return {

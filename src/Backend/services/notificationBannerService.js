@@ -11,6 +11,7 @@ import { announceConnectionTrouble, isOnline } from "./networkService";
 import { showToast } from "./toastService";
 
 export const BANNER_EVENT = "kuntai-notification-banner";
+export const BANNER_DISMISS_EVENT = "kuntai-notification-banner-dismiss";
 export const OPEN_EXPLORE_SCREEN_EVENT = "kuntai-open-explore-screen";
 export const OPEN_MARKETPLACE_SCREEN_EVENT = "kuntai-open-marketplace-screen";
 
@@ -67,13 +68,41 @@ export function wasBannerShownRecently(prefixes = [], withinMs = 10_000) {
   return false;
 }
 
-export function showNotificationBanner({ title, body, avatarUrl = "", tone = "message", contextKey = "", onOpen = null, openLabel = "Open" }) {
+// The live update and the push about one thing carry the same words, and
+// either can arrive first (the live update waits for its details to load).
+// The second one is not shown. A push may cut a long body shorter, so only
+// the start of it counts.
+const SAME_NEWS_MS = 20_000;
+const recentTexts = new Map();
+
+function bannerTextKey(title, body) {
+  const plain = (value) => String(value || "").replace(/\s+/g, " ").trim();
+  return `${plain(title)}|${plain(body).slice(0, 60)}`;
+}
+
+export function wasSameBannerShown({ title, body, contextKey = "" }) {
+  const last = recentTexts.get(bannerTextKey(title, body));
+  return Boolean(last && last.contextKey !== contextKey && Date.now() - last.at < SAME_NEWS_MS);
+}
+
+/** Take the banner for this context off the screen (what it said is handled). */
+export function dismissNotificationBanner(contextKey) {
+  if (!contextKey || typeof window === "undefined") return;
+  window.dispatchEvent(new CustomEvent(BANNER_DISMISS_EVENT, { detail: { contextKey } }));
+}
+
+// persistent: stays until it is opened, closed, or dismissed by its context,
+// for news that needs an answer. onDismiss runs when the person closes it.
+export function showNotificationBanner({ title, body, avatarUrl = "", tone = "message", contextKey = "", onOpen = null, openLabel = "Open", persistent = false, onDismiss = null }) {
   if (!title && !body) return false;
   if (readExploreSettings().feedbackFx.banners === false) return false;
   if (isBannerContextActive(contextKey)) return false;
+  if (wasSameBannerShown({ title, body, contextKey })) return false;
 
+  const now = Date.now();
+  recentTexts.set(bannerTextKey(title, body), { at: now, contextKey });
+  for (const [key, last] of recentTexts) if (now - last.at > SAME_NEWS_MS) recentTexts.delete(key);
   if (contextKey) {
-    const now = Date.now();
     recentBanners.set(contextKey, now);
     for (const [key, shownAt] of recentBanners) if (now - shownAt > 60_000) recentBanners.delete(key);
   }
@@ -88,6 +117,8 @@ export function showNotificationBanner({ title, body, avatarUrl = "", tone = "me
         contextKey,
         onOpen: typeof onOpen === "function" ? onOpen : null,
         openLabel,
+        persistent: persistent === true,
+        onDismiss: typeof onDismiss === "function" ? onDismiss : null,
       },
     }),
   );

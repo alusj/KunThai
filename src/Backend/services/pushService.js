@@ -61,6 +61,7 @@ import {
 } from "./nativePushLogic";
 import { pushAnswerTarget, withPushText } from "./pushAnswerLogic";
 import { savePushAnswerFeatures, startPushAnswerLabels } from "./pushAnswerButtons";
+import { PRODUCT_REQUEST_NOTICE_TYPE, parseProductRequestRoute, productRequestPushRoute } from "./marketplace/productRequestNotice.js";
 
 const VAPID_PUBLIC_KEY = import.meta.env.VITE_VAPID_PUBLIC_KEY || "";
 
@@ -125,6 +126,12 @@ function navigateToTarget(target = "", url = "", messagePage = null) {
     if (kind === "urmall" && (id === "product" || id === "store") && itemId) {
       if (id === "product") openMarketplaceProduct({ id: itemId });
       else openMarketplaceSeller({ id: itemId });
+      return;
+    }
+    // "urmall:business:requests:<store>:<request>": a buyer wants a product.
+    const productRequest = parseProductRequestRoute(target);
+    if (productRequest) {
+      requestMarketplaceScreen("business-requests", { request: productRequest });
       return;
     }
     if (kind === "urmall") {
@@ -619,7 +626,9 @@ function handleForegroundPush(pushed) {
     window.dispatchEvent(new CustomEvent(name, { detail: { type: "native-push", route } }));
   });
   window.dispatchEvent(new CustomEvent(NATIVE_PUSH_RECEIVED_EVENT, { detail: { route, kind: banner?.kind || "" } }));
-  if (!banner) return;
+  // A buyer's product request: CrossServiceActivityHost shows it, with its
+  // photo and details, and keeps it up until the seller deals with it.
+  if (!banner || banner.kind === PRODUCT_REQUEST_NOTICE_TYPE) return;
   // An operator's trip push opens their request card (pushAnswerLogic.js).
   const openRoute = pushAnswerTarget({ data: { ...(notification?.data || {}), route: banner.route } })?.route || banner.route;
   setTimeout(() => {
@@ -701,7 +710,7 @@ export function initNativePushNotifications() {
     const data = action?.notification?.data || {};
     const target = pushAnswerTarget({ actionId: action?.actionId || "", data });
     if (!target) return;
-    queueNotificationTap({ route: target.route, key: pushTapKey(action), source: "native" });
+    queueNotificationTap({ route: productRequestPushRoute(target.route, data.kind), key: pushTapKey(action), source: "native" });
   })).catch(() => {});
   startPushAnswerLabels();
 

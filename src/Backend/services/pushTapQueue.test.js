@@ -94,7 +94,7 @@ console.info = (line) => logs.push(String(line));
 const push = await loadPushService();
 push.initNativePushNotifications();
 console.info = originalInfo;
-const tap = (route, id = "") => globalThis.__push.listeners.pushNotificationActionPerformed.forEach((fn) => fn({ actionId: "tap", notification: { id, data: route === undefined ? {} : { route } } }));
+const tap = (route, id = "", kind = "") => globalThis.__push.listeners.pushNotificationActionPerformed.forEach((fn) => fn({ actionId: "tap", notification: { id, data: route === undefined ? {} : { route, ...(kind ? { kind } : {}) } } }));
 const opened = () => globalThis.__push.opened.splice(0);
 
 test("the tap listener is registered once, first, at start-up", () => {
@@ -161,6 +161,14 @@ test("a second tap while waiting replaces the first; only the latest opens", () 
   tap("urride", "wait-2");
   push.setNotificationNavigationReady(true);
   assert.deepEqual(opened(), ["page transport urride"]);
+});
+
+test("a product request push opens the seller's requests, also one sent before it named the request", () => {
+  push.setNotificationNavigationReady(true);
+  tap("urmall:business:requests:store-1:request-1", "request-new");
+  tap("urmall:business", "request-old", "urmall_product_request");
+  tap("urmall:business", "other-seller-notice", "verification_approved");
+  assert.deepEqual(opened(), ["urmall business-requests", "urmall business-requests", "urmall business"]);
 });
 
 test("malformed or unknown payloads open a safe screen, never nothing", () => {

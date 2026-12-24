@@ -75,6 +75,8 @@ import { shortErrorToast } from "../../../../Backend/services/friendlyErrorServi
 import { NAV_TRANSITION_MS } from "../../../shared/navigationMotion";
 import VerificationRequestNotice from "../../../shared/VerificationRequestNotice";
 import SellerProductRequestsCard from "../../requests/SellerProductRequestsCard";
+import SellerProductRequestsScreen from "../../requests/SellerProductRequestsScreen";
+import { latestProductRequestNotice } from "../../../../Backend/services/marketplace/productRequestNoticeService";
 
 const SELLER_SCREEN_ANIMATION_MS = NAV_TRANSITION_MS;
 
@@ -135,7 +137,7 @@ function SellerFullScreen({ animation = "stack", children, hideHeader = false, e
   );
 }
 
-export default function Business({ initialScreen = "", initialChat = null, onBack, onInitialScreenHandled }) {
+export default function Business({ initialScreen = "", initialChat = null, initialRequest = null, onBack, onInitialScreenHandled }) {
   // Saving actions here get a button spinner and a success vibration.
   useActionFeedbackScope();
   useI18n();
@@ -162,6 +164,8 @@ export default function Business({ initialScreen = "", initialChat = null, onBac
   const [profileInitialView, setProfileInitialView] = useState("menu");
   const [editingProduct, setEditingProduct] = useState(null);
   const [selectedProduct, setSelectedProduct] = useState(null);
+  // The store and request a product request notice named.
+  const [requestedProduct, setRequestedProduct] = useState(null);
   const [visibleScreen, setVisibleScreen] = useState("dashboard");
   const [screenPanelOpen, setScreenPanelOpen] = useState(false);
   const [dashboardReveal, setDashboardReveal] = useState(null);
@@ -270,11 +274,16 @@ export default function Business({ initialScreen = "", initialChat = null, onBac
 
   useEffect(() => {
     if (!hasBusiness || !initialScreen) return;
+    if (initialScreen === "productRequests") {
+      setRequestedProduct(initialRequest);
+      // A push from before requests were named: the newest one is meant.
+      if (!initialRequest?.requestId) latestProductRequestNotice().then(setRequestedProduct).catch(() => {});
+    }
     if (activeScreen !== initialScreen) {
       pushSellerScreen({ screen: initialScreen, state: { openedFromNotification: true, ...(initialScreen === "messages" && initialChat ? { chat: initialChat } : {}) } });
     }
     onInitialScreenHandled?.();
-  }, [activeScreen, hasBusiness, initialChat, initialScreen, onInitialScreenHandled, pushSellerScreen]);
+  }, [activeScreen, hasBusiness, initialChat, initialRequest, initialScreen, onInitialScreenHandled, pushSellerScreen]);
 
   useEffect(() => {
     if (!hasBusiness) return undefined;
@@ -784,6 +793,23 @@ export default function Business({ initialScreen = "", initialChat = null, onBac
       );
     }
 
+    if (visibleScreen === "productRequests") {
+      const storeId = requestedProduct?.businessId || sellerOverview.business?.id || "";
+      return (
+        <SellerFullScreen
+          key="productRequests"
+          eyebrow={businesses.find((business) => business.id === storeId)?.identity?.businessName || sellerOverview.business?.name}
+          title={t("productRequests.sellerTitle")}
+          onBack={goBackSellerScreen}
+          open={screenPanelOpen}
+        >
+          <div className="kt-seller-screen-content mx-auto w-full max-w-3xl">
+            <SellerProductRequestsScreen businessId={storeId} request={requestedProduct} />
+          </div>
+        </SellerFullScreen>
+      );
+    }
+
     if (visibleScreen === "notifications") {
       return (
         <SellerFullScreen
@@ -795,7 +821,14 @@ export default function Business({ initialScreen = "", initialChat = null, onBac
           open={screenPanelOpen}
         >
           <div className="space-y-6">
-            <CampaignInboxSection inbox="urmall.seller" onNavigate={goBackSellerScreen} />
+            <CampaignInboxSection
+              inbox="urmall.seller"
+              onNavigate={(item) => {
+                // A notice about a seller screen opens over this one; going
+                // back now would close it again.
+                if (!String(item?.action_target || "").startsWith("urmall:business-")) goBackSellerScreen();
+              }}
+            />
             <BusinessAttention
               onAction={(item) => {
                 if (item.id === "add-first-product") startAddListing();
@@ -1136,7 +1169,7 @@ function SellerDashboardSkeleton({ onBack }) {
             <button
               type="button"
               onClick={onBack}
-              className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-gray-200 bg-white text-gray-700"
+              className="kt-glass grid h-10 w-10 shrink-0 place-items-center text-gray-700"
               aria-label={t("common.back")}
             >
               <ArrowLeft size={19} />

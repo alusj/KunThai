@@ -42,7 +42,7 @@ export default function CampaignInboxSection({ inbox, title = "KunThai updates",
     if (item.action_target) {
       if (!openUnifiedNotification(mapSurfacePlatformNotification(item))) return;
       recordCampaignClick(item, { cta: true }).catch(() => {});
-      onNavigate?.();
+      onNavigate?.(item);
     } else {
       recordCampaignRead(item).catch(() => {});
     }

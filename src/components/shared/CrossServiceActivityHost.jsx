@@ -3,7 +3,13 @@ import { isHeavyUploadActive } from "../../Backend/services/uploadActivity";
 
 import supabase from "../../Backend/lib/supabaseClient";
 import { haptics, sounds, startArrivalHorn, startRinging, stopRinging } from "../../Backend/services/feedbackService";
-import { requestExploreScreen, requestMarketplaceScreen, showNotificationBanner } from "../../Backend/services/notificationBannerService";
+import {
+  requestExploreScreen,
+  requestMarketplaceScreen,
+  showNotificationBanner,
+  wasBannerShownRecently,
+  wasSameBannerShown,
+} from "../../Backend/services/notificationBannerService";
 import { showToast } from "../../Backend/services/toastService";
 import {
   getUnseenNotificationCount,
@@ -12,7 +18,10 @@ import {
 import { showKunThaiSystemNotification } from "../../Backend/services/pushService";
 import { t as i18nText } from "../../i18n/index";
 import { fetchSurfacePlatformNotifications } from "../../Backend/services/surfaceNotificationService";
-import { PLATFORM_NOTIFICATIONS_CHANGED_EVENT } from "../../Backend/services/surfaceNotificationModels";
+import { PLATFORM_NOTIFICATIONS_CHANGED_EVENT, mapSurfacePlatformNotification } from "../../Backend/services/surfaceNotificationModels";
+import { openUnifiedNotification } from "../../Backend/services/unifiedNotificationService";
+import { PRODUCT_REQUESTS_CHANGED_EVENT, isProductRequestNotice, waitingProductRequestNotices } from "../../Backend/services/marketplace/productRequestNotice.js";
+import { announceProductRequest, markProductRequestsSeen, watchProductRequestsOpening } from "../../Backend/services/marketplace/productRequestNoticeService";
 import { App as CapacitorApp } from "@capacitor/app";
 import { getUrMallBuyerSettings } from "../../Backend/services/marketplace/marketplaceBuyerSettings";
 import { describeActivity } from "../../Backend/services/activityBannerText";
@@ -132,6 +141,26 @@ function isTripCritical(page, source, item) {
   return item?.type === "operator_arrived";
 }
 
+// The push about a new order or message can arrive before this host has loaded
+// it; its banner then already said so (the push shows "native-push:<route>").
+const PUSH_BANNERS_FOR = {
+  orders: ["native-push:orders", "native-push:urmall:orders"],
+  messages: ["native-push:urmall:messages", "native-push:urmall:business-messages"],
+};
+const PUSH_BANNER_COVERS_MS = 15_000;
+
+function pushAlreadySaidIt(page, source) {
+  const pushed = page === "marketplace" ? PUSH_BANNERS_FOR[source] : null;
+  return Boolean(pushed && wasBannerShownRecently(pushed, PUSH_BANNER_COVERS_MS));
+}
+
+// A seller notice opens what it is about; without a screen of its own, the
+// seller's notifications.
+function openSellerNotice(item) {
+  if (item.row?.action_target && openUnifiedNotification(mapSurfacePlatformNotification(item.row))) return;
+  requestMarketplaceScreen("business-notifications");
+}
+
 function announceActivity({ body: genericBody, item, page, source, title: genericTitle, feedback, onOpened }) {
   if (!genericBody || !item) return;
   if (!floatingBannersEnabled && !isTripCritical(page, source, item)) return;
@@ -149,6 +178,7 @@ function announceActivity({ body: genericBody, item, page, source, title: generi
   if (page === "transport" && source === "notifications" && !item.activityScope
     && readPassengerTripAlertsOff()) return;
   const contextKey = `${page}:${source}`;
+  if (pushAlreadySaidIt(page, source) || wasSameBannerShown({ title, body, contextKey })) return;
 
   // A new-message banner should land on the conversation list, not just the
   // service home, so tapping it takes the user straight toward the message
@@ -162,14 +192,16 @@ function announceActivity({ body: genericBody, item, page, source, title: generi
       ? () => requestMarketplaceScreen("business-messages")
       : page === "marketplace" && source === "orders"
         ? () => requestMarketplaceScreen("orders")
-        : () => openService(page);
+        : page === "marketplace" && source === "notifications"
+          ? () => openSellerNotice(item)
+          : () => openService(page);
 
   (feedback || (() => defaultActivityFeedback(page)))();
   showNotificationBanner({
     title,
     body,
     contextKey,
-    openLabel: page === "marketplace" ? "Open UrMall" : "Open UrRide",
+    openLabel: page === "marketplace" ? i18nText("common.open") : "Open UrRide",
     onOpen: () => {
       onOpened?.();
       onOpen();
@@ -295,7 +327,15 @@ export default function CrossServiceActivityHost({
 
         const sellerOrderItems = sellerState?.orderItems || [];
         const sellerMessageItems = sellerState?.messageItems || [];
-        const sellerNotificationItems = unseenItems("urmall:seller:notifications", sellerState?.notificationItems || []);
+        const sellerNotices = sellerState?.notificationItems || [];
+        // A buyer's product request has its own banner, which waits for the
+        // seller: also when KunThai was closed as it arrived.
+        if (floatingBannersEnabled) {
+          waitingProductRequestNotices(sellerNotices.map((item) => item.row).filter(Boolean))
+            .reverse()
+            .forEach((row) => announceProductRequest(row).catch(() => {}));
+        }
+        const sellerNotificationItems = unseenItems("urmall:seller:notifications", sellerNotices);
         const buyerOrderItems = buyerOrders
           .filter((order) => String(order.status || "").toLowerCase() === "pending")
           .map(mapBuyerOrder);
@@ -336,7 +376,7 @@ export default function CrossServiceActivityHost({
           announceActivity({
             title: i18nText("ui.literals.kb27663c8d970"),
             body: i18nText("ui.literals.k8b400f126918"),
-            item: firstNewItem(nextState.notificationItems, previous.notificationItems),
+            item: firstNewItem(nextState.notificationItems.filter((item) => !isProductRequestNotice(item.row)), previous.notificationItems),
             page: "marketplace",
             source: "notifications",
           });
@@ -480,6 +520,13 @@ export default function CrossServiceActivityHost({
     ];
     eventNames.forEach((eventName) => window.addEventListener(eventName, refreshAll));
 
+    // Answered on the dashboard or the requests screen: its banner goes too.
+    const onProductRequestAnswered = (event) => {
+      if (event.detail?.answer) markProductRequestsSeen([event.detail.id]).catch(() => {});
+    };
+    window.addEventListener(PRODUCT_REQUESTS_CHANGED_EVENT, onProductRequestAnswered);
+    const stopWatchingRequests = watchProductRequestsOpening();
+
     // Coming back to KunThai (a push was seen outside the app): live events
     // sent while it was away never arrive, so every badge reloads at once
     // instead of waiting for the next timer.
@@ -522,6 +569,9 @@ export default function CrossServiceActivityHost({
           { event: "*", schema: "public", table: "platform_notifications", filter: `user_id=eq.${userId}` },
           (payload) => {
             const sector = String(payload.new?.sector || payload.old?.sector || "");
+            if (payload.eventType === "INSERT" && floatingBannersEnabled && isProductRequestNotice(payload.new)) {
+              announceProductRequest(payload.new).catch(() => {});
+            }
             if (sector === "marketplace") refreshMarketplace();
             if (sector === "transport") refreshTransport();
             const type = String(payload.new?.notification_type || payload.old?.notification_type || "");
@@ -547,6 +597,8 @@ export default function CrossServiceActivityHost({
       transportCompanyCleanup();
       passengerTripCleanup();
       eventNames.forEach((eventName) => window.removeEventListener(eventName, refreshAll));
+      window.removeEventListener(PRODUCT_REQUESTS_CHANGED_EVENT, onProductRequestAnswered);
+      stopWatchingRequests();
       window.clearTimeout(returnTimer);
       document.removeEventListener("visibilitychange", refreshOnReturn);
       window.removeEventListener("focus", refreshOnReturn);

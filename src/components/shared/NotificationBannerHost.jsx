@@ -2,11 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import { HiOutlineBellAlert, HiOutlineChatBubbleLeftRight, HiOutlineXMark } from "react-icons/hi2";
 
 import {
+  BANNER_DISMISS_EVENT,
   BANNER_EVENT,
   isBannerContextActive,
   requestExploreScreen,
   runNotificationAction,
   showNotificationBanner,
+  wasSameBannerShown,
 } from "../../Backend/services/notificationBannerService";
 import {
   fetchExploreConversations,
@@ -39,6 +41,7 @@ import { uiText as translateUi, useI18n as useUiLocale } from "../../i18n/index.
 const BANNER_EXIT_MS = 280;
 const BANNER_DURATION_MS = 6000;
 const PER_SOURCE_COOLDOWN_MS = 4000;
+const MAX_BANNERS = 3;
 const REFERRAL_NOTIFICATION_TYPES = new Set(["visibility_credit_reward", "visibility_invite_success"]);
 const NOTIFICATION_LABELS = {
   reaction: "liked your post",
@@ -75,6 +78,18 @@ function messagePreview(row) {
   return String(row?.body || "New message");
 }
 
+// At most three on screen. One that waits for an answer keeps its place; the
+// oldest passing one makes room.
+function keepNewest(items) {
+  const kept = [...items];
+  while (kept.length > MAX_BANNERS) {
+    let drop = kept.length - 1;
+    while (drop > 0 && kept[drop].persistent) drop -= 1;
+    kept.splice(drop > 0 ? drop : kept.length - 1, 1);
+  }
+  return kept;
+}
+
 export default function NotificationBannerHost({ userId = "" }) {
   useUiLocale();
   const [items, setItems] = useState([]);
@@ -100,14 +115,27 @@ export default function NotificationBannerHost({ userId = "" }) {
 
     function handleBanner(event) {
       const banner = { ...(event.detail || {}), leaving: false };
-      setItems((current) => [banner, ...current.filter((item) => item.contextKey !== banner.contextKey || !banner.contextKey)].slice(0, 3));
+      setItems((current) => keepNewest([banner, ...current.filter((item) => item.contextKey !== banner.contextKey || !banner.contextKey)]));
+      if (banner.persistent) return;
       const timer = window.setTimeout(() => dismissBanner(banner.id), BANNER_DURATION_MS);
       timers.set(banner.id, timer);
     }
 
+    // What a banner said was handled somewhere else (answered on its screen).
+    function handleDismiss(event) {
+      const contextKey = event.detail?.contextKey;
+      setItems((current) => {
+        const gone = current.filter((item) => item.contextKey === contextKey && !item.leaving);
+        gone.forEach((item) => window.setTimeout(() => dismissBanner(item.id), 0));
+        return current;
+      });
+    }
+
     window.addEventListener(BANNER_EVENT, handleBanner);
+    window.addEventListener(BANNER_DISMISS_EVENT, handleDismiss);
     return () => {
       window.removeEventListener(BANNER_EVENT, handleBanner);
+      window.removeEventListener(BANNER_DISMISS_EVENT, handleDismiss);
       timers.forEach((timer) => window.clearTimeout(timer));
       timers.clear();
     };
@@ -256,14 +284,19 @@ export default function NotificationBannerHost({ userId = "" }) {
         && !/growth_tip/i.test(String(row.notification_type || ""));
       if (!referralNotification && !serviceNotice && !["floating", "urgent"].includes(row.presentation) && !["urgent", "critical"].includes(row.priority)) return;
       if (underCooldown(`platform:${row.notification_type}:${row.id}`)) return;
+      const title = row.title || "KunThai update";
+      const body = row.body || "Your KunThai account has a new update.";
+      const contextKey = `platform-notification:${row.id}`;
+      // The push for this row got here first: no second banner, no second sound.
+      if (wasSameBannerShown({ title, body, contextKey })) return;
 
       haptics.light(row.sector || "explore");
       sounds.notification(row.sector || "explore");
       const shown = showNotificationBanner({
-        title: row.title || "KunThai update",
-        body: row.body || "Your KunThai account has a new update.",
+        title,
+        body,
         tone: "activity",
-        contextKey: `platform-notification:${row.id}`,
+        contextKey,
         openLabel: "View",
         onOpen: () => {
           if (!openUnifiedNotification(mapSurfacePlatformNotification(row))) return false;
@@ -335,7 +368,10 @@ export default function NotificationBannerHost({ userId = "" }) {
             </button>
             <button
               type="button"
-              onClick={() => dismissBanner(item.id)}
+              onClick={() => {
+                item.onDismiss?.();
+                dismissBanner(item.id);
+              }}
               className="m-2 flex h-9 w-9 flex-none items-center justify-center self-start rounded-2xl bg-slate-100 text-slate-500 transition hover:bg-slate-200 hover:text-slate-800"
               aria-label={i18nText("ui.literals.kdc83cd803134")}
             >

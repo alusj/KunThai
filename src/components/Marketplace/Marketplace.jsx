@@ -73,6 +73,15 @@ function useAutoHideOnScroll(disabled) {
   return hidden;
 }
 
+// Seller workspace screens a notification or another page can ask for.
+const BUSINESS_DEEP_LINK_SCREENS = Object.freeze({
+  business: "",
+  "business-messages": "messages",
+  "business-requests": "productRequests",
+  "business-notifications": "notifications",
+  "business-register": "addBusiness",
+});
+
 export default function Marketplace({ active = true, nav, setNav, onActivityChange, onNotificationCountChange }) {
   useLifecycleAudit("screen", "UrMall");
   const { t } = useI18n();
@@ -88,6 +97,8 @@ export default function Marketplace({ active = true, nav, setNav, onActivityChan
   const [businessInitialScreen, setBusinessInitialScreen] = useState("");
   // The seller chat a notification asked for ({ businessId, buyerId }).
   const [businessInitialChat, setBusinessInitialChat] = useState(null);
+  // The product request a notification asked for ({ businessId, requestId }).
+  const [businessInitialRequest, setBusinessInitialRequest] = useState(null);
 
   // Cross-service deep-links switch to UrMall and open the requested buyer or
   // seller workspace. Consume pending requests on mount and also honor them
@@ -121,12 +132,13 @@ export default function Marketplace({ active = true, nav, setNav, onActivityChan
         setRequestedMenuScreen("adminRoles");
         return;
       }
-      if (screen === "business" || screen === "business-messages" || screen === "business-register") {
+      if (Object.hasOwn(BUSINESS_DEEP_LINK_SCREENS, screen)) {
         setActiveUtility(null);
         // "business-register": reopen "Add business" after a registration
         // that could not finish in the background.
-        setBusinessInitialScreen(screen === "business-messages" ? "messages" : screen === "business-register" ? "addBusiness" : "");
+        setBusinessInitialScreen(BUSINESS_DEEP_LINK_SCREENS[screen]);
         setBusinessInitialChat(screen === "business-messages" && detail.chat?.buyerId ? detail.chat : null);
+        setBusinessInitialRequest(screen === "business-requests" ? detail.request || {} : null);
         setNav({ root: "marketplace", sub: "business" });
       }
     }
@@ -388,6 +400,7 @@ export default function Marketplace({ active = true, nav, setNav, onActivityChan
         <Business
           initialScreen={businessInitialScreen}
           initialChat={businessInitialChat}
+          initialRequest={businessInitialRequest}
           onInitialScreenHandled={() => setBusinessInitialScreen("")}
           onBack={closeMyBiz}
         />

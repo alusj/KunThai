@@ -7,9 +7,10 @@ import { getActiveCountryProfile } from "../../../data/globalCountryProfiles";
 import { t } from "../../../i18n/index.js";
 import { isNetworkError } from "../friendlyErrorService";
 import { uploadPeopleMarketPhoto } from "./peopleMarketService";
+import { PRODUCT_REQUESTS_CHANGED_EVENT } from "./productRequestNotice.js";
 import { PRODUCT_REQUEST_RULES, productRequestErrorKey } from "./productRequestRules.js";
 
-export const PRODUCT_REQUESTS_CHANGED_EVENT = "urmall-product-requests-changed";
+export { PRODUCT_REQUESTS_CHANGED_EVENT };
 
 function emit(name, detail = {}) {
   if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(name, { detail }));
