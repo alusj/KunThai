@@ -9,6 +9,7 @@ import {
   isDirectConversationWith,
   splitMessageSections,
   topicSides,
+  newMessageCount,
   unreadTotal,
   filterBlockedConversations,
   filterBlockedMessages,
@@ -208,4 +209,18 @@ test("a personal chat and an item chat with the same person are kept apart", () 
   assert.equal(isDirectConversationWith(direct, ME, THEM), true);
   assert.equal(isDirectConversationWith(item, ME, THEM), false);
   assert.equal(isDirectConversationWith({ ...direct, spaceId: "s" }, ME, THEM), false);
+});
+
+test("the Explore number leaves out messages already looked at and blocked chats", () => {
+  const chats = [
+    { id: "seen", participantIds: [ME, THEM], unreadCount: 1, updatedAt: "2026-12-23T20:40:07Z" },
+    { id: "new", participantIds: [ME, "other"], unreadCount: 2, updatedAt: "2026-12-23T22:00:00Z" },
+    { id: "blocked", participantIds: [ME, "blocked-person"], unreadCount: 4, updatedAt: "2026-12-23T22:10:00Z" },
+  ];
+  const visitedAt = Date.parse("2026-12-23T21:38:19Z");
+  const blocked = new Set(["blocked-person"]);
+  assert.equal(newMessageCount(chats, { visitedAt, blocked, currentUserId: ME }), 2);
+  assert.equal(newMessageCount(chats, { currentUserId: ME }), 7);
+  assert.equal(newMessageCount([chats[0]], { visitedAt, currentUserId: ME }), 0);
+  assert.equal(newMessageCount(), 0);
 });

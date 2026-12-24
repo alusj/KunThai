@@ -242,6 +242,16 @@ export function unreadTotal(conversations = []) {
   return conversations.reduce((total, conversation) => total + (Number(conversation?.unreadCount) || 0), 0);
 }
 
+// The number on the Explore tab, the header's message button and the menu:
+// unread messages that came after the person last looked at Messages. A
+// blocked chat is not in the inbox, so it never counts here either.
+export function newMessageCount(conversations = [], { visitedAt = 0, blocked = null, currentUserId = "" } = {}) {
+  return unreadTotal(filterBlockedConversations(conversations, blocked, currentUserId).filter((conversation) => {
+    const updatedAt = new Date(conversation?.updatedAt || 0).getTime();
+    return !(visitedAt && Number.isFinite(updatedAt) && updatedAt > 0 && updatedAt <= visitedAt);
+  }));
+}
+
 // Splits a section into the chats where this account sells / provides and the
 // ones where it buys / hires.
 export function topicSides(conversations = [], currentUserId = "") {

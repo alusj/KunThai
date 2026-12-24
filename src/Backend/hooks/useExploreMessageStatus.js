@@ -12,7 +12,9 @@ import {
   subscribeToExploreInstantDelivery,
   subscribeToExploreMessages,
 } from "../services/explore/messageService";
+import { newMessageCount } from "../services/explore/messageInboxModels.js";
 import { readExploreSettings } from "../services/explore/preferencesService";
+import { readBlockedUsers } from "../services/explore/safetyService";
 import {
   EXPLORE_MESSAGE_SEEN_SCOPE,
   readNotificationScopeVisitedAt,
@@ -64,11 +66,17 @@ export function useExploreMessageStatus(currentUserId = "") {
   const [activity, setActivity] = useState(() => fetchExploreMessageActivity());
   const [messagesVisitedAt, setMessagesVisitedAt] = useState(() => readNotificationScopeVisitedAt(EXPLORE_MESSAGE_SEEN_SCOPE));
 
-  useEffect(() => subscribeNotificationSeen((event) => {
-    if (event.detail?.scope === EXPLORE_MESSAGE_SEEN_SCOPE || event.detail?.scope === "*") {
-      setMessagesVisitedAt(readNotificationScopeVisitedAt(EXPLORE_MESSAGE_SEEN_SCOPE));
-    }
-  }), []);
+  // Kept per account, and the bottom tabs are on screen before the app knows
+  // who is signed in: read it again for that person. Without this the Explore
+  // tab counted messages already looked at after every restart, with nothing
+  // inside Explore to match the number.
+  useEffect(() => {
+    const readVisitedAt = () => setMessagesVisitedAt(readNotificationScopeVisitedAt(EXPLORE_MESSAGE_SEEN_SCOPE));
+    readVisitedAt();
+    return subscribeNotificationSeen((event) => {
+      if (event.detail?.scope === EXPLORE_MESSAGE_SEEN_SCOPE || event.detail?.scope === "*") readVisitedAt();
+    });
+  }, [currentUserId]);
 
   useEffect(() => {
     function reloadMessages(options) {
@@ -192,11 +200,7 @@ export function useExploreMessageStatus(currentUserId = "") {
 
   return useMemo(() => {
     const settings = readExploreSettings().messages;
-    const unreadCount = conversations.reduce((total, conversation) => {
-      const updatedAt = new Date(conversation.updatedAt || 0).getTime();
-      if (messagesVisitedAt && Number.isFinite(updatedAt) && updatedAt > 0 && updatedAt <= messagesVisitedAt) return total;
-      return total + (conversation.unreadCount || 0);
-    }, 0);
+    const unreadCount = newMessageCount(conversations, { visitedAt: messagesVisitedAt, blocked: readBlockedUsers(), currentUserId });
     const liveActivity = activity.find((item) => item.userId !== currentUserId && isFreshActivity(item));
     const activeConversation = conversations.find((conversation) => Date.now() - new Date(conversation.updatedAt || 0).getTime() < 5 * 60 * 1000);
     const visibleActivity = liveActivity && (
