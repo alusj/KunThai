@@ -21,6 +21,7 @@ import { isConnectionFailure } from "../../../Backend/services/friendlyErrorServ
 import { announceConnectionTrouble } from "../../../Backend/services/networkService";
 import { resizedImageUrl } from "../../../Backend/lib/imageProxy";
 import { useI18n } from "../../../i18n";
+import Photo from "../../shared/Photo";
 
 function productPriceLabel(product, t) {
   // A business post in Explore has no price: say where it is and who posted it.
@@ -244,7 +245,7 @@ export default function PhotoSearchPanel({ file, products = [], verticalEntries 
             >
               <span className="grid h-14 w-14 flex-none place-items-center overflow-hidden rounded-xl bg-gray-200 text-gray-500">
                 {product.imageUrl ? (
-                  <img src={resizedImageUrl(product.imageUrl, { width: 128, quality: 70 })} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
+                  <Photo src={resizedImageUrl(product.imageUrl, { width: 128, quality: 70 })} alt="" loading="lazy" className="h-full w-full object-cover" />
                 ) : (
                   <Package size={18} />
                 )}

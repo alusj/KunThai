@@ -21,6 +21,7 @@ import {
   notificationBelongsToSurface,
 } from "../services/surfaceNotificationModels";
 import { platformRowBelongsInInbox } from "../services/campaigns/campaignDeliveryService";
+import { isWithdrawnNotice } from "../services/explore/reactionNotices";
 
 const NOTIFICATIONS_MEMORY = {
   items: [],
@@ -241,8 +242,11 @@ export function useExploreNotifications(requestedUserId = "") {
             }
 
             const nextItem = normalizeNotification(payload.new);
+            const others = NOTIFICATIONS_MEMORY.items.filter((item) => item.id !== nextItem.id);
+            const known = NOTIFICATIONS_MEMORY.items.find((item) => item.id === nextItem.id);
+            // A like taken back takes its notice away; liked again, it is back.
             const storedItems = storeNotificationMemory(
-              NOTIFICATIONS_MEMORY.items.map((item) => (item.id === nextItem.id ? { ...item, ...nextItem } : item)),
+              isWithdrawnNotice(nextItem) ? others : [{ ...known, ...nextItem }, ...others],
               currentUserId,
             );
             setNotifications(visibleNotifications(storedItems));

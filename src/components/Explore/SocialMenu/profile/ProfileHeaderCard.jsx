@@ -869,6 +869,7 @@ export default function ProfileHeaderCard({
                   <motion.button
                     ref={creditMenuButtonRef}
                     type="button"
+                    data-direction="visibility-credits"
                     onClick={() => setCreditMenuOpen((current) => !current)}
                     whileHover={{ scale: 1.08 }}
                     whileTap={{ scale: 0.92 }}
@@ -884,6 +885,7 @@ export default function ProfileHeaderCard({
                     {creditMenuOpen ? (
                       <motion.div
                         ref={creditMenuPanelRef}
+                        data-direction-quiet
                         initial={{ opacity: 0, y: creditMenuPlacement === "top" ? 8 : -8, scale: 0.96 }}
                         animate={{ opacity: 1, y: 0, scale: 1 }}
                         exit={{ opacity: 0, y: creditMenuPlacement === "top" ? 6 : -6, scale: 0.97 }}

@@ -14,10 +14,10 @@ test("each screen stops at its own limit and reopens after removal", () => {
 
 test("both native pickers receive the remaining slots", (t) => {
   let sent;
-  globalThis.window = { webkit: { messageHandlers: { ktVideoPick: { postMessage: msg => { sent = msg; } } } } };
+  globalThis.window = { webkit: { messageHandlers: { ktMediaPick: { postMessage: msg => { sent = msg; } } } } };
   t.after(() => { delete globalThis.window; });
   imageSelection(6, 4).onClickCapture({});
-  assert.equal(sent.photoLimit, 2);
+  assert.equal(sent.limit, 2);
   assert.equal(window.ktPhotoSelection.remaining, 2);
 });
 

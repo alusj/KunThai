@@ -8,7 +8,7 @@ import AppBackTab from "../../shared/AppBackTab";
 import AppPortal from "../../shared/AppPortal";
 import useBodyScrollLock from "../../shared/useBodyScrollLock";
 import { resizedImageUrl } from "../../../Backend/lib/imageProxy";
-import { wasImageShown } from "../../../Backend/lib/imageMemory";
+import Photo from "../../shared/Photo";
 import { useBrowserBack } from "../../../Backend/hooks/useBrowserBack";
 import { t } from "../../../i18n/index.js";
 
@@ -105,13 +105,6 @@ export function PeopleSheet({ open, onClose, labelledBy, title, eyebrow = "", ch
 
 // Grid card shell: identical to the retail and vertical cards so the new cards
 // line up beside them in the mixed UrMall grid.
-// A photo already shown this session (coming back to UrMall) is drawn in the
-// first frame, like the shop products' photos, not a frame later on an empty
-// card.
-function ShownImage({ src, ...props }) {
-  return <img src={src} decoding={wasImageShown(src) ? "sync" : "async"} {...props} />;
-}
-
 export function GridCardShell({ image, imageAlt, badges, children, onClick }) {
   return (
     <article
@@ -128,7 +121,7 @@ export function GridCardShell({ image, imageAlt, badges, children, onClick }) {
     >
       <div className="relative aspect-[4/3] overflow-hidden bg-gray-100">
         {image ? (
-          <ShownImage src={resizedImageUrl(image, { width: 480, quality: 70 })} alt={imageAlt} loading="lazy" className="h-full w-full object-cover transition duration-300 group-hover:scale-105" />
+          <Photo src={resizedImageUrl(image, { width: 480, quality: 70 })} alt={imageAlt} loading="lazy" className="h-full w-full object-cover transition duration-300 group-hover:scale-105" />
         ) : (
           <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-gray-100 via-white to-emerald-50 text-gray-400">
             <PackageSearch size={34} strokeWidth={1.8} />
@@ -157,7 +150,7 @@ export function Avatar({ person, size = "h-10 w-10" }) {
   return (
     <span className={`flex ${size} shrink-0 items-center justify-center overflow-hidden rounded-lg bg-gray-950 text-sm font-black text-white`}>
       {person?.avatarUrl ? (
-        <ShownImage src={resizedImageUrl(person.avatarUrl, { width: 96, quality: 70 })} alt="" className="h-full w-full object-cover" />
+        <Photo src={resizedImageUrl(person.avatarUrl, { width: 96, quality: 70 })} alt="" className="h-full w-full object-cover" />
       ) : (
         name.slice(0, 2).toUpperCase() || "KT"
       )}

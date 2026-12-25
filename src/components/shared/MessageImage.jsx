@@ -2,12 +2,14 @@ import { useState } from "react";
 import { ImageOff, Loader2 } from "lucide-react";
 
 import { resizedImageUrl } from "../../Backend/lib/imageProxy";
+import { photoPreviewRatio, photoPreviewUrl } from "../../Backend/lib/photoPreviewModel";
 import { useShownImage } from "../../Backend/hooks/useShownImage";
 import MediaGalleryViewer from "./MediaGalleryViewer";
 import { t as i18nText } from "../../i18n/index";
 import { useI18n as useUiLocale } from "../../i18n/index.js";
+import "./photo.css";
 
-// A message-attachment image with a premium feel: a skeleton while it loads, a
+// A message-attachment image with a premium feel: its tiny copy while it loads, a
 // "Sending…" overlay for an in-flight upload, a graceful error state, and
 // tap-to-open in KunThai's one photo viewer (MediaGalleryViewer). Shared by UrFeed and UrMall
 // messaging. Data-URL previews (optimistic sends) are shown as-is; stored URLs
@@ -18,9 +20,13 @@ export default function MessageImage({ mediaUrl, alt = "Photo", pending = false,
   const thumb = !mediaUrl || isData ? mediaUrl || "" : resizedImageUrl(mediaUrl, { width: 720, quality: 74 });
   const full = isData ? mediaUrl : resizedImageUrl(mediaUrl, { width: 1600, quality: 88 });
   // A photo already shown in this chat is drawn at once when the chat is
-  // opened again (no skeleton, no fade).
+  // opened again (no tiny copy, no fade).
   const photo = useShownImage(thumb);
   const loaded = photo.loaded;
+  const tiny = photo.settled ? "" : photoPreviewUrl(mediaUrl);
+  // The tiny copy knows the photo's shape, so the bubble is the right height
+  // from the start.
+  const ratio = loaded ? 0 : photoPreviewRatio(mediaUrl);
   const [failed, setFailed] = useState(false);
   const [viewerOpen, setViewerOpen] = useState(false);
 
@@ -36,10 +42,10 @@ export default function MessageImage({ mediaUrl, alt = "Photo", pending = false,
         }}
         aria-label={i18nText("ui.literals.k395a833785b5")}
         className={`group relative block w-full overflow-hidden rounded-2xl bg-slate-200/70 dark:bg-slate-700/40 ${className}`}
-        style={{ minHeight: loaded || failed ? undefined : "9rem" }}
+        style={loaded || failed ? undefined : ratio ? { aspectRatio: String(ratio), maxHeight: "18rem" } : { minHeight: "9rem" }}
       >
-        {!loaded && !failed ? (
-          <span className="absolute inset-0 animate-pulse bg-slate-200 dark:bg-slate-700/50" aria-hidden="true" />
+        {tiny && !failed ? (
+          <img src={tiny} alt="" aria-hidden="true" draggable={false} className="kt-photo-tiny" />
         ) : null}
 
         {failed ? (
@@ -56,7 +62,7 @@ export default function MessageImage({ mediaUrl, alt = "Photo", pending = false,
             decoding={photo.shownBefore ? "sync" : "async"}
             onLoad={photo.onLoad}
             onError={() => setFailed(true)}
-            className={`max-h-72 w-full object-cover ${photo.shownBefore ? "" : "transition-opacity duration-300"} ${loaded ? "opacity-100" : "opacity-0"}`}
+            className={`relative max-h-72 w-full object-cover kt-photo-real ${photo.shownBefore ? "is-instant" : ""} ${loaded ? "is-shown" : ""}`}
           />
         )}
 

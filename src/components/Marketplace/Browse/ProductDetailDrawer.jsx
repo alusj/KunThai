@@ -73,6 +73,7 @@ import { orderCautionKindForProduct } from "../shared/orderCaution";
 import ClipVideo from "../../shared/ClipVideo";
 import FrontPictureField from "../../shared/frontPicture/FrontPictureField";
 import KaiBadge from "../../ai/KaiBadge";
+import Photo from "../../shared/Photo";
 
 function readSavedAddresses() {
   return readBuyerAddressList();
@@ -185,7 +186,7 @@ function Gallery({ product, onOpenImage }) {
         data-suppress-app-swipe="true"
         data-gesture-lock="product-gallery"
       >
-        <img src={resizedImageUrl(activeImage, { width: 800, quality: 75 })} alt={product.name} className="aspect-square w-full object-cover transition hover:scale-[1.02]" />
+        <Photo src={resizedImageUrl(activeImage, { width: 800, quality: 75 })} alt={product.name} className="aspect-square w-full object-cover transition hover:scale-[1.02]" />
       </button>
       {hasMultiple && (
         <div className="flex gap-1.5 overflow-x-auto pb-1">
@@ -199,7 +200,7 @@ function Gallery({ product, onOpenImage }) {
               }`}
               aria-label={t("urmall.detail.showImageN", { index: index + 1 })}
             >
-              <img src={resizedImageUrl(image, { width: 160, quality: 70 })} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover transition hover:scale-105" />
+              <Photo src={resizedImageUrl(image, { width: 160, quality: 70 })} alt="" loading="lazy" className="h-full w-full object-cover transition hover:scale-105" />
             </button>
           ))}
         </div>
@@ -1122,7 +1123,7 @@ export default function ProductDetailDrawer({
                     aria-label={t("urmall.detail.openSellerProfile", { name: product.seller.name })}
                   >
                     {product.seller.logoUrl ? (
-                      <img src={resizedImageUrl(product.seller.logoUrl, { width: 96, quality: 70 })} alt="" className="h-full w-full rounded-lg object-cover" />
+                      <Photo src={resizedImageUrl(product.seller.logoUrl, { width: 96, quality: 70 })} alt="" className="h-full w-full rounded-lg object-cover" />
                     ) : (
                       product.seller.name.slice(0, 2).toUpperCase()
                     )}

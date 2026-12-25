@@ -33,7 +33,7 @@ public class KunThaiVideoPlugin: CAPPlugin, CAPBridgedPlugin {
         FileManager.default.temporaryDirectory.appendingPathComponent("kt-video", isDirectory: true)
     }
 
-    // A video picked through KunThai's own picker (KunThaiVideoPickCoordinator)
+    // A video picked through KunThai's own picker (KunThaiMediaPickCoordinator)
     // is a file the app already holds: it is used where it is (an instant
     // copy on the phone's disk, so compress() may delete its input as usual).
     // Any other video is copied through the page (beginFile / appendFile).

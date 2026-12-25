@@ -1,0 +1,49 @@
+/* A photo and its tiny copy (Photo.jsx, ZoomableImage.jsx, MessageImage.jsx). */
+:where(.kt-photo) {
+  display: block;
+  overflow: hidden;
+}
+
+.kt-photo:not(.absolute):not(.fixed):not(.sticky) {
+  position: relative;
+}
+
+.kt-photo-tiny {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+}
+
+.kt-photo > .kt-photo-real {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  position: relative;
+}
+
+.kt-photo-whole > img.kt-photo-tiny,
+.kt-photo-whole > img.kt-photo-real {
+  object-fit: contain;
+}
+
+.kt-photo-real {
+  opacity: 0;
+  transition: opacity 260ms ease-out;
+}
+
+.kt-photo-real.is-shown {
+  opacity: 1;
+}
+
+.kt-photo-real.is-instant {
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kt-photo-real {
+    transition-duration: 1ms;
+  }
+}

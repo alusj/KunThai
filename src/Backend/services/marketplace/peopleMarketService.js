@@ -1,7 +1,8 @@
 // UrMall "From people" (personal listings) and "Services" (service providers).
 // Tables and rules: supabase/migrations/20261208235300_urmall_people_and_services.sql
 import supabase from "../../lib/supabaseClient";
-import { uploadSmallCopy } from "../../lib/smallImageCopy";
+import { photoPreviewCode, uploadSmallCopy } from "../../lib/smallImageCopy";
+import { withPreviewCode } from "../../lib/photoPreviewModel";
 import { smallCopyPath } from "../../lib/smallImageCopyModel.js";
 import { getActiveCountryProfile, getCountryFromInternationalPhone } from "../../../data/globalCountryProfiles";
 import { getOnboardingProfile } from "../onboardingService";
@@ -59,7 +60,7 @@ export async function uploadPeopleMarketPhoto(file, folder = "people") {
   const userId = await currentUserId();
   const optimized = await optimizeImageFile(file, folder === "services" ? "post" : "product");
   const extension = (optimized.name?.split(".").pop() || "jpg").replace(/[^a-z0-9]/gi, "").slice(0, 5) || "jpg";
-  const path = `${userId}/${folder}/${Date.now()}-${crypto.randomUUID()}.${extension}`;
+  const path = withPreviewCode(`${userId}/${folder}/${Date.now()}-${crypto.randomUUID()}.${extension}`, await photoPreviewCode(optimized));
   const { error } = await supabase.storage.from(MEDIA_BUCKET).upload(path, optimized, {
     cacheControl: "31536000",
     contentType: optimized.type || undefined,

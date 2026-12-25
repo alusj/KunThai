@@ -2,6 +2,7 @@ import supabase from "../../Backend/lib/supabaseClient";
 import { friendlyErrorMessage } from "../../Backend/services/friendlyErrorService";
 import { cachedQuery, invalidateCache } from "../../Backend/lib/queryCache";
 import { isMissingColumn, isMissingTable } from "../../Backend/services/explore/errors";
+import { savedSessionUserId } from "../../Backend/services/notificationListCache";
 import { t } from "../../i18n";
 import { resolveFleetAvailability, resolveOperatorCompanyChoice, resolveOperatorWorkMode } from "../transport/operatorAvailabilityState";
 import { readOperatorWorkCompany, readOperatorWorkMode, saveOperatorWorkChoice } from "../transport/operatorDashboardChoice";
@@ -583,9 +584,11 @@ export async function clearOperatorDraft() {
   localStorage.removeItem(DRAFT_KEY);
 }
 
+// The operator account as last loaded on this phone, only when it belongs to
+// the account signed in now.
 export function getLegacyOperatorAccount() {
   const stored = safeParse(localStorage.getItem(LEGACY_ACCOUNT_KEY));
-  return stored?.userId ? stored : null;
+  return stored?.userId && stored.userId === savedSessionUserId() ? stored : null;
 }
 
 // Every company fleet this operator drives, one per company, the most recently

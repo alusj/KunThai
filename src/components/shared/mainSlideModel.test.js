@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { mainSlideCommits, mainSlideOffsets, mainSlideTarget } from "./mainSlideModel.js";
+import { mainSlideCommits, mainSlideFade, mainSlideOffsets, mainSlideTarget } from "./mainSlideModel.js";
 import { isOffScreenBox, rectOnScreen } from "./mainScreenSnapshot.js";
 
 test("the finger brings in the neighbouring main screen, and nothing past the ends", () => {
@@ -22,6 +22,20 @@ test("both screens always touch: no gap opens between them at any point", () => 
       // Never dragged past the far side, or the wrong way.
       assert.ok(current * sign >= 0 && Math.abs(current) <= 390);
     }
+  }
+});
+
+test("the screen leaving fades out as the one coming in fades in", () => {
+  assert.deepEqual(mainSlideFade(0, 390), { current: 1, incoming: 0 });
+  assert.deepEqual(mainSlideFade(390, 390), { current: 0, incoming: 1 });
+  assert.deepEqual(mainSlideFade(-390, 390), { current: 0, incoming: 1 });
+  let before = mainSlideFade(0, 390);
+  for (let offset = 10; offset <= 390; offset += 10) {
+    const now = mainSlideFade(-offset, 390);
+    assert.ok(now.current < before.current && now.incoming > before.incoming);
+    // Never both nearly gone at once.
+    assert.ok(now.current + now.incoming >= 1);
+    before = now;
   }
 });
 

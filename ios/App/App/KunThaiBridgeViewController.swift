@@ -3,6 +3,7 @@ import Capacitor
 import WebKit
 import Photos
 import PhotosUI
+import ImageIO
 import UniformTypeIdentifiers
 
 // Continue the launch storyboard's centered mark until the first screen is
@@ -71,9 +72,9 @@ class KunThaiBridgeViewController: CAPBridgeViewController {
         // is on screen from the first frame and nothing fades in.
         showSplash()
 
-        // KunThai's own picker for videos (see KunThaiVideoPickCoordinator).
+        // KunThai's own picker for photos and videos (see KunThaiMediaPickCoordinator).
         if let webView {
-            videoPickCoordinator.install(webView: webView, presenter: self)
+            mediaPickCoordinator.install(webView: webView, presenter: self)
         }
 
         let center = NotificationCenter.default
@@ -222,7 +223,7 @@ class KunThaiBridgeViewController: CAPBridgeViewController {
 
     // Native events for the page's reload log (lifecycleAudit.js); kept until
     // the page can take them, since after a crash there is no page yet.
-    private let videoPickCoordinator = KunThaiVideoPickCoordinator()
+    private let mediaPickCoordinator = KunThaiMediaPickCoordinator()
     private var pendingNativeNotes: [String] = []
     private var navigationProxy: KunThaiNavigationProxy?
 
@@ -670,47 +671,54 @@ final class KunThaiPickedVideos {
     }
 }
 
-// KunThai's own picker for a video-only upload button.
+// KunThai's own picker for every upload button.
 //
-// The page's file button uses iOS's standard picker, which converts every
-// video to a "compatible" copy before handing it over, at about the speed the
-// video plays: a three-minute video took minutes to appear. This picker takes
-// the video exactly as it is on the phone (an instant copy), so it appears at
-// once whatever its length; KunThai's own converter then prepares only the
+// The web view's standard picker stops on a review screen after each tap
+// ("1 Photo Selected, Location Included, Options") and converts every video
+// before handing it over, at about the speed the video plays. Here one photo
+// or video is added on the tap itself, and a video comes exactly as it is on
+// the phone (an instant copy); KunThai's own converter then prepares only the
 // part that is posted.
 //
-// The page says a video-only button was tapped (script message "ktVideoPick",
-// sent by nativeVideoPicker.js). Only then, and only for that one request,
-// this object answers the web view's "choose a file" request (iOS 18.4 and
-// later); every other upload button keeps iOS's standard picker. On older iOS
-// nothing changes.
-final class KunThaiVideoPickCoordinator: NSObject, WKScriptMessageHandler, WKUIDelegate,
+// The page says an upload button was tapped and what it takes (script message
+// "ktMediaPick", sent by nativeMediaPicker.js; imageSelection.js adds how many
+// photos still fit). Only then, and only for that one request, this object
+// answers the web view's "choose a file" request (iOS 18.4 and later). On
+// older iOS nothing changes.
+final class KunThaiMediaPickCoordinator: NSObject, WKScriptMessageHandler, WKUIDelegate,
     PHPickerViewControllerDelegate, UIImagePickerControllerDelegate, UINavigationControllerDelegate, UIDocumentPickerDelegate {
     private weak var webView: WKWebView?
     private weak var presenter: UIViewController?
     private weak var originalDelegate: WKUIDelegate?
-    private var photoLimit = 0
+    private var takesPhotos = true
+    private var takesVideos = false
+    /// How many can be picked; 0 is no limit.
+    private var limit = 1
+    private var fileTypes: [UTType] = []
     private var armed = false
     private var disarmWork: DispatchWorkItem?
     private var completion: (([URL]?) -> Void)?
     private var labels: [String: String] = [:]
     private var busyView: UIView?
+    private var busyWork: DispatchWorkItem?
 
     func install(webView: WKWebView, presenter: UIViewController) {
         self.webView = webView
         self.presenter = presenter
-        webView.configuration.userContentController.add(self, name: "ktVideoPick")
+        webView.configuration.userContentController.add(self, name: "ktMediaPick")
         DispatchQueue.global(qos: .utility).async { KunThaiPickedVideos.removeOld() }
     }
 
     // MARK: Arming for one request
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard #available(iOS 18.4, *), let webView, completion == nil else { return }
-        photoLimit = (message.body as? [String: Any])?["photoLimit"] as? Int ?? 0
-        if let body = message.body as? [String: Any], let sent = body["labels"] as? [String: String] {
-            labels = sent
-        }
+        guard #available(iOS 18.4, *), let webView, completion == nil,
+              let body = message.body as? [String: Any] else { return }
+        if let photos = body["photos"] as? Bool { takesPhotos = photos }
+        if let videos = body["videos"] as? Bool { takesVideos = videos }
+        if let sent = body["limit"] as? Int { limit = max(0, sent) }
+        if let sent = body["fileTypes"] as? [String] { fileTypes = Self.contentTypes(sent) }
+        if let sent = body["labels"] as? [String: String] { labels = sent }
         if !armed {
             originalDelegate = webView.uiDelegate
             armed = true
@@ -726,6 +734,18 @@ final class KunThaiVideoPickCoordinator: NSObject, WKScriptMessageHandler, WKUID
         }
         disarmWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.5, execute: work)
+    }
+
+    /// The button's own list ("image/*", "application/pdf", ".pdf") as the
+    /// types "Choose File" offers; a button that names none takes any file.
+    private static func contentTypes(_ accepts: [String]) -> [UTType] {
+        let types: [UTType] = accepts.compactMap { accept in
+            if accept == "image/*" { return .image }
+            if accept == "video/*" { return .movie }
+            if accept.hasPrefix(".") { return UTType(filenameExtension: String(accept.dropFirst())) }
+            return UTType(mimeType: accept)
+        }
+        return types.isEmpty ? [.item] : types
     }
 
     private func disarm() {
@@ -757,14 +777,11 @@ final class KunThaiVideoPickCoordinator: NSObject, WKScriptMessageHandler, WKUID
             return
         }
         completion = { urls in completionHandler(urls) }
-        if photoLimit > 1 {
-            labels = ["camera": "Take Photo"]
-        }
 
         let sheet = UIAlertController(title: nil, message: nil, preferredStyle: .actionSheet)
         sheet.addAction(UIAlertAction(title: labels["library"] ?? "Photo Library", style: .default) { [weak self] _ in self?.openLibrary() })
         if UIImagePickerController.isSourceTypeAvailable(.camera) {
-            sheet.addAction(UIAlertAction(title: labels["camera"] ?? "Take Video", style: .default) { [weak self] _ in self?.openCamera() })
+            sheet.addAction(UIAlertAction(title: labels["camera"] ?? "Camera", style: .default) { [weak self] _ in self?.openCamera() })
         }
         sheet.addAction(UIAlertAction(title: labels["files"] ?? "Choose File", style: .default) { [weak self] _ in self?.openFiles() })
         sheet.addAction(UIAlertAction(title: labels["cancel"] ?? "Cancel", style: .cancel) { [weak self] _ in self?.finish(nil) })
@@ -777,6 +794,8 @@ final class KunThaiVideoPickCoordinator: NSObject, WKScriptMessageHandler, WKUID
 
     private func finish(_ urls: [URL]?) {
         DispatchQueue.main.async {
+            self.busyWork?.cancel()
+            self.busyWork = nil
             self.busyView?.removeFromSuperview()
             self.busyView = nil
             let done = self.completion
@@ -784,6 +803,15 @@ final class KunThaiVideoPickCoordinator: NSObject, WKScriptMessageHandler, WKUID
             done?(urls?.isEmpty == false ? urls : nil)
             self.disarm()
         }
+    }
+
+    /// A photo is ready almost at once: the spinner is only for one that has
+    /// to come from iCloud first, or a long video.
+    private func showBusySoon() {
+        busyWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.showBusy() }
+        busyWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: work)
     }
 
     private func showBusy() {
@@ -803,42 +831,60 @@ final class KunThaiVideoPickCoordinator: NSObject, WKScriptMessageHandler, WKUID
 
     /// Keeps `source` as a file of KunThai's own, under its own name (the
     /// page sees that name). On the phone's disk this copy is instant.
-    private func keep(_ source: URL, suggestedName: String?) -> URL? {
+    private func keep(_ source: URL, suggestedName: String?, video: Bool) -> URL? {
         let manager = FileManager.default
         let folder = KunThaiPickedVideos.folder.appendingPathComponent(UUID().uuidString, isDirectory: true)
         do {
             try manager.createDirectory(at: folder, withIntermediateDirectories: true)
-            let ext = source.pathExtension.isEmpty ? "mov" : source.pathExtension
+            let ext = source.pathExtension.isEmpty ? (video ? "mov" : "jpg") : source.pathExtension
             var base = (suggestedName ?? source.deletingPathExtension().lastPathComponent)
                 .replacingOccurrences(of: "/", with: "-")
-            if base.isEmpty { base = "video" }
+            if base.isEmpty { base = video ? "video" : "photo" }
             if (base as NSString).pathExtension.lowercased() == ext.lowercased() {
                 base = (base as NSString).deletingPathExtension
             }
+            // Other phones cannot show the iPhone's own photo format.
+            if !video, ["heic", "heif"].contains(ext.lowercased()) {
+                let target = folder.appendingPathComponent("\(base).jpg")
+                if Self.writeJpeg(from: source, to: target) { return target }
+            }
             let target = folder.appendingPathComponent("\(base).\(ext)")
             try manager.copyItem(at: source, to: target)
-            KunThaiPickedVideos.shared.add(target)
+            if video { KunThaiPickedVideos.shared.add(target) }
             return target
         } catch {
-            print("[kt-native] video pick: could not keep the file (\(error.localizedDescription))")
+            print("[kt-native] media pick: could not keep the file (\(error.localizedDescription))")
             return nil
         }
+    }
+
+    private static func writeJpeg(from source: URL, to target: URL) -> Bool {
+        guard let image = CGImageSourceCreateWithURL(source as CFURL, nil),
+              let destination = CGImageDestinationCreateWithURL(target as CFURL, UTType.jpeg.identifier as CFString, 1, nil) else { return false }
+        let options: [CFString: Any] = [kCGImageDestinationLossyCompressionQuality: 0.92]
+        CGImageDestinationAddImageFromSource(destination, image, 0, options as CFDictionary)
+        return CGImageDestinationFinalize(destination)
     }
 
     // MARK: Photo library
 
     private func openLibrary() {
         var configuration = PHPickerConfiguration()
-        configuration.filter = photoLimit > 1 ? .images : .videos
-        configuration.selectionLimit = max(1, photoLimit)
+        configuration.filter = takesPhotos && takesVideos ? .any(of: [.images, .videos]) : takesVideos ? .videos : .images
+        // One: the tap itself picks it, with nothing to confirm.
+        configuration.selectionLimit = limit
         // Several photos: each one picked shows its number (1, 2, 3...) up
         // to the last one that fits, and they come back in that order.
-        if photoLimit > 1 {
+        if limit != 1 {
             configuration.selection = .ordered
         }
-        // The video as it is, not a converted copy: this is what makes the
-        // pick instant.
-        configuration.preferredAssetRepresentationMode = photoLimit > 1 ? .compatible : .current
+        // No review strip ("1 Photo Selected, Location Included, Options").
+        if #available(iOS 17, *) {
+            configuration.disabledCapabilities = [.stagingArea]
+        }
+        // A video as it is, not a converted copy: this is what makes the
+        // pick instant. Photos alone come as JPEG, which every phone shows.
+        configuration.preferredAssetRepresentationMode = takesVideos ? .current : .compatible
         let picker = PHPickerViewController(configuration: configuration)
         picker.delegate = self
         presenter?.present(picker, animated: true)
@@ -846,51 +892,33 @@ final class KunThaiVideoPickCoordinator: NSObject, WKScriptMessageHandler, WKUID
 
     func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
         picker.dismiss(animated: true)
-        if photoLimit > 1 {
-            if !results.isEmpty { showBusy() }
-            loadPhotos(Array(results.prefix(photoLimit))[...], kept: [])
-            return
-        }
-        guard let provider = results.first?.itemProvider, provider.hasItemConformingToTypeIdentifier(UTType.movie.identifier) else {
+        guard !results.isEmpty else {
             finish(nil)
             return
         }
-        showBusy()
-        let suggested = provider.suggestedName
-        provider.loadFileRepresentation(forTypeIdentifier: UTType.movie.identifier) { [weak self] url, error in
-            // `url` is only good inside this block.
-            guard let self else { return }
-            guard let url, let kept = self.keep(url, suggestedName: suggested) else {
-                print("[kt-native] video pick: not loaded (\(error?.localizedDescription ?? "no file"))")
-                self.finish(nil)
-                return
-            }
-            self.finish([kept])
-        }
+        showBusySoon()
+        load(limit > 0 ? results.prefix(limit) : results[...], kept: [])
     }
 
     // Read one provider at a time to preserve order and bound peak memory.
-    private func loadPhotos(_ results: ArraySlice<PHPickerResult>, kept: [URL]) {
+    private func load(_ results: ArraySlice<PHPickerResult>, kept: [URL]) {
         guard let provider = results.first?.itemProvider else {
             finish(kept)
             return
         }
-        provider.loadFileRepresentation(forTypeIdentifier: UTType.image.identifier) { [weak self] source, _ in
+        let isPhoto = takesPhotos && provider.hasItemConformingToTypeIdentifier(UTType.image.identifier)
+        let type = isPhoto ? UTType.image : UTType.movie
+        let suggested = provider.suggestedName
+        provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { [weak self] source, error in
+            // `source` is only good inside this block.
             guard let self else { return }
             var next = kept
-            if let source {
-                let folder = KunThaiPickedVideos.folder.appendingPathComponent(UUID().uuidString)
-                let target = folder.appendingPathComponent(source.lastPathComponent)
-                do {
-                    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                    try FileManager.default.copyItem(at: source, to: target)
-                    next.append(target)
-                } catch {
-                    self.finish(nil)
-                    return
-                }
+            if let source, let file = self.keep(source, suggestedName: suggested, video: !isPhoto) {
+                next.append(file)
+            } else {
+                print("[kt-native] media pick: not loaded (\(error?.localizedDescription ?? "no file"))")
             }
-            self.loadPhotos(results.dropFirst(), kept: next)
+            self.load(results.dropFirst(), kept: next)
         }
     }
 
@@ -899,34 +927,34 @@ final class KunThaiVideoPickCoordinator: NSObject, WKScriptMessageHandler, WKUID
     private func openCamera() {
         let camera = UIImagePickerController()
         camera.sourceType = .camera
-        camera.mediaTypes = [photoLimit > 1 ? UTType.image.identifier : UTType.movie.identifier]
-        if photoLimit <= 1 {
-            camera.cameraCaptureMode = .video
-            camera.videoQuality = .typeHigh
-        }
+        camera.mediaTypes = (takesPhotos ? [UTType.image.identifier] : []) + (takesVideos ? [UTType.movie.identifier] : [])
+        camera.cameraCaptureMode = takesPhotos ? .photo : .video
+        if takesVideos { camera.videoQuality = .typeHigh }
         camera.delegate = self
         presenter?.present(camera, animated: true)
     }
 
     func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
         picker.dismiss(animated: true)
-        if photoLimit > 1 {
-            guard let photo = info[.originalImage] as? UIImage else { finish(nil); return }
+        if let url = info[.mediaURL] as? URL {
+            finish(keep(url, suggestedName: nil, video: true).map { [$0] })
+            return
+        }
+        guard let photo = info[.originalImage] as? UIImage else {
+            finish(nil)
+            return
+        }
+        showBusySoon()
+        DispatchQueue.global(qos: .userInitiated).async {
             let folder = KunThaiPickedVideos.folder
             let target = folder.appendingPathComponent(UUID().uuidString + ".jpg")
             do {
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                guard let data = photo.jpegData(compressionQuality: 0.95) else { finish(nil); return }
+                guard let data = photo.jpegData(compressionQuality: 0.95) else { self.finish(nil); return }
                 try data.write(to: target)
-                finish([target])
-            } catch { finish(nil) }
-            return
+                self.finish([target])
+            } catch { self.finish(nil) }
         }
-        guard let url = info[.mediaURL] as? URL, let kept = keep(url, suggestedName: nil) else {
-            finish(nil)
-            return
-        }
-        finish([kept])
     }
 
     func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
@@ -937,22 +965,20 @@ final class KunThaiVideoPickCoordinator: NSObject, WKScriptMessageHandler, WKUID
     // MARK: Files
 
     private func openFiles() {
-        let files = UIDocumentPickerViewController(forOpeningContentTypes: [photoLimit > 1 ? .image : .movie], asCopy: true)
-        files.allowsMultipleSelection = false
+        let files = UIDocumentPickerViewController(forOpeningContentTypes: fileTypes.isEmpty ? [.item] : fileTypes, asCopy: true)
+        files.allowsMultipleSelection = limit != 1
         files.delegate = self
         presenter?.present(files, animated: true)
     }
 
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-        if photoLimit > 1 {
-            finish(Array(urls.prefix(1)))
-            return
-        }
-        guard let url = urls.first, let kept = keep(url, suggestedName: nil) else {
-            finish(nil)
-            return
-        }
-        finish([kept])
+        let picked = limit > 0 ? Array(urls.prefix(limit)) : urls
+        finish(picked.compactMap { url in
+            let type = UTType(filenameExtension: url.pathExtension)
+            if type?.conforms(to: .movie) == true { return keep(url, suggestedName: nil, video: true) }
+            if type?.conforms(to: .image) == true { return keep(url, suggestedName: nil, video: false) }
+            return url
+        })
     }
 
     func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {

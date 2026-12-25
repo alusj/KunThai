@@ -47,6 +47,7 @@ import {
   getAddressText,
 } from "./savedAddressModel";
 import { haptics } from "../../../Backend/services/feedbackService";
+import Photo from "../Photo";
 
 // Long enough that the saving animation reads as a deliberate step even when
 // the save itself is instant, short enough not to feel slow.
@@ -346,7 +347,7 @@ function SavedAddressForm({ initial, categories, pickerLabels, pickerBackLabel, 
             aria-label={draft.frontPictureUrl ? t("addressBook.pictureChange") : t("addressBook.pictureAdd")}
           >
             {draft.frontPictureUrl ? (
-              <img src={resizedImageUrl(draft.frontPictureUrl, { width: 240, quality: 70 })} alt="" className="h-full w-full object-cover" />
+              <Photo src={resizedImageUrl(draft.frontPictureUrl, { width: 240, quality: 70 })} alt="" className="h-full w-full object-cover" />
             ) : (
               <Camera className="text-gray-400" size={28} />
             )}
@@ -548,7 +549,7 @@ export default function SavedAddressBook({
                 <div className="flex items-start justify-between gap-3">
                   <button type="button" onClick={() => openForm(address)} className="kt-touchable flex min-w-0 flex-1 items-start gap-3 text-left">
                     {address.frontPictureUrl ? (
-                      <img src={resizedImageUrl(address.frontPictureUrl, { width: 96, quality: 65 })} alt="" className="h-11 w-11 shrink-0 rounded-lg object-cover" />
+                      <Photo src={resizedImageUrl(address.frontPictureUrl, { width: 96, quality: 65 })} alt="" className="h-11 w-11 shrink-0 rounded-lg object-cover" />
                     ) : (
                       <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-emerald-50 text-emerald-700">
                         <MapPin size={19} />

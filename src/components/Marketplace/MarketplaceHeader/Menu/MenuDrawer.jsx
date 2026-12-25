@@ -59,6 +59,7 @@ import { inlineErrorMessage } from "../../../../Backend/services/friendlyErrorSe
 import { haptics } from "../../../../Backend/services/feedbackService";
 import { openPeopleScreen } from "../../people/peopleEvents";
 import { openProductRequest } from "../../requests/productRequestEvents";
+import Photo from "../../../shared/Photo";
 
 const BUYER_PAYMENT_KEY = "marketplace-buyer-payment";
 const RECENT_PRODUCTS_KEY = "marketplace-recent-products";
@@ -154,7 +155,7 @@ function ProductMiniList({ products, emptyText, onProductSelect }) {
             className="kt-touchable flex w-full items-center gap-3 rounded-lg border border-gray-200 bg-white p-2 text-left transition hover:border-emerald-200 hover:bg-emerald-50/40"
           >
             {product.imageUrl ? (
-              <img src={resizedImageUrl(product.imageUrl, { width: 96, quality: 70 })} alt="" className="h-12 w-12 rounded-lg bg-gray-100 object-cover" />
+              <Photo src={resizedImageUrl(product.imageUrl, { width: 96, quality: 70 })} alt="" className="h-12 w-12 rounded-lg bg-gray-100 object-cover" />
             ) : (
               <div className="flex h-12 w-12 items-center justify-center rounded-lg bg-gray-100 text-xs font-bold text-gray-400">
                 {t("urmall.cart.imgPlaceholder")}

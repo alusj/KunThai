@@ -113,9 +113,6 @@ export default function SettingsScreen({ hideHeader = false, onOpenDataMobile, o
     setSignOutBusy(allDevices ? "all" : "this");
     try {
       await signOutSocialSession({ allDevices });
-      if (allDevices) {
-        showToast("Signed out everywhere", "success");
-      }
     } catch (error) {
       showToast(shortErrorToast(error, i18n.t("settings.toastSignOutError")), "danger");
     } finally {

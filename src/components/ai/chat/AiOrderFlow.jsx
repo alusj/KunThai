@@ -29,6 +29,7 @@ import { formatInternationalPhone } from "../../../data/globalCountryProfiles";
 import { getLocale, t } from "../../../i18n";
 import { useI18n as useUiLocale } from "../../../i18n/index.js";
 import { KaiCheckCard, KaiChoices, KaiThread } from "./KaiSession";
+import Photo from "../../shared/Photo";
 
 // KAI — the guided UrMall order, shown inside the chat as a route of stops:
 // each answered question, the one KAI is waiting on, and what is left. Options
@@ -74,7 +75,7 @@ function ProductCard({ card }) {
     <div className="kai-card mt-3 flex items-center gap-3 rounded-2xl p-2">
       <span className="grid h-14 w-14 flex-none place-items-center overflow-hidden rounded-xl bg-white text-slate-400">
         {card.image ? (
-          <img src={resizedImageUrl(card.image, { width: 112, quality: 70 })} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
+          <Photo src={resizedImageUrl(card.image, { width: 112, quality: 70 })} alt="" loading="lazy" className="h-full w-full object-cover" />
         ) : (
           <Package size={18} />
         )}

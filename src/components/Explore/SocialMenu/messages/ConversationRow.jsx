@@ -7,6 +7,7 @@ import { isTopicOwner, messagePreviewParts } from "../../../../Backend/services/
 import { topicTitle } from "../../../../Backend/services/explore/topicChatText.js";
 import { resizedImageUrl } from "../../../../Backend/lib/imageProxy";
 import UserVerificationBadge from "../../shared/verification/UserVerificationBadge";
+import Photo from "../../../shared/Photo";
 
 // A UrMall / Services chat shows the item's picture (or a service icon) with
 // the person's photo on its corner, like a marketplace chat.
@@ -17,7 +18,7 @@ function TopicThumb({ conversation, user }) {
     <span className="relative block h-12 w-12">
       <span className="flex h-12 w-12 items-center justify-center overflow-hidden rounded-2xl bg-emerald-50 text-emerald-700">
         {imageUrl ? (
-          <img src={resizedImageUrl(imageUrl, { width: 160, quality: 70 })} alt="" className="h-full w-full object-cover" />
+          <Photo src={resizedImageUrl(imageUrl, { width: 160, quality: 70 })} alt="" className="h-full w-full object-cover" />
         ) : (
           <Icon size={20} aria-hidden="true" />
         )}

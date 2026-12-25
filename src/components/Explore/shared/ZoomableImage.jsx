@@ -3,11 +3,13 @@ import { HiOutlineArrowPath, HiOutlinePhoto } from "react-icons/hi2";
 
 import { resizedImageUrl } from "../../../Backend/lib/imageProxy";
 import { forgetShownImage } from "../../../Backend/lib/imageMemory";
+import { photoPreviewUrl } from "../../../Backend/lib/photoPreviewModel";
 import { useShownImage } from "../../../Backend/hooks/useShownImage";
 import { useI18n } from "../../../i18n";
 import MediaGalleryViewer from "../../shared/MediaGalleryViewer";
 import { t as i18nText } from "../../../i18n/index";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../../i18n/index.js";
+import "../../shared/photo.css";
 
 // The feed draws the small copy saved beside every photo (640 px wide).
 // It used to draw camera originals: a 12-megapixel photo takes about 48 MB
@@ -47,12 +49,14 @@ export default function ZoomableImage({
   const { t } = useI18n();
   const [viewerOpen, setViewerOpen] = useState(false);
   // A photo this session has already shown is drawn at once when its post is
-  // built again (coming back to UrFeed from UrMall or Swip): no grey
-  // placeholder and no fade, as the phone still has the file.
+  // built again (coming back to UrFeed from UrMall or Swip), with no fade, as
+  // the phone still has the file. A new one fades in on top of its tiny copy,
+  // which came with the post itself (photoPreviewModel.js).
   const thumbnailImageRef = useRef(null);
   const thumbnailSrc = src ? resizedImageUrl(src, { width: FEED_PHOTO_WIDTH }) : "";
   const thumbnail = useShownImage(thumbnailSrc, thumbnailImageRef);
   const shownBefore = thumbnail.shownBefore;
+  const tiny = thumbnail.settled ? "" : photoPreviewUrl(src);
   const [failedSrc, setFailedSrc] = useState("");
   const imageStatus = !src
     ? "idle"
@@ -96,7 +100,7 @@ export default function ZoomableImage({
             className={buttonClassName}
             aria-label={t("post.previewImage")}
           >
-            {imageStatus !== "loaded" ? <MediaSkeleton /> : null}
+            {tiny ? <img src={tiny} alt="" aria-hidden="true" draggable={false} className="kt-photo-tiny" /> : null}
             <img
               ref={thumbnailImageRef}
               key={`${src}-${imageRetryKey}`}
@@ -114,9 +118,7 @@ export default function ZoomableImage({
                 forgetShownImage(asked);
                 setFailedSrc(resizedImageUrl(src, { width: FEED_PHOTO_WIDTH }));
               }}
-              className={`${imgClassName} ${shownBefore ? "" : "transition-opacity duration-200"} ${
-                imageStatus === "loaded" ? "opacity-100" : "opacity-0"
-              }`}
+              className={`relative ${imgClassName} kt-photo-real ${shownBefore ? "is-instant" : ""} ${imageStatus === "loaded" ? "is-shown" : ""}`}
             />
             {overlay ? <span className="pointer-events-none absolute inset-0 grid place-items-center">{overlay}</span> : null}
           </button>
@@ -136,18 +138,6 @@ export default function ZoomableImage({
         />
       ) : null}
     </>
-  );
-}
-
-function MediaSkeleton({ dark = false }) {
-  useUiLocale();
-  return (
-    <div className={`absolute inset-0 flex items-center justify-center overflow-hidden ${dark ? "bg-slate-900" : "bg-slate-100"}`}>
-      <div className={`absolute inset-0 animate-pulse ${dark ? "bg-slate-800" : "bg-slate-200"}`} />
-      <div className={`relative grid h-14 w-14 place-items-center rounded-2xl ${dark ? "bg-white/10 text-white/70" : "bg-white text-slate-400"} shadow-sm`}>
-        <HiOutlinePhoto className="text-2xl" />
-      </div>
-    </div>
   );
 }
 

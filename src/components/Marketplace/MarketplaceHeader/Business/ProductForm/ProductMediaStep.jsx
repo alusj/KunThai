@@ -8,6 +8,7 @@ import ProductVideoTrimmer from "./ProductVideoTrimmer";
 import { MAX_PRODUCT_VIDEO_MB, MAX_PRODUCT_VIDEO_SECONDS, formatVideoMb } from "./productVideoLimits";
 import { showToast } from "../../../../../Backend/services/toastService";
 import { useI18n, t } from "../../../../../i18n";
+import Photo from "../../../../shared/Photo";
 
 function readVideoDuration(file) {
   return new Promise((resolve, reject) => {
@@ -144,7 +145,7 @@ export default function ProductMediaStep({ productForm }) {
           <div className="mt-2 flex flex-wrap gap-2">
             {existingImageUrls.map((url, index) => (
               <span key={url} className="relative h-14 w-14 overflow-hidden rounded-xl border border-gray-200 bg-gray-100">
-                <img src={url} alt="" className="h-full w-full object-cover" />
+                <Photo src={url} alt="" className="h-full w-full object-cover" />
                 <button
                   type="button"
                   aria-label={t("postCard.remove")}

@@ -29,6 +29,24 @@ const FIRST_SCREEN_PATHS = [
   /\/rest\/v1\/explore_identity_connections(\?|$)/,
 ];
 
+// Reads that fill the UrMall seller dashboard. Opening it used to wait behind
+// about 40 Explore, notification and UrRide reads: 6-9 s on a Galaxy A06
+// (2026-12-24).
+const SELLER_DASHBOARD_PATHS = [
+  /\/rest\/v1\/marketplace_businesses\?/,
+  /\/rest\/v1\/marketplace_business_admins\?/,
+  /\/rest\/v1\/marketplace_[a-z_]+\?(.*&)?business_id=eq\./,
+  /\/rest\/v1\/rpc\/get_kunthai_business_subscription(\?|$)/,
+];
+
+// The screen being looked at, set by App.jsx. Explore's reads go first unless
+// it is the seller dashboard ("seller").
+let screenInFront = "";
+
+export function setScreenInFront(screen) {
+  screenInFront = screen || "";
+}
+
 function requestUrl(input) {
   return typeof input === "string" ? input : input?.url || String(input || "");
 }
@@ -47,7 +65,8 @@ export function isScheduledRequest(input) {
 export function requestPriority(input, init = {}) {
   const url = requestUrl(input);
   const method = requestMethod(input, init);
-  if (FIRST_SCREEN_PATHS.some((pattern) => pattern.test(url))) return "high";
+  const firstPaths = screenInFront === "seller" ? SELLER_DASHBOARD_PATHS : FIRST_SCREEN_PATHS;
+  if (firstPaths.some((pattern) => pattern.test(url))) return "high";
   if (["PATCH", "PUT", "DELETE"].includes(method)) return "high";
   if (method === "POST" && !/\/rest\/v1\/rpc\//.test(url)) return "high";
   return "normal";
@@ -66,13 +85,15 @@ function abortError(signal) {
 
 export function createRequestScheduler(baseFetch, { maxInFlight = MAX_IN_FLIGHT, priorityOf = requestPriority } = {}) {
   let inFlight = 0;
-  const queues = { high: [], normal: [] };
+  const queue = [];
 
   function next() {
     while (inFlight < maxInFlight) {
-      const job = queues.high.shift() || queues.normal.shift();
-      if (!job) return;
-      job.start();
+      if (!queue.length) return;
+      // Decided now, not when it joined the line: the person may have moved to
+      // another screen since.
+      const first = queue.findIndex((job) => priorityOf(job.input, job.init) === "high");
+      queue.splice(Math.max(0, first), 1)[0].start();
     }
   }
 
@@ -82,8 +103,9 @@ export function createRequestScheduler(baseFetch, { maxInFlight = MAX_IN_FLIGHT,
     if (signal?.aborted) return Promise.reject(abortError(signal));
 
     return new Promise((resolve, reject) => {
-      const priority = priorityOf(input, init) === "high" ? "high" : "normal";
       const job = {
+        input,
+        init,
         start() {
           signal?.removeEventListener?.("abort", onAbortWhileQueued);
           inFlight += 1;
@@ -110,17 +132,16 @@ export function createRequestScheduler(baseFetch, { maxInFlight = MAX_IN_FLIGHT,
       };
       // A request given up while still waiting leaves the line at once.
       function onAbortWhileQueued() {
-        const queue = queues[priority];
         const index = queue.indexOf(job);
         if (index >= 0) queue.splice(index, 1);
         reject(abortError(signal));
       }
       signal?.addEventListener?.("abort", onAbortWhileQueued, { once: true });
-      queues[priority].push(job);
+      queue.push(job);
       next();
     });
   }
 
-  scheduledFetch.stats = () => ({ inFlight, queued: queues.high.length + queues.normal.length });
+  scheduledFetch.stats = () => ({ inFlight, queued: queue.length });
   return scheduledFetch;
 }

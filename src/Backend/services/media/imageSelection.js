@@ -13,7 +13,7 @@ export function imageSelection(limit, used = 0, busy = false) {
       if (remaining > 1) {
         // Read once by the Android WebChromeClient or the iOS open panel.
         window.ktPhotoSelection = { remaining, expires: Date.now() + 2500 };
-        window.webkit?.messageHandlers?.ktVideoPick?.postMessage({ photoLimit: remaining });
+        window.webkit?.messageHandlers?.ktMediaPick?.postMessage({ limit: remaining });
       }
     },
     // Web file inputs have no maximum attribute. Restrict the FileList

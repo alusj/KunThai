@@ -1383,15 +1383,8 @@ export function useExploreFeed(scope = "feed") {
           if (isAdvertDraft(targetPost)) {
             recordExploreAdvertEvent(targetPost, type, { surface: scope === "swip" ? "swip" : "urfeed" }).catch(() => false);
           }
-          if (targetPost?.user_id && targetPost.user_id !== currentUserId) {
-            createExploreNotification({
-              user_id: targetPost.user_id,
-              type: type === "like" ? "reaction" : type,
-              post_id: targetPost.id,
-              post_preview: targetPost.body,
-              media_type: getPostMediaType(targetPost),
-            }).catch(() => null);
-          }
+          // The server tells the post's owner, and takes the notice back
+          // when the like is taken back (explore_notify_post_reaction).
         }
       }
 

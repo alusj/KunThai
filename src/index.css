@@ -678,7 +678,7 @@
     pointer-events: none;
     visibility: hidden;
     background: var(--kt-app-bg, #f1f5f9);
-    will-change: transform;
+    will-change: transform, opacity;
   }
 
   .kt-main-slide-copy {

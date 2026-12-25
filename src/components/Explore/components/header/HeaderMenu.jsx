@@ -19,7 +19,6 @@ import {
   HiOutlineRocketLaunch,
   HiOutlineScale,
   HiOutlineShieldCheck,
-  HiOutlineUserCircle,
   HiOutlineUserGroup,
 } from "react-icons/hi2";
 
@@ -31,6 +30,7 @@ import { useI18n } from "../../../../i18n";
 
 import MenuSection from "./menu/MenuSection";
 import MenuActionButton from "./menu/MenuActionButton";
+import Avatar from "../../shared/Avatar";
 import SpaceActivityBadge, { SpaceActivitySummary } from "../../shared/SpaceActivityBadge";
 import { t as i18nText } from "../../../../i18n/index";
 import { useExploreMessageStatus } from "../../../../Backend/hooks/useExploreMessageStatus";
@@ -132,21 +132,8 @@ export function SocialMenuContent({ compact = false, currentProfile = null, onCl
           screen, the screen around it scrolls: a non-scrolling box with
           overscroll-contain here would swallow every swipe on Android
           (Chrome stops the scroll at it and never hands it to the screen). */}
-      <div className={`flex-1 bg-slate-50 p-4 sm:p-6 ${compact ? "min-h-0 touch-pan-y overflow-y-auto overscroll-contain" : ""}`}>
+      <div className={`flex-1 bg-slate-50 px-4 pt-4 pb-[calc(var(--kt-safe-area-bottom)+1.5rem)] sm:px-6 sm:pt-6 ${compact ? "min-h-0 touch-pan-y overflow-y-auto overscroll-contain" : ""}`}>
         <div className="mx-auto max-w-6xl space-y-5">
-          <div className="rounded-[26px] border border-sky-100 bg-gradient-to-br from-white to-sky-50 p-2 shadow-sm">
-            <MenuActionButton
-              icon={HiOutlineUserCircle}
-              label={t("menu.yourProfileLabel")}
-              description={t("menu.yourProfileDescription")}
-              tone="strong"
-              onClick={() => {
-                onSelectIdentity?.(null);
-                handleSelect("profile");
-              }}
-            />
-          </div>
-
           {spaces.length ? (
           <div className="rounded-[26px] border border-slate-200 bg-white p-3 shadow-sm">
             <div className="mb-2 flex items-center justify-between gap-3 px-1">
@@ -239,6 +226,26 @@ export function SocialMenuContent({ compact = false, currentProfile = null, onCl
         </div>
       </div>
     </>
+  );
+}
+
+// The menu's top bar: back, and the person's own picture and name, which open
+// their profile (and switch back to it while acting as a Space). The side
+// drawer reaches the top of the phone, so there (`drawer`) the bar keeps clear
+// of the clock itself; the full screen already does.
+export function SocialMenuHeader({ drawer = false, onClose, onOpenProfile, profile = null }) {
+  const { t } = useI18n();
+  const name = profile?.displayName || profile?.name || "KunThai";
+  return (
+    <header className={`flex flex-none items-center gap-3 border-b border-slate-200 bg-white px-4 ${drawer ? "kt-safe-panel-header" : "py-3"}`}>
+      <button type="button" onClick={onClose} className="kt-glass flex h-11 w-11 flex-none items-center justify-center text-xl text-slate-800" aria-label={t("explore.closeMenu")}>
+        <HiOutlineArrowLeft />
+      </button>
+      <button type="button" onClick={onOpenProfile} aria-label={`${name}. ${t("menu.yourProfileLabel")}`} className="kt-pressable flex min-w-0 flex-1 items-center gap-3 rounded-2xl py-0.5 text-left">
+        <Avatar name={name} src={profile?.avatarUrl || ""} size="md" />
+        <span className="min-w-0 truncate text-lg font-bold text-slate-950">{name}</span>
+      </button>
+    </header>
   );
 }
 

@@ -56,6 +56,9 @@ function getAccent(accent) {
 
 export function PremiumHeaderButton({
   active = false,
+  // "menu" and "bell" mark where toasts come from and go to (toastPath.js).
+  // A button that rings is the bell.
+  anchor = "",
   accent = "slate",
   badge = 0,
   // How the icon moves when its badge count goes up: "ring" swings a bell,
@@ -84,6 +87,7 @@ export function PremiumHeaderButton({
       onClick={onClick}
       disabled={disabled}
       data-direction={direction || undefined}
+      data-kt-anchor={anchor || (badgeMotion === "ring" ? "bell" : undefined)}
       aria-label={label || title}
       title={title || label}
       className={`kt-premium-icon-button kt-pressable ${wide ? "kt-premium-icon-button-wide" : "kt-premium-icon-button-square"} ${

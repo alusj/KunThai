@@ -1,9 +1,8 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { LogOut, ShieldCheck } from "lucide-react";
 
 import { signOutUser } from "../../Backend/services/authService";
 import {
-  checkTwoFactorChallenge,
   formatBackupCode,
   recoverWithBackupCode,
   verifyTwoFactorLogin,
@@ -12,97 +11,26 @@ import { showToast } from "../../Backend/services/toastService";
 import { t as i18nText } from "../../i18n/index";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../i18n/index.js";
 import { inlineErrorMessage } from "../../Backend/services/friendlyErrorService";
-import { markStartupOffline, startupLooksOffline } from "../../Backend/services/startupConnection";
 
-// Blocks the workspace after password sign-in until the authenticator code is
-// verified, for accounts with two-step verification turned on. Accounts
-// without 2FA pass straight through.
-// The check needs supabase-js's auth lock, which an offline launch can hold
-// for a long time while the token refresh keeps retrying. Past this wait the
-// cached app opens and the check is repeated once the connection is back
-// (onDeferred), so being offline never shows an empty screen and never skips
-// the code for good.
-const CHECK_WAIT_MS = 3000;
-
-export default function TwoFactorGate({ user, children, onResolved, onDeferred, loadingFallback = null }) {
+// Asks for the authenticator code after sign-in, for accounts with two-step
+// verification turned on. Whether it is needed is decided by useTwoFactorCheck;
+// this screen only ends with a right code, a backup code or signing out.
+export default function TwoFactorGate({ userId = "", onPassed }) {
   useUiLocale();
-  const [required, setRequired] = useState(null);
   const [code, setCode] = useState("");
   const [verifying, setVerifying] = useState(false);
   const [error, setError] = useState("");
   // Lost authenticator: a backup code turns two-step off and lets them in.
   const [backupMode, setBackupMode] = useState(false);
   const [backupCode, setBackupCode] = useState("");
-  const userId = user?.id || "";
-  const guest = Boolean(user?.is_anonymous);
-
-  useEffect(() => {
-    let active = true;
-
-    if (!userId || guest) {
-      setRequired(false);
-      onResolved?.(false);
-      return undefined;
-    }
-
-    setRequired(null);
-    let settled = false;
-    const defer = () => {
-      if (!active || settled) return;
-      settled = true;
-      markStartupOffline();
-      onDeferred?.();
-      setRequired(false);
-      onResolved?.(false);
-    };
-    const waitTimer = window.setTimeout(defer, startupLooksOffline() ? 0 : CHECK_WAIT_MS);
-    checkTwoFactorChallenge()
-      .then((result) => {
-        window.clearTimeout(waitTimer);
-        // Could not check (no connection): open the app now, check again later.
-        if (!result.checked) {
-          defer();
-          return;
-        }
-        if (active && !settled) {
-          settled = true;
-          const nextRequired = Boolean(result.required);
-          setRequired(nextRequired);
-          onResolved?.(nextRequired);
-        }
-      })
-      .catch(() => {
-        window.clearTimeout(waitTimer);
-        // If the check itself fails, do not lock the user out of the app.
-        if (active && !settled) {
-          settled = true;
-          setRequired(false);
-          onResolved?.(false);
-        }
-      });
-
-    return () => {
-      active = false;
-      window.clearTimeout(waitTimer);
-    };
-  }, [guest, onDeferred, onResolved, userId]);
-
-  if (required === null) {
-    // Keep the app's loading skeleton on screen (not an empty page) while the
-    // check runs; no separate "Checking account security" screen.
-    return loadingFallback || <div className="min-h-dvh bg-slate-100" aria-label={i18nText("ui.literals.k721d964bf95b")} />;
-  }
-
-  if (!required) return children;
 
   async function handleVerify(event) {
     event.preventDefault();
     try {
       setVerifying(true);
       setError("");
-      await verifyTwoFactorLogin(code);
-      setRequired(false);
-      onResolved?.(false);
+      await verifyTwoFactorLogin(code, userId);
+      onPassed?.();
     } catch (nextError) {
       setError(inlineErrorMessage(nextError, i18nText("ui.literals.kd1d9d6ac014b")));
     } finally {
@@ -121,8 +49,7 @@ export default function TwoFactorGate({ user, children, onResolved, onDeferred, 
         return;
       }
       showToast(i18nText("accountRecovery.recoveredToast"), "warning");
-      setRequired(false);
-      onResolved?.(false);
+      onPassed?.();
     } catch (nextError) {
       const tooMany = /KT_MFA_TOO_MANY_ATTEMPTS/.test(String(nextError?.message || ""));
       setError(tooMany ? i18nText("accountRecovery.gateTooMany") : inlineErrorMessage(nextError, i18nText("accountRecovery.gateWrongCode")));

@@ -84,9 +84,19 @@ function companyDocumentValue(documents = {}, requirement = {}) {
   return documents[requirement.legacyLabel] || documents[requirement.label] || documents[requirement.key];
 }
 
-/** `documentRequirements`: getUrRideCompanyDocumentRequirements for the company's country. */
-export function companySetupChecklist({ company = {}, operatingAreas = [], fleetCount = 0, operatorCount = 0, documentRequirements = [] } = {}) {
+/** A rental vehicle is driven by the person who hires it: it never has an operator. */
+export function isRentalFleet(fleet) {
+  return String(fleet?.serviceCategory || fleet?.service_category || "").toLowerCase() === "rental";
+}
+
+/**
+ * `documentRequirements`: getUrRideCompanyDocumentRequirements for the company's
+ * country. A company with rental vehicles only has no operator to add, so that
+ * step is left out for it rather than holding it at 88%.
+ */
+export function companySetupChecklist({ company = {}, operatingAreas = [], fleets = [], operatorCount = 0, documentRequirements = [] } = {}) {
   const documents = company.documents || {};
+  const rentalOnly = fleets.length > 0 && fleets.every(isRentalFleet);
   return [
     { id: "name", section: "profile", complete: Boolean(company.companyName) },
     { id: "type", section: "profile", complete: Boolean(company.companyType) },
@@ -94,8 +104,8 @@ export function companySetupChecklist({ company = {}, operatingAreas = [], fleet
     { id: "base", section: "base", complete: Boolean(company.city || company.address) },
     { id: "areas", section: "base", complete: operatingAreas.length > 0 },
     { id: "policy", section: "base", complete: Boolean(company.supportPolicy) },
-    { id: "fleet", section: "fleets", complete: fleetCount > 0 },
-    { id: "operator", section: "fleets", complete: operatorCount > 0 },
+    { id: "fleet", section: "fleets", complete: fleets.length > 0 },
+    ...(rentalOnly ? [] : [{ id: "operator", section: "fleets", complete: operatorCount > 0 }]),
   ];
 }
 

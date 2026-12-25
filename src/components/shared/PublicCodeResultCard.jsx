@@ -3,6 +3,7 @@ import { BadgeCheck, Bike, ShoppingBag, UserRound } from "lucide-react";
 import { CODE_SURFACE_LABELS } from "../../Backend/services/publicCodeService";
 import { t as i18nText } from "../../i18n/index";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../i18n/index.js";
+import Photo from "./Photo";
 
 const KIND_ICONS = { kunthai: UserRound, urmall: ShoppingBag, urride: Bike };
 
@@ -38,7 +39,7 @@ export default function PublicCodeResultCard({ lookup, surface, onOpen }) {
     <article className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-3">
       <div className="flex items-center gap-3">
         <span className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-white text-emerald-700 ring-1 ring-emerald-100">
-          {result.avatarUrl ? <img src={result.avatarUrl} alt="" className="h-full w-full object-cover" /> : <Icon size={20} />}
+          {result.avatarUrl ? <Photo src={result.avatarUrl} alt="" className="h-full w-full object-cover" /> : <Icon size={20} />}
         </span>
         <div className="min-w-0 flex-1">
           <p className="flex items-center gap-1 truncate text-sm font-black text-slate-950">

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { createRequestScheduler, requestPriority } from "./requestScheduler.js";
+import { createRequestScheduler, requestPriority, setScreenInFront } from "./requestScheduler.js";
 
 const API = "https://example.supabase.co";
 
@@ -70,6 +70,31 @@ test("a request given up while waiting leaves the line", async () => {
   base.finish(`${API}/rest/v1/first`);
   await tick();
   assert.deepEqual(base.started, [`${API}/rest/v1/first`]);
+});
+
+test("on the seller dashboard its reads go first, even past ones already waiting", async () => {
+  const base = controlledFetch();
+  const scheduled = createRequestScheduler(base.fetch, { maxInFlight: 1 });
+  scheduled(`${API}/rest/v1/platform_notifications?n=1`);
+  scheduled(`${API}/rest/v1/explore_posts?select=*`);
+  const products = `${API}/rest/v1/marketplace_products?select=*&business_id=eq.b1`;
+  scheduled(products);
+  try {
+    setScreenInFront("seller");
+    await tick();
+    base.finish(`${API}/rest/v1/platform_notifications?n=1`);
+    await tick();
+    assert.equal(base.started[1], products);
+    assert.equal(requestPriority(`${API}/rest/v1/marketplace_businesses?select=*&user_id=eq.u1`), "high");
+    assert.equal(requestPriority(`${API}/rest/v1/explore_posts?select=*`), "normal");
+    // The buyers' catalogue is not the seller's own.
+    assert.equal(requestPriority(`${API}/rest/v1/marketplace_products?select=id&status=eq.active`), "normal");
+    assert.equal(requestPriority(`${API}/rest/v1/marketplace_orders`, { method: "PATCH" }), "high");
+  } finally {
+    setScreenInFront("");
+  }
+  assert.equal(requestPriority(`${API}/rest/v1/explore_posts?select=*`), "high");
+  assert.equal(requestPriority(products), "normal");
 });
 
 test("what counts as first", () => {

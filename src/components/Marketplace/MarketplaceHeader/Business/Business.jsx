@@ -5,7 +5,8 @@ import { useActionFeedbackScope } from "../../../../Backend/services/buttonFeedb
 import { MessageSquare, Plus, ShieldCheck, Store } from "lucide-react";
 
 import MyBizHeader from "./BusinessHeader/MyBizHeader";
-import { clearSellerMemories, registerSellerAccountReset } from "../../../../Backend/hooks/sellerMemoryRegistry";
+import { clearSellerMemories } from "../../../../Backend/hooks/sellerMemoryRegistry";
+import { rememberSellerBusinesses, rememberedSellerBusinesses } from "../../../../Backend/hooks/sellerBusinessesMemory";
 import MyBizMenu from "./BusinessHeader/MyBizMenu/MyBizMenu";
 
 
@@ -81,14 +82,6 @@ import SellerProductRequestsScreen from "../../requests/SellerProductRequestsScr
 import { latestProductRequestNotice } from "../../../../Backend/services/marketplace/productRequestNoticeService";
 
 const SELLER_SCREEN_ANIMATION_MS = NAV_TRANSITION_MS;
-
-// The last business list (with this account's role in each), so reopening the
-// dashboard knows the permissions at once. Permissions stay least-privileged
-// until a list is known; it belongs to the signed-in account.
-const SELLER_BUSINESSES_MEMORY = { businesses: null };
-registerSellerAccountReset(() => {
-  SELLER_BUSINESSES_MEMORY.businesses = null;
-});
 
 function SellerFullScreen({ animation = "stack", children, hideHeader = false, eyebrow, onBack, open, subtitle, title }) {
   useUiLocale();
@@ -171,8 +164,10 @@ export default function Business({ initialScreen = "", initialChat = null, initi
   const [visibleScreen, setVisibleScreen] = useState("dashboard");
   const [screenPanelOpen, setScreenPanelOpen] = useState(false);
   const [dashboardReveal, setDashboardReveal] = useState(null);
-  const [businesses, setBusinesses] = useState(() => SELLER_BUSINESSES_MEMORY.businesses || []);
-  const [businessesLoaded, setBusinessesLoaded] = useState(() => Boolean(SELLER_BUSINESSES_MEMORY.businesses));
+  const [businesses, setBusinesses] = useState(() => rememberedSellerBusinesses() || []);
+  // The remembered list opens the dashboard at once, but only when it holds the
+  // active business: without that one's role there are no permissions to show.
+  const [businessesLoaded, setBusinessesLoaded] = useState(() => Boolean(rememberedSellerBusinesses()?.some((business) => business.id === readCachedActiveRegisteredBusinessId())));
   const [businessesError, setBusinessesError] = useState(false);
   const [businessesAttempt, setBusinessesAttempt] = useState(0);
   const [selectedBusinessId, setSelectedBusinessId] = useState(() => readCachedActiveRegisteredBusinessId());
@@ -292,7 +287,7 @@ export default function Business({ initialScreen = "", initialChat = null, initi
     let active = true;
     const loadBusinesses = () => readRegisteredBusinesses().then((items) => {
       if (!active) return;
-      SELLER_BUSINESSES_MEMORY.businesses = items;
+      rememberSellerBusinesses(items);
       setBusinesses(items);
       setBusinessesLoaded(true);
       setBusinessesError(false);
@@ -303,7 +298,8 @@ export default function Business({ initialScreen = "", initialChat = null, initi
         || "";
       if (nextActiveId) setSelectedBusinessId(nextActiveId);
     }).catch(() => {
-      if (active && !SELLER_BUSINESSES_MEMORY.businesses) setBusinessesError(true);
+      // Only matters while no list is on screen (businessesFailed below).
+      if (active) setBusinessesError(true);
     });
     loadBusinesses();
     window.addEventListener(MARKETPLACE_BUSINESS_CHANGED_EVENT, loadBusinesses);

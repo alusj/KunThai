@@ -162,6 +162,7 @@ export default function ExploreHeader({ currentProfile, onAlertsClick, onNavigat
             <>
               {/* The menu lists the person's Spaces; its badge counts their new activity. */}
               <PremiumHeaderButton
+                anchor="menu"
                 icon={Menu}
                 badge={spaceActivityTotal}
                 label={t("explore.openMenu")}

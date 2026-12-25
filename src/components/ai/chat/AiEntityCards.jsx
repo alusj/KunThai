@@ -17,6 +17,7 @@ import {
 import { useI18n as useUiLocale } from "../../../i18n/index.js";
 import { ServiceCard } from "./AiQuoteFlow";
 import AiStatusCards from "./AiStatusCards";
+import Photo from "../../shared/Photo";
 
 // KAI — result cards.
 //
@@ -29,7 +30,7 @@ function Thumb({ src, icon: Icon }) {
   return (
     <span className="grid h-14 w-14 flex-none place-items-center overflow-hidden rounded-xl bg-slate-100 text-slate-400">
       {src ? (
-        <img src={resizedImageUrl(src, { width: 112, quality: 70 })} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
+        <Photo src={resizedImageUrl(src, { width: 112, quality: 70 })} alt="" loading="lazy" className="h-full w-full object-cover" />
       ) : (
         <Icon size={18} />
       )}

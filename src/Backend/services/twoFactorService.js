@@ -1,4 +1,7 @@
+import { isAuthRetryableFetchError } from "@supabase/supabase-js";
+
 import supabase from "../lib/supabaseClient";
+import { savedAuthenticatorId, twoFactorAnswerFrom } from "./twoFactorSavedAnswer.js";
 
 // Two-step verification built on Supabase MFA with authenticator-app (TOTP)
 // factors. Enrollment lives in Explore settings; the login challenge gate in
@@ -59,6 +62,8 @@ export async function confirmTotpEnrollment(factorId, code) {
     challengeId: challenge.id,
     code: cleanCode,
   });
+  // A request the connection dropped says nothing about the code.
+  if (isAuthRetryableFetchError(verifyError)) throw verifyError;
   if (verifyError) throw new Error("That code did not match. Check your authenticator app and try again.");
 
   return true;
@@ -88,10 +93,23 @@ export async function checkTwoFactorChallenge() {
   return { checked: true, required: data?.currentLevel === "aal1" && data?.nextLevel === "aal2" };
 }
 
-export async function verifyTwoFactorLogin(code) {
-  const state = await getTwoFactorState();
-  if (!state.factorId) throw new Error("Two-step verification is not enabled on this account.");
-  await confirmTotpEnrollment(state.factorId, code);
+function savedSignIn() {
+  try {
+    return localStorage.getItem(supabase.auth.storageKey) || "";
+  } catch {
+    return "";
+  }
+}
+
+/** The same answer from the sign-in saved on this phone, at once ("" if it cannot say). */
+export function savedTwoFactorAnswer(userId) {
+  return twoFactorAnswerFrom(savedSignIn(), userId);
+}
+
+export async function verifyTwoFactorLogin(code, userId = "") {
+  const factorId = savedAuthenticatorId(savedSignIn(), userId) || (await getTwoFactorState()).factorId;
+  if (!factorId) throw new Error("Two-step verification is not enabled on this account.");
+  await confirmTotpEnrollment(factorId, code);
   return true;
 }
 

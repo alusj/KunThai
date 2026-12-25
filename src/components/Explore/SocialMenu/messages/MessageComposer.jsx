@@ -26,6 +26,7 @@ import { VoiceNoteDraft } from "../../../shared/voice/VoiceNotePlayer";
 import LiveShareDurationSheet from "../../../shared/liveLocation/LiveShareDurationSheet";
 import { ComposerContextBar } from "../../../shared/messageActions/MessageActionParts";
 import GrowingMessageField from "../../../shared/GrowingMessageField";
+import Photo from "../../../shared/Photo";
 
 function readFileAsDataUrl(file) {
   return new Promise((resolve, reject) => {
@@ -207,7 +208,7 @@ export default function MessageComposer({ context = null, focused = false, threa
       ) : attachment ? (
         <div className="mb-2 flex items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-2">
           {attachment.type === "image" ? (
-            <img src={resizedImageUrl(attachment.mediaUrl, { width: 96, quality: 70 })} alt={t("messages.selectedAttachment")} className="h-12 w-12 rounded-xl object-cover" />
+            <Photo src={resizedImageUrl(attachment.mediaUrl, { width: 96, quality: 70 })} alt={t("messages.selectedAttachment")} className="h-12 w-12 rounded-xl object-cover" />
           ) : (
             <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-rose-50 text-rose-600">
               <HiOutlineMicrophone />

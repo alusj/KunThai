@@ -21,6 +21,7 @@ import { t as i18nText } from "../../../../i18n/index";
 import { resizedImageUrl } from "../../../../Backend/lib/imageProxy";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../../../i18n/index.js";
 import { inlineErrorMessage } from "../../../../Backend/services/friendlyErrorService";
+import Photo from "../../../shared/Photo";
 
 function getIdentifier(account = {}) {
   return account.identifier || account.email || account.phone || "";
@@ -29,7 +30,7 @@ function getIdentifier(account = {}) {
 function AccountAvatar({ account, active }) {
   useUiLocale();
   if (account.avatarUrl) {
-    return <img src={resizedImageUrl(account.avatarUrl, { width: 96, quality: 70 })} alt="" className="h-12 w-12 rounded-2xl object-cover" />;
+    return <Photo src={resizedImageUrl(account.avatarUrl, { width: 96, quality: 70 })} alt="" className="h-12 w-12 rounded-2xl object-cover" />;
   }
 
   return (

@@ -27,6 +27,7 @@ if (typeof window !== "undefined") {
 // so the next account never sees the previous seller's data.
 const SELLER_ACCOUNT_STORAGE_KEYS = [
   "kunthai.sellerOverview",
+  "kunthai.sellerBusinesses.v1",
   "kunthai.marketplace.active-business-hint.v1",
   "marketplace-seller-registration-draft",
   "kunthai.marketplace.has-business.v1",

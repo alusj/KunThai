@@ -26,6 +26,7 @@ import {
 } from "../../../../Backend/services/visibilityCreditService";
 import { showToast } from "../../../../Backend/services/toastService";
 import { resizedImageUrl } from "../../../../Backend/lib/imageProxy";
+import Photo from "../../../shared/Photo";
 import { urMallShareToastOptions } from "../../../../Backend/services/shareCtaService";
 import { haptics, sounds } from "../../../../Backend/services/feedbackService";
 import { createEmptyVerticalMedia } from "../../../../Backend/services/marketplace/verticalMediaValidation";
@@ -926,7 +927,7 @@ function MediaImage({ alt, className, icon: Icon, src }) {
   useUiLocale();
   const [failed, setFailed] = useState(false);
   if (!src || failed) return <span role="img" aria-label={t("urmall.biz.vert.imageUnavailable", { alt: alt || t("urmall.biz.vert.listing") })} className={`grid place-items-center bg-slate-100 text-slate-400 ${className}`}><Icon size={28} /></span>;
-  return <img src={resizedImageUrl(src, { width: 720, quality: 72 })} alt={alt} className={className} onError={() => setFailed(true)} />;
+  return <Photo src={resizedImageUrl(src, { width: 720, quality: 72 })} alt={alt} className={className} onError={() => setFailed(true)} />;
 }
 
 function buildShareUrl(type, id) { if (typeof window === "undefined") return ""; return `${window.location.origin}${window.location.pathname}#urmall-${type}-${id}`; }

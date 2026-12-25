@@ -24,6 +24,7 @@ import {
 } from "./verticalListingModel";
 import { t as i18nText } from "../../i18n/index";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../i18n/index.js";
+import Photo from "../shared/Photo";
 
 const EMPTY = { restaurants: [], hotels: [], properties: [] };
 const VERTICAL_CATALOG_STORAGE_KEY = "kunthai.marketplace.verticalCatalog.v1";
@@ -341,7 +342,7 @@ function VerticalCardShell({ badges, children, image, imageAlt, onClick }) {
     >
       <div className="relative aspect-[4/3] overflow-hidden bg-gray-100">
         {image ? (
-          <img src={resizedImageUrl(image, { width: 720, quality: 72 })} alt={imageAlt} className="h-full w-full object-cover transition duration-300 group-hover:scale-105" />
+          <Photo src={resizedImageUrl(image, { width: 720, quality: 72 })} alt={imageAlt} className="h-full w-full object-cover transition duration-300 group-hover:scale-105" />
         ) : (
           <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-gray-100 via-white to-emerald-50 text-gray-400">
             <PackageSearch size={34} strokeWidth={1.8} />

@@ -19,8 +19,7 @@ function warnIfToastLength(message) {
 
 export const TOAST_EVENT = "kuntai-toast";
 
-// The most recent pointer press, used to draw a small arrow on the toast that
-// points back at the icon/button the action came from.
+// When the person last touched the screen: a toast they caused is felt too.
 let lastPointerPress = null;
 const recentToastKeys = new Map();
 const TOAST_DEDUP_MS = 1500;
@@ -28,17 +27,11 @@ const TOAST_DEDUP_MS = 1500;
 if (typeof window !== "undefined") {
   window.addEventListener(
     "pointerdown",
-    (event) => {
-      lastPointerPress = { x: event.clientX, y: event.clientY, at: Date.now() };
+    () => {
+      lastPointerPress = { at: Date.now() };
     },
     { capture: true, passive: true },
   );
-}
-
-function readToastOrigin() {
-  if (!lastPointerPress) return null;
-  if (Date.now() - lastPointerPress.at > 1500) return null;
-  return { x: lastPointerPress.x, y: lastPointerPress.y };
 }
 
 // A toast the person caused gets a matching haptic (never a sound). A toast
@@ -106,8 +99,6 @@ export function showToast(rawMessage, tone = "info", options = {}) {
         tone,
         title: options.title || "",
         duration: Number(options.duration || 3600),
-        anchor: options.anchor || "",
-        origin: options.origin === false ? null : readToastOrigin(),
         actionLabel: options.actionLabel || "",
         onAction: typeof options.onAction === "function" ? options.onAction : null,
         allowLongMessage: options.allowLongMessage === true,

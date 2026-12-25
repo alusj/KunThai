@@ -49,6 +49,7 @@ export default async function handler(req, res) {
       mediaType: body.mediaType,
       contentType: body.contentType,
       size: body.size,
+      preview: body.preview,
       nonce: randomBytes(4).toString("hex"),
     });
     const admin = createClient(url, serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } });

@@ -77,12 +77,26 @@ import { useLifecycleAudit } from "../../Backend/services/lifecycleAudit";
 // immediately (no loading placeholder on the icon) and refreshes silently,
 // instead of showing a spinner every time.
 const TRANSPORT_ACCOUNT_MEMORY = {
+  userId: "",
   operatorLoaded: false,
   operatorAccount: null,
   companyLoaded: false,
   companyAccount: null,
   companyAccounts: [],
 };
+
+// The memory belongs to one signed-in account.
+function claimTransportMemory(userId) {
+  if (TRANSPORT_ACCOUNT_MEMORY.userId === userId) return;
+  Object.assign(TRANSPORT_ACCOUNT_MEMORY, {
+    userId,
+    operatorLoaded: false,
+    operatorAccount: null,
+    companyLoaded: false,
+    companyAccount: null,
+    companyAccounts: [],
+  });
+}
 
 // What this account had last time (an operator account, a company), kept on
 // the device for the next fresh start: UrRide's header then shows the right
@@ -148,6 +162,7 @@ export default function Transport({
   const [companyRegistrationFleetId, setCompanyRegistrationFleetId] = useState("");
   const [registrationSource, setRegistrationSource] = useState(null);
   const [registrationAreaPreviewOpen, setRegistrationAreaPreviewOpen] = useState(false);
+  useState(() => claimTransportMemory(userId));
   const [operatorAccount, setOperatorAccount] = useState(
     () => (TRANSPORT_ACCOUNT_MEMORY.operatorLoaded ? TRANSPORT_ACCOUNT_MEMORY.operatorAccount : getLegacyOperatorAccount()),
   );
@@ -281,7 +296,6 @@ export default function Transport({
       {
         title: t("urride.transport.accountTitle"),
         duration: 5000,
-        origin: false,
         ...(signIn || !retry ? {} : { actionLabel: t("urride.transport.retry"), onAction: retry }),
       },
     );

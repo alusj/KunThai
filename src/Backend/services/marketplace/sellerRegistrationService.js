@@ -1,5 +1,6 @@
 import supabase from "../../lib/supabaseClient";
-import { uploadSmallCopy } from "../../lib/smallImageCopy";
+import { photoPreviewCode, uploadSmallCopy } from "../../lib/smallImageCopy";
+import { withPreviewCode } from "../../lib/photoPreviewModel";
 import { prepareMedia } from "../media/prepareMedia";
 import { assertCanCreateBusinessType } from "./businessTypeCapacityService";
 import { canonicalBusinessType } from "./businessTypePolicy";
@@ -153,7 +154,7 @@ async function uploadBusinessFile(userId, picked, folder) {
   const file = await prepareMedia(picked, folder === "documents" ? "document" : "product");
 
   const extension = file.name.split(".").pop() || "bin";
-  const path = `${userId}/${folder}/${Date.now()}-${crypto.randomUUID()}.${extension}`;
+  const path = withPreviewCode(`${userId}/${folder}/${Date.now()}-${crypto.randomUUID()}.${extension}`, await photoPreviewCode(file));
   const { error } = await supabase.storage.from("marketplace-business-media").upload(path, file, {
     cacheControl: "31536000",
     upsert: true,
@@ -302,17 +303,6 @@ async function saveBusinessLocations(businessId, registration) {
   }
 }
 
-async function readBusinessLocations(businessId) {
-  const { data, error } = await supabase
-    .from("marketplace_business_locations")
-    .select("*")
-    .eq("business_id", businessId)
-    .order("position", { ascending: true });
-
-  if (error) return [];
-  return data || [];
-}
-
 function normalizeBusiness(row, categories = [], payoutMethod = null, documents = [], locations = []) {
   if (!row) return null;
 
@@ -417,37 +407,29 @@ export async function setActiveRegisteredBusiness(businessId) {
   return businessId;
 }
 
+// A business with everything the list carries about it, in one request.
+const BUSINESS_WITH_DETAILS = "*,marketplace_business_categories(category),marketplace_payout_methods(*),marketplace_business_documents(*),marketplace_business_locations(*)";
+
 // Accepted admin roles surface the other owner's business in the same
 // workspace list; RLS enforces what the admin can actually read or change
 // per responsibility, so the client only carries the role metadata.
 async function readAcceptedAdminBusinessRows(userId) {
-  const { data: adminRows, error } = await supabase
+  const { data, error } = await supabase
     .from("marketplace_business_admins")
-    .select("business_id, responsibilities, business_name")
+    .select(`responsibilities,marketplace_businesses(${BUSINESS_WITH_DETAILS})`)
     .eq("user_id", userId)
     .eq("status", "accepted");
 
-  if (error || !adminRows?.length) return [];
-
-  const businessIds = [...new Set(adminRows.map((row) => row.business_id).filter(Boolean))];
-  const { data: businessRows, error: businessError } = await supabase
-    .from("marketplace_businesses")
-    .select("*")
-    .in("id", businessIds);
-
-  if (businessError) return [];
-
-  const responsibilitiesById = new Map(adminRows.map((row) => [row.business_id, row.responsibilities || {}]));
-  return (businessRows || []).map((row) => ({
-    row,
-    responsibilities: responsibilitiesById.get(row.id) || {},
-  }));
+  if (error) return [];
+  return (data || [])
+    .filter((entry) => entry.marketplace_businesses)
+    .map((entry) => ({ row: entry.marketplace_businesses, responsibilities: entry.responsibilities || {} }));
 }
 
 // Every seller surface (header, badges, overview, activity host) reads the
 // business list, often several times per refresh and on 20-second timers.
-// Each read is 1 + 3 + 4-per-business requests, which on a slow phone
-// connection competes with uploads. Concurrent reads share one request and a
+// Each read is two requests, which on a slow phone connection still compete
+// with uploads. Concurrent reads share one request and a
 // result is reused for a few seconds; any write here, or the business-changed
 // event, drops it so edits are never shown stale.
 const REGISTERED_BUSINESSES_REUSE_MS = 3000;
@@ -505,7 +487,7 @@ async function loadRegisteredBusinesses() {
   const [{ data: rows, error }, adminBusinesses] = await Promise.all([
     supabase
       .from("marketplace_businesses")
-      .select("*")
+      .select(BUSINESS_WITH_DETAILS)
       .eq("user_id", userId)
       .order("updated_at", { ascending: false }),
     readAcceptedAdminBusinessRows(userId).catch(() => []),
@@ -521,14 +503,14 @@ async function loadRegisteredBusinesses() {
       .map((entry) => ({ row: entry.row, role: "admin", responsibilities: entry.responsibilities })),
   ];
 
-  const businesses = await Promise.all(entries.map(async ({ row, role, responsibilities }) => {
-    const [{ data: categories }, { data: payoutMethod }, { data: documents }, locations] = await Promise.all([
-      supabase.from("marketplace_business_categories").select("category").eq("business_id", row.id),
-      supabase.from("marketplace_payout_methods").select("*").eq("business_id", row.id).maybeSingle(),
-      supabase.from("marketplace_business_documents").select("*").eq("business_id", row.id),
-      readBusinessLocations(row.id),
-    ]);
-    const business = normalizeBusiness(row, categories || [], payoutMethod || null, documents || [], locations);
+  return entries.map(({ row, role, responsibilities }) => {
+    const business = normalizeBusiness(
+      row,
+      row.marketplace_business_categories || [],
+      row.marketplace_payout_methods || null,
+      row.marketplace_business_documents || [],
+      [...(row.marketplace_business_locations || [])].sort((first, second) => first.position - second.position),
+    );
     business.role = role;
     business.adminResponsibilities = role === "admin"
       ? {
@@ -540,9 +522,7 @@ async function loadRegisteredBusinesses() {
         }
       : null;
     return business;
-  }));
-
-  return businesses;
+  });
 }
 
 export async function readUsedBusinessKinds() {

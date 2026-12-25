@@ -21,6 +21,7 @@ import { useI18n, t } from "../../../../../i18n";
 import AppPortal from "../../../../shared/AppPortal";
 import ProductStatusBadge from "./ProductStatusBadge";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../../../../i18n/index.js";
+import Photo from "../../../../shared/Photo";
 
 const PRODUCT_MENU_ANIMATION_MS = 180;
 const PRODUCT_MENU_WIDTH = 224;
@@ -171,11 +172,10 @@ export default function ProductManagementRow({ product, onAction, onViewProduct,
     >
       <div className="h-[4.75rem] w-[4.75rem] overflow-hidden rounded-xl border border-gray-200 bg-gray-100 sm:h-[5.75rem] sm:w-[5.75rem]">
         {primaryImage ? (
-          <img
+          <Photo
             src={resizedImageUrl(primaryImage, { width: 192, quality: 70 })}
             alt={product.name}
             loading="lazy"
-            decoding="async"
             className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]"
           />
         ) : (

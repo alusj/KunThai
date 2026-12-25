@@ -20,6 +20,7 @@ import { inlineErrorMessage, shortErrorToast } from "../../../Backend/services/f
 import { useI18n } from "../../../i18n";
 import { t } from "../../../i18n/index.js";
 import { EmptyNote, InlineError, LoadRetry, PeoplePanel, PeopleSheet, primaryButtonClass, secondaryButtonClass } from "./peopleUi";
+import Photo from "../../shared/Photo";
 
 const TABS = ["active", "awaiting", "sold", "expired"];
 
@@ -277,7 +278,7 @@ function MyListingRow({ listing, busy, onAnswer, onRelist, onEdit, onDelete }) {
     <article className={`rounded-2xl border bg-white p-3 shadow-sm ${stage.needsAnswer ? "border-amber-300" : "border-gray-200"}`}>
       <div className="flex gap-3">
         <div className="h-20 w-20 shrink-0 overflow-hidden rounded-xl bg-gray-100">
-          {listing.imageUrl ? <img src={resizedImageUrl(listing.imageUrl, { width: 200, quality: 70 })} alt="" className="h-full w-full object-cover" /> : null}
+          {listing.imageUrl ? <Photo src={resizedImageUrl(listing.imageUrl, { width: 200, quality: 70 })} alt="" className="h-full w-full object-cover" /> : null}
         </div>
         <div className="min-w-0 flex-1">
           <h3 className="line-clamp-2 text-sm font-black leading-5 text-gray-950">{listing.title}</h3>

@@ -37,7 +37,7 @@ const bundle = await build({
     contents: 'export { prefetchConversationMessages, requestConversationOpen, takePrefetchedMessagePage, clearExploreMessageCache, fetchNotificationConversation } from "./messageService.js";',
     resolveDir: fileURLToPath(new URL("./", import.meta.url)),
   },
-  bundle: true, write: false, platform: "neutral", format: "esm", logLevel: "silent",
+  bundle: true, write: false, platform: "neutral", mainFields: ["module", "main"], format: "esm", logLevel: "silent",
   plugins: [{
     name: "chat-fixtures",
     setup(builder) {

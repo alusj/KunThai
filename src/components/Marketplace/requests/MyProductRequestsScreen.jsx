@@ -16,6 +16,7 @@ import { resizedImageUrl } from "../../../Backend/lib/imageProxy";
 import { showToast } from "../../../Backend/services/toastService";
 import { shortErrorToast } from "../../../Backend/services/friendlyErrorService";
 import { useI18n } from "../../../i18n";
+import Photo from "../../shared/Photo";
 
 const STATUS_TONE = {
   open: "bg-emerald-50 text-emerald-700",
@@ -105,7 +106,7 @@ export default function MyProductRequestsScreen({ open, focusId = "", onClose, o
               <div className="flex gap-3">
                 <span className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-gray-100 text-gray-400">
                   {item.photoUrl ? (
-                    <img src={resizedImageUrl(item.photoUrl, { width: 160, quality: 70 })} alt="" className="h-full w-full object-cover" />
+                    <Photo src={resizedImageUrl(item.photoUrl, { width: 160, quality: 70 })} alt="" className="h-full w-full object-cover" />
                   ) : (
                     <PackageSearch size={24} />
                   )}
@@ -130,7 +131,7 @@ export default function MyProductRequestsScreen({ open, focusId = "", onClose, o
                   {haveIt.map((shop) => (
                     <li key={shop.businessId} className="flex items-center gap-3 rounded-xl bg-emerald-50/70 p-2">
                       <span className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white text-emerald-700">
-                        {shop.logoUrl ? <img src={resizedImageUrl(shop.logoUrl, { width: 96, quality: 70 })} alt="" className="h-full w-full object-cover" /> : <Store size={17} />}
+                        {shop.logoUrl ? <Photo src={resizedImageUrl(shop.logoUrl, { width: 96, quality: 70 })} alt="" className="h-full w-full object-cover" /> : <Store size={17} />}
                       </span>
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-black text-gray-950">{shop.name}</p>

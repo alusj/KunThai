@@ -16,6 +16,7 @@ import { inlineErrorMessage, shortErrorToast } from "../../../Backend/services/f
 import { useI18n } from "../../../i18n";
 import { t } from "../../../i18n/index.js";
 import { Avatar, EmptyNote, FieldLabel, InlineError, LoadRetry, PeoplePanel, PeopleSheet, inputClass, primaryButtonClass, secondaryButtonClass, textareaClass } from "./peopleUi";
+import Photo from "../../shared/Photo";
 
 const STATUS_TONE = {
   requested: "bg-amber-50 text-amber-700",
@@ -210,7 +211,7 @@ export default function ServiceJobsScreen({ open, onClose, focusJobId = "" }) {
                           aria-label={t("urmallPeople.jobs.openPhoto")}
                           className="h-16 w-16 overflow-hidden rounded-lg border border-gray-200 bg-gray-100"
                         >
-                          <img src={resizedImageUrl(url, { width: 128, quality: 70 })} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
+                          <Photo src={resizedImageUrl(url, { width: 128, quality: 70 })} alt="" loading="lazy" className="h-full w-full object-cover" />
                         </button>
                       ))}
                     </div>

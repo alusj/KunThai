@@ -64,7 +64,8 @@ export function subscribeSpaceActivity(userId, onChange) {
   channelSequence += 1;
   const channel = supabase
     .channel(`explore-space-activity-${userId}-${channelSequence}`)
-    .on("postgres_changes", { event: "INSERT", schema: "public", table: "explore_notifications", filter: `user_id=eq.${userId}` }, onChange)
+    // Updates too: a like taken back lowers the count.
+    .on("postgres_changes", { event: "*", schema: "public", table: "explore_notifications", filter: `user_id=eq.${userId}` }, onChange)
     // Space inbox messages: realtime only delivers rows this person may read.
     .on("postgres_changes", { event: "*", schema: "public", table: "explore_messages" }, onChange)
     .subscribe();

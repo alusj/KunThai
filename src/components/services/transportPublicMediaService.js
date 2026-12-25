@@ -1,5 +1,6 @@
 import supabase from "../../Backend/lib/supabaseClient";
-import { uploadSmallCopy } from "../../Backend/lib/smallImageCopy";
+import { photoPreviewCode, uploadSmallCopy } from "../../Backend/lib/smallImageCopy";
+import { withPreviewCode } from "../../Backend/lib/photoPreviewModel";
 import { prepareMedia } from "../../Backend/services/media/prepareMedia";
 
 export const TRANSPORT_PUBLIC_MEDIA_BUCKET = "transport-public-media";
@@ -38,11 +39,11 @@ export async function uploadTransportPublicImage({ file: picked, ownerUserId, sc
   // Resized for UrRide and without its location: these photos are public.
   const file = await prepareMedia(picked, "transport");
 
-  const path = [
+  const path = withPreviewCode([
     safePathPart(ownerUserId),
     safePathPart(scope),
     `${Date.now()}-${safePathPart(label)}-${safePathPart(file.name)}`,
-  ].join("/");
+  ].join("/"), await photoPreviewCode(file));
   const { error } = await supabase.storage.from(TRANSPORT_PUBLIC_MEDIA_BUCKET).upload(path, file, {
     cacheControl: "31536000",
     contentType: file.type,

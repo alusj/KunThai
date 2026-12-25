@@ -5,6 +5,8 @@
 // Priority when several tagged buttons are visible at once: the "start here"
 // actions first, KAI last so it never competes with a service's main action.
 export const DIRECTION_CARD_ORDER = [
+  // Only there while the Your Voice button has popped up to introduce itself.
+  "your-voice",
   "urmall-register",
   "urride-register",
   // Personal accounts (every new account) have no register button, so these
@@ -22,11 +24,13 @@ export const DIRECTION_CARD_ORDER = [
   "urmall-seller-messages",
   "urmall-seller-notifications",
   "urride-availability",
+  "urride-auto-hours",
   "urride-notifications",
   "area-sos",
   "area-lock",
   "area-focus",
   "area-add-location",
+  "visibility-credits",
   "kai-assistant",
 ];
 
@@ -34,6 +38,8 @@ export const DIRECTION_ATTRIBUTE = "data-direction";
 // Optional: tips that belong to one business (UrMall seller tips) carry the
 // business id here, so every new business gets its own tips.
 export const DIRECTION_SCOPE_ATTRIBUTE = "data-direction-scope";
+// On a menu or drop-down card while it is open: no tip comes up over it.
+export const DIRECTION_QUIET_ATTRIBUTE = "data-direction-quiet";
 // Stored by "Hide all tips": no tip shows again, including future ones.
 export const HIDE_ALL_DIRECTIONS = "__all__";
 // A button must stay visible this long before its card appears, so cards never
@@ -62,6 +68,11 @@ export function writeSeenDirections(storage, userId, seen) {
     // Storage full or blocked: the card simply may show again next session.
   }
 }
+
+// Sent by the host once tips were seen (detail.ids), and to the host when a
+// button is done with its own tip (detail.id).
+export const DIRECTION_SEEN_EVENT = "kunthai-direction-seen";
+export const DIRECTION_DONE_EVENT = "kunthai-direction-done";
 
 // The key a tip is remembered under: its id, plus the business it belongs to.
 export function directionSeenKey(id, scope = "") {

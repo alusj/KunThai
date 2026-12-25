@@ -36,6 +36,7 @@ import AppPortal from "./AppPortal";
 import useBodyScrollLock from "./useBodyScrollLock";
 import { t as i18nText } from "../../i18n/index";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../i18n/index.js";
+import Photo from "./Photo";
 
 const REFRESH_MS = 30_000;
 const TABS = [
@@ -389,7 +390,7 @@ export default function UnifiedNotificationCenter({ onCountChange, onOpenChange,
                       <article key={item.id} onClick={() => markRead(item)} className={`group rounded-3xl border p-4 shadow-sm transition ${item.read ? "border-slate-200 bg-white" : toneClasses(item)}`}>
                         <div className="flex items-start gap-3">
                           <span className={`grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-2xl ${item.read ? "bg-slate-100 text-slate-500" : "bg-white/85"}`}>
-                            {item.avatarUrl ? <img src={item.avatarUrl} alt="" className="h-full w-full object-cover" /> : <Icon size={19} />}
+                            {item.avatarUrl ? <Photo src={item.avatarUrl} alt="" className="h-full w-full object-cover" /> : <Icon size={19} />}
                           </span>
                           <div className="min-w-0 flex-1">
                             <div className="flex items-start gap-2"><h3 className="min-w-0 flex-1 text-sm font-black leading-5 text-slate-950">{item.campaignId || item.type === "admin_message" ? item.title : translateUi(item.title)}</h3>{!item.read ? <span className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full bg-rose-500" /> : null}</div>

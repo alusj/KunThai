@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 
 import { launchScreenStillLoading, waitForLaunchContent } from "../../Backend/services/launchContentWait";
 import { captureMainScreen } from "./mainScreenSnapshot";
-import { MAIN_SLIDE_SETTLE_MS, mainSlideCommits, mainSlideOffsets, mainSlideTarget } from "./mainSlideModel";
+import { MAIN_SLIDE_SETTLE_MS, mainSlideCommits, mainSlideFade, mainSlideOffsets, mainSlideTarget } from "./mainSlideModel";
 
 // The preview stays over the new screen until that shows its content, but
 // never longer than this, and never once the person touches the screen.
@@ -13,13 +13,15 @@ function clearPanel(node) {
   if (!node) return;
   node.style.transition = "";
   node.style.transform = "";
+  node.style.opacity = "";
   node.style.willChange = "";
 }
 
 // Moves the main screens with the finger: the current one, and beside it the
 // preview of its neighbour (MainSlidePreview). When the slide is let go past
 // the middle the neighbour's preview takes the whole screen, the real screen
-// is built under it, and the preview then lifts.
+// is built under it, and the preview then lifts. As they travel, the screen
+// leaving fades out and the one coming in fades in.
 export function useMainScreenSlide({ contextKey = "", onChoose, onSwitch, page, panelRefs }) {
   const previewRef = useRef(null);
   const latestRef = useRef({});
@@ -45,16 +47,19 @@ export function useMainScreenSlide({ contextKey = "", onChoose, onSwitch, page, 
 
     function place(deltaX, transition = "none") {
       const { current: offset, incoming } = mainSlideOffsets(current.sign, deltaX, current.width);
+      const fade = mainSlideFade(offset, current.width);
       const panel = panelOf(current.from);
       const node = previewRef.current?.node;
       if (panel) {
         panel.style.transition = transition;
         panel.style.transform = `translate3d(${offset}px, 0, 0)`;
+        panel.style.opacity = String(fade.current);
       }
       if (node) {
         node.style.visibility = "visible";
         node.style.transition = transition;
         node.style.transform = `translate3d(${incoming}px, 0, 0)`;
+        node.style.opacity = String(fade.incoming);
       }
     }
 
@@ -63,7 +68,7 @@ export function useMainScreenSlide({ contextKey = "", onChoose, onSwitch, page, 
       moving.phase = phase;
       const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
       const duration = reduced ? 1 : MAIN_SLIDE_SETTLE_MS;
-      place(deltaX, `transform ${duration}ms cubic-bezier(0.22, 0.8, 0.3, 1)`);
+      place(deltaX, `transform ${duration}ms cubic-bezier(0.22, 0.8, 0.3, 1), opacity ${duration}ms cubic-bezier(0.22, 0.8, 0.3, 1)`);
       moving.timer = window.setTimeout(() => {
         if (current === moving) done();
       }, duration + 20);
@@ -80,7 +85,7 @@ export function useMainScreenSlide({ contextKey = "", onChoose, onSwitch, page, 
         if (!target || !panelOf(from) || !previewRef.current?.node) return false;
         current = { from, target, sign: deltaX < 0 ? -1 : 1, width: window.innerWidth || 1, phase: "drag", timer: 0 };
         previewRef.current.show(target, copies.get(target));
-        panelOf(from).style.willChange = "transform";
+        panelOf(from).style.willChange = "transform, opacity";
         place(deltaX);
         return true;
       },

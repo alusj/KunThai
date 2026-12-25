@@ -1,5 +1,6 @@
 import supabase from "../../lib/supabaseClient";
-import { uploadSmallCopy } from "../../lib/smallImageCopy";
+import { photoPreviewCode, uploadSmallCopy } from "../../lib/smallImageCopy";
+import { withPreviewCode } from "../../lib/photoPreviewModel";
 import { rememberLocalProfilePhoto } from "../../lib/localProfilePhotos.js";
 import { smallCopyTarget } from "../../lib/smallImageCopyModel.js";
 import * as tus from "tus-js-client";
@@ -321,7 +322,7 @@ export function requestVideoFaststartCheck(postId) {
 // A one-time signed upload URL from KunThai's server (api/explore-upload).
 // Storage checks the ticket instead of the person's own token, which it
 // refused on some accounts ("Invalid Compact JWS").
-async function requestUploadTicket(file, mediaType) {
+async function requestUploadTicket(file, mediaType, preview = "") {
   const { data } = await supabase.auth.getSession();
   const accessToken = data?.session?.access_token;
   if (!accessToken) throw new Error("Sign in again before uploading this video.");
@@ -331,7 +332,7 @@ async function requestUploadTicket(file, mediaType) {
       method: "POST",
       // The token goes in the body: a very large one was refused as a header.
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ accessToken, mediaType, contentType: file.type || "", size: Number(file.size || 0) }),
+      body: JSON.stringify({ accessToken, mediaType, contentType: file.type || "", size: Number(file.size || 0), preview }),
     });
   } catch {
     throw Object.assign(new Error("Load failed"), { status: 0 });
@@ -505,7 +506,7 @@ export async function uploadMediaDataUrl(dataUrl, mediaType, userId) {
 async function uploadWithTicket(file, mediaType, options, codes) {
   let ticket;
   try {
-    ticket = await requestUploadTicket(file, mediaType);
+    ticket = await requestUploadTicket(file, mediaType, options.previewCode);
   } catch (ticketError) {
     if (ticketError?.ticketCode === "too_large") throw normalizeUploadError(new Error("maximum allowed size"), file);
     codes.push(uploadFailureCode("A", ticketError));
@@ -631,7 +632,8 @@ export async function uploadMediaFile(file, mediaType, userId, options = {}) {
 
   const fallback = mediaType === "image" || mediaType === "profile" ? "jpg" : mediaType === "video" ? "mp4" : "webm";
   const extension = getFileExtensionFromMime(file.type, fallback);
-  const filePath = `${userId}/${mediaType}-${Date.now()}.${extension}`;
+  const previewCode = await photoPreviewCode(file);
+  const filePath = withPreviewCode(`${userId}/${mediaType}-${Date.now()}.${extension}`, previewCode);
 
   if (mediaType === "video" && Number(file.size || 0) > MAX_EXPLORE_VIDEO_BYTES) {
     throw normalizeUploadError(new Error("The object exceeded the maximum allowed size"), file);
@@ -641,7 +643,7 @@ export async function uploadMediaFile(file, mediaType, userId, options = {}) {
     return uploadVideoFile(await secureFileBytes(file), filePath, options);
   }
 
-  const viaTicket = await uploadWithTicket(file, mediaType, options, []);
+  const viaTicket = await uploadWithTicket(file, mediaType, { ...options, previewCode }, []);
   if (viaTicket.url) {
     const target = smallCopyTarget(viaTicket.url);
     if (target) uploadSmallCopy(target.bucket, target.path, file);

@@ -20,6 +20,7 @@ import { Avatar, ChoiceChips, EmptyNote, primaryButtonClass } from "./peopleUi";
 import { useMyServiceStatus } from "./peopleHooks";
 import ServiceStatusPill from "./ServiceStatusPill";
 import { SERVICE_CATEGORY_ORDER, serviceCategoryIcon, serviceDistance, servicePriceLine } from "./serviceIcons";
+import Photo from "../../shared/Photo";
 
 const FRESH_MS = 60_000;
 // Providers in the "Services near you" slides, nearest first.
@@ -277,5 +278,5 @@ export default function ServicesMarketplace({ mode = "row" }) {
 }
 
 export function ProviderPortfolioThumb({ url, now = false }) {
-  return <img src={resizedImageUrl(url, { width: 360, quality: 70 })} alt="" loading={now ? "eager" : "lazy"} draggable={false} className="aspect-square w-full rounded-lg border border-gray-200 bg-gray-100 object-cover" />;
+  return <Photo src={resizedImageUrl(url, { width: 360, quality: 70 })} alt="" loading={now ? "eager" : "lazy"} draggable={false} className="aspect-square w-full rounded-lg border border-gray-200 bg-gray-100 object-cover" />;
 }

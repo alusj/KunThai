@@ -70,6 +70,7 @@ import { t as i18nText } from "../../../i18n/index";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../../i18n/index.js";
 import { shortErrorToast } from "../../../Backend/services/friendlyErrorService";
 import { guardGuestAction, isGuestMode } from "../../../Backend/services/guestModeService";
+import Photo from "../../shared/Photo";
 
 function StarRatingInput({ value, onChange }) {
   useUiLocale();
@@ -429,7 +430,7 @@ function ProductCard({
     >
       <div className="relative overflow-hidden rounded-lg bg-gray-100">
         {product.imageUrl ? (
-          <img src={resizedImageUrl(product.imageUrl, { width: 320, quality: 70 })} alt={productName} loading="lazy" decoding="async" className="aspect-square w-full object-cover transition group-hover:scale-[1.02]" />
+          <Photo src={resizedImageUrl(product.imageUrl, { width: 320, quality: 70 })} alt={productName} loading="lazy" className="aspect-square w-full object-cover transition group-hover:scale-[1.02]" />
         ) : (
           <div className="flex aspect-square w-full items-center justify-center text-xs font-black text-gray-400">
             {t("urmall.seller.productPlaceholder")}
@@ -590,7 +591,7 @@ function VerticalListingCard({ imageUrl, imageAlt, fallbackIcon, title, subtitle
     >
       <div className="relative overflow-hidden rounded-lg bg-gray-100">
         {imageUrl ? (
-          <img src={resizedImageUrl(imageUrl, { width: 320, quality: 70 })} alt={imageAlt} loading="lazy" decoding="async" className="aspect-square w-full object-cover transition group-hover:scale-[1.02]" />
+          <Photo src={resizedImageUrl(imageUrl, { width: 320, quality: 70 })} alt={imageAlt} loading="lazy" className="aspect-square w-full object-cover transition group-hover:scale-[1.02]" />
         ) : (
           <div className="flex aspect-square w-full items-center justify-center text-gray-400">
             <FallbackIcon size={24} />
@@ -856,12 +857,11 @@ function VerticalCatalogSection({ vertical, catalog, loading, sellerName, seller
       {asArray(hotel?.images).length ? (
         <div className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {hotel.images.slice(0, 10).map((image, index) => (
-            <img
+            <Photo
               key={`${image}-${index}`}
               src={resizedImageUrl(image, { width: 320, quality: 70 })}
               alt={t("urmall.seller.hotelPhotoAlt", { name: sellerName, index: index + 1 })}
               loading="lazy"
-              decoding="async"
               className="h-24 w-32 shrink-0 rounded-lg object-cover"
             />
           ))}
@@ -1447,7 +1447,7 @@ function SellerProfileDrawerContent({
               </button>
 
               <div className="relative h-24 bg-gradient-to-r from-gray-950 via-emerald-900 to-emerald-700 sm:h-32">
-                {safeSeller.bannerUrl ? <img src={resizedImageUrl(safeSeller.bannerUrl, { width: 900, quality: 70 })} alt="" className="h-full w-full object-cover" /> : null}
+                {safeSeller.bannerUrl ? <Photo src={resizedImageUrl(safeSeller.bannerUrl, { width: 900, quality: 70 })} alt="" className="h-full w-full object-cover" /> : null}
                 <div className="absolute inset-0 bg-gradient-to-t from-black/30 to-transparent" />
                 <div className="absolute bottom-3 right-3 flex max-w-[calc(100%-1.5rem)] items-center justify-end gap-2">
                   <SellerActionIcon icon={MessageCircle} label={t("urmall.detail.messageSellerTitle")} onClick={openMessagePanel} />
@@ -1465,7 +1465,7 @@ function SellerProfileDrawerContent({
                   {/* relative z-10: the cover above is positioned, so without this it paints over the logo's top edge. */}
                   <div className="relative z-10 -mt-10 flex w-full max-w-full items-end gap-3">
                     <div className="flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-lg border-4 border-white bg-gray-950 text-white shadow-lg sm:h-28 sm:w-28">
-                      {safeSeller.logoUrl ? <img src={resizedImageUrl(safeSeller.logoUrl, { width: 224, quality: 70 })} alt="" className="h-full w-full object-cover" /> : <Store size={32} />}
+                      {safeSeller.logoUrl ? <Photo src={resizedImageUrl(safeSeller.logoUrl, { width: 224, quality: 70 })} alt="" className="h-full w-full object-cover" /> : <Store size={32} />}
                     </div>
 
                     <button

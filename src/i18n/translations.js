@@ -30,6 +30,7 @@ import { URRIDE_SEATS_TRIP } from "./urrideSeatsTrip";
 import { URRIDE_COMPANY_ALERTS } from "./urrideCompanyAlerts";
 import { GROWTH_TIPS } from "./growthTips";
 import { TRIP_REMINDERS } from "./tripReminders";
+import { ONLINE_HOURS } from "./onlineHours";
 import { URRIDE_DOCS_ON_FILE } from "./urrideDocsOnFile";
 import { AUTH_TERMS } from "./authTerms";
 import { VOICE_NOTES } from "./voiceNotes";
@@ -60221,6 +60222,12 @@ for (const [locale, section] of Object.entries(GROWTH_TIPS)) {
 for (const [locale, section] of Object.entries(TRIP_REMINDERS)) {
   if (TRANSLATIONS[locale]) {
     TRANSLATIONS[locale].tripReminders = section;
+  }
+}
+
+for (const [locale, section] of Object.entries(ONLINE_HOURS)) {
+  if (TRANSLATIONS[locale]) {
+    TRANSLATIONS[locale].onlineHours = section;
   }
 }
 

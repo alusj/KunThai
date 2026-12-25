@@ -22,21 +22,24 @@ import { stopAllExploreMedia } from "./components/Explore/shared/singleMediaPlay
 import { clearExploreScreenStack } from "./Backend/services/explore/navigationService";
 import { setNotificationSeenUser } from "./Backend/services/notificationSeenStore";
 import { getCurrentAccountControl, subscribeToAccountControl } from "./Backend/services/accountControlService";
-import { markSessionContinuity, readSessionContinuity } from "./Backend/services/sessionService";
+import { consumeSignedOutEverywhere, markSessionContinuity, readSessionContinuity } from "./Backend/services/sessionService";
 import { forgetNativePushDevice, ensurePushOnFirstRun, setNotificationNavigationReady } from "./Backend/services/pushService";
 import { setVisibleMainPage } from "./Backend/services/notificationBannerService";
 import { useExploreMessageStatus } from "./Backend/hooks/useExploreMessageStatus";
 import { initNativeOAuth } from "./Backend/services/nativeOAuthService";
 import AccountRestrictionNotice from "./components/shared/AccountRestrictionNotice";
 import TwoFactorGate from "./components/auth/TwoFactorGate";
-import { checkTwoFactorChallenge } from "./Backend/services/twoFactorService";
+import { useTwoFactorCheck } from "./Backend/hooks/useTwoFactorCheck";
 import GuestGateCard from "./components/shared/GuestGateCard";
 import NotificationBannerHost from "./components/shared/NotificationBannerHost";
 import VerificationCelebrationHost from "./components/Explore/shared/verification/VerificationCelebrationHost";
 import VerificationInviteLinkHost from "./components/Explore/shared/verification/VerificationInviteLinkHost";
 import RegistrationBackgroundHost from "./components/shared/RegistrationBackgroundHost";
 import BiometricLockGate from "./components/Explore/SocialMenu/security/BiometricLockGate";
-import DirectionCardHost from "./components/shared/directionCards/DirectionCardHost";
+import AppTipsHost from "./components/shared/AppTipsHost";
+import { DIRECTION_DONE_EVENT } from "./components/shared/directionCards/directionCardModel";
+import { YOUR_VOICE_TIP, markSlideKnown } from "./components/shared/newUserTips";
+import { useYourVoiceIntro } from "./components/shared/useYourVoiceIntro";
 import OperatorPresenceHost from "./components/transport/OperatorPresenceHost";
 import RecoveryPasswordSheet from "./components/auth/RecoveryPasswordSheet";
 import CampaignPresentationHost from "./components/shared/CampaignPresentationHost";
@@ -58,6 +61,7 @@ import { showToast } from "./Backend/services/toastService";
 import { ensureExploreProfile } from "./Backend/services/explore/profileService";
 import { recordProductOpen } from "./Backend/services/churn/productOpenService";
 import { productForMainPage } from "./Backend/services/churn/productOpenRules";
+import { setScreenInFront } from "./Backend/lib/requestScheduler";
 import { preloadMainDashboardData } from "./Backend/services/dashboardPreloadService";
 import { haptics, installSelectionHaptics } from "./Backend/services/feedbackService";
 import { canStartNavigationGesture, navigationGesturesLocked } from "./Backend/services/gestureArbitration";
@@ -249,13 +253,6 @@ function AppLoading({ page = "explore", marketplaceSub = "" }) {
   );
 }
 
-function TwoFactorPassed({ onPassed }) {
-  useEffect(() => {
-    onPassed();
-  }, [onPassed]);
-  return null;
-}
-
 export default function App() {
   useUiLocale();
   const { user, loading } = useAuth();
@@ -335,11 +332,6 @@ export default function App() {
   // after signing in keeps Login on screen instead of the startup skeleton.
   const loginShownRef = useRef(false);
   const [accountControl, setAccountControl] = useState(null);
-  const [twoFactorPending, setTwoFactorPending] = useState(null);
-  // Set when the two-step check could not finish (offline launch): the cached
-  // app opens, and the check runs again as soon as the connection returns.
-  const [twoFactorDeferred, setTwoFactorDeferred] = useState(false);
-  const deferTwoFactorCheck = useCallback(() => setTwoFactorDeferred(true), []);
   // Bumped when KunThai returns from a long time in the background: the main
   // dashboards remount, so inner screens (messages, settings, profiles) close.
   const [dashboardResumeKey, setDashboardResumeKey] = useState(0);
@@ -398,6 +390,7 @@ export default function App() {
     panelRefs: mainPanelRefs,
     onChoose: (nextPage) => {
       haptics.light();
+      markSlideKnown(window.localStorage, user?.id);
       pageScrollRef.current[page] = window.scrollY || 0;
       tabPageRef.current = nextPage;
       setTabPage(nextPage);
@@ -487,6 +480,9 @@ export default function App() {
   if (page !== "explore") setFeedScrollTarget(pageScrollRef.current.explore || 0);
   const userId = user?.id || "";
   const guestSession = Boolean(user?.is_anonymous);
+  // Does this account still owe its authenticator code? (useTwoFactorCheck)
+  const { status: twoFactorStatus, pass: passTwoFactor } = useTwoFactorCheck(user?.id || "", { guest: guestSession });
+  const twoFactorPassed = twoFactorStatus === "open";
   setNotificationSeenUser(userId);
 
   // Native uses this flag when the app resumes after a long absence.
@@ -677,7 +673,7 @@ export default function App() {
   useEffect(() => installSelectionHaptics(), []);
 
   useLayoutEffect(() => {
-    if (!userId || guestSession || !onboardingComplete || twoFactorPending !== false) {
+    if (!userId || guestSession || !onboardingComplete || !twoFactorPassed) {
       return undefined;
     }
 
@@ -717,7 +713,7 @@ export default function App() {
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       window.removeEventListener("pagehide", markAway);
     };
-  }, [guestSession, onboardingComplete, twoFactorPending, userId]);
+  }, [guestSession, onboardingComplete, twoFactorPassed, userId]);
 
   useEffect(() => {
     captureVisibilityInviteFromLocation();
@@ -795,37 +791,6 @@ export default function App() {
     }),
   }), []);
 
-  // Each new sign-in re-checks whether the account needs its authenticator code.
-  useEffect(() => {
-    setTwoFactorPending(null);
-    setTwoFactorDeferred(false);
-  }, [userId]);
-
-  useEffect(() => {
-    if (!twoFactorDeferred || !userId) return undefined;
-    let cancelled = false;
-    async function recheck() {
-      if (typeof navigator !== "undefined" && navigator.onLine === false) return;
-      try {
-        const result = await checkTwoFactorChallenge();
-        if (cancelled || !result.checked) return;
-        setTwoFactorDeferred(false);
-        // The account needs its code: show the gate now.
-        if (result.required) setTwoFactorPending(null);
-      } catch {
-        // Still unreachable; the next "online" event or retry tries again.
-      }
-    }
-    recheck();
-    const retry = window.setInterval(recheck, 30_000);
-    window.addEventListener("online", recheck);
-    return () => {
-      cancelled = true;
-      window.clearInterval(retry);
-      window.removeEventListener("online", recheck);
-    };
-  }, [twoFactorDeferred, userId]);
-
   // The inviter's credit is only granted once the invited account is fully
   // created and has landed on a dashboard (onboarding complete). Gating the
   // finalize call on onboardingComplete — not just sign-in — enforces that on
@@ -895,7 +860,7 @@ export default function App() {
   }, [page]);
 
   useEffect(() => {
-    if (!onboardingComplete || twoFactorPending !== false || !canPreloadMainPages()) return undefined;
+    if (!onboardingComplete || !twoFactorPassed || !canPreloadMainPages()) return undefined;
 
     let cancelled = false;
     let startTimer = null;
@@ -942,7 +907,13 @@ export default function App() {
       if (typeof window.cancelIdleCallback === "function") window.cancelIdleCallback(idleHandle);
       else window.clearTimeout(idleHandle);
     };
-  }, [onboardingComplete, page, twoFactorPending, userId]);
+  }, [onboardingComplete, page, twoFactorPassed, userId]);
+
+  // The seller dashboard's own data goes ahead of Explore's and the badges'.
+  const sellerInFront = page === "marketplace" && marketplaceNav.sub === "business";
+  useLayoutEffect(() => {
+    setScreenInFront(sellerInFront ? "seller" : "");
+  }, [sellerInFront]);
 
   useEffect(() => {
     try {
@@ -1052,6 +1023,11 @@ export default function App() {
     initNativeOAuth();
   }, []);
 
+  // The app reloads after "sign out everywhere"; say it worked on the way back.
+  useEffect(() => {
+    if (consumeSignedOutEverywhere()) showToast("Signed out everywhere", "success");
+  }, []);
+
   useEffect(() => {
     function cleanupMedia() {
       stopAllExploreMedia();
@@ -1131,7 +1107,7 @@ export default function App() {
   const notificationNavigationReady = !loading
     && Boolean(user)
     && (guestSession || (onboardingChecked && !onboardingLoading))
-    && (guestSession || twoFactorPending === false)
+    && twoFactorPassed
     && (guestSession || onboardingComplete || Boolean(onboardingReveal))
     && !["suspended", "banned"].includes(accountControl?.status);
   useEffect(() => {
@@ -1203,7 +1179,15 @@ export default function App() {
     return withStartupIntro(<AppLoading page={page} marketplaceSub={marketplaceNav.sub || ""} />);
   }
 
-  if (user && !guestSession && (!onboardingChecked || onboardingLoading) && !onboardingReveal) {
+  // The code comes first and stays until it is right. It does not wait for the
+  // account check below, which a slow connection can hold up.
+  if (user && twoFactorStatus === "required") {
+    loginShownRef.current = false;
+    authReturnPendingRef.current = false;
+    return withStartupIntro(<TwoFactorGate key={userId} userId={userId} onPassed={passTwoFactor} />);
+  }
+
+  if (user && !guestSession && (!onboardingChecked || onboardingLoading || twoFactorStatus === "checking") && !onboardingReveal) {
     // Signing in from the Login screen: keep Login in place (same tree, so its
     // state survives) while the account check runs. A new account then slides
     // straight into onboarding instead of flashing the Explore skeleton.
@@ -1222,14 +1206,6 @@ export default function App() {
   }
   loginShownRef.current = false;
   authReturnPendingRef.current = false;
-
-  if (!guestSession && twoFactorPending !== false) {
-    return withStartupIntro(
-      <TwoFactorGate key={userId} user={user} onDeferred={deferTwoFactorCheck} loadingFallback={<AppLoading page={page} marketplaceSub={marketplaceNav.sub || ""} />}>
-        <TwoFactorPassed onPassed={() => setTwoFactorPending(false)} />
-      </TwoFactorGate>,
-    );
-  }
 
   if (!guestSession && !onboardingComplete && !onboardingReveal) {
     return withStartupIntro(
@@ -1417,7 +1393,7 @@ export default function App() {
               inert={page === "explore" ? undefined : "true"}
             >
               <Explore
-                key={`explore-${dashboardResumeKey}`}
+                key={`explore-${userId}-${dashboardResumeKey}`}
                 active={settledPage === "explore"}
                 mainSlide={mainSlide}
                 onNavigateMain={changePage}
@@ -1436,7 +1412,7 @@ export default function App() {
               inert={page === "marketplace" ? undefined : "true"}
             >
               <Marketplace
-                key={`marketplace-${dashboardResumeKey}`}
+                key={`marketplace-${userId}-${dashboardResumeKey}`}
                 active={settledPage === "marketplace"}
                 nav={marketplaceNav}
                 setNav={setMarketplaceNav}
@@ -1453,7 +1429,7 @@ export default function App() {
               inert={page === "transport" ? undefined : "true"}
             >
               <Transport
-                key={`transport-${dashboardResumeKey}`}
+                key={`transport-${userId}-${dashboardResumeKey}`}
                 onActivityChange={setTransportActivityOpen}
                 areaViewRequest={transportAreaRequest}
                 onAreaViewRequestHandled={setTransportAreaRequest}
@@ -1472,7 +1448,7 @@ export default function App() {
         </LazyRouteBoundary>
       </PageTransition>
 
-      <ScreenshotVoicePrompt page={page} />
+      <ScreenshotVoicePrompt page={page} userId={guestSession ? "" : userId} createdAt={user?.created_at || ""} />
       {guestSession ? <GuestGateCard /> : null}
       {!guestSession ? (
         <>
@@ -1498,8 +1474,8 @@ export default function App() {
       {userId && !guestSession ? <RegistrationBackgroundHost userId={userId} /> : null}
       {/* Biometric unlock (Security): covers the app until the device confirms the person. */}
       {userId && !guestSession ? <BiometricLockGate userId={userId} /> : null}
-      {/* One-time tips pointing at key buttons; guests get GuestGateCard instead. */}
-      {userId && !guestSession ? <DirectionCardHost userId={userId} /> : null}
+      {/* One-time tips: that the screens slide (new accounts), then the key buttons. Guests get GuestGateCard instead. */}
+      {userId && !guestSession ? <AppTipsHost userId={userId} createdAt={user?.created_at || ""} mainScreenInFront={!bottomTabsHidden} /> : null}
       {/* An online operator keeps sharing their position on every screen. */}
       {userId && !guestSession ? <OperatorPresenceHost userId={userId} /> : null}
       {/* After an email recovery link: offer a new password once. */}
@@ -1508,8 +1484,10 @@ export default function App() {
   );
 }
 
-function ScreenshotVoicePrompt({ page }) {
+function ScreenshotVoicePrompt({ page, userId = "", createdAt = "" }) {
   useUiLocale();
+  // `intro`: brought up by itself to introduce it to a new account, without a
+  // screenshot; it stays until its direction card was read.
   const [prompt, setPrompt] = useState({ open: false, closing: false, capturedAt: 0 });
   const [voiceCardOpen, setVoiceCardOpen] = useState(false);
   const [capturedScreenshot, setCapturedScreenshot] = useState(null);
@@ -1592,6 +1570,15 @@ function ScreenshotVoicePrompt({ page }) {
     };
   }, []);
 
+  useYourVoiceIntro({
+    userId,
+    createdAt,
+    onIntroduce: () => setPrompt((current) => (current.open ? current : { open: true, closing: false, capturedAt: 0, intro: true })),
+    onSeen: () => {
+      if (prompt.intro) dismiss();
+    },
+  });
+
   const category = page === "marketplace" ? "marketplace" : page === "transport" ? "transport" : "explore";
   const currentScreen = page === "marketplace" ? "UrMall" : page === "transport" ? "Transport" : "Explore";
   const motionClass = prompt.closing ? "kt-toast-collapse-out" : "kt-toast-expand-in";
@@ -1616,6 +1603,13 @@ function ScreenshotVoicePrompt({ page }) {
 
   async function addToYourVoice() {
     if (attachingScreenshot) return;
+    if (prompt.intro) {
+      setCapturedScreenshot(null);
+      setPrompt({ open: false, closing: false, capturedAt: 0 });
+      setVoiceCardOpen(true);
+      window.dispatchEvent(new CustomEvent(DIRECTION_DONE_EVENT, { detail: { id: YOUR_VOICE_TIP } }));
+      return;
+    }
     setAttachingScreenshot(true);
     window.clearTimeout(hideTimerRef.current);
     window.clearTimeout(closeTimerRef.current);
@@ -1633,6 +1627,7 @@ function ScreenshotVoicePrompt({ page }) {
 
   function dismiss() {
     setPrompt((current) => ({ ...current, closing: true }));
+    if (prompt.intro) window.dispatchEvent(new CustomEvent(DIRECTION_DONE_EVENT, { detail: { id: YOUR_VOICE_TIP } }));
     window.clearTimeout(closeTimerRef.current);
     closeTimerRef.current = window.setTimeout(() => {
       setPrompt({ open: false, closing: false, capturedAt: 0 });
@@ -1647,6 +1642,7 @@ function ScreenshotVoicePrompt({ page }) {
           onClick={addToYourVoice}
           disabled={attachingScreenshot}
           aria-busy={attachingScreenshot}
+          data-direction={prompt.intro ? YOUR_VOICE_TIP : undefined}
           className="kt-pressable flex min-w-0 flex-1 items-center gap-3 rounded-[20px] bg-slate-950 px-3 py-3 text-left text-white disabled:opacity-70"
         >
           <span className="grid h-10 w-10 flex-none place-items-center rounded-2xl bg-sky-400 text-slate-950">
@@ -1657,9 +1653,11 @@ function ScreenshotVoicePrompt({ page }) {
               <HiOutlineLightBulb className="text-base text-sky-200" />
               {i18nText("ui.literals.k8443fc46e9fd")}
             </span>
-            <span className="mt-0.5 block truncate text-xs font-bold text-slate-300">
-              {i18nText("ui.literals.kd47362fc1297")}
-            </span>
+            {prompt.intro ? null : (
+              <span className="mt-0.5 block truncate text-xs font-bold text-slate-300">
+                {i18nText("ui.literals.kd47362fc1297")}
+              </span>
+            )}
           </span>
         </button>
         <button

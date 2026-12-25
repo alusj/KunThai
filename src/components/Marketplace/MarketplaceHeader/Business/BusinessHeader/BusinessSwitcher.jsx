@@ -7,6 +7,7 @@ import { useI18n, t } from "../../../../../i18n";
 import CenteredModal from "../../../../shared/CenteredModal";
 import useBodyScrollLock from "../../../../shared/useBodyScrollLock";
 import { verificationStatusLabel } from "../../../../../Backend/services/marketplace/verificationStatusLabel";
+import Photo from "../../../../shared/Photo";
 
 const ICONS = { retail: Store, restaurant: UtensilsCrossed, hotel: Hotel, property_agent: House };
 const BUSINESS_KIND_KEYS = {
@@ -118,7 +119,7 @@ export default function BusinessSwitcher({ activeBusinessId, businesses = [], ad
                     >
                       <span className="relative grid h-11 w-11 place-items-center overflow-hidden rounded-xl bg-gray-100 text-gray-600">
                         {business.identity.logoUrl ? (
-                          <img src={resizedImageUrl(business.identity.logoUrl, { width: 96, quality: 70 })} alt="" className="h-full w-full object-cover" />
+                          <Photo src={resizedImageUrl(business.identity.logoUrl, { width: 96, quality: 70 })} alt="" className="h-full w-full object-cover" />
                         ) : (
                           <Icon size={20} />
                         )}

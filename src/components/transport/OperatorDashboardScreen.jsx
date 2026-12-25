@@ -41,6 +41,9 @@ import OperatorDashboardSwitcher from "./OperatorDashboardSwitcher";
 import { OperatorOutline } from "./OwnSurfaceOpeningSkeleton";
 import OnlineElsewhereCard from "./OnlineElsewhereCard";
 import GoingOnlineNoticeCard from "./GoingOnlineNoticeCard";
+import OnlineHoursCard from "./OnlineHoursCard";
+import useOnlineHours from "./useOnlineHours";
+import { ONLINE_HOURS_SWITCHED_EVENT, loadOnlineHours } from "../services/operatorOnlineHoursService";
 import OperatorVisibilityStatus from "./OperatorVisibilityStatus";
 import OperatorTripAcceptedCard from "./live/OperatorTripAcceptedCard";
 import { OPERATOR_LIVE_TRIP_STATUSES } from "./live/operatorLiveTripStatuses";
@@ -164,6 +167,7 @@ const OPERATOR_DASHBOARD_MEMORY = new Map();
 // to it.
 const TRIP_CONTROLS_SECTION_ID = "operator-trip-controls";
 const OPERATOR_REVIEWS_SECTION_ID = "operator-reviews";
+const ONLINE_HOURS_CARD_ID = "operator-online-hours";
 
 // A company's read-only view of an operator is kept apart from the operator's
 // own dashboard: only the operator's own lists their alerts.
@@ -625,6 +629,50 @@ export default function OperatorDashboardScreen({
     });
   }, [account?.fleetId, flashBroadcastNote, refreshDashboard]);
 
+  // Automatic hours: the drop-down at the end of the Online / Offline bar.
+  const hoursVehicle = useMemo(
+    () => ({ fleetId: account?.fleetId || "", companyFleetId: account?.companyFleetId || "" }),
+    [account?.companyFleetId, account?.fleetId],
+  );
+  const canSetHours = !dashboardReadOnly && Boolean(hoursVehicle.fleetId || hoursVehicle.companyFleetId);
+  const onlineHours = useOnlineHours(hoursVehicle);
+  // "" (never opened: nothing is built), "open" or "closed".
+  const [hoursCard, setHoursCard] = useState("");
+  const hoursCardRef = useRef(null);
+  const hoursOpen = hoursCard === "open" && canSetHours;
+  useEffect(() => {
+    if (canSetHours) loadOnlineHours().catch(() => {});
+  }, [canSetHours]);
+
+  function showHoursCard(open) {
+    setHoursCard(open ? "open" : "closed");
+    // Opened from the header of a scrolled dashboard: bring it into view.
+    if (open) window.setTimeout(() => hoursCardRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }), 260);
+  }
+
+  // The automatic hours switched this vehicle (or were saved while they run).
+  const followSwitchedVehicle = useCallback((active, fleetId) => {
+    if (availabilityInFlightRef.current) return;
+    availabilityOverrideRef.current = { active, expiresAt: Date.now() + AVAILABILITY_REFRESH_GRACE_MS };
+    setIsActive(active);
+    if (!active) stopOperatorLiveLocation();
+    onAccountUpdate?.((current) => (current
+      ? { ...current, fleetId: current.fleetId || fleetId || "", activeStatus: active ? "active" : "offline", isVisibleToPassengers: active }
+      : current));
+    invalidateOperatorDashboardCache();
+    refreshDashboard();
+  }, [onAccountUpdate, refreshDashboard]);
+
+  useEffect(() => {
+    if (dashboardReadOnly || !hoursVehicle.fleetId) return undefined;
+    const onSwitched = (event) => {
+      const mine = event.detail?.fleets?.find((fleet) => fleet.fleetId === hoursVehicle.fleetId);
+      if (mine && mine.active !== isActive) followSwitchedVehicle(mine.active, mine.fleetId);
+    };
+    window.addEventListener(ONLINE_HOURS_SWITCHED_EVENT, onSwitched);
+    return () => window.removeEventListener(ONLINE_HOURS_SWITCHED_EVENT, onSwitched);
+  }, [dashboardReadOnly, followSwitchedVehicle, hoursVehicle.fleetId, isActive]);
+
   // Also handed to buttons as onClick, so only an explicit
   // { leaveCompanyConfirmed: true } skips the company check.
   async function handleAvailabilityToggle(options) {
@@ -876,6 +924,16 @@ export default function OperatorDashboardScreen({
               {isActive ? t("urride.opDash.active") : t("urride.opDash.offline")}
             </button>
           )}
+          {canSetHours && activeView === "dashboard" ? (
+            <span className="hidden sm:flex">
+              <OnlineHoursArrow
+                open={hoursOpen}
+                automatic={Boolean(onlineHours?.enabled)}
+                onClick={() => showHoursCard(!hoursOpen)}
+                className="h-10 rounded-full border border-gray-200 bg-white px-3 text-gray-700"
+              />
+            </span>
+          ) : null}
 
           {hasWaitingPassengers && (
             <button
@@ -1000,22 +1058,53 @@ export default function OperatorDashboardScreen({
               {isCompanySuspended ? t("urride.opDash.companySuspendedShort") : t("urride.opDash.readOnlyCompanyView")}
             </div>
           ) : (
-            <button
-              type="button"
-              onClick={handleAvailabilityToggle}
-              disabled={availabilitySaving}
-              data-direction="urride-availability"
-              aria-busy={availabilitySaving || undefined}
-              className={`kt-touchable h-11 w-full touch-manipulation rounded-2xl border text-sm font-black transition ${
+            <div
+              className={`flex h-11 w-full overflow-hidden rounded-2xl border transition ${
                 isActive
                   ? "border-green-200 bg-green-100 text-green-700"
                   : "border-gray-200 bg-white text-gray-600"
-              } disabled:cursor-wait disabled:opacity-75`}
+              }`}
             >
-              {availabilityText}
-            </button>
+              <button
+                type="button"
+                onClick={handleAvailabilityToggle}
+                disabled={availabilitySaving}
+                data-direction="urride-availability"
+                aria-busy={availabilitySaving || undefined}
+                className={`h-full min-w-0 flex-1 touch-manipulation text-sm font-black transition active:opacity-60 disabled:cursor-wait disabled:opacity-75 ${canSetHours ? "ps-14" : ""}`}
+              >
+                {availabilityText}
+              </button>
+              {canSetHours ? (
+                <OnlineHoursArrow
+                  open={hoursOpen}
+                  automatic={Boolean(onlineHours?.enabled)}
+                  onClick={() => showHoursCard(!hoursOpen)}
+                  className={`h-full w-14 border-s ${isActive ? "border-green-200" : "border-gray-200"}`}
+                />
+              ) : null}
+            </div>
           )}
         </div>
+        {canSetHours && hoursCard ? (
+          <div ref={hoursCardRef} className="kt-online-hours-drop" data-direction-quiet={hoursOpen || undefined} data-open={hoursOpen || undefined} inert={hoursOpen ? undefined : ""}>
+            <div className="min-h-0 overflow-hidden">
+              <OnlineHoursCard
+                id={ONLINE_HOURS_CARD_ID}
+                vehicle={hoursVehicle}
+                online={isActive}
+                onBeforeStart={async () => {
+                  // As when they go online themselves: the location sheet first.
+                  const consent = await requestOperatorBackgroundConsent().catch(() => "skip");
+                  liveLocationPromptRef.current = consent !== "later";
+                }}
+                onSaved={(hours) => {
+                  if (hours && hours.active !== isActive) followSwitchedVehicle(hours.active, hours.fleetId);
+                }}
+              />
+            </div>
+          </div>
+        ) : null}
 
         {liveTrip ? (
           <OperatorLiveTripHeaderCard
@@ -2303,6 +2392,25 @@ function MiniRow({ label, value, stacked = false }) {
       <span className="shrink-0 text-sm font-semibold text-gray-500">{translateUi(label)}</span>
       <span className="min-w-0 break-words text-right text-sm font-black text-gray-950">{value}</span>
     </div>
+  );
+}
+
+// The arrow at the end of the Online / Offline bar. A clock beside it says that
+// automatic hours are on.
+function OnlineHoursArrow({ open, automatic, onClick, className = "" }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-expanded={open}
+      aria-controls={open ? ONLINE_HOURS_CARD_ID : undefined}
+      aria-label={t(open ? "onlineHours.close" : "onlineHours.open")}
+      data-direction="urride-auto-hours"
+      className={`flex shrink-0 touch-manipulation items-center justify-center gap-1 transition active:opacity-60 ${className}`}
+    >
+      {automatic ? <FiClock size={14} aria-hidden="true" /> : null}
+      <FiChevronDown size={18} aria-hidden="true" className={`transition-transform duration-200 ${open ? "rotate-180" : ""}`} />
+    </button>
   );
 }
 

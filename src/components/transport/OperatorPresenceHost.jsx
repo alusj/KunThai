@@ -7,7 +7,13 @@ import {
   startOperatorLiveLocation,
   stopOperatorLiveLocation,
 } from "../services/operatorLiveLocationService";
+import { applyDueOnlineHours } from "../services/operatorOnlineHoursService";
 import OperatorBackgroundLocationSheet from "./OperatorBackgroundLocationSheet";
+
+const HOURS_CHECK_MS = 15_000;
+// After asking the server, leave it alone a while (no connection, or an end
+// that waits for a trip to finish).
+const HOURS_REST_MS = 45_000;
 
 // A solo operator who is online keeps sharing their position while KunThai is
 // open on any screen (and, in the native app, with the phone locked), so
@@ -15,8 +21,10 @@ import OperatorBackgroundLocationSheet from "./OperatorBackgroundLocationSheet";
 // marker stays fresh. The operator dashboard starts and stops it with the
 // Active switch; this host only resumes it when the app opens (or returns to
 // the foreground) with the operator already online, and only if location was
-// allowed before, so it never prompts. It also hosts the native "stay visible
-// with your phone locked" explanation sheet.
+// allowed before, so it never prompts. It also acts on the operator's automatic
+// hours at the minute they start or end (the server's own timer does it when
+// KunThai is closed), and hosts the native "stay visible with your phone
+// locked" explanation sheet.
 export default function OperatorPresenceHost({ userId = "" }) {
   useEffect(() => {
     if (!userId) {
@@ -49,15 +57,43 @@ export default function OperatorPresenceHost({ userId = "" }) {
       }
     }
 
+    let askingHours = false;
+    let restUntil = 0;
+    async function followHours() {
+      if (!alive || askingHours || Date.now() < restUntil || navigator.onLine === false) return;
+      askingHours = true;
+      try {
+        if (!(await applyDueOnlineHours())) return;
+        restUntil = Date.now() + HOURS_REST_MS;
+        if (!alive) return;
+        // The hours ended: nobody's position is shared after them.
+        const { getOperatorAccount } = await import("../services/transportOperatorAccountService");
+        const account = await getOperatorAccount();
+        if (!alive) return;
+        if (account?.activeStatus === "active" || account?.companyActive) resume();
+        else stopOperatorLiveLocation();
+      } catch {
+        restUntil = Date.now() + HOURS_REST_MS;
+      } finally {
+        askingHours = false;
+      }
+    }
+
     const timer = window.setTimeout(resume, 4000);
+    const hoursTimer = window.setInterval(followHours, HOURS_CHECK_MS);
     const onVisible = () => {
-      if (document.visibilityState === "visible") resume();
+      if (document.visibilityState !== "visible") return;
+      resume();
+      followHours();
     };
     document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("online", followHours);
 
     return () => {
       alive = false;
       window.clearTimeout(timer);
+      window.clearInterval(hoursTimer);
+      window.removeEventListener("online", followHours);
       document.removeEventListener("visibilitychange", onVisible);
       // Signing out (or switching account) stops sharing the old account's
       // position, including the native background watcher.

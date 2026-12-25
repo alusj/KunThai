@@ -237,7 +237,7 @@ export function startGlobalNetworkToasts({ showToast, messages }) {
   const title = () => text("title");
   const showOffline = () => {
     lastTroubleAnnouncedAt = Date.now();
-    showToast(text("offline"), "warning", { title: title(), duration: 5000, origin: false });
+    showToast(text("offline"), "warning", { title: title(), duration: 5000 });
   };
   announceOfflineToast = showOffline;
 
@@ -250,7 +250,7 @@ export function startGlobalNetworkToasts({ showToast, messages }) {
     slowTimer = window.setTimeout(() => {
       const latest = getNetworkStatus();
       if (latest.online && latest.unstable && !areGlobalNetworkToastsSuppressed()) {
-        showToast(text("slow"), "warning", { title: title(), duration: 4000, origin: false });
+        showToast(text("slow"), "warning", { title: title(), duration: 4000 });
       }
     }, SLOW_CONFIRM_MS);
   }
@@ -265,7 +265,7 @@ export function startGlobalNetworkToasts({ showToast, messages }) {
       // Offline is worth repeating on entry, because nothing else will work.
       if (initial || previous.online) showOffline();
     } else if (!previous.online) {
-      showToast(text("backOnline"), "success", { title: title(), duration: 2600, origin: false });
+      showToast(text("backOnline"), "success", { title: title(), duration: 2600 });
     } else if (status.unstable && (initial || !previous.unstable)) {
       announceSlowIfStillSlow();
     } else if (!status.unstable) {

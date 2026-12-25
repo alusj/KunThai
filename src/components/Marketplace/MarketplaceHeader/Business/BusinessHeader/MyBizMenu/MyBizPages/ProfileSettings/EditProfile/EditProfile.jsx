@@ -14,6 +14,7 @@ import { verificationStatusLabel } from "../../../../../../../../../Backend/serv
 import { validateContactFields, whatsappToSave } from "../../settingsContact";
 import { usePickedPhoto } from "../../../../../../../../../Backend/hooks/usePickedPhoto";
 import usePhoneInUse from "../../../../../../../../../Backend/hooks/usePhoneInUse";
+import Photo from "../../../../../../../../shared/Photo";
 
 const inputClass =
   "mt-2 w-full rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm font-semibold text-gray-950 outline-none transition focus:border-gray-950 focus:ring-4 focus:ring-gray-950/10";
@@ -164,14 +165,14 @@ export default function EditProfile({ onBack }) {
         <form onSubmit={saveProfile} className="space-y-5">
           <section className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
             <div className="relative h-28 bg-gradient-to-br from-gray-900 via-gray-800 to-emerald-900 sm:h-40">
-              {bannerSrc ? <img src={bannerSrc} alt="" className="h-full w-full object-cover" /> : null}
+              {bannerSrc ? <Photo src={bannerSrc} alt="" className="h-full w-full object-cover" /> : null}
             </div>
 
             <div className="grid gap-5 p-4 sm:p-6 lg:grid-cols-[220px_1fr]">
               <div className="relative z-10 -mt-16 sm:-mt-20">
                 <div className="flex h-28 w-28 items-center justify-center overflow-hidden rounded-2xl border-4 border-white bg-gray-100 text-2xl font-black text-gray-700 shadow-md sm:h-36 sm:w-36">
                   {logoSrc ? (
-                    <img src={logoSrc} alt="" className="h-full w-full object-cover" />
+                    <Photo src={logoSrc} alt="" className="h-full w-full object-cover" />
                   ) : (
                     <Store size={32} />
                   )}

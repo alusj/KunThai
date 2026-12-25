@@ -21,6 +21,14 @@ export function mainSlideOffsets(sign, deltaX, width) {
   return { current, incoming: current - sign * width };
 }
 
+// How much of each screen shows as they travel: the one leaving fades out all
+// the way, the one coming in fades in, a little ahead so that the finger always
+// has something to pull.
+export function mainSlideFade(offset, width) {
+  const progress = Math.min(1, Math.max(0, Math.abs(offset) / (width || 1)));
+  return { current: 1 - progress, incoming: progress ** 0.7 };
+}
+
 export function mainSlideCommits(sign, deltaX, velocity, width) {
   const distance = deltaX * sign;
   const speed = velocity * sign;

@@ -1,15 +1,14 @@
 import { useState } from "react";
 
 import { resizedImageUrl } from "../../../../../Backend/lib/imageProxy";
-import { useShownImage } from "../../../../../Backend/hooks/useShownImage";
+import Photo from "../../../../shared/Photo";
 
 // The shop's cover picture across the top of its dashboard card, with the
-// green band under it: that is what shows while the picture loads, when there
-// is none, and when it cannot be loaded. The card does not clip (the Trusted
-// tag sits on its top edge), so the cover rounds its own corners.
+// green band under it: that is what shows when there is no picture, or it
+// cannot be loaded. The card does not clip (the Trusted tag sits on its top
+// edge), so the cover rounds its own corners.
 export default function BusinessCover({ url = "" }) {
   const src = url ? resizedImageUrl(url, { width: 900, quality: 70 }) : "";
-  const cover = useShownImage(src);
   const [failedSrc, setFailedSrc] = useState("");
 
   return (
@@ -18,17 +17,7 @@ export default function BusinessCover({ url = "" }) {
       aria-hidden="true"
       data-seller-cover={src && failedSrc !== src ? "photo" : "plain"}
     >
-      {src && failedSrc !== src ? (
-        <img
-          ref={cover.ref}
-          src={src}
-          alt=""
-          decoding={cover.shownBefore ? "sync" : undefined}
-          onLoad={cover.onLoad}
-          onError={() => setFailedSrc(src)}
-          className={`h-full w-full object-cover ${cover.shownBefore ? "" : "transition-opacity duration-200"} ${cover.loaded ? "opacity-100" : "opacity-0"}`}
-        />
-      ) : null}
+      {src && failedSrc !== src ? <Photo src={src} onError={() => setFailedSrc(src)} className="h-full w-full" /> : null}
     </div>
   );
 }

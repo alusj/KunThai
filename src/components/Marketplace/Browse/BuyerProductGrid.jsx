@@ -6,23 +6,20 @@ import { getProductCardLocation, buildCardSellerLocation } from "../../../Backen
 import { distanceLabelFromKm } from "../../../Backend/utils/distance";
 import { ensureBuyerLocation, useBuyerLocation } from "../../../Backend/utils/buyerLocationContext";
 import { resizedImageUrl } from "../../../Backend/lib/imageProxy";
-import { wasImageShown } from "../../../Backend/lib/imageMemory";
 import { useI18n, t } from "../../../i18n";
 import { t as i18nText } from "../../../i18n/index";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../../i18n/index.js";
+import Photo from "../../shared/Photo";
 
 function ProductImage({ product }) {
   useUiLocale();
   if (product.imageUrl) {
     const src = resizedImageUrl(product.imageUrl, { width: 480, quality: 70 });
     return (
-      <img
+      <Photo
         src={src}
         alt={product.name}
         loading="lazy"
-        // Shown before (coming back to UrMall): drawn in the first frame,
-        // not a frame or two later with an empty card.
-        decoding={wasImageShown(src) ? "sync" : "async"}
         className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
       />
     );

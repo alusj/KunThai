@@ -35,9 +35,21 @@ test("operator checklist drives the score and the sections", () => {
 
 test("company checklist flags only what is missing", () => {
   const documentRequirements = [{ key: "a", legacyLabel: "A" }, { key: "b", legacyLabel: "B" }];
-  const list = companySetupChecklist({ company: { companyName: "K", companyType: "t", city: "F", supportPolicy: "p", documents: { A: { path: "x" }, B: "b.pdf" } }, operatingAreas: ["x"], fleetCount: 1, documentRequirements });
+  const list = companySetupChecklist({ company: { companyName: "K", companyType: "t", city: "F", supportPolicy: "p", documents: { A: { path: "x" }, B: "b.pdf" } }, operatingAreas: ["x"], fleets: [{ serviceCategory: "Taxi" }], documentRequirements });
   assert.deepEqual([...sectionsNeedingAttention(list)], ["fleets"]);
   assert.equal(setupScore(list), 88);
+});
+
+test("a company with rental vehicles only needs no operator to reach 100%", () => {
+  const ready = { company: { companyName: "K", companyType: "t", city: "F", supportPolicy: "p" }, operatingAreas: ["x"] };
+  const score = (fleets, operatorCount = 0) => setupScore(companySetupChecklist({ ...ready, fleets, operatorCount }));
+  assert.equal(score([{ serviceCategory: "Rental" }]), 100);
+  assert.equal(score([{ service_category: "Rental" }, { serviceCategory: "Rental" }]), 100);
+  // One vehicle that carries passengers: an operator is needed again.
+  assert.equal(score([{ serviceCategory: "Rental" }, { serviceCategory: "Ride" }]), 88);
+  assert.equal(score([{ serviceCategory: "Rental" }, { serviceCategory: "Ride" }], 1), 100);
+  // No vehicle yet: both steps are still open.
+  assert.equal(score([]), 75);
 });
 
 test("Trusted needs a complete setup, not a finished review", () => {

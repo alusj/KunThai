@@ -25,6 +25,7 @@ import { t as i18nText } from "../../i18n/index";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../i18n/index.js";
 import { inlineErrorMessage } from "../../Backend/services/friendlyErrorService";
 import FleetTypeIcon from "./shared/FleetTypeIcon";
+import Photo from "../shared/Photo";
 
 function formatDate(value) {
   if (!value) return "";
@@ -271,7 +272,7 @@ function CardCover({ photos = [], title, onOpenPhotos }) {
       className="group relative block w-full overflow-hidden"
       data-suppress-app-swipe="true"
     >
-      <img src={photos[0]} alt={title} className="h-40 w-full object-cover transition duration-300 group-hover:scale-[1.03]" />
+      <Photo src={photos[0]} alt={title} className="h-40 w-full object-cover transition duration-300 group-hover:scale-[1.03]" />
       <span className="absolute bottom-2 right-2 inline-flex items-center gap-1.5 rounded-full bg-slate-950/70 px-2.5 py-1 text-[11px] font-black text-white backdrop-blur">
         <Maximize2 size={13} />
         {photos.length}

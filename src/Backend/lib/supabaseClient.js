@@ -77,6 +77,23 @@ supabase.auth.onAuthStateChange = (callback) => nativeOnAuthStateChange((event, 
   return callback(event, session);
 });
 
+// Checks another account's saved sign-in (renewing it when it has expired)
+// without the running app hearing about it. Doing this on the app's own client
+// announced the new account to every open screen while they still held the
+// previous account's information.
+export async function checkSavedSignIn({ access_token, refresh_token }) {
+  const checker = createClient(supabaseUrl, supabaseAnonKey, {
+    auth: { autoRefreshToken: false, detectSessionInUrl: false, persistSession: false, storageKey: "kunthai-switch-check" },
+  });
+  return checker.auth.setSession({ access_token, refresh_token });
+}
+
+// Makes a checked sign-in this device's own. The app must reload right after.
+export function replaceSavedSignIn(session) {
+  supabase.auth.stopAutoRefresh();
+  localStorage.setItem(supabase.auth.storageKey, JSON.stringify(session));
+}
+
 const nativeGetUser = supabase.auth.getUser.bind(supabase.auth);
 async function cachedSessionUser() {
   try {

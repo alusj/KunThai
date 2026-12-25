@@ -81,7 +81,7 @@ import useBodyScrollLock from "../shared/useBodyScrollLock";
 
 // UI Components
 import ExploreHeader from "./components/header/ExploreHeader";
-import { SocialMenuContent } from "./components/header/HeaderMenu";
+import { SocialMenuContent, SocialMenuHeader } from "./components/header/HeaderMenu";
 import { useSpaceActivity } from "../../Backend/hooks/useSpaceActivity";
 import { EXPLORE_OPEN_SPACE_INBOX_EVENT, peekPendingConversationOpen } from "../../Backend/services/explore/messageService";
 import ExploreTabs from "./ExploreTabs/ExploreTabs";
@@ -2271,7 +2271,13 @@ export default function Explore({ active = true, mainSlide = null, onNavigateMai
           } ${motionClass} ${active && !exiting ? "pointer-events-auto" : "pointer-events-none"}`}
           style={{ zIndex: index + 1 }}
         >
-          {hideScreenHeader ? null : (
+          {hideScreenHeader ? null : screenKey === "Menu" ? (
+            <SocialMenuHeader
+              onClose={onBack}
+              onOpenProfile={active ? () => switchExploreIdentity(null, { openProfile: true }) : undefined}
+              profile={personalProfile}
+            />
+          ) : (
             <SocialScreenHeader
               title={t(`screens.${screenKey}Title`)}
               subtitle={t(`screens.${screenKey}Subtitle`)}
@@ -2434,22 +2440,15 @@ export default function Explore({ active = true, mainSlide = null, onNavigateMai
           style={drawerMountedByDrag && !leftDrawerOpen ? { transform: "translate3d(-100%, 0, 0)" } : undefined}
           className={`${drawerMountedByDrag || drawerClosing ? "" : "kt-explore-stack-enter-left"} relative z-10 flex h-full w-[min(78vw,390px)] min-w-[260px] max-w-sm transform-gpu flex-col overscroll-contain bg-white shadow-2xl [backface-visibility:hidden] [will-change:transform]`}
         >
-          <header className="border-b border-slate-200 px-4 py-3">
-            <div className="flex min-w-0 items-center gap-3">
-              <button
-                type="button"
-                onClick={closeLeftDrawer}
-                className="flex h-10 w-10 flex-none items-center justify-center rounded-full border border-slate-200 bg-white text-xl font-black text-slate-800 shadow-sm"
-                aria-label={t("explore.closeMenu")}
-              >
-                &larr;
-              </button>
-              <div className="min-w-0">
-                <p className="text-xs font-semibold uppercase tracking-[0.24em] text-sky-700">KunThai</p>
-                <h2 className="truncate text-lg font-semibold text-slate-950">{t("explore.socialMenu")}</h2>
-              </div>
-            </div>
-          </header>
+          <SocialMenuHeader
+            drawer
+            onClose={closeLeftDrawer}
+            onOpenProfile={() => {
+              setLeftDrawerOpen(false);
+              switchExploreIdentity(null, { openProfile: true });
+            }}
+            profile={personalProfile}
+          />
           <SocialMenuContent
             compact
             currentProfile={profile}

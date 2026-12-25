@@ -11,6 +11,7 @@ import { t as i18nText } from "../../../../i18n/index";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../../../i18n/index.js";
 import { inlineErrorMessage } from "../../../../Backend/services/friendlyErrorService";
 import { haptics } from "../../../../Backend/services/feedbackService";
+import Photo from "../../../shared/Photo";
 
 const EMPTY_RETENTION = { case: null, items: [] };
 
@@ -143,7 +144,7 @@ export default function UrMallExpiryNotice({ businessId, businessKind = "retail"
             {items.map((item) => (
               <label key={item.id} className="flex cursor-pointer items-center gap-3 rounded-xl border border-slate-300 bg-white p-3 dark:border-slate-600 dark:bg-slate-950">
                 <input type="checkbox" checked={selected.includes(item.id)} disabled={saving || ended || (!selected.includes(item.id) && selected.length >= required)} onChange={() => toggle(item.id)} className="h-5 w-5 flex-none accent-emerald-600" />
-                {item.imageUrl && <img src={item.imageUrl} alt="" loading="lazy" className="h-12 w-12 rounded-lg object-cover" />}
+                {item.imageUrl && <Photo src={item.imageUrl} alt="" loading="lazy" className="h-12 w-12 rounded-lg object-cover" />}
                 <span className="min-w-0 text-sm font-bold">{item.title || i18nText("ui.literals.k903a1994839f")}</span>
               </label>
             ))}

@@ -10,6 +10,7 @@ import { BookmarkCheck, MapPin } from "lucide-react";
 import { t, useI18n } from "../../../i18n";
 import { resizedImageUrl } from "../../../Backend/lib/imageProxy";
 import { filterSavedAddressSuggestions, getAddressCategoryLabel, getAddressText } from "./savedAddressModel";
+import Photo from "../Photo";
 
 export default function SavedAddressSuggestions({ open, addresses = [], query = "", icon = MapPin, onPick, className = "" }) {
   useI18n();
@@ -41,7 +42,7 @@ export default function SavedAddressSuggestions({ open, addresses = [], query = 
             className="kt-touchable flex h-[3.6rem] w-full min-w-0 items-center gap-3 rounded-xl px-2 text-left transition hover:bg-emerald-50"
           >
             {address.frontPictureUrl ? (
-              <img src={resizedImageUrl(address.frontPictureUrl, { width: 80, quality: 60 })} alt="" className="h-9 w-9 shrink-0 rounded-lg object-cover" />
+              <Photo src={resizedImageUrl(address.frontPictureUrl, { width: 80, quality: 60 })} alt="" className="h-9 w-9 shrink-0 rounded-lg object-cover" />
             ) : (
               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-emerald-600 text-white">
                 {createElement(icon, { size: 16 })}

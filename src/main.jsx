@@ -1,4 +1,6 @@
 /* eslint-disable react-refresh/only-export-components -- application entry point owns the root boundary and route split. */
+// First of all: another account's copies are dropped before anything reads them.
+import "./Backend/services/deviceAccountStart.js";
 import { Component, Suspense } from 'react'
 // First: counts this page load and every resume (lifecycleAudit.js).
 import "./Backend/services/lifecycleAudit.js";
@@ -33,7 +35,8 @@ import { installButtonFeedback } from "./Backend/services/buttonFeedback";
 import { glassKind, installGlassPress } from "./Backend/services/glassPress";
 import { installSmallCopyFallback } from "./Backend/lib/smallImageCopy";
 import { installImageMemory } from "./Backend/lib/imageMemory";
-import { installNativeVideoPicker } from "./Backend/services/media/nativeVideoPicker";
+import "./Backend/lib/photoPreviewsKept";
+import { installNativeMediaPicker } from "./Backend/services/media/nativeMediaPicker";
 import { releaseBootIntro } from "./components/welcome/welcomeIntroBoot";
 import { installFacebookProfilePhotoSync } from "./Backend/services/facebookProfilePhoto";
 
@@ -79,7 +82,7 @@ installSmallCopyFallback();
 // Photos already shown are drawn at once when a screen is built again, and
 // the latest small copies stay in memory between screens (imageMemory.js).
 installImageMemory();
-installNativeVideoPicker();
+installNativeMediaPicker();
 // After "Continue with Facebook", the Facebook profile photo is copied into
 // KunThai's storage, since Facebook's own photo addresses expire.
 installFacebookProfilePhotoSync();

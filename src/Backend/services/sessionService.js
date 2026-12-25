@@ -1,4 +1,6 @@
-import supabase from "../lib/supabaseClient";
+import { isAuthRetryableFetchError } from "@supabase/supabase-js";
+
+import supabase, { checkSavedSignIn, replaceSavedSignIn } from "../lib/supabaseClient";
 import { clearExploreMessageCache } from "./explore/messageService";
 import { claimExploreAccountCache, clearExploreAccountCache } from "./explore/accountCache.js";
 import { forgetNativePushDevice } from "./pushService";
@@ -219,6 +221,27 @@ export function clearTransientSessionNavigation() {
   }
 }
 
+const SIGNED_OUT_EVERYWHERE_KEY = "kuntai.auth.signedOutEverywhere";
+
+function rememberSignedOutEverywhere() {
+  try {
+    sessionStorage.setItem(SIGNED_OUT_EVERYWHERE_KEY, "1");
+  } catch {
+    // Only the confirmation is lost.
+  }
+}
+
+// True once, right after "sign out everywhere" (the app reloads in between).
+export function consumeSignedOutEverywhere() {
+  try {
+    const value = sessionStorage.getItem(SIGNED_OUT_EVERYWHERE_KEY);
+    sessionStorage.removeItem(SIGNED_OUT_EVERYWHERE_KEY);
+    return value === "1";
+  } catch {
+    return false;
+  }
+}
+
 export async function signOutSocialSession({ allDevices = false } = {}) {
   // Signing out is an explicit end of this account's device access, so its
   // vaulted switch tokens must go too. "Everywhere" only revokes THIS
@@ -247,6 +270,11 @@ export async function signOutSocialSession({ allDevices = false } = {}) {
   if (error) {
     throw error;
   }
+
+  if (allDevices) rememberSignedOutEverywhere();
+  // As when adding an account: what the screens hold in memory goes too, so
+  // the next account to sign in never starts from this one's information.
+  window.location.reload();
 }
 
 // "Add account": opens sign-in for another account WITHOUT signing the current
@@ -311,23 +339,27 @@ export async function switchToRememberedSocialAccount(account = {}) {
   // session tokens are still vaulted, so restore them directly.
   const stored = readVaultedSession(remembered.id);
   if (stored) {
-    clearExploreMessageCache();
-    clearSocialSessionCache();
-    clearExploreAccountCache();
-    clearTransientSessionNavigation();
-
     // Do NOT sign the current account out here: local sign-out revokes its
     // refresh token server-side, which would break switching back to it.
-    // setSession simply replaces the active session on this device.
-    const { data, error } = await supabase.auth.setSession({
-      access_token: stored.access_token,
-      refresh_token: stored.refresh_token,
-    });
+    const { data, error } = await checkSavedSignIn(stored);
+
+    // No connection, or a busy server: nothing is known about this sign-in.
+    // Both accounts stay as they are, and the person can try again.
+    if (error && (isAuthRetryableFetchError(error) || Number(error.status) === 429 || Number(error.status) >= 500)) {
+      throw error;
+    }
 
     if (!error && data?.session?.user?.id === remembered.id) {
       vaultSessionSnapshot(data.session);
+      clearExploreMessageCache();
+      clearSocialSessionCache();
+      clearExploreAccountCache();
+      clearTransientSessionNavigation();
+      replaceSavedSignIn(data.session);
       // Full reload so every per-account cache, hook, and realtime channel
-      // boots cleanly for the restored account.
+      // boots cleanly for the restored account. The current account's screens
+      // stay as they were until then: none of them ever shows the new account
+      // with the old one's information (deviceAccountGuard.js).
       window.location.reload();
       return { switched: true };
     }

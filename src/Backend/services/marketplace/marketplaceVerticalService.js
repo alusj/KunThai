@@ -1,5 +1,6 @@
 import supabase from "../../lib/supabaseClient";
-import { uploadSmallCopy } from "../../lib/smallImageCopy";
+import { photoPreviewCode, uploadSmallCopy } from "../../lib/smallImageCopy";
+import { withPreviewCode } from "../../lib/photoPreviewModel";
 import { isMissingTable } from "../explore/errors";
 import { assertNotOwnBusiness, toSelfActionError } from "../selfActionGuard";
 import { optimizeImageFile } from "./imageOptimization";
@@ -85,7 +86,7 @@ export async function uploadMarketplaceVerticalImage(file, businessId, folder = 
   // Downscale + re-encode before upload to keep Storage and Egress down.
   const optimized = await optimizeImageFile(file, "product");
   const extension = optimized.name?.split(".").pop() || "jpg";
-  const path = `${userData.user.id}/${folder}/${businessId}/${Date.now()}-${crypto.randomUUID()}.${extension}`;
+  const path = withPreviewCode(`${userData.user.id}/${folder}/${businessId}/${Date.now()}-${crypto.randomUUID()}.${extension}`, await photoPreviewCode(optimized));
   const { error } = await supabase.storage.from("marketplace-business-media").upload(path, optimized, { cacheControl: "31536000", contentType: optimized.type || undefined, upsert: false });
   if (error) throw new Error(error.message || "Unable to upload this image.");
   uploadSmallCopy("marketplace-business-media", path, optimized);

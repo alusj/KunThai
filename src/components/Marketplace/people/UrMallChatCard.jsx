@@ -10,6 +10,7 @@ import { formatCurrency } from "../../../Backend/utils/formatCurrency";
 import { t } from "../../../i18n/index.js";
 import MediaGalleryViewer from "../../shared/MediaGalleryViewer";
 import { openUrMallCard, prefetchUrMallCard } from "./urmallCardPrefetch";
+import Photo from "../../shared/Photo";
 
 const PHOTO_COLUMNS = { 2: "grid-cols-2", 3: "grid-cols-3", 4: "grid-cols-4" };
 const ROW_PHOTO = { width: 320, quality: 70 };
@@ -96,7 +97,7 @@ export default function UrMallChatCard({ card, mine = false, variant = "chat" })
             className="kt-pressable block overflow-hidden rounded-xl bg-white"
             aria-label={t("urmall.detail.showImageN", { index: index + 1 })}
           >
-            <img
+            <Photo
               src={resizedImageUrl(url, ROW_PHOTO)}
               alt=""
               loading="lazy"
@@ -130,7 +131,7 @@ export default function UrMallChatCard({ card, mine = false, variant = "chat" })
             className={`kt-pressable ${thumbClass}`}
             aria-label={t("urmall.detail.showImageN", { index: 1 })}
           >
-            <img src={resizedImageUrl(card.imageUrl, THUMB_PHOTO)} alt="" className="h-full w-full object-cover" />
+            <Photo src={resizedImageUrl(card.imageUrl, THUMB_PHOTO)} alt="" className="h-full w-full object-cover" />
           </button>
         ) : (
           <button
@@ -141,7 +142,7 @@ export default function UrMallChatCard({ card, mine = false, variant = "chat" })
             tabIndex={-1}
             aria-hidden="true"
           >
-            {card.imageUrl ? <img src={resizedImageUrl(card.imageUrl, THUMB_PHOTO)} alt="" className="h-full w-full object-cover" /> : <Icon size={20} />}
+            {card.imageUrl ? <Photo src={resizedImageUrl(card.imageUrl, THUMB_PHOTO)} alt="" className="h-full w-full object-cover" /> : <Icon size={20} />}
           </button>
         )}
         <button

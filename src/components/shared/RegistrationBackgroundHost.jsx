@@ -19,7 +19,7 @@ import { t, useI18n } from "../../i18n";
 // nothing itself; everything is a toast with an action.
 
 // Long enough to read and reach the button; shown above other overlays.
-const TOAST_OPTIONS = { duration: 8000, origin: false, elevated: true };
+const TOAST_OPTIONS = { duration: 8000, elevated: true };
 
 function showCreatedToast(kind, result) {
   const action = { actionLabel: t("registrationSaving.viewAccount"), onAction: () => openRegisteredAccount(kind, result) };

@@ -37,6 +37,7 @@ import { openSharedExplorePost } from "../../Backend/services/ai/aiEntityNavigat
 import { getNotificationPostTarget } from "../../Backend/services/explore/notificationTargetService";
 import { announceCelebration } from "../../Backend/services/explore/verificationCelebration";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../i18n/index.js";
+import Photo from "./Photo";
 
 const BANNER_EXIT_MS = 280;
 const BANNER_DURATION_MS = 6000;
@@ -353,7 +354,7 @@ export default function NotificationBannerHost({ userId = "" }) {
             >
               <span className="mt-0.5 flex h-10 w-10 flex-none items-center justify-center overflow-hidden rounded-2xl bg-sky-50 text-sky-700 ring-1 ring-sky-100">
                 {item.avatarUrl ? (
-                  <img src={item.avatarUrl} alt="" className="h-full w-full object-cover" />
+                  <Photo src={item.avatarUrl} alt="" className="h-full w-full object-cover" />
                 ) : (
                   <Icon className="text-xl" />
                 )}

@@ -22,6 +22,7 @@ import { useI18n } from "../../../i18n";
 import { t } from "../../../i18n/index.js";
 import { Avatar, ChoiceChips, FieldLabel, PeopleSheet, primaryButtonClass, secondaryButtonClass, textareaClass } from "./peopleUi";
 import PeopleListingCard from "./PeopleListingCard";
+import Photo from "../../shared/Photo";
 
 const REPORT_REASONS = ["scam", "prohibited", "wrong_info", "offensive", "other"];
 
@@ -124,7 +125,7 @@ export default function PeopleListingDetail({ listing, onClose, onOpenListing, c
                   className="block w-full overflow-hidden rounded-lg"
                   aria-label={t("urmall.detail.showImageN", { index: imageIndex + 1 })}
                 >
-                  <img src={resizedImageUrl(activeImage, { width: 800, quality: 75 })} alt={listing.title} className="aspect-square w-full rounded-lg bg-gray-100 object-cover" />
+                  <Photo src={resizedImageUrl(activeImage, { width: 800, quality: 75 })} alt={listing.title} className="aspect-square w-full rounded-lg bg-gray-100 object-cover" />
                 </button>
               ) : (
                 <div className="flex aspect-square items-center justify-center rounded-lg bg-gray-100 text-sm font-black text-gray-400">{t("urmall.detail.productImage")}</div>
@@ -139,7 +140,7 @@ export default function PeopleListingDetail({ listing, onClose, onOpenListing, c
                       className={`h-16 w-16 shrink-0 overflow-hidden rounded-lg border bg-gray-100 ${index === imageIndex ? "border-emerald-600" : "border-transparent"}`}
                       aria-label={t("urmall.detail.showImageN", { index: index + 1 })}
                     >
-                      <img src={resizedImageUrl(image, { width: 160, quality: 70 })} alt="" loading="lazy" className="h-full w-full object-cover" />
+                      <Photo src={resizedImageUrl(image, { width: 160, quality: 70 })} alt="" loading="lazy" className="h-full w-full object-cover" />
                     </button>
                   ))}
                 </div>

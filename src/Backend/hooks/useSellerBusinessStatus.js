@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { MARKETPLACE_BUSINESS_CHANGED_EVENT, hasRegisteredBusiness } from "../services/marketplace/sellerRegistrationService";
+import { forgetSellerBusinesses } from "./sellerBusinessesMemory";
 import { registerSellerAccountReset } from "./sellerMemoryRegistry";
 
 // "This account has a business", remembered on the device (dropped on
@@ -37,6 +38,7 @@ function rememberHasBusiness(value) {
   SELLER_BUSINESS_STATUS_MEMORY.checked = true;
   SELLER_BUSINESS_STATUS_MEMORY.hasBusiness = Boolean(value);
   writeHasBusinessHint(Boolean(value));
+  if (!value) forgetSellerBusinesses();
 }
 
 function seedFromHint() {

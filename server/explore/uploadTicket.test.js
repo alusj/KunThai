@@ -32,3 +32,11 @@ test("profile and Space covers get a ticket, photos only", () => {
   assert.deepEqual(plan, { path: "u1/profile-cover-1.jpg", contentType: "image/jpeg" });
   assert.throws(() => planUpload({ userId: "u1", mediaType: "profile-cover", contentType: "video/mp4", size: 9 }), UploadTicketError);
 });
+
+test("a photo's tiny copy goes in its name, and only a real one", () => {
+  const plan = (more) => planUpload({ userId: "user-1", mediaType: "image", contentType: "image/jpeg", size: 1000, now: 5, nonce: "ab", ...more }).path;
+  assert.equal(plan({ preview: "YJqGPQw7sFlslqhFafSE-HlJl4_" }), "user-1/image-5-ab.pvYJqGPQw7sFlslqhFafSE-HlJl4_.jpg");
+  assert.equal(plan({ preview: "../../other/person.jpg" }), "user-1/image-5-ab.jpg");
+  assert.equal(plan({ preview: undefined }), "user-1/image-5-ab.jpg");
+  assert.equal(plan({ mediaType: "video", contentType: "video/mp4", preview: "YJqGPQw7sFlslqhFafSE" }), "user-1/video-5-ab.mp4");
+});

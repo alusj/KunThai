@@ -35,7 +35,7 @@ export class UploadTicketError extends Error {
 }
 
 // Validates the request and returns the storage path for this person's file.
-export function planUpload({ userId, mediaType, contentType, size, now = Date.now(), nonce = "" }) {
+export function planUpload({ userId, mediaType, contentType, size, preview = "", now = Date.now(), nonce = "" }) {
   const kind = String(mediaType || "");
   const type = String(contentType || "").split(";")[0].trim().toLowerCase();
   const bytes = Number(size || 0);
@@ -49,8 +49,10 @@ export function planUpload({ userId, mediaType, contentType, size, now = Date.no
   const fallback = kind === "video" ? "mp4" : kind === "audio" ? "webm" : "jpg";
   const extension = EXTENSIONS[type] || fallback;
   const suffix = String(nonce || "").replace(/[^a-z0-9]/gi, "").slice(0, 12);
+  // The photo's tiny copy goes in its name (src/Backend/lib/photoPreviewModel.js).
+  const tiny = MEDIA_TYPES[kind] === "image/" && /^[A-Za-z0-9_-]{14,48}$/.test(String(preview || "")) ? `.pv${preview}` : "";
   return {
-    path: `${userId}/${kind}-${now}${suffix ? `-${suffix}` : ""}.${extension}`,
+    path: `${userId}/${kind}-${now}${suffix ? `-${suffix}` : ""}${tiny}.${extension}`,
     contentType: type || `${MEDIA_TYPES[kind]}${extension}`,
   };
 }

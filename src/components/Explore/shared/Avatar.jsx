@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { resizedImageUrl } from "../../../Backend/lib/imageProxy";
+import Photo from "../../shared/Photo";
 import { useI18n as useUiLocale } from "../../../i18n/index.js";
 
 export default function Avatar({ name = "KunThai", src = "", size = "md" }) {
@@ -17,11 +18,11 @@ export default function Avatar({ name = "KunThai", src = "", size = "md" }) {
 
   if (src && failedUrl !== src) {
     return (
-      <img
+      <Photo
         src={imageUrl}
         alt={name}
         onError={() => setFailedUrl(imageUrl)}
-        className={`flex-none rounded-full object-cover ring-2 ring-white ${sizes[size] ?? sizes.md}`}
+        className={`flex-none rounded-full bg-slate-200 ring-2 ring-white ${sizes[size] ?? sizes.md}`}
       />
     );
   }

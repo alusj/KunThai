@@ -6,6 +6,6 @@ import { useI18n, t } from "../../../i18n";
 export default function MenuButton({ onClick }) {
   useI18n();
   return (
-    <PremiumHeaderButton icon={Menu} label={t("urride.header.openMenu")} onClick={onClick} />
+    <PremiumHeaderButton anchor="menu" icon={Menu} label={t("urride.header.openMenu")} onClick={onClick} />
   );
 }

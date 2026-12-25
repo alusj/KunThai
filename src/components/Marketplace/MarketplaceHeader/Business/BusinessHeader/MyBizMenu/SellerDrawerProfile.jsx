@@ -4,6 +4,7 @@ import { useSellerOverview } from "../../../../../../Backend/hooks/useSellerOver
 import { resizedImageUrl } from "../../../../../../Backend/lib/imageProxy";
 import { useI18n, t } from "../../../../../../i18n";
 import { uiText as translateUi } from "../../../../../../i18n/index.js";
+import Photo from "../../../../../shared/Photo";
 
 function getVerificationTone(status, verified) {
   const value = String(status || "").toLowerCase();
@@ -51,7 +52,7 @@ export default function SellerDrawerProfile({ onOpenProfile }) {
       <div className="flex items-center gap-3">
         <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-white/10 text-sm font-black">
           {business.logoUrl ? (
-            <img
+            <Photo
               src={resizedImageUrl(business.logoUrl, { width: 112, quality: 70 })}
               alt=""
               className="h-full w-full object-cover"

@@ -4,6 +4,7 @@ import { X } from "lucide-react";
 import AppPortal from "../AppPortal";
 import { fetchFrontPicture } from "../../../Backend/services/frontPictureService";
 import { t, useI18n } from "../../../i18n";
+import Photo from "../Photo";
 
 // The buyer's / passenger's front picture on a seller order or an operator
 // request. Loads only when shown; renders nothing when there is none. Tap to
@@ -45,7 +46,7 @@ export default function FrontPictureView({ sources = [], className = "" }) {
         onClick={() => setZoomed(true)}
         className={`kt-touchable flex w-full items-center gap-3 rounded-2xl border border-slate-200 bg-white p-2 text-left ${className}`}
       >
-        <img src={picture} alt="" className="h-14 w-14 shrink-0 rounded-xl object-cover" />
+        <Photo src={picture} alt="" className="h-14 w-14 shrink-0 rounded-xl object-cover" />
         <span className="min-w-0">
           <span className="block text-xs font-black uppercase tracking-wide text-slate-500">{t("addressBook.picture")}</span>
           <span className="block text-xs font-semibold leading-5 text-slate-600">{t("addressBook.pictureHint")}</span>

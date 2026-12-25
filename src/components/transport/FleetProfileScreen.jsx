@@ -40,6 +40,7 @@ import { inlineErrorMessage } from "../../Backend/services/friendlyErrorService"
 import { defaultFleetService } from "../services/fleetServiceOffer";
 import FleetTypeIcon from "./shared/FleetTypeIcon";
 import { useFleetOpened } from "./shared/useFleetSeen";
+import Photo from "../shared/Photo";
 
 function cleanAreaText(value) {
   const text = String(value || "").trim();
@@ -452,7 +453,7 @@ function OperatorIdentityCard({
               className="group relative flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-[1.65rem] border border-slate-200 bg-slate-100 text-2xl font-black text-slate-700 shadow-sm disabled:cursor-default"
               aria-label={fleet.operatorPhotoUrl ? t("urride.fleetProfile.openOperatorPhoto") : undefined}
             >
-              {fleet.operatorPhotoUrl ? <img src={resizedImageUrl(fleet.operatorPhotoUrl, { width: 200, quality: 70 })} alt={i18nText("ui.literals.kaa8beb42f5ff", { value0: fleet.operatorName || t("urride.fleetProfile.transportOperator") })} className="h-full w-full object-cover transition duration-300 group-hover:scale-105" /> : initials}
+              {fleet.operatorPhotoUrl ? <Photo src={resizedImageUrl(fleet.operatorPhotoUrl, { width: 200, quality: 70 })} alt={i18nText("ui.literals.kaa8beb42f5ff", { value0: fleet.operatorName || t("urride.fleetProfile.transportOperator") })} className="h-full w-full object-cover transition duration-300 group-hover:scale-105" /> : initials}
               {fleet.operatorPhotoUrl ? (
                 <span className="absolute bottom-1.5 right-1.5 grid h-7 w-7 place-items-center rounded-full border border-white/70 bg-slate-950/80 text-white shadow-lg backdrop-blur">
                   <FiMaximize2 size={13} />
@@ -541,7 +542,7 @@ function FleetMediaGallery({ fleet, onOpen }) {
               aria-label={t("urride.fleetProfile.openFleetPhoto", { label: photo.label })}
               data-suppress-app-swipe="true"
             >
-              <img
+              <Photo
                 src={resizedImageUrl(photo.url, { width: 720, quality: 72 })}
                 alt={`${fleet.fleetName} ${photo.label}`}
                 className={`w-full object-cover transition duration-300 group-hover:scale-[1.03] ${index === 0 ? "aspect-[16/10] h-full min-h-52" : "h-full"}`}

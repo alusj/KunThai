@@ -15,6 +15,7 @@ import {
 import { formatCurrency } from "../../../Backend/utils/formatCurrency";
 import { useI18n } from "../../../i18n";
 import { useSlideCarousel } from "../../shared/useSlideCarousel.js";
+import Photo from "../../shared/Photo";
 
 // Every slide shows the photo's small copy (640 px wide; about 1.8 times the
 // banner's width on a phone), the same file the product's card in the grid
@@ -112,12 +113,11 @@ export default function PromotedAdsCarousel({ onProductSelect }) {
                     className="relative block h-full min-w-0 overflow-hidden rounded-xl bg-gray-950"
                     aria-label={[t("urmall.browse.openPromotedAria", { name: product.seller?.name || t("urmall.browse.sellerFallback") }), price].filter(Boolean).join(", ")}
                   >
-                    <img
+                    <Photo
                       src={bannerPhotoUrl(product)}
                       alt=""
                       loading="eager"
                       fetchPriority={slideIndex === 0 ? "high" : "auto"}
-                      decoding="async"
                       draggable={false}
                       className="h-full w-full select-none object-cover"
                     />

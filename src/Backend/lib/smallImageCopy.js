@@ -1,5 +1,6 @@
 import supabase from "./supabaseClient";
 import { hasTransparency, mayBeTransparent } from "./imageTransparency.js";
+import { codeOfPixels, previewSourceSize } from "./photoPreviewModel.js";
 import {
   originalOfSmallCopy,
   smallCopyPath,
@@ -50,6 +51,42 @@ async function drawSmallCopy(file) {
     return await new Promise((resolve) => canvas.toBlob(resolve, transparent ? "image/png" : "image/jpeg", 0.7));
   } finally {
     bitmap.close?.();
+  }
+}
+
+const PREVIEW_WAIT_MS = 1500;
+
+async function readPreviewCode(file) {
+  const bitmap = await createImageBitmap(file);
+  try {
+    const size = previewSourceSize(bitmap.width, bitmap.height);
+    if (!size) return "";
+    const canvas = document.createElement("canvas");
+    canvas.width = size.width;
+    canvas.height = size.height;
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    context.imageSmoothingQuality = "high";
+    context.drawImage(bitmap, 0, 0, size.width, size.height);
+    return codeOfPixels(size.width, size.height, context.getImageData(0, 0, size.width, size.height).data);
+  } finally {
+    bitmap.close?.();
+  }
+}
+
+// The tiny copy that goes into a photo's file name (photoPreviewModel.js), or
+// "". Never throws, and an upload never waits long for it.
+export async function photoPreviewCode(file) {
+  if (!String(file?.type || "").startsWith("image/") || typeof createImageBitmap !== "function") return "";
+  let timer = 0;
+  try {
+    return await Promise.race([
+      readPreviewCode(file),
+      new Promise((resolve) => { timer = window.setTimeout(resolve, PREVIEW_WAIT_MS, ""); }),
+    ]);
+  } catch {
+    return "";
+  } finally {
+    window.clearTimeout(timer);
   }
 }
 

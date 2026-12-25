@@ -383,7 +383,7 @@ export default function CompanyWorkspaceScreen({ company, initialTab = "Overview
     const checklist = companySetupChecklist({
       company: company || {},
       operatingAreas: company?.operatingAreas || [],
-      fleetCount: fleets.length,
+      fleets,
       operatorCount: acceptedOperators.length,
       documentRequirements: getUrRideCompanyDocumentRequirements({ country: company?.country }),
     }).map((item) => ({ ...item, label: t(`urride.companyWs.health.${item.id}`) }));
@@ -394,7 +394,7 @@ export default function CompanyWorkspaceScreen({ company, initialTab = "Overview
       nextStep: score >= 100 ? t("urride.companyWs.health.complete") : t("urride.companyWs.health.nextStep"),
       missingItems: checklist.filter((item) => !item.complete).map((item) => item.label),
     };
-  }, [company, fleets.length, acceptedOperators.length, memoLocale]);
+  }, [company, fleets, acceptedOperators.length, memoLocale]);
 
   const menuItems = useMemo(
     () => [

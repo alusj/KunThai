@@ -1138,7 +1138,7 @@ export default function CompanyRegistrationScreen({ existingCompany = null, focu
     ? sectionsNeedingAttention(companySetupChecklist({
       company: form,
       operatingAreas: String(areaText || "").split(",").map((area) => area.trim()).filter(Boolean),
-      fleetCount: fleets.length,
+      fleets,
       operatorCount: (existingCompany?.fleets || []).flatMap((fleet) => fleet.operators || []).filter((operator) => operator.status === "accepted").length,
       documentRequirements: companyDocumentRequirements,
     }))

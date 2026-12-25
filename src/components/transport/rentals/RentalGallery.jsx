@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import MediaGalleryViewer from "../../shared/MediaGalleryViewer";
 import { useI18n, t } from "../../../i18n";
 import { t as i18nText } from "../../../i18n/index";
+import Photo from "../../shared/Photo";
 
 // Rental vehicle photos. Tapping one opens the shared full-screen viewer, so a
 // rental photo behaves exactly like an UrMall product photo or a fleet photo:
@@ -25,7 +26,7 @@ export default function RentalGallery({ photos = [], title }) {
             className="shrink-0 snap-start"
             data-suppress-app-swipe="true"
           >
-            <img src={url} alt={i18nText("ui.literals.k1387069bff6f", { value0: title, value1: position + 1 })} className="h-52 w-80 max-w-[80vw] rounded-2xl object-cover" />
+            <Photo src={url} alt={i18nText("ui.literals.k1387069bff6f", { value0: title, value1: position + 1 })} className="h-52 w-80 max-w-[80vw] rounded-2xl object-cover" />
           </button>
         ))}
       </div>

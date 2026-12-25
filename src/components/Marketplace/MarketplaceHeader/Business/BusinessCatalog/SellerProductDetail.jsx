@@ -22,6 +22,7 @@ import { productFactsForAi } from "../../../../../Backend/services/ai/urmallAiMo
 import ProductStatusBadge from "./ProductStatusBadge";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../../../../i18n/index.js";
 import ClipVideo from "../../../../shared/ClipVideo";
+import Photo from "../../../../shared/Photo";
 
 function uniqueImages(product = {}) {
   return Array.from(new Set([product.mainImageUrl, ...(product.imageUrls || [])].filter(Boolean)));
@@ -135,7 +136,7 @@ export default function SellerProductDetail({ product, onBack, onEdit }) {
           <section className="space-y-3">
             <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
               {displayImage ? (
-                <img src={resizedImageUrl(displayImage, { width: 800, quality: 75 })} alt={product.name} className="aspect-square w-full object-cover" />
+                <Photo src={resizedImageUrl(displayImage, { width: 800, quality: 75 })} alt={product.name} className="aspect-square w-full object-cover" />
               ) : (
                 <div className="flex aspect-square w-full items-center justify-center bg-gray-100 text-gray-400">
                   <ImageIcon size={44} />
@@ -155,7 +156,7 @@ export default function SellerProductDetail({ product, onBack, onEdit }) {
                     }`}
                     aria-label={t("urmall.biz.cat.showImage", { n: index + 1 })}
                   >
-                    <img src={resizedImageUrl(image, { width: 160, quality: 70 })} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
+                    <Photo src={resizedImageUrl(image, { width: 160, quality: 70 })} alt="" loading="lazy" className="h-full w-full object-cover" />
                   </button>
                 ))}
               </div>

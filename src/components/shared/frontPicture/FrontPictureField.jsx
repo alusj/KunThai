@@ -4,6 +4,7 @@ import { Camera } from "lucide-react";
 import { resizedImageUrl } from "../../../Backend/lib/imageProxy";
 import { t, useI18n } from "../../../i18n";
 import { compressAddressPhoto } from "../savedAddresses/addressPhoto";
+import Photo from "../Photo";
 
 // Optional front picture (gate, entrance, house front) on the UrMall order
 // form and the UrRide booking forms, the same field saved places have.
@@ -46,7 +47,7 @@ export default function FrontPictureField({ value = "", onChange, disabled = fal
           aria-label={value ? t("addressBook.pictureChange") : t("addressBook.pictureAdd")}
         >
           {value ? (
-            <img src={resizedImageUrl(value, { width: 240, quality: 70 })} alt="" className="h-full w-full object-cover" />
+            <Photo src={resizedImageUrl(value, { width: 240, quality: 70 })} alt="" className="h-full w-full object-cover" />
           ) : (
             <Camera className="text-gray-400" size={26} aria-hidden="true" />
           )}

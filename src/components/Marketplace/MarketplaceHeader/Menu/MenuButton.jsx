@@ -8,6 +8,6 @@ import { useI18n } from "../../../../i18n";
 export default function MenuButton({ badge = 0, onClick }) {
   const { t } = useI18n();
   return (
-    <PremiumHeaderButton badge={badge} icon={MenuIcon} label={t("urmall.menu.openMenu")} onClick={onClick} />
+    <PremiumHeaderButton anchor="menu" badge={badge} icon={MenuIcon} label={t("urmall.menu.openMenu")} onClick={onClick} />
   );
 }

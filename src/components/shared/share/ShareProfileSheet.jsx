@@ -13,6 +13,7 @@ import {
   shareProfileQrImage,
 } from "../../../Backend/services/profileShareService";
 import { t, useI18n } from "../../../i18n";
+import Photo from "../Photo";
 
 // One "Share my profile" sheet for every public profile: an Explore person
 // (kind "person") or Space ("space"), a UrMall seller ("seller"), a UrRide
@@ -150,7 +151,7 @@ export default function ShareProfileSheet({ open, onClose, kind, profileId, name
       >
         <div className="flex items-center gap-3">
           {avatarUrl ? (
-            <img src={avatarUrl} alt="" className="h-11 w-11 shrink-0 rounded-2xl object-cover" />
+            <Photo src={avatarUrl} alt="" className="h-11 w-11 shrink-0 rounded-2xl object-cover" />
           ) : (
             <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-emerald-50 text-emerald-700">
               <QrCode size={20} />

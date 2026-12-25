@@ -1,4 +1,6 @@
 import supabase from "../../lib/supabaseClient";
+import { photoPreviewCode } from "../../lib/smallImageCopy";
+import { withPreviewCode } from "../../lib/photoPreviewModel";
 import { dataUrlToBlob, uploadMediaDataUrl } from "./mediaService";
 import {
   buildMessageMediaPath,
@@ -1272,13 +1274,14 @@ async function uploadPrivateMessageMedia(mediaUrl, type, conversationId, senderI
         if (!response.ok) throw new Error("Unable to prepare media for upload.");
         return response.blob();
       });
-  const path = buildMessageMediaPath({
+  const plainPath = buildMessageMediaPath({
     conversationId,
     userId: senderId,
     type,
     mimeType: blob.type,
     stamp: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
   });
+  const path = plainPath && withPreviewCode(plainPath, await photoPreviewCode(blob));
   if (!path) return uploadMediaDataUrl(value, type, senderId);
 
   const { error } = await supabase.storage.from(MESSAGE_MEDIA_BUCKET).upload(path, blob, {

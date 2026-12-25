@@ -8,6 +8,7 @@ import { fetchRecommendedPeople } from "./explore/recommendationService";
 import { fetchExploreSpacesForDiscovery } from "./explore/spaceService";
 import { PROFILE_IDENTITY_TYPE, SPACE_IDENTITY_TYPE, getIdentityKey } from "./explore/identityService";
 import { mergeExploreDiscoveryItems } from "./explore/connectionDirectoryModels";
+import { dropGoneNotices, isWithdrawnNotice } from "./explore/reactionNotices";
 import { isGuestMode } from "./guestModeService";
 import { platformRowBelongsInInbox } from "./campaigns/campaignDeliveryService";
 import {
@@ -633,6 +634,7 @@ export async function syncExploreReaction(postId, reactionType, active) {
 }
 
 export async function fetchExploreNotifications(options = {}) {
+  const askedAt = Date.now();
   const currentUserId = options.userId || await getCurrentUserId();
   const limit = Number.isFinite(options.limit) ? options.limit : 100;
   const before = options.before || "";
@@ -686,7 +688,10 @@ export async function fetchExploreNotifications(options = {}) {
         // removed campaigns do not belong in the Explore centre.
         .filter((item) => platformRowBelongsInInbox(item, "explore", now))
         .map((item) => normalizeNotification({ ...item, _notification_source: "platform" }));
-  const merged = mergeNotifications([...(data || []).map(normalizeNotification), ...platformItems], storedNotifications)
+  const rows = (data || []).filter((item) => !isWithdrawnNotice(item));
+  // A like that was taken back leaves the phone's own list too.
+  const stillThere = dropGoneNotices(storedNotifications, rows, { askedAt, before, limit: data?.length >= limit ? rows.length : limit });
+  const merged = mergeNotifications([...rows.map(normalizeNotification), ...platformItems], stillThere)
     .sort((first, second) => new Date(second.created_at || 0) - new Date(first.created_at || 0))
     .slice(0, limit);
   writeStoredNotifications(merged);

@@ -1,0 +1,45 @@
+/* The automatic hours card: it opens downwards from the Online / Offline bar,
+ * and its week opens the same way once the switch is on. */
+.kt-online-hours-drop,
+.kt-online-hours-week {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 240ms cubic-bezier(0.22, 0.8, 0.3, 1), opacity 180ms ease-out, margin 240ms cubic-bezier(0.22, 0.8, 0.3, 1);
+}
+
+.kt-online-hours-drop[data-open],
+.kt-online-hours-week[data-open] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+/* Closer to the bar it belongs to than the cards after it. */
+.kt-online-hours-drop[data-open] {
+  margin: -0.5rem 0 1rem;
+}
+
+.kt-online-hours-time {
+  -webkit-appearance: none;
+  appearance: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.kt-online-hours-time::-webkit-date-and-time-value {
+  margin: 0;
+  text-align: center;
+}
+
+/* On a phone the whole field opens the clock. */
+@media (pointer: coarse) {
+  .kt-online-hours-time::-webkit-calendar-picker-indicator {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kt-online-hours-drop,
+  .kt-online-hours-week {
+    transition: none;
+  }
+}

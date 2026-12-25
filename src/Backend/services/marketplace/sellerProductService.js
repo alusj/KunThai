@@ -1,5 +1,6 @@
 import supabase from "../../lib/supabaseClient";
-import { uploadSmallCopy } from "../../lib/smallImageCopy";
+import { photoPreviewCode, uploadSmallCopy } from "../../lib/smallImageCopy";
+import { withPreviewCode } from "../../lib/photoPreviewModel";
 import { t } from "../../../i18n";
 import { getActiveCountryProfile } from "../../../data/globalCountryProfiles";
 import { isMissingColumn } from "../explore/errors";
@@ -8,7 +9,7 @@ import {
   MINIMUM_VISIBILITY_CREDITS,
   normalizeVisibilityCreditSpend,
 } from "../visibilityCreditService";
-import { readRegisteredBusiness } from "./sellerRegistrationService";
+import { readCachedActiveRegisteredBusinessId, readRegisteredBusiness } from "./sellerRegistrationService";
 import { assertBusinessCapacity, parseBusinessPlanError } from "../businessSubscriptionService";
 import { normalizeTierPricing } from "./tierPricingUtils";
 import { optimizeImageFile } from "./imageOptimization";
@@ -190,21 +191,32 @@ function normalizeSellerProduct(product, livePromotions = null) {
   };
 }
 
+function readBusinessProducts(businessId) {
+  return Promise.all([
+    supabase
+      .from("marketplace_products")
+      .select("*")
+      .eq("business_id", businessId)
+      .order("created_at", { ascending: false }),
+    fetchLivePromotionMap(businessId),
+  ]);
+}
+
 export async function fetchSellerProducts() {
+  // Asked for together with the business list, for the shop that was active
+  // last; used only if the list confirms it is still this person's active one.
+  const expectedId = readCachedActiveRegisteredBusinessId();
+  const expected = expectedId ? readBusinessProducts(expectedId) : null;
+  expected?.catch(() => {});
+
   const business = await readRegisteredBusiness();
   if (!business) {
     return { summary: null, products: [], topSellingProducts: [] };
   }
 
-  const { data, error } = await supabase
-    .from("marketplace_products")
-    .select("*")
-    .eq("business_id", business.id)
-    .order("created_at", { ascending: false });
-
+  const [{ data, error }, livePromotions] = await (expected && business.id === expectedId ? expected : readBusinessProducts(business.id));
   if (error) throw new Error(error.message);
 
-  const livePromotions = await fetchLivePromotionMap(business.id);
   const products = (data || []).map((product) => normalizeSellerProduct(product, livePromotions)).filter(Boolean);
 
   return {
@@ -294,7 +306,7 @@ async function uploadProductFile(userId, file, folder) {
 
   const uploadFile = await optimizeImageFile(file, "product");
   const extension = uploadFile.name.split(".").pop() || "bin";
-  const path = `${userId}/products/${folder}/${Date.now()}-${crypto.randomUUID()}.${extension}`;
+  const path = withPreviewCode(`${userId}/products/${folder}/${Date.now()}-${crypto.randomUUID()}.${extension}`, await photoPreviewCode(uploadFile));
   const { error } = await withTimeout(
     supabase.storage.from("marketplace-business-media").upload(path, uploadFile, {
       cacheControl: "31536000",

@@ -8,6 +8,7 @@ import { topicTitle } from "../../../../Backend/services/explore/topicChatText.j
 import { formatCurrency } from "../../../../Backend/utils/formatCurrency";
 import { t } from "../../../../i18n/index.js";
 import { useI18n as useUiLocale } from "../../../../i18n/index.js";
+import Photo from "../../../shared/Photo";
 
 export default function TopicChatBar({ conversation }) {
   useUiLocale();
@@ -28,7 +29,7 @@ export default function TopicChatBar({ conversation }) {
     >
       <span className="flex h-10 w-10 flex-none items-center justify-center overflow-hidden rounded-xl bg-white text-emerald-700">
         {topic.imageUrl ? (
-          <img src={resizedImageUrl(topic.imageUrl, { width: 120, quality: 70 })} alt="" className="h-full w-full object-cover" />
+          <Photo src={resizedImageUrl(topic.imageUrl, { width: 120, quality: 70 })} alt="" className="h-full w-full object-cover" />
         ) : (
           <Icon size={18} aria-hidden="true" />
         )}

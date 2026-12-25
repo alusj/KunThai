@@ -7,6 +7,7 @@ import { clearExploreMessageCache } from "../services/explore/messageService";
 import { clearTransientSessionNavigation, readSessionContinuity, rememberSocialAccount, vaultSessionSnapshot } from "../services/sessionService";
 import { markStartupOffline, startupLooksOffline } from "../services/startupConnection";
 import { hidePlaceholderEmail } from "../services/placeholderEmail";
+import { browserStorages, claimDeviceForAccount } from "../services/deviceAccountGuard";
 import { reportSignInDevice } from "../services/loginDeviceAlertService";
 
 function isBrokenJwtUser(error) {
@@ -59,6 +60,14 @@ function isConnectionProblem(error) {
   if (!error) return false;
   if (isAuthRetryableFetchError(error)) return true;
   return /fetch|network|load failed|timed out|offline/i.test(String(error?.message || error));
+}
+
+// The server could not answer (busy, slow, too many requests), as opposed to
+// answering that this sign-in is no longer good. Only the second signs out: the
+// first used to throw people to the sign-in screen and back on a weak connection.
+function couldNotAnswer(error) {
+  const status = Number(error?.status || 0);
+  return isConnectionProblem(error) || status === 429 || status >= 500;
 }
 
 export const useAuth = () => {
@@ -117,6 +126,7 @@ export const useAuth = () => {
           .then(async ({ data: userData, error: userError }) => {
             if (!active) return;
 
+            if (couldNotAnswer(userError)) return;
             if (userError || !userData?.user) {
               if (isBrokenJwtUser(userError)) {
                 await clearBrokenSession();
@@ -173,6 +183,8 @@ export const useAuth = () => {
         return;
       }
 
+      // Before any screen is drawn for this account.
+      claimDeviceForAccount(nextUserId, browserStorages());
       rememberSocialAccount(session.user);
       // Synchronous localStorage write only — safe inside the auth lock.
       vaultSessionSnapshot(session);

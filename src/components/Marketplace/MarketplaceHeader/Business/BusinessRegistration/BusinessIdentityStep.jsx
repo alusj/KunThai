@@ -10,6 +10,7 @@ import {
   usesMarketplaceCategories,
 } from "../../../../../Backend/services/marketplace/marketplaceBusinessKinds";
 import { uiText as translateUi } from "../../../../../i18n/index.js";
+import Photo from "../../../../shared/Photo";
 
 // Name and description examples follow the business kind; the retired hotel
 // kind now lives under Real Estate.
@@ -101,7 +102,7 @@ export default function BusinessIdentityStep({ registration }) {
 
       <div className="grid gap-4 sm:grid-cols-2">
         <RegistrationField label={t("urmall.biz.reg.logoUpload")}>
-          {logoSrc ? <img src={logoSrc} alt="" className="mb-2 h-20 w-20 rounded-xl border border-gray-200 object-cover" /> : null}
+          {logoSrc ? <Photo src={logoSrc} alt="" className="mb-2 h-20 w-20 rounded-xl border border-gray-200 object-cover" /> : null}
           <RegistrationInput
             type="file"
             accept="image/*"
@@ -112,7 +113,7 @@ export default function BusinessIdentityStep({ registration }) {
           />
         </RegistrationField>
         <RegistrationField label={t("urmall.biz.reg.bannerOptional")}>
-          {bannerSrc ? <img src={bannerSrc} alt="" className="mb-2 h-20 w-full rounded-xl border border-gray-200 object-cover" /> : null}
+          {bannerSrc ? <Photo src={bannerSrc} alt="" className="mb-2 h-20 w-full rounded-xl border border-gray-200 object-cover" /> : null}
           <RegistrationInput
             type="file"
             accept="image/*"

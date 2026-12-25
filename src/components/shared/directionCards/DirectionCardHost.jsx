@@ -7,7 +7,10 @@ import { DIRECTION_CARDS } from "../../../i18n/directionCards";
 import {
   DIRECTION_ATTRIBUTE,
   DIRECTION_CARD_ORDER,
+  DIRECTION_DONE_EVENT,
+  DIRECTION_QUIET_ATTRIBUTE,
   DIRECTION_SCOPE_ATTRIBUTE,
+  DIRECTION_SEEN_EVENT,
   DIRECTION_SETTLE_MS,
   HIDE_ALL_DIRECTIONS,
   directionSeenKey,
@@ -55,7 +58,8 @@ function sameRect(a, b) {
   return a.left === b.left && a.top === b.top && a.width === b.width && a.height === b.height;
 }
 
-export default function DirectionCardHost({ userId }) {
+// `hold`: something else is being shown first (SlideHint); tips wait for it.
+export default function DirectionCardHost({ userId, hold = false }) {
   const { locale } = useI18n();
   const copy = DIRECTION_CARDS[locale] || DIRECTION_CARDS.en;
   const seenRef = useRef(new Set());
@@ -63,6 +67,8 @@ export default function DirectionCardHost({ userId }) {
   // button count as "found it" (a tap before the card ever showed does not).
   const shownRef = useRef(new Set());
   const candidateRef = useRef({ key: "", since: 0 });
+  const holdRef = useRef(hold);
+  holdRef.current = hold;
   const cardRef = useRef(null);
   const [active, setActive] = useState(null);
   const [cardHeight, setCardHeight] = useState({ key: "", height: 0 });
@@ -83,9 +89,20 @@ export default function DirectionCardHost({ userId }) {
         changed = true;
       }
     }
-    if (changed) writeSeenDirections(browserStorage(), userId, seenRef.current);
+    if (changed) {
+      writeSeenDirections(browserStorage(), userId, seenRef.current);
+      window.dispatchEvent(new CustomEvent(DIRECTION_SEEN_EVENT, { detail: { ids } }));
+    }
     setActive((current) => (current && (seenRef.current.has(current.key) || seenRef.current.has(HIDE_ALL_DIRECTIONS)) ? null : current));
   }, [userId]);
+
+  useEffect(() => {
+    const onDone = (event) => {
+      if (event.detail?.id) markSeen([event.detail.id]);
+    };
+    window.addEventListener(DIRECTION_DONE_EVENT, onDone);
+    return () => window.removeEventListener(DIRECTION_DONE_EVENT, onDone);
+  }, [markSeen]);
 
   useEffect(() => {
     let frame = 0;
@@ -93,6 +110,11 @@ export default function DirectionCardHost({ userId }) {
     function evaluate() {
       frame = 0;
       if (document.hidden) return;
+      if (holdRef.current || document.querySelector(`[${DIRECTION_QUIET_ATTRIBUTE}]`)) {
+        candidateRef.current = { key: "", since: 0 };
+        setActive(null);
+        return;
+      }
       const nextViewport = { width: window.innerWidth, height: window.innerHeight };
       setViewport((current) => (current.width === nextViewport.width && current.height === nextViewport.height ? current : nextViewport));
 
