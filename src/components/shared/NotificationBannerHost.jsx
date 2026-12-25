@@ -8,18 +8,20 @@ import {
   requestExploreScreen,
   runNotificationAction,
   showNotificationBanner,
+  wasBannerShownRecently,
   wasSameBannerShown,
 } from "../../Backend/services/notificationBannerService";
 import {
   fetchExploreConversations,
   readCachedExploreConversations,
   requestConversationOpen,
+  subscribeToExploreInstantDelivery,
+  subscribeToExploreMessages,
 } from "../../Backend/services/explore/messageService";
+import { acceptsInstantDelivery } from "../../Backend/services/explore/messageInboxModels.js";
+import { readBlockedUsers } from "../../Backend/services/explore/safetyService";
 import { topicMessageLine } from "../../Backend/services/explore/topicChatText.js";
-import {
-  subscribeToExploreNotifications,
-  subscribeToIncomingExploreMessages,
-} from "../../Backend/services/explore/realtimeService";
+import { subscribeToExploreNotifications } from "../../Backend/services/explore/realtimeService";
 import { readExploreSettings } from "../../Backend/services/explore/preferencesService";
 import { haptics, sounds } from "../../Backend/services/feedbackService";
 import { getUrMallBuyerSettings } from "../../Backend/services/marketplace/marketplaceBuyerSettings";
@@ -163,10 +165,14 @@ export default function NotificationBannerHost({ userId = "" }) {
       return false;
     }
 
-    async function handleIncomingMessage(payload) {
-      const row = payload?.new;
+    // A message comes twice: the sender's instant copy, then its saved row.
+    const announcedMessages = new Set();
+
+    async function handleIncomingMessage(row) {
       const conversationId = row?.conversation_id;
       if (!row?.id || !conversationId || row.sender_id === userId) return;
+      if (announcedMessages.has(row.id)) return;
+      announcedMessages.add(row.id);
 
       if (isBannerContextActive(`conversation:${conversationId}`)) {
         // Already reading this conversation: the message renders inline,
@@ -176,6 +182,8 @@ export default function NotificationBannerHost({ userId = "" }) {
       }
       if (readExploreSettings().notifications.messages === false) return;
       if (underCooldown(`message:${conversationId}`)) return;
+      // Its phone notification got here first and is on screen.
+      if (wasBannerShownRecently([`conversation:${conversationId}`], PER_SOURCE_COOLDOWN_MS)) return;
 
       let title = "New message";
       let avatarUrl = "";
@@ -310,7 +318,12 @@ export default function NotificationBannerHost({ userId = "" }) {
       }
     }
 
-    const unsubscribeMessages = subscribeToIncomingExploreMessages(userId, handleIncomingMessage);
+    const unsubscribeMessages = subscribeToExploreMessages(userId, (payload) => {
+      if (payload?.table === "explore_messages" && payload.eventType === "INSERT") handleIncomingMessage(payload.new);
+    });
+    const unsubscribeInstant = subscribeToExploreInstantDelivery(userId, (row) => {
+      if (acceptsInstantDelivery(row, readCachedExploreConversations(userId), userId, readBlockedUsers())) handleIncomingMessage(row);
+    });
     const unsubscribeNotifications = subscribeToExploreNotifications(userId, handleExploreNotification);
     const referralChannel = supabase
       .channel(`platform-referral-notifications-${userId}-${crypto.randomUUID()}`)
@@ -327,6 +340,7 @@ export default function NotificationBannerHost({ userId = "" }) {
       .subscribe();
     return () => {
       unsubscribeMessages();
+      unsubscribeInstant();
       unsubscribeNotifications();
       supabase.removeChannel(referralChannel);
     };

@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  daysLeftKey,
+  keepRequestPlaces,
   phoneDigits,
   productIsOutOfStock,
   productRequestDaysLeft,
@@ -47,4 +49,20 @@ test("only a stocked product with none left counts as out of stock", () => {
   assert.equal(productIsOutOfStock({ stock: null }), false);
   assert.equal(productIsOutOfStock({}), false);
   assert.equal(productIsOutOfStock({ stock: 0 }, { isBooking: true }), false);
+});
+
+test("one day left is said in its own words", () => {
+  assert.deepEqual([0, 1, 2, 7].map(daysLeftKey), ["lastDay", "oneDayLeft", "daysLeft", "daysLeft"]);
+});
+
+test("a request just answered keeps its place when the list is read again", () => {
+  const shown = [{ id: "a", answer: "have", answeredHere: true }, { id: "b", answer: "pending" }, { id: "c", answer: "pending" }];
+  // The server puts answered ones last, and "c" was closed by its buyer.
+  const next = [{ id: "new", answer: "pending" }, { id: "b", answer: "pending" }, { id: "a", answer: "have" }];
+  assert.deepEqual(keepRequestPlaces(next, shown), [
+    { id: "new", answer: "pending" },
+    { id: "a", answer: "have", answeredHere: true },
+    { id: "b", answer: "pending" },
+  ]);
+  assert.deepEqual(keepRequestPlaces(next, []), next);
 });

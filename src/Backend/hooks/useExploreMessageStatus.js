@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import {
   dedupeExploreConversations,
@@ -12,7 +12,10 @@ import {
   subscribeToExploreInstantDelivery,
   subscribeToExploreMessages,
 } from "../services/explore/messageService";
-import { newMessageCount } from "../services/explore/messageInboxModels.js";
+import { LIVE_CONNECTION_RESTORED_EVENT } from "../lib/liveConnection.js";
+import { hurryLiveReads } from "../lib/requestScheduler.js";
+import { newMessageCount, withArrivedMessages } from "../services/explore/messageInboxModels.js";
+import { isBannerContextActive } from "../services/notificationBannerService";
 import { readExploreSettings } from "../services/explore/preferencesService";
 import { readBlockedUsers } from "../services/explore/safetyService";
 import {
@@ -24,6 +27,8 @@ import {
 function isFreshActivity(item) {
   return Date.now() - new Date(item.updatedAt || 0).getTime() < 15000;
 }
+// How long an instant copy may wait for a read that includes it.
+const ARRIVED_KEEP_MS = 10_000;
 const MESSAGE_STATUS_CACHE = new Map();
 // The Explore header and the bottom tab both use this hook: one realtime
 // event or resume refreshes the inbox once for both.
@@ -63,6 +68,8 @@ function initialConversations(userId = "") {
 
 export function useExploreMessageStatus(currentUserId = "") {
   const [conversations, setConversations] = useState(() => initialConversations(currentUserId));
+  const conversationsRef = useRef(conversations);
+  conversationsRef.current = conversations;
   const [activity, setActivity] = useState(() => fetchExploreMessageActivity());
   const [messagesVisitedAt, setMessagesVisitedAt] = useState(() => readNotificationScopeVisitedAt(EXPLORE_MESSAGE_SEEN_SCOPE));
 
@@ -79,10 +86,24 @@ export function useExploreMessageStatus(currentUserId = "") {
   }, [currentUserId]);
 
   useEffect(() => {
+    // Instant copies a finished read may not know yet.
+    let arrived = [];
+    let unsavedTimer = 0;
+
     function reloadMessages(options) {
       if (!currentUserId) return;
       loadStatusConversations(currentUserId, options)
-        .then(setConversations)
+        .then((items) => {
+          arrived = arrived.filter((message) => Date.now() - message.at < ARRIVED_KEEP_MS);
+          const next = withArrivedMessages(items, arrived);
+          setConversations(next);
+          // Still not saved: it is asked once more, and then no longer counted
+          // (the sender's phone could not send it).
+          window.clearTimeout(unsavedTimer);
+          if (next.some((conversation, index) => conversation !== items[index])) {
+            unsavedTimer = window.setTimeout(() => reloadMessages({ force: true }), ARRIVED_KEEP_MS);
+          }
+        })
         .catch(() => {
           setConversations(getCachedStatus(currentUserId).conversations || []);
         });
@@ -101,6 +122,7 @@ export function useExploreMessageStatus(currentUserId = "") {
     // started before this change), a moment later so a burst is one read.
     let liveTimer = 0;
     function reloadForLiveChange() {
+      hurryLiveReads();
       window.clearTimeout(liveTimer);
       liveTimer = window.setTimeout(() => reloadMessages({ force: true }), 120);
     }
@@ -129,13 +151,26 @@ export function useExploreMessageStatus(currentUserId = "") {
         if (countedInstant.has(row.id)) return;
         countedInstant.add(row.id);
       }
+      // Being read right now, in the open chat.
+      if (isBannerContextActive(`conversation:${conversationId}`)) return;
+      const createdAt = row.created_at || new Date().toISOString();
+      arrived.push({ conversationId, createdAt, at: Date.now() });
+      const known = conversationsRef.current.some((item) => item.id === conversationId);
       setConversations((current) => current.map((item) => (
         item.id === conversationId
-          ? { ...item, unreadCount: Number(item.unreadCount || 0) + 1, updatedAt: row.created_at || new Date().toISOString() }
+          ? { ...item, unreadCount: Number(item.unreadCount || 0) + 1, updatedAt: new Date().toISOString() }
           : item
       )));
+      hurryLiveReads();
       window.clearTimeout(liveTimer);
-      liveTimer = window.setTimeout(() => reloadMessages({ force: true }), 1500);
+      // A first message from someone is counted as soon as it is saved.
+      liveTimer = window.setTimeout(() => reloadMessages({ force: true }), known ? 1500 : 500);
+    }
+
+    // Live updates are back after a gap: what came meanwhile is read now.
+    function reloadAfterGap() {
+      reloadMessages({ force: true });
+      markExploreMessagesDelivered();
     }
 
     function reloadActivity() {
@@ -167,9 +202,15 @@ export function useExploreMessageStatus(currentUserId = "") {
         const zero = (items) => items.map((item) => (
           item.id === detail.conversationId ? { ...item, unreadCount: 0 } : item
         ));
+        arrived = arrived.filter((message) => message.conversationId !== detail.conversationId);
         const cached = getCachedStatus(currentUserId);
         MESSAGE_STATUS_CACHE.set(currentUserId, { ...cached, conversations: zero(cached.conversations || []) });
         setConversations((current) => zero(current));
+        return;
+      }
+      // A phone notification about a message, with KunThai open: counted now.
+      if (detail.type === "native-push") {
+        if (detail.route) reloadForLiveChange();
         return;
       }
       reloadMessages(detail.type === "read-saved" ? { force: true } : undefined);
@@ -181,6 +222,7 @@ export function useExploreMessageStatus(currentUserId = "") {
     document.addEventListener("visibilitychange", reloadWhenVisible);
     // The internet is back: what was sent meanwhile arrives now.
     window.addEventListener("online", reloadWhenVisible);
+    window.addEventListener(LIVE_CONNECTION_RESTORED_EVENT, reloadAfterGap);
 
     const interval = window.setInterval(reloadActivity, 30000);
 
@@ -188,12 +230,14 @@ export function useExploreMessageStatus(currentUserId = "") {
       unsubscribeRealtime();
       unsubscribeInstant();
       window.clearTimeout(liveTimer);
+      window.clearTimeout(unsavedTimer);
       window.removeEventListener(EXPLORE_MESSAGE_EVENT, handleMessageEvent);
       window.removeEventListener(EXPLORE_MESSAGE_ACTIVITY_EVENT, reloadActivity);
       window.removeEventListener(EXPLORE_MESSAGE_CACHE_CLEARED_EVENT, clearMessageStatusCache);
       window.removeEventListener("storage", reloadMessages);
       document.removeEventListener("visibilitychange", reloadWhenVisible);
       window.removeEventListener("online", reloadWhenVisible);
+      window.removeEventListener(LIVE_CONNECTION_RESTORED_EVENT, reloadAfterGap);
       window.clearInterval(interval);
     };
   }, [currentUserId]);

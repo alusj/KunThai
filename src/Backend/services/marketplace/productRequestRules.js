@@ -53,6 +53,25 @@ export function productRequestDaysLeft(expiresAt, now = Date.now()) {
   return Math.floor((end - now) / 86_400_000);
 }
 
+// -> a productRequests key: "Last day", "1 day left", "{days} days left".
+export function daysLeftKey(days) {
+  if (days <= 0) return "lastDay";
+  return days === 1 ? "oneDayLeft" : "daysLeft";
+}
+
+// A shop's list read again while it is on screen: every card keeps its place,
+// so one just answered "I have it" still shows its number where it was tapped.
+// New requests come on top; a fresh visit has the server's order.
+export function keepRequestPlaces(next = [], shown = []) {
+  const place = new Map(shown.map((row, index) => [row.id, index]));
+  const known = next.filter((row) => place.has(row.id)).sort((a, b) => place.get(a.id) - place.get(b.id));
+  const answeredHere = new Set(shown.filter((row) => row.answeredHere).map((row) => row.id));
+  return [
+    ...next.filter((row) => !place.has(row.id)),
+    ...known.map((row) => (answeredHere.has(row.id) ? { ...row, answeredHere: true } : row)),
+  ];
+}
+
 // "tel:" and WhatsApp links for a number as the buyer typed it.
 export function phoneDigits(phone = "") {
   return String(phone || "").replace(/[^0-9]/g, "");

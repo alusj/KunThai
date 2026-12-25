@@ -25,6 +25,7 @@ import { announceProductRequest, markProductRequestsSeen, watchProductRequestsOp
 import { App as CapacitorApp } from "@capacitor/app";
 import { getUrMallBuyerSettings } from "../../Backend/services/marketplace/marketplaceBuyerSettings";
 import { describeActivity } from "../../Backend/services/activityBannerText";
+import { LIVE_ACTIVITY_EVENT, announceLiveActivity } from "../../Backend/services/liveActivity";
 import { backstopDue, createLiveStatusTracker } from "../../Backend/services/refreshBackstop";
 
 // How often the backstop timer looks. A look only reloads when the last
@@ -520,6 +521,24 @@ export default function CrossServiceActivityHost({
     ];
     eventNames.forEach((eventName) => window.addEventListener(eventName, refreshAll));
 
+    // A live change counts on every UrMall / UrRide badge at once, not only
+    // on the bottom tabs, and is never read from a saved answer.
+    const marketplaceChanged = () => {
+      announceLiveActivity("marketplace");
+      refreshMarketplace();
+    };
+    const transportChanged = () => {
+      announceLiveActivity("transport");
+      refreshTransport();
+    };
+    // The same news by phone notification, with KunThai open.
+    const onPushActivity = (event) => {
+      if (event.detail?.source !== "push") return;
+      if (event.detail.area === "marketplace") refreshMarketplace();
+      if (event.detail.area === "transport") refreshTransport();
+    };
+    window.addEventListener(LIVE_ACTIVITY_EVENT, onPushActivity);
+
     // Answered on the dashboard or the requests screen: its banner goes too.
     const onProductRequestAnswered = (event) => {
       if (event.detail?.answer) markProductRequestsSeen([event.detail.id]).catch(() => {});
@@ -548,10 +567,10 @@ export default function CrossServiceActivityHost({
 
     loadActivityModules().then(async (modules) => {
       if (!active) return;
-      sellerCleanup = await modules.sellerHeader.subscribeSellerHeaderChanges(refreshMarketplace).catch(() => () => {});
-      buyerMessageCleanup = await modules.buyerMarketplace.subscribeBuyerMarketplaceMessages(refreshMarketplace).catch(() => () => {});
+      sellerCleanup = await modules.sellerHeader.subscribeSellerHeaderChanges(marketplaceChanged).catch(() => () => {});
+      buyerMessageCleanup = await modules.buyerMarketplace.subscribeBuyerMarketplaceMessages(marketplaceChanged).catch(() => () => {});
       transportCompanyCleanup = modules.companyAccounts.subscribeTransportCompanyUpdates(refreshTransport);
-      passengerTripCleanup = modules.passengerTrips.subscribePassengerTrips(refreshTransport);
+      passengerTripCleanup = modules.passengerTrips.subscribePassengerTrips(transportChanged);
       if (!active) {
         sellerCleanup();
         buyerMessageCleanup();
@@ -562,8 +581,8 @@ export default function CrossServiceActivityHost({
 
       realtimeChannel = supabase
         .channel(`cross-service-activity-${userId}-${Date.now()}`)
-        .on("postgres_changes", { event: "*", schema: "public", table: "marketplace_orders" }, refreshMarketplace)
-        .on("postgres_changes", { event: "*", schema: "public", table: "transport_operator_alerts" }, refreshTransport)
+        .on("postgres_changes", { event: "*", schema: "public", table: "marketplace_orders" }, marketplaceChanged)
+        .on("postgres_changes", { event: "*", schema: "public", table: "transport_operator_alerts" }, transportChanged)
         .on(
           "postgres_changes",
           { event: "*", schema: "public", table: "platform_notifications", filter: `user_id=eq.${userId}` },
@@ -572,8 +591,8 @@ export default function CrossServiceActivityHost({
             if (payload.eventType === "INSERT" && floatingBannersEnabled && isProductRequestNotice(payload.new)) {
               announceProductRequest(payload.new).catch(() => {});
             }
-            if (sector === "marketplace") refreshMarketplace();
-            if (sector === "transport") refreshTransport();
+            if (sector === "marketplace") marketplaceChanged();
+            if (sector === "transport") transportChanged();
             const type = String(payload.new?.notification_type || payload.old?.notification_type || "");
             window.dispatchEvent(new CustomEvent(PLATFORM_NOTIFICATIONS_CHANGED_EVENT, { detail: { sector, type } }));
           },
@@ -598,6 +617,7 @@ export default function CrossServiceActivityHost({
       passengerTripCleanup();
       eventNames.forEach((eventName) => window.removeEventListener(eventName, refreshAll));
       window.removeEventListener(PRODUCT_REQUESTS_CHANGED_EVENT, onProductRequestAnswered);
+      window.removeEventListener(LIVE_ACTIVITY_EVENT, onPushActivity);
       stopWatchingRequests();
       window.clearTimeout(returnTimer);
       document.removeEventListener("visibilitychange", refreshOnReturn);

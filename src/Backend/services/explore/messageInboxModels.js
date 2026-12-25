@@ -252,6 +252,26 @@ export function newMessageCount(conversations = [], { visitedAt = 0, blocked = n
   }));
 }
 
+// An inbox read can have started just before a message that already came
+// instantly: its answer does not know that message, and the badge went down
+// and up again. Those messages stay counted until a read includes them.
+// arrived: [{ conversationId, createdAt }]
+export function withArrivedMessages(conversations = [], arrived = []) {
+  if (!arrived.length) return conversations;
+  return conversations.map((conversation) => {
+    const known = new Date(conversation.lastMessage?.createdAt || conversation.updatedAt || 0).getTime() || 0;
+    const missing = arrived.filter((message) => (
+      message.conversationId === conversation.id && new Date(message.createdAt || 0).getTime() > known
+    ));
+    if (!missing.length) return conversation;
+    return {
+      ...conversation,
+      unreadCount: Number(conversation.unreadCount || 0) + missing.length,
+      updatedAt: missing[missing.length - 1].createdAt,
+    };
+  });
+}
+
 // Splits a section into the chats where this account sells / provides and the
 // ones where it buys / hires.
 export function topicSides(conversations = [], currentUserId = "") {

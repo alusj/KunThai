@@ -92,3 +92,16 @@ export async function answerProductRequest(requestId, businessId, answer) {
   emit(PRODUCT_REQUESTS_CHANGED_EVENT, { id: requestId, businessId, answer });
   return { answer: data?.answer || answer, phone: data?.phone || "" };
 }
+
+// Takes a request this shop answered "I have it" off its list, on every phone
+// of the shop. The buyer keeps seeing that the shop has it, unless
+// `unavailable`: then the shop leaves the buyer's list too.
+export async function removeProductRequest(requestId, businessId, { unavailable = false } = {}) {
+  const { error } = await supabase.rpc("urmall_product_request_remove", {
+    p_request: requestId,
+    p_business: businessId,
+    p_unavailable: unavailable,
+  });
+  if (error) throw friendly(error);
+  emit(PRODUCT_REQUESTS_CHANGED_EVENT, { id: requestId, businessId, answer: "removed" });
+}

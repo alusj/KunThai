@@ -1070,7 +1070,13 @@ export default function Business({ initialScreen = "", initialChat = null, initi
 
             {sellerOverview.business?.id ? (
               // Buyers asking for a product in this shop's category.
-              <SellerProductRequestsCard businessId={sellerOverview.business.id} />
+              <SellerProductRequestsCard
+                businessId={sellerOverview.business.id}
+                onSeeAll={() => {
+                  setRequestedProduct(null);
+                  openSellerScreen("productRequests");
+                }}
+              />
             ) : null}
 
             {businessKind === "vendor" && permissions.canAccessDashboard ? (

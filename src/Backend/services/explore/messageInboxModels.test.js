@@ -10,6 +10,7 @@ import {
   splitMessageSections,
   topicSides,
   newMessageCount,
+  withArrivedMessages,
   unreadTotal,
   filterBlockedConversations,
   filterBlockedMessages,
@@ -223,4 +224,18 @@ test("the Explore number leaves out messages already looked at and blocked chats
   assert.equal(newMessageCount(chats, { currentUserId: ME }), 7);
   assert.equal(newMessageCount([chats[0]], { visitedAt, currentUserId: ME }), 0);
   assert.equal(newMessageCount(), 0);
+});
+
+test("a message that arrived during an inbox read stays counted until a read knows it", () => {
+  const inbox = [
+    { id: "a", unreadCount: 1, updatedAt: "2026-12-25T02:00:00Z", lastMessage: { createdAt: "2026-12-25T02:00:00Z" } },
+    { id: "b", unreadCount: 0, updatedAt: "2026-12-25T01:00:00Z", lastMessage: { createdAt: "2026-12-25T01:00:00Z" } },
+  ];
+  const known = { conversationId: "a", createdAt: "2026-12-25T02:00:00.000Z" };
+  const missed = { conversationId: "a", createdAt: "2026-12-25T02:00:03.000Z" };
+  const next = withArrivedMessages(inbox, [known, missed]);
+  assert.equal(next[0].unreadCount, 2);
+  assert.equal(next[0].updatedAt, missed.createdAt);
+  assert.equal(next[1], inbox[1]);
+  assert.equal(withArrivedMessages(inbox, []), inbox);
 });

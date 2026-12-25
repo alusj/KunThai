@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { inlineErrorMessage } from "../services/friendlyErrorService";
 
 import supabase from "../lib/supabaseClient";
+import { LIVE_CONNECTION_RESTORED_EVENT } from "../lib/liveConnection";
 import { savedSessionUserId } from "../services/notificationListCache";
 import { PLATFORM_NOTIFICATIONS_CHANGED_EVENT } from "../services/surfaceNotificationModels";
 import {
@@ -330,6 +331,7 @@ export function useExploreNotifications(requestedUserId = "") {
     window.addEventListener(NOTIFICATION_EVENT, handleNotificationCreated);
     window.addEventListener(EXPLORE_SETTINGS_EVENT, handleSettingsUpdated);
     window.addEventListener(PLATFORM_NOTIFICATIONS_CHANGED_EVENT, handleAppReturn);
+    window.addEventListener(LIVE_CONNECTION_RESTORED_EVENT, handleAppReturn);
 
     return () => {
       active = false;
@@ -337,6 +339,7 @@ export function useExploreNotifications(requestedUserId = "") {
       window.removeEventListener(NOTIFICATION_EVENT, handleNotificationCreated);
       window.removeEventListener(EXPLORE_SETTINGS_EVENT, handleSettingsUpdated);
       window.removeEventListener(PLATFORM_NOTIFICATIONS_CHANGED_EVENT, handleAppReturn);
+      window.removeEventListener(LIVE_CONNECTION_RESTORED_EVENT, handleAppReturn);
       if (channel) {
         supabase.removeChannel(channel);
       }

@@ -14,6 +14,7 @@ import {
   subscribeNotificationSeen,
 } from "../../../Backend/services/notificationSeenStore";
 import { fetchTransportOperationBadgeState } from "../../services/transportHeaderService";
+import { onLiveActivity } from "../../../Backend/services/liveActivity";
 import { PLATFORM_NOTIFICATIONS_CHANGED_EVENT } from "../../../Backend/services/surfaceNotificationModels";
 import { useI18n, t } from "../../../i18n";
 
@@ -110,9 +111,11 @@ export default function Header({
     window.addEventListener("transport-trip-updated", refreshOperatorBadge);
     window.addEventListener("transport-booking-created", refreshOperatorBadge);
     window.addEventListener(PLATFORM_NOTIFICATIONS_CHANGED_EVENT, refreshOperatorBadge);
+    const stopLive = onLiveActivity("transport", refreshOperatorBadge);
 
     return () => {
       alive = false;
+      stopLive();
       if (intervalId) window.clearInterval(intervalId);
       window.removeEventListener(PLATFORM_NOTIFICATIONS_CHANGED_EVENT, refreshOperatorBadge);
       unsubscribeSeen?.();

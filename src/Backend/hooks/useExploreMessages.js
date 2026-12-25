@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAppReturn } from "./useAppReturn";
+import { LIVE_CONNECTION_RESTORED_EVENT } from "../lib/liveConnection";
 import {
   clearPendingConversationOpen,
   deleteExploreMessage,
@@ -270,9 +271,6 @@ export function useExploreMessages(currentProfile, initialRecipient) {
   const [error, setError] = useState("");
   const [messages, setMessages] = useState([]);
   const [pendingMessageKeys, setPendingMessageKeys] = useState(new Set());
-  // Bumped when KunThai comes back to the screen: the live feed reconnects
-  // and the inbox and open thread are read again.
-  const [realtimeEpoch, setRealtimeEpoch] = useState(0);
   // A chat opened from a profile before the server has confirmed it: the
   // first message waits for that (usually well under a second).
   const openingRef = useRef(null);
@@ -691,6 +689,12 @@ export function useExploreMessages(currentProfile, initialRecipient) {
         return;
       }
 
+      // A phone notification about the open chat, with KunThai open.
+      if (detail?.type === "native-push" && activeConversationRef.current?.id
+        && detail.route === `conversation:${activeConversationRef.current.id}`) {
+        refreshThread(activeConversationRef.current, messagesRef.current, true);
+      }
+
       // Read receipts and local bookkeeping events change nothing the inbox
       // must refetch right away.
       if (detail?.type === "read") return;
@@ -712,14 +716,20 @@ export function useExploreMessages(currentProfile, initialRecipient) {
     };
     // The realtime channel stays stable for the active inbox; refs provide current UI state.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cacheKey, realtimeEpoch]);
+  }, [cacheKey]);
 
   reloadRef.current = reload;
   useAppReturn(() => {
-    if (!currentUserId) return;
-    setRealtimeEpoch((current) => current + 1);
-    reloadRef.current?.();
+    if (currentUserId) reloadRef.current?.();
   });
+  // Live updates are back after a gap (lib/liveConnection.js): what came
+  // between the read above and that moment is read now.
+  useEffect(() => {
+    if (!currentUserId) return undefined;
+    const readMissed = () => reloadRef.current?.();
+    window.addEventListener(LIVE_CONNECTION_RESTORED_EVENT, readMissed);
+    return () => window.removeEventListener(LIVE_CONNECTION_RESTORED_EVENT, readMissed);
+  }, [currentUserId]);
 
   // The newest unread message from the other side: marking read runs only
   // when it changes, never on every new message length.

@@ -39,6 +39,22 @@ const SELLER_DASHBOARD_PATHS = [
   /\/rest\/v1\/rpc\/get_kunthai_business_subscription(\?|$)/,
 ];
 
+// What the badges and an open chat read when something new arrives.
+const LIVE_READ_PATHS = [
+  /\/rest\/v1\/rpc\/(list_explore_conversations|mark_explore_messages_delivered)(\?|$)/,
+  /\/rest\/v1\/(explore_messages|explore_spaces|explore_notifications|platform_notifications)\?/,
+  /\/rest\/v1\/(marketplace_orders|marketplace_customer_messages|transport_trips|transport_operator_alerts)\?/,
+];
+const LIVE_READS_MS = 3000;
+let liveReadsUntil = 0;
+
+// Something new just arrived (a message, an order, a trip): for a moment its
+// reads go ahead of background ones, so the badge does not wait in line behind
+// whatever a screen is loading. At other times they keep their normal place.
+export function hurryLiveReads(ms = LIVE_READS_MS) {
+  liveReadsUntil = Date.now() + ms;
+}
+
 // The screen being looked at, set by App.jsx. Explore's reads go first unless
 // it is the seller dashboard ("seller").
 let screenInFront = "";
@@ -67,6 +83,7 @@ export function requestPriority(input, init = {}) {
   const method = requestMethod(input, init);
   const firstPaths = screenInFront === "seller" ? SELLER_DASHBOARD_PATHS : FIRST_SCREEN_PATHS;
   if (firstPaths.some((pattern) => pattern.test(url))) return "high";
+  if (Date.now() < liveReadsUntil && LIVE_READ_PATHS.some((pattern) => pattern.test(url))) return "high";
   if (["PATCH", "PUT", "DELETE"].includes(method)) return "high";
   if (method === "POST" && !/\/rest\/v1\/rpc\//.test(url)) return "high";
   return "normal";

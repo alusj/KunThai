@@ -39,12 +39,16 @@ export async function cachedQuery(key, fetcher, ttlMs = 15000, { force = false }
   const promise = Promise.resolve()
     .then(fetcher)
     .then((data) => {
-      store.set(key, { data, expiresAt: Date.now() + ttlMs });
-      inflight.delete(key);
+      // Something changed while this was being read (invalidateCache), or a
+      // newer read took over: its answer is already old, so it is not kept.
+      if (inflight.get(key) === promise) {
+        store.set(key, { data, expiresAt: Date.now() + ttlMs });
+        inflight.delete(key);
+      }
       return data;
     })
     .catch((error) => {
-      inflight.delete(key);
+      if (inflight.get(key) === promise) inflight.delete(key);
       throw error;
     });
 
@@ -54,14 +58,18 @@ export async function cachedQuery(key, fetcher, ttlMs = 15000, { force = false }
 
 /**
  * Drop cached results. Pass a prefix to clear one family of keys, or nothing to
- * clear everything. Call this from mutations that make cached reads stale.
+ * clear everything. Call this from mutations that make cached reads stale. A
+ * read still under way is not reused either: it may have started too early.
  */
 export function invalidateCache(prefix = "") {
   if (!prefix) {
     store.clear();
+    inflight.clear();
     return;
   }
-  for (const key of store.keys()) {
-    if (key.startsWith(prefix)) store.delete(key);
+  for (const saved of [store, inflight]) {
+    for (const key of [...saved.keys()]) {
+      if (key.startsWith(prefix)) saved.delete(key);
+    }
   }
 }

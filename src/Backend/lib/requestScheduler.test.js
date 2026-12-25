@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { createRequestScheduler, requestPriority, setScreenInFront } from "./requestScheduler.js";
+import { createRequestScheduler, hurryLiveReads, requestPriority, setScreenInFront } from "./requestScheduler.js";
 
 const API = "https://example.supabase.co";
 
@@ -108,4 +108,14 @@ test("what counts as first", () => {
   assert.equal(requestPriority(`${API}/rest/v1/rpc/mark_explore_messages_delivered`, { method: "POST" }), "normal");
   assert.equal(requestPriority(`${API}/rest/v1/user_notification_preferences?select=*`), "normal");
   assert.equal(requestPriority(`${API}/rest/v1/explore_posts_archive?select=*`), "normal");
+});
+
+test("the inbox read goes first only while something new is arriving", () => {
+  const inbox = `${API}/rest/v1/rpc/list_explore_conversations`;
+  assert.equal(requestPriority(inbox, { method: "POST" }), "normal");
+  hurryLiveReads();
+  assert.equal(requestPriority(inbox, { method: "POST" }), "high");
+  assert.equal(requestPriority(`${API}/rest/v1/user_settings?select=*`), "normal");
+  hurryLiveReads(-1);
+  assert.equal(requestPriority(inbox, { method: "POST" }), "normal");
 });

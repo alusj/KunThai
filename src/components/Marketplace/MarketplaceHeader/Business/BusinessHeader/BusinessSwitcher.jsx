@@ -2,6 +2,7 @@ import { Building2, Check, ChevronDown, Hotel, House, Plus, ShieldCheck, Store, 
 import { useEffect, useMemo, useState } from "react";
 
 import { fetchBusinessAttentionCounts } from "../../../../../Backend/services/marketplace/sellerHeaderService";
+import { onLiveActivity } from "../../../../../Backend/services/liveActivity";
 import { resizedImageUrl } from "../../../../../Backend/lib/imageProxy";
 import { useI18n, t } from "../../../../../i18n";
 import CenteredModal from "../../../../shared/CenteredModal";
@@ -52,8 +53,10 @@ function useOtherBusinessAttention(businesses, activeBusinessId) {
     window.addEventListener("marketplace-orders-updated", load);
     window.addEventListener("marketplace-seller-messages-updated", load);
     window.addEventListener("marketplace-message-sent", load);
+    const stopLive = onLiveActivity("marketplace", load);
     return () => {
       alive = false;
+      stopLive();
       window.clearInterval(interval);
       window.removeEventListener("marketplace-orders-updated", load);
       window.removeEventListener("marketplace-seller-messages-updated", load);

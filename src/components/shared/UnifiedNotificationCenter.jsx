@@ -16,6 +16,7 @@ import {
 
 import supabase from "../../Backend/lib/supabaseClient";
 import { markMarketplaceMessagesDelivered } from "../../Backend/services/marketplace/marketplaceMessageActionsService";
+import { announceLiveActivity } from "../../Backend/services/liveActivity";
 import { backstopDue, createLiveStatusTracker } from "../../Backend/services/refreshBackstop";
 import {
   UNIFIED_NOTIFICATIONS_UPDATED_EVENT,
@@ -215,6 +216,8 @@ export default function UnifiedNotificationCenter({ onCountChange, onOpenChange,
         // On every screen: an UrMall message is stamped Delivered the moment
         // it reaches this phone, not only once its chat is opened.
         if (String(payload?.eventType || "").toUpperCase() === "INSERT") markMarketplaceMessagesDelivered();
+        // Also for a shop that is not the one open now (the switcher's badge).
+        announceLiveActivity("marketplace");
         refreshQuietly();
       })
       .on("postgres_changes", { event: "*", schema: "public", table: "marketplace_orders" }, refreshQuietly)

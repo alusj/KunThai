@@ -70,19 +70,6 @@ export function subscribeToExploreComments(postId, handlers) {
 // gets its own topic.
 let bannerChannelSequence = 0;
 
-export function subscribeToIncomingExploreMessages(userId, onInsert) {
-  if (!userId) {
-    return () => {};
-  }
-
-  const channel = supabase
-    .channel(`explore-incoming-messages-${userId}-${++bannerChannelSequence}`)
-    .on("postgres_changes", { event: "INSERT", schema: "public", table: "explore_messages" }, onInsert)
-    .subscribe();
-
-  return () => supabase.removeChannel(channel);
-}
-
 export function subscribeToExploreNotifications(userId, onInsert) {
   if (!userId) {
     return () => {};

@@ -1,11 +1,14 @@
 // The seller's requests screen: what "Open" on a product request notification
-// shows. The request it named comes first and is marked; when that one was
-// closed or answered meanwhile, the screen says so instead of looking empty.
+// and "See all" on the dashboard show. Every buyer's request, the unanswered
+// ones first, then the ones this shop has. The request a notification named
+// comes first and is marked; when that one was closed or answered meanwhile,
+// the screen says so instead of looking empty.
 import { useEffect, useState } from "react";
 import { LoaderCircle } from "lucide-react";
 
 import { EmptyNote, LoadRetry } from "../people/peopleUi";
 import SellerProductRequestItem from "./SellerProductRequestItem";
+import SellerProductRequestActions from "./SellerProductRequestActions";
 import { useSellerProductRequests } from "./useSellerProductRequests";
 import { PRODUCT_REQUESTS_CONTEXT } from "../../../Backend/services/marketplace/productRequestNotice.js";
 import { markProductRequestsSeen } from "../../../Backend/services/marketplace/productRequestNoticeService";
@@ -14,8 +17,17 @@ import { useI18n } from "../../../i18n";
 
 export default function SellerProductRequestsScreen({ businessId, request = null }) {
   const { t } = useI18n();
-  const { items, status, busy, answer, reload } = useSellerProductRequests(businessId);
+  const { items, status, busy, leaving, answer, remove, reload } = useSellerProductRequests(businessId);
   const [answeredId, setAnsweredId] = useState("");
+  // Answered or removed here: not "no longer open".
+  function answerItem(item, choice) {
+    setAnsweredId(item.id);
+    return answer(item, choice);
+  }
+  function removeItem(item, options) {
+    setAnsweredId(item.id);
+    return remove(item, options);
+  }
   const focusId = request?.requestId || "";
 
   // This list shows new requests itself, so no banner covers it.
@@ -42,10 +54,12 @@ export default function SellerProductRequestsScreen({ businessId, request = null
 
   const focusGone = Boolean(focusId) && focusId !== answeredId && !items.some((item) => item.id === focusId);
   const ordered = focusId ? [...items].sort((a, b) => (b.id === focusId) - (a.id === focusId)) : items;
-
-  async function answerItem(item, choice) {
-    if (await answer(item, choice)) setAnsweredId(item.id);
-  }
+  // One answered on this visit stays where it is, now with the buyer's number.
+  const waits = (item) => item.answer !== "have" || item.answeredHere;
+  const groups = [
+    { id: "waiting", title: t("productRequests.waitingTitle"), rows: ordered.filter(waits), count: ordered.filter((item) => item.answer !== "have").length },
+    { id: "have", title: t("productRequests.answeredTitle"), rows: ordered.filter((item) => !waits(item)) },
+  ].filter((group) => group.rows.length);
 
   return (
     <div className="space-y-4">
@@ -55,15 +69,36 @@ export default function SellerProductRequestsScreen({ businessId, request = null
         </p>
       ) : null}
       {ordered.length ? (
-        <>
-          {/* Here in full: the top bar cuts it to one line. */}
-          <p className="text-sm font-semibold leading-6 text-slate-600">{t("productRequests.sellerBody")}</p>
-          <ul className="space-y-3">
-            {ordered.map((item) => (
-              <SellerProductRequestItem key={item.id} item={item} busy={busy} focused={item.id === focusId} onAnswer={answerItem} />
-            ))}
-          </ul>
-        </>
+        <SellerProductRequestActions answer={answerItem} remove={removeItem}>
+          {({ openMenu, openPhoto }) => (
+            <>
+              {/* Here in full: the top bar cuts it to one line. */}
+              <p className="text-sm font-semibold leading-6 text-slate-600">{t("productRequests.sellerBody")}</p>
+              {groups.map((group) => (
+                <section key={group.id} aria-labelledby={`seller-requests-${group.id}`} className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
+                  <h2 id={`seller-requests-${group.id}`} className="flex items-center justify-between gap-3 border-b border-gray-100 px-4 py-3 text-sm font-black text-gray-950">
+                    <span className="min-w-0">{group.title}</span>
+                    <span className="shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-black text-emerald-700">{group.count ?? group.rows.length}</span>
+                  </h2>
+                  <ul className="divide-y divide-gray-100">
+                    {group.rows.map((item) => (
+                      <SellerProductRequestItem
+                        key={item.id}
+                        item={item}
+                        busy={busy === item.id}
+                        focused={item.id === focusId}
+                        leaving={leaving.has(item.id)}
+                        onAnswer={answerItem}
+                        onMenu={openMenu}
+                        onPhoto={openPhoto}
+                      />
+                    ))}
+                  </ul>
+                </section>
+              ))}
+            </>
+          )}
+        </SellerProductRequestActions>
       ) : (
         <EmptyNote title={t("productRequests.sellerEmpty")} />
       )}

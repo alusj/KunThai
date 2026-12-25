@@ -9,6 +9,7 @@ import {
 import { guardGuestAction } from "../../../Backend/services/guestModeService";
 import { useAccountType } from "../../../Backend/services/accountTypeService";
 import { useI18n } from "../../../i18n";
+import { onLiveActivity } from "../../../Backend/services/liveActivity";
 import { fetchBuyerMessages, fetchBuyerOrders } from "../../../Backend/services/marketplace/buyerMarketplaceService";
 import PremiumHeader, { PremiumHeaderButton } from "../../shared/PremiumHeader";
 import BuyerNotifications from "./BuyerNotifications";
@@ -107,8 +108,10 @@ export default function MarketplaceHeader({
     // only a missed-event backstop, so it runs infrequently to save Egress.
     const interval = window.setInterval(loadOrderCount, 60000);
     window.addEventListener("marketplace-orders-updated", loadOrderCount);
+    const stopLive = onLiveActivity("marketplace", loadOrderCount);
     return () => {
       alive = false;
+      stopLive();
       window.clearInterval(interval);
       window.removeEventListener("marketplace-orders-updated", loadOrderCount);
     };
@@ -133,8 +136,10 @@ export default function MarketplaceHeader({
     const interval = window.setInterval(loadMessageCount, 60000);
     window.addEventListener("marketplace-message-sent", loadMessageCount);
     window.addEventListener("marketplace-seller-messages-updated", loadMessageCount);
+    const stopLive = onLiveActivity("marketplace", loadMessageCount);
     return () => {
       alive = false;
+      stopLive();
       window.clearInterval(interval);
       window.removeEventListener("marketplace-message-sent", loadMessageCount);
       window.removeEventListener("marketplace-seller-messages-updated", loadMessageCount);

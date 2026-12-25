@@ -4,6 +4,7 @@ import { createReadRetryingFetch, setConnectivityProbeUrl } from "../services/ne
 import { captureOAuthReturn } from "../services/oauthReturnService";
 import { hidePlaceholderEmail } from "../services/placeholderEmail";
 import { isRetryableSupabaseRead } from "./supabaseReadRequests";
+import { startLiveConnectionKeeper } from "./liveConnection";
 import { createRequestScheduler } from "./requestScheduler";
 import { createSharedReads } from "./sharedReads";
 
@@ -46,6 +47,9 @@ const supabase = createClient(supabaseUrl, supabaseAnonKey, {
     fetch: createReadRetryingFetch(createSharedReads(createRequestScheduler((...args) => fetch(...args))), { isRead: isRetryableSupabaseRead }),
   },
 });
+
+// Live updates (messages, badges) are back at once when KunThai is.
+startLiveConnectionKeeper(supabase.realtime);
 
 // Offline resilience for "who am I" checks.
 //

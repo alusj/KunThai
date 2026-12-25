@@ -23,6 +23,8 @@
 import { Capacitor } from "@capacitor/core";
 import { PushNotifications } from "@capacitor/push-notifications";
 import supabase from "../lib/supabaseClient";
+import { checkLiveConnection } from "../lib/liveConnection";
+import { announceLiveActivity, liveAreaForRoute } from "./liveActivity";
 import { t as i18nText } from "../../i18n/index";
 import { App as CapacitorApp } from "@capacitor/app";
 import {
@@ -272,6 +274,9 @@ export function registerKunThaiServiceWorker() {
 const NATIVE_PUSH_KEY = "kunthai.nativePush";
 const NATIVE_REGISTER_TIMEOUT_MS = 20_000;
 const FOREGROUND_BANNER_DELAY_MS = 1500;
+// The live banner for a message needs no lookup first, so it is long on
+// screen by now; when it is not, live updates are down and the push shows it.
+const MESSAGE_BANNER_DELAY_MS = 300;
 
 // One-line, string-only log for Logcat / Xcode (debug builds pipe the WebView
 // console there as Capacitor/Console). Never pass a token, key or session.
@@ -616,12 +621,17 @@ async function syncNativePush(trigger) {
 }
 
 // A push that arrives while KunThai is open: refresh what is on screen and
-// show the in-app banner (unless the realtime banner already showed it).
+// show the in-app banner (unless the realtime banner already showed it). The
+// phone's own notification line is separate from KunThai's live updates, so
+// whichever brings the news first counts, and a push is also the moment to
+// check that live updates are still flowing.
 function handleForegroundPush(pushed) {
   // Pushes with answer buttons come to Android as data messages.
   const notification = withPushText(pushed);
   const banner = foregroundPushBanner(notification);
   const route = banner?.route || normalizePushRoute(notification?.data?.route);
+  checkLiveConnection();
+  announceLiveActivity(liveAreaForRoute(route), "push");
   refreshEventsForRoute(route).forEach((name) => {
     window.dispatchEvent(new CustomEvent(name, { detail: { type: "native-push", route } }));
   });
@@ -641,7 +651,7 @@ function handleForegroundPush(pushed) {
       openLabel: i18nText("nativePushFix.open"),
       onOpen: openRoute ? () => handleNotificationTarget(openRoute) : null,
     });
-  }, FOREGROUND_BANNER_DELAY_MS);
+  }, banner.tone === "message" ? MESSAGE_BANNER_DELAY_MS : FOREGROUND_BANNER_DELAY_MS);
 }
 
 // FCM can replace this phone's token at any time (onNewToken); save the new

@@ -1,4 +1,5 @@
 import supabase from "../../lib/supabaseClient";
+import { createSharedLiveLines } from "../../lib/sharedLiveLines";
 import { photoPreviewCode } from "../../lib/smallImageCopy";
 import { withPreviewCode } from "../../lib/photoPreviewModel";
 import { dataUrlToBlob, uploadMediaDataUrl } from "./mediaService";
@@ -1622,13 +1623,19 @@ export function fetchExploreMessageActivity() {
 // recipient's channel while it saves. Who may listen or send is set in the
 // database (20261110153000_explore_instant_delivery.sql); without that, or
 // offline, the send simply fails and the saved row arrives as before.
+// One line per account for the whole app (sharedLiveLines.js): the badge keeps
+// listening when the Explore menu or Messages closes.
+const listenForInstantDelivery = createSharedLiveLines({
+  open: (userId, send) => supabase
+    .channel(`explore-user:${userId}`, { config: { private: true } })
+    .on("broadcast", { event: "message" }, ({ payload }) => send(payload))
+    .subscribe(),
+  close: (channel) => supabase.removeChannel(channel),
+});
+
 export function subscribeToExploreInstantDelivery(currentUserId, onMessage) {
   if (!isUuid(currentUserId)) return () => {};
-  const channel = supabase
-    .channel(`explore-user:${currentUserId}`, { config: { private: true } })
-    .on("broadcast", { event: "message" }, ({ payload }) => onMessage?.(payload))
-    .subscribe();
-  return () => supabase.removeChannel(channel);
+  return listenForInstantDelivery(currentUserId, (row) => onMessage?.(row));
 }
 
 const instantDeliveryChannels = new Map();
@@ -1655,17 +1662,23 @@ function newMessageId() {
   return "";
 }
 
+// Saved messages, conversations and memberships, as the database changes. One
+// line for everything that listens: the tab and header badges, the banners and
+// Messages. Four of them used to ask the server for the same rows.
+const listenForSavedMessages = createSharedLiveLines({
+  open: (userId, send) => {
+    realtimeSubscriptionSequence += 1;
+    return supabase
+      .channel(`explore-direct-messages-${userId}-${realtimeSubscriptionSequence}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "explore_messages" }, send)
+      .on("postgres_changes", { event: "*", schema: "public", table: "explore_conversations" }, send)
+      .on("postgres_changes", { event: "*", schema: "public", table: "explore_conversation_members", filter: `user_id=eq.${userId}` }, send)
+      .subscribe();
+  },
+  close: (channel) => supabase.removeChannel(channel),
+});
+
 export function subscribeToExploreMessages(currentUserId, onChange) {
   if (!isUuid(currentUserId)) return () => {};
-
-  realtimeSubscriptionSequence += 1;
-
-  const channel = supabase
-    .channel(`explore-direct-messages-${currentUserId}-${realtimeSubscriptionSequence}`)
-    .on("postgres_changes", { event: "*", schema: "public", table: "explore_messages" }, onChange)
-    .on("postgres_changes", { event: "*", schema: "public", table: "explore_conversations" }, onChange)
-    .on("postgres_changes", { event: "*", schema: "public", table: "explore_conversation_members", filter: `user_id=eq.${currentUserId}` }, onChange)
-    .subscribe();
-
-  return () => supabase.removeChannel(channel);
+  return listenForSavedMessages(currentUserId, (payload) => onChange?.(payload));
 }

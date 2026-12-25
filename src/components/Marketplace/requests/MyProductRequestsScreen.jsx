@@ -9,7 +9,7 @@ import {
   closeProductRequest,
   fetchMyProductRequests,
 } from "../../../Backend/services/marketplace/productRequestService";
-import { productRequestDaysLeft } from "../../../Backend/services/marketplace/productRequestRules.js";
+import { daysLeftKey, productRequestDaysLeft } from "../../../Backend/services/marketplace/productRequestRules.js";
 import { openMarketplaceSeller } from "../../../Backend/services/ai/aiEntityNavigation";
 import { NATIVE_PUSH_RECEIVED_EVENT } from "../../../Backend/services/nativePushLogic.js";
 import { resizedImageUrl } from "../../../Backend/lib/imageProxy";
@@ -121,7 +121,7 @@ export default function MyProductRequestsScreen({ open, focusId = "", onClose, o
                   <p className="truncate text-xs font-bold text-gray-500">{item.category}</p>
                   <p className="mt-1 text-xs font-semibold text-gray-500">
                     {t("productRequests.sentTo", { count: Number(item.sentCount || 0) })}
-                    {status === "open" ? ` · ${days > 0 ? t("productRequests.daysLeft", { days }) : t("productRequests.lastDay")}` : ""}
+                    {status === "open" ? ` · ${t(`productRequests.${daysLeftKey(days)}`, { days })}` : ""}
                   </p>
                 </div>
               </div>
