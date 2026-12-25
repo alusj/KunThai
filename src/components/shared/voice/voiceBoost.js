@@ -3,9 +3,20 @@
 // is recorded. Anything the device can't do falls back to the plain mic.
 const VOICE_GAIN = 2.2;
 
-export const VOICE_CONSTRAINTS = {
-  audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-};
+// Android goes into call mode as soon as echo cancelling is asked for: every
+// sound channel is rebuilt when the microphone opens and again about a second
+// after it closes, and a video behind the comments stands still each time. The
+// phone is silent while it records (videos and voice notes stop), so there is
+// no echo to cancel, and the microphone opens three times faster without it.
+export function voiceConstraints(agent = typeof navigator === "undefined" ? "" : navigator.userAgent) {
+  return {
+    audio: {
+      echoCancellation: !/Android/i.test(String(agent || "")),
+      noiseSuppression: true,
+      autoGainControl: true,
+    },
+  };
+}
 
 // Returns { stream, close }: record `stream`; call close() when done (it does
 // not stop the microphone's own tracks).

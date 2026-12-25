@@ -4,7 +4,7 @@ import { Loader2, Mic, Pause, Play } from "lucide-react";
 import { useI18n } from "../../../i18n";
 import { duckExploreVideos, releaseExploreVideoDuck, voiceCommentAudioHandlers } from "../../Explore/shared/singleMediaPlayback";
 import { formatVoiceTime, voiceWaveform } from "./voiceNoteModel";
-import { onVoiceAudioReset, prepareVoicePlayback } from "./voiceAudioSession";
+import { onVoiceAudioReset, onVoiceCaptureStart, prepareVoicePlayback } from "./voiceAudioSession";
 
 // One voice note at a time across the app, including notes played through the
 // Web Audio fallback (which has no <audio> element for others to pause).
@@ -185,6 +185,13 @@ export default function VoiceNotePlayer({ src = "", seed = "", durationHint = 0,
       window.removeEventListener("pagehide", release);
     };
   }, []);
+
+  // The microphone is opening: a note that is playing pauses, so the new
+  // recording holds only the person's own voice.
+  useEffect(() => onVoiceCaptureStart(() => {
+    audioRef.current?.pause();
+    if (stopActiveFallback && stopActiveFallback === fallbackRef.current?.stop) stopActiveFallback();
+  }), []);
 
   // A recording just ended: an audio engine opened while the microphone was
   // on can stay on the iPhone's quiet call route, so it is closed (the

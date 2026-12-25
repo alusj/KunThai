@@ -28,6 +28,8 @@ function volumeIsFixed() {
 }
 
 const RESTORE_MS = 450;
+// Videos whose volume is on its way back -> the volume they are going to.
+const comingBack = new Map();
 
 // From the ducked level back to `to` over RESTORE_MS; at once where there is
 // no animation frame (tests, a page in the background).
@@ -38,19 +40,25 @@ function rampVolume(video, from, to) {
   }
   const startedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
   const step = (now) => {
-    // Something else changed the volume meanwhile: leave it.
-    if (!video.isConnected || Math.abs(video.volume - expected) > 0.02) return;
+    // Something else changed the volume meanwhile (or it was turned down
+    // again): leave it.
+    if (!video.isConnected || comingBack.get(video) !== to || Math.abs(video.volume - expected) > 0.02) {
+      comingBack.delete(video);
+      return;
+    }
     const progress = Math.min(1, (now - startedAt) / RESTORE_MS);
     expected = from + (to - from) * progress;
     setVolume(video, expected);
     if (progress < 1) window.requestAnimationFrame(step);
+    else comingBack.delete(video);
   };
   let expected = from;
+  comingBack.set(video, to);
   window.requestAnimationFrame(step);
 }
 
 function isAudible(video) {
-  return !video.paused && !video.ended && !video.muted && video.volume > 0;
+  return !video.paused && !video.ended && !video.muted && (video.volume > 0 || comingBack.has(video));
 }
 
 function setVolume(video, value) {
@@ -61,10 +69,18 @@ function setVolume(video, value) {
   }
 }
 
+// The video's own volume, not the one it is turned down to or passing through
+// on its way back.
+function ownVolume(video, state) {
+  const volume = state ? state.volume : comingBack.get(video) ?? video.volume;
+  comingBack.delete(video);
+  return volume;
+}
+
 // Lowers `video` to the current target; false when the platform fixes the
 // volume (iOS). `state` is what is already known about this video.
 function lowerVolume(video, state) {
-  const volume = state ? state.volume : video.volume;
+  const volume = ownVolume(video, state);
   const target = Math.min(volume, duckTarget());
   if (state?.muted && video.muted) video.muted = false;
   setVolume(video, target);
@@ -77,7 +93,7 @@ function lowerVolume(video, state) {
 }
 
 function silence(video, state) {
-  const volume = state ? state.volume : video.volume;
+  const volume = ownVolume(video, state);
   video.muted = true;
   duckedVideos.set(video, { volume, target: state ? state.target : volume, muted: true });
 }
@@ -130,11 +146,90 @@ function restoreVideos() {
       if (video.dataset.exploreActive !== "false" && video.paused) video.play().catch(() => {});
       return;
     }
-    if (state.muted && video.muted) video.muted = false;
     // Leave the volume alone if something else changed it meanwhile.
-    if (Math.abs(video.volume - state.target) < 0.01) rampVolume(video, state.target, state.volume);
+    const own = Math.abs(video.volume - state.target) < 0.01;
+    if (state.muted && video.muted) {
+      // From silence, not in one loud jump (an iPhone's volume is fixed).
+      if (own && !volumeIsFixed()) {
+        setVolume(video, 0);
+        video.muted = false;
+        rampVolume(video, 0, state.volume);
+        return;
+      }
+      video.muted = false;
+    }
+    if (own) rampVolume(video, state.target, state.volume);
   });
   duckedVideos.clear();
+}
+
+/**
+ * A player turning its own sound on or off. While a voice comment is recorded
+ * or played, a video asking for sound stays turned down and gets it afterwards:
+ * a Swip clip asks each time it loops, and came back at full volume in the
+ * middle of a recording.
+ */
+export function setVideoSound(video, soundOn) {
+  if (!video) return;
+  if (!duckSources.size) {
+    comingBack.delete(video);
+    setVolume(video, 1);
+    video.muted = !soundOn;
+    return;
+  }
+  if (!soundOn) {
+    // Its own choice: it stays silent afterwards too.
+    video.muted = true;
+    setVolume(video, 1);
+    comingBack.delete(video);
+    duckedVideos.delete(video);
+    return;
+  }
+  const state = { volume: 1, target: 1 };
+  if (duckTarget() === 0 || volumeIsFixed()) {
+    video.muted = true;
+    setVolume(video, 1);
+    silence(video, state);
+    return;
+  }
+  // Lowered before it is heard.
+  if (lowerVolume(video, state)) video.muted = false;
+  else silence(video, state);
+}
+
+// Opening and closing the microphone makes the phone switch its sound over;
+// a video that has sound at that moment stands still until it is done. So
+// videos are silent before the microphone opens, and get their sound back a
+// moment after it has closed.
+const AFTER_MIC_MS = 350;
+const micReleaseTimers = new Map();
+// Videos that were running when the microphone was asked for.
+let runningAtMic = new WeakSet();
+let micQuietUntil = 0;
+
+export function silenceVideosForRecording(source) {
+  window.clearTimeout(micReleaseTimers.get(source));
+  micReleaseTimers.delete(source);
+  if (typeof document !== "undefined") {
+    const running = Array.from(document.querySelectorAll("video")).filter((video) => !video.paused);
+    if (running.length) runningAtMic = new WeakSet(running);
+  }
+  micQuietUntil = Infinity;
+  duckExploreVideos(source, "recording");
+}
+
+export function endRecordingSilence(source) {
+  window.clearTimeout(micReleaseTimers.get(source));
+  micQuietUntil = Date.now() + 2500;
+  micReleaseTimers.set(source, window.setTimeout(() => {
+    micReleaseTimers.delete(source);
+    releaseExploreVideoDuck(source);
+  }, AFTER_MIC_MS));
+}
+
+// The phone, not the person, may have stopped this clip for the microphone.
+export function stoppedForMicrophone(video) {
+  return Boolean(video?.paused) && runningAtMic.has(video) && Date.now() < micQuietUntil;
 }
 
 // An <audio> source removed from the page (comment drawer closed, preview
@@ -273,6 +368,7 @@ export function stopAllExploreMedia(exceptMedia = null, { muteVideos = true, rew
     if (Math.abs(video.volume - state.target) < 0.01) setVolume(video, state.volume);
   });
   duckedVideos.clear();
+  comingBack.clear();
   window.clearInterval(sweepTimer);
   sweepTimer = 0;
 

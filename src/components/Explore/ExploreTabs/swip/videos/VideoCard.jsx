@@ -17,7 +17,7 @@ import { haptics } from "../../../../../Backend/services/feedbackService";
 import { isGuestMode } from "../../../../../Backend/services/guestModeService";
 import { useI18n } from "../../../../../i18n";
 import { readExploreSettings } from "../../../../../Backend/services/explore/preferencesService";
-import { BEFORE_RELEASE_EVENT, MEDIA_BACK_EVENT, isExploreVideoHeld, mediaReleasedForHiding, pauseOtherExploreMedia, playExploreMedia, releaseVideoElement } from "../../../shared/singleMediaPlayback";
+import { BEFORE_RELEASE_EVENT, MEDIA_BACK_EVENT, isExploreVideoHeld, mediaReleasedForHiding, pauseOtherExploreMedia, playExploreMedia, releaseVideoElement, setVideoSound, stoppedForMicrophone } from "../../../shared/singleMediaPlayback";
 import ExploreActionDrawer from "../../../shared/ExploreActionDrawer";
 import PostAnalyticsPanel from "../../../shared/PostAnalyticsPanel";
 import RepostComposer from "../../../shared/RepostComposer";
@@ -511,8 +511,8 @@ export default function VideoCard({
     // iOS ignores video.volume, so sound off is always `muted`. With sound
     // wanted, some iOS/Safari builds block unmuted playback until a gesture;
     // the fallback keeps the clip moving silently and the next tap adds sound.
-    video.volume = 1;
-    video.muted = !wantSound;
+    // (While a voice comment is recorded or played it stays turned down.)
+    setVideoSound(video, wantSound);
     video.autoplay = true;
 
     // Leaving Swip while a start is still pending must win: a play() that
@@ -529,7 +529,7 @@ export default function VideoCard({
       await playExploreMedia(video, { muteVideos: false });
       if (leftMeanwhile()) return;
       refusedSinceRef.current = 0;
-      video.muted = !wantSound;
+      setVideoSound(video, wantSound);
       setNeedsSoundUnlock(false);
       logSwipPlayback(wantSound ? "active video playing with sound" : "active video playing muted", { post_id: post.id });
     } catch (error) {
@@ -893,8 +893,7 @@ export default function VideoCard({
       // Resuming also lifts any pending mute lock so the clip returns with
       // sound rather than silently.
       if (needsSoundUnlock || video.muted || video.volume === 0) {
-        video.muted = false;
-        video.volume = 1;
+        setVideoSound(video, true);
         setNeedsSoundUnlock(false);
       }
       userPausedRef.current = false;
@@ -1161,8 +1160,7 @@ export default function VideoCard({
       if (!video || !activeRef.current || video.paused || document.visibilityState !== "visible" || mediaReleasedForHiding()) return;
       tries += 1;
       if (tries >= 4) window.clearInterval(timer);
-      video.muted = false;
-      video.volume = 1;
+      setVideoSound(video, true);
       checkTimer = window.setTimeout(() => {
         if (!activeRef.current || userPausedRef.current) return;
         if (video.paused) {
@@ -1196,7 +1194,9 @@ export default function VideoCard({
       // Locking the iPhone lets go of the media before the page is hidden;
       // starting the clip again then brought back the lock-screen player.
       if (mediaReleasedForHiding()) return false;
-      if (commentOpen || actionMenuOpen || quickDeckOpen || repostOpen || settingsOpen) return false;
+      // Under the open comments only a clip the phone stopped for the microphone.
+      if (commentOpen && !stoppedForMicrophone(video)) return false;
+      if (actionMenuOpen || quickDeckOpen || repostOpen || settingsOpen) return false;
       if (!readExploreSettings().video.autoplay) return false;
       if (isExploreVideoHeld(video)) return false;
       return video.paused && !video.ended;
@@ -1349,8 +1349,7 @@ export default function VideoCard({
       const video = videoRef.current;
       if (!video || !activeRef.current || !needsSoundUnlock) return;
 
-      video.muted = false;
-      video.volume = 1;
+      setVideoSound(video, true);
       video.play().then(() => setNeedsSoundUnlock(false)).catch(() => {});
     }
 

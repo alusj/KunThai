@@ -29,9 +29,19 @@ function fakeVideo({ fixedVolume = false, volume = 1 } = {}) {
 
 let videos = [];
 globalThis.document = { querySelectorAll: () => videos };
-globalThis.window = { setInterval: () => 1, clearInterval: () => {} };
+globalThis.window = { setInterval: () => 1, clearInterval: () => {}, setTimeout: (run, ms) => setTimeout(run, ms), clearTimeout: (id) => clearTimeout(id) };
 
-const { duckExploreVideos, keepExploreAudio, pauseOtherExploreMedia, stopAllExploreMedia, voiceCommentAudioHandlers } = await import("./singleMediaPlayback.js");
+const {
+  duckExploreVideos,
+  endRecordingSilence,
+  keepExploreAudio,
+  pauseOtherExploreMedia,
+  setVideoSound,
+  silenceVideosForRecording,
+  stopAllExploreMedia,
+  stoppedForMicrophone,
+  voiceCommentAudioHandlers,
+} = await import("./singleMediaPlayback.js");
 
 test("playing a voice comment drops the video to 5% and brings it back", () => {
   const video = fakeVideo({ volume: 0.8 });
@@ -179,4 +189,70 @@ test("another voice note the person plays pauses the kept one", () => {
   voiceCommentAudioHandlers.onPause({ currentTarget: reply });
   keepExploreAudio(null);
   videos = [];
+});
+
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+test("a clip that loops and asks for its sound stays silent until the recording ends", async () => {
+  const video = fakeVideo({ volume: 1 });
+  videos = [video];
+  silenceVideosForRecording("mic-loop");
+  assert.equal(video.muted, true);
+  setVideoSound(video, true);
+  assert.equal(video.muted, true);
+  pauseOtherExploreMedia(video);
+  assert.equal(video.muted, true);
+  endRecordingSilence("mic-loop");
+  assert.equal(video.muted, true, "not while the phone is still closing the microphone");
+  await wait(420);
+  assert.equal(video.muted, false);
+  assert.equal(video.volume, 1);
+});
+
+test("recording again straight away keeps the video silent and remembers its own volume", async () => {
+  const video = fakeVideo({ volume: 0.6 });
+  videos = [video];
+  silenceVideosForRecording("mic-twice");
+  endRecordingSilence("mic-twice");
+  await wait(100);
+  silenceVideosForRecording("mic-twice");
+  await wait(420);
+  assert.equal(video.muted, true);
+  endRecordingSilence("mic-twice");
+  await wait(420);
+  assert.equal(video.muted, false);
+  assert.equal(video.volume, 0.6);
+});
+
+test("a clip the person muted stays muted after a recording", async () => {
+  const video = fakeVideo({ volume: 1 });
+  videos = [video];
+  silenceVideosForRecording("mic-muted");
+  setVideoSound(video, false);
+  endRecordingSilence("mic-muted");
+  await wait(420);
+  assert.equal(video.muted, true);
+});
+
+test("without a recording a clip gets its sound at once", () => {
+  const video = fakeVideo({ volume: 0.2 });
+  video.muted = true;
+  videos = [video];
+  setVideoSound(video, true);
+  assert.equal(video.muted, false);
+  assert.equal(video.volume, 1);
+});
+
+test("a clip the phone stops for the microphone may start again; one stopped before may not", async () => {
+  const running = fakeVideo();
+  const stopped = fakeVideo();
+  stopped.paused = true;
+  videos = [running, stopped];
+  silenceVideosForRecording("mic-stop");
+  assert.equal(stoppedForMicrophone(running), false);
+  running.paused = true;
+  assert.equal(stoppedForMicrophone(running), true);
+  assert.equal(stoppedForMicrophone(stopped), false);
+  endRecordingSilence("mic-stop");
+  await wait(420);
 });

@@ -4,10 +4,10 @@ import { HiOutlineMicrophone, HiOutlinePaperAirplane, HiOutlineXMark, HiStop } f
 import { fileToDataUrl } from "../composer/composerUtils";
 import { MentionHashtagSuggestions } from "../../../../shared/MentionHashtagAutocomplete";
 import { useMentionHashtagAutocomplete } from "../../../../../../Backend/hooks/useMentionHashtagAutocomplete";
-import { duckExploreVideos, releaseExploreVideoDuck } from "../../../../shared/singleMediaPlayback";
+import { endRecordingSilence, silenceVideosForRecording } from "../../../../shared/singleMediaPlayback";
 import VoiceNotePlayer from "../../../../../shared/voice/VoiceNotePlayer";
 import GrowingMessageField from "../../../../../shared/GrowingMessageField";
-import { boostVoiceStream, VOICE_CONSTRAINTS } from "../../../../../shared/voice/voiceBoost";
+import { boostVoiceStream, voiceConstraints } from "../../../../../shared/voice/voiceBoost";
 import { openVoiceMicrophone } from "../../../../../shared/voice/voiceAudioSession";
 
 // Ducking key for the mic, shared by every comment composer instance.
@@ -39,6 +39,9 @@ export default function CommentDrawerComposer({ currentUserId, onSubmit, onSendP
   const [pendingSignature, setPendingSignature] = useState("");
   const recorderRef = useRef(null);
   const discardRecordingRef = useRef(false);
+  // The microphone takes a moment to open: a second tap must not open another.
+  const openingMicRef = useRef(false);
+  const goneRef = useRef(false);
   const chunksRef = useRef([]);
   const inputRef = useRef(null);
   const autocomplete = useMentionHashtagAutocomplete({ value, onValueChange: setValue, inputRef });
@@ -51,7 +54,9 @@ export default function CommentDrawerComposer({ currentUserId, onSubmit, onSendP
   }, [isRecording]);
 
   useEffect(() => {
+    goneRef.current = false;
     return () => {
+      goneRef.current = true;
       discardRecordingRef.current = true;
       if (recorderRef.current?.state === "recording") recorderRef.current.stop();
     };
@@ -74,19 +79,32 @@ export default function CommentDrawerComposer({ currentUserId, onSubmit, onSendP
       setRecordError(translate("ui.literals.k703ac149a63c"));
       return;
     }
+    if (openingMicRef.current) return;
+    openingMicRef.current = true;
 
+    // The video behind the drawer goes silent on the tap, before the
+    // microphone opens: the mic hears only the voice, and the picture runs on.
+    silenceVideosForRecording(RECORDING_DUCK_KEY);
     let stream;
     try {
-      stream = await openVoiceMicrophone(VOICE_CONSTRAINTS);
+      stream = await openVoiceMicrophone(voiceConstraints());
     } catch {
+      openingMicRef.current = false;
+      endRecordingSilence(RECORDING_DUCK_KEY);
       setRecordError(translate("ui.literals.k616aa6d808cc"));
       return;
     }
 
-    // Silence (or pause) the video behind the drawer so the mic hears only
-    // the voice, and record the voice louder.
-    duckExploreVideos(RECORDING_DUCK_KEY, "recording");
+    // Record the voice louder.
     const boosted = await boostVoiceStream(stream);
+    openingMicRef.current = false;
+    if (goneRef.current) {
+      // The comments were closed while the microphone was opening.
+      boosted.close();
+      stream.getTracks().forEach((track) => track.stop());
+      endRecordingSilence(RECORDING_DUCK_KEY);
+      return;
+    }
     let recorder;
     try {
       recorder = new MediaRecorder(boosted.stream);
@@ -98,7 +116,7 @@ export default function CommentDrawerComposer({ currentUserId, onSubmit, onSendP
         // No recorder at all: the microphone closes and the video gets its
         // sound back, instead of staying silenced.
         stream.getTracks().forEach((track) => track.stop());
-        releaseExploreVideoDuck(RECORDING_DUCK_KEY);
+        endRecordingSilence(RECORDING_DUCK_KEY);
         setRecordError(translate("ui.literals.k703ac149a63c"));
         return;
       }
@@ -114,7 +132,7 @@ export default function CommentDrawerComposer({ currentUserId, onSubmit, onSendP
     recorder.onstop = async () => {
       boosted.close();
       stream.getTracks().forEach((track) => track.stop());
-      releaseExploreVideoDuck(RECORDING_DUCK_KEY);
+      endRecordingSilence(RECORDING_DUCK_KEY);
       recorderRef.current = null;
       setIsRecording(false);
       setRecordingStream(null);
