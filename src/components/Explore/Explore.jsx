@@ -7,6 +7,7 @@ import { useBackSwipe } from "../../Backend/hooks/useBackSwipe";
 import { useBrowserBack } from "../../Backend/hooks/useBrowserBack";
 import { canStartNavigationGesture, navigationGesturesLocked } from "../../Backend/services/gestureArbitration";
 import { useExploreNavigation } from "../../Backend/hooks/useExploreNavigation";
+import { useHasMyVerification } from "../../Backend/hooks/useHasMyVerification";
 import { useScrollHidden } from "../../Backend/hooks/useScrollHidden";
 import {
   buildExploreProfileFromUser,
@@ -1953,7 +1954,11 @@ export default function Explore({ active = true, mainSlide = null, onNavigateMai
     mainSlide?.cancel();
   }
 
-  function renderMenuScreen(screenKey) {
+  // One's own profile, not a Space's and not a guest's.
+  const ownsVerification = !activeSpaceProfile && !isGuestMode();
+  const hasVerification = useHasMyVerification(ownsVerification);
+
+  function renderMenuScreen(screenKey, onBack) {
     if (!screenKey) {
       return null;
     }
@@ -1981,7 +1986,15 @@ export default function Explore({ active = true, mainSlide = null, onNavigateMai
           profile={profile}
           authProfile={authProfile}
           currentUserId={currentUserId}
-          hideHeader
+          onBack={onBack}
+          // Verification is by invitation: it is offered here, never in the menu.
+          coverAction={ownsVerification
+            // The invitation is accepted: straight to the form.
+            ? <ProfileVerificationButton onApply={(application) => { setVerificationApplication(application); openMenuScreen("AccountVerification"); }} />
+            : null}
+          onOpenVerification={hasVerification
+            ? () => { setVerificationApplication(null); openMenuScreen("AccountVerification"); }
+            : undefined}
           editable
           loading={profileLoading}
           loadError={profileError}
@@ -2038,7 +2051,7 @@ export default function Explore({ active = true, mainSlide = null, onNavigateMai
           profile={viewedEditable ? (viewedIsSpace ? activeSpaceProfile : personalProfile) : viewedProfile}
           authProfile={authProfile}
           currentUserId={currentUserId}
-          hideHeader
+          onBack={onBack}
           editable={viewedEditable}
           managedSpace={managedSpace || null}
           // Your own profile opened from a post, before it has loaded: still
@@ -2225,7 +2238,11 @@ export default function Explore({ active = true, mainSlide = null, onNavigateMai
       const active = index === activeIndex;
       const exiting = index >= menuStack.length;
       const pushedBehind = index < activeIndex;
-      const hideScreenHeader = screenKey === "Messages" && (messageConversationActive || messageFolderOpen) && active;
+      // A profile opens straight onto the person: no bar above them, and the
+      // way back sits on their cover (ProfileBackButton).
+      const isProfileScreen = screenKey === "Profile" || screenKey === "ViewedProfile";
+      const hideScreenHeader = isProfileScreen || (screenKey === "Messages" && (messageConversationActive || messageFolderOpen) && active);
+      const onBack = active || exiting ? (active ? goBackFullScreen : () => {}) : undefined;
       const enteringOnPush = active && stackAction === "push";
       const usesLeftSideMotion = LEFT_SIDE_MENU_SCREENS.has(screenKey);
       const motionClass = exiting
@@ -2257,23 +2274,12 @@ export default function Explore({ active = true, mainSlide = null, onNavigateMai
           {hideScreenHeader ? null : (
             <SocialScreenHeader
               title={t(`screens.${screenKey}Title`)}
-              // A profile opens straight onto the person: one slim bar, no
-              // heading block above them.
-              compact={screenKey === "Profile" || screenKey === "ViewedProfile"}
               subtitle={t(`screens.${screenKey}Subtitle`)}
-              // Verification is by invitation: it is offered here, never in the menu.
-              action={screenKey === "Profile" && !activeSpaceProfile && !isGuestMode()
-                ? <ProfileVerificationButton
-                  onOpen={() => { setVerificationApplication(null); openMenuScreen("AccountVerification"); }}
-                  // The invitation is accepted: straight to the form.
-                  onApply={(application) => { setVerificationApplication(application); openMenuScreen("AccountVerification"); }}
-                />
-                : null}
-              onBack={active || exiting ? (active ? goBackFullScreen : () => {}) : undefined}
+              onBack={onBack}
             />
           )}
           <div className={`relative min-h-0 flex-1 ${screenKey === "Messages" ? "overflow-hidden" : "overflow-y-auto"}`}>
-            {renderMenuScreen(screenKey)}
+            {renderMenuScreen(screenKey, onBack)}
           </div>
         </section>
       );

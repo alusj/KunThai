@@ -29,11 +29,11 @@ import Avatar from "../../shared/Avatar";
 import EmptyState from "../../shared/EmptyState";
 import ActivityScreen from "../activity/ActivityScreen";
 import SavedPostsScreen from "../savedPosts/SavedPostsScreen";
-import SocialScreenHeader from "../shared/SocialScreenHeader";
 import ProfileEditForm from "./ProfileEditForm";
 import ProfileHeaderCard from "./ProfileHeaderCard";
 import ProfileOpeningSkeleton from "./ProfileSkeletons";
 import { useProfilePhotoPreview } from "./useProfilePhotoPreview";
+import ProfileBackButton from "./ProfileBackButton";
 import ProfileTabs from "./ProfileTabs";
 import { uiText as translateUi } from "../../../../i18n/index.js";
 import ProfileSwitcher from "./ProfileSwitcher";
@@ -52,15 +52,17 @@ export default function ProfileScreen({
   currentUserId = "",
   editable = false,
   authProfile = null,
-  hideHeader = false,
+  coverAction = null,
   loading = false,
   loadError = "",
   managedSpace = null,
   spaceActivity = {},
+  onBack,
   onEditProfile,
   onCreateSpace,
   onOpenNotification,
   onOpenSpaceDashboard,
+  onOpenVerification,
   onProfileUpdate,
   onSpaceInviteResponse,
   onSwitchIdentity,
@@ -420,15 +422,11 @@ export default function ProfileScreen({
 
   return (
     <div>
-      {!hideHeader ? (
-        <SocialScreenHeader
-          title={t("profile.headerTitle")}
-        />
-      ) : null}
-
       <div className="w-full space-y-3 px-4 py-3 sm:px-6 lg:px-8">
+        {/* No cover to put the way back on: it gets a line of its own. */}
+        {loadError || accountUnavailable || (profileFetched && !profile && !editing) ? <ProfileBackButton onBack={onBack} /> : null}
         {!profile && !editing && !loadError && (loading || !profileFetched) ? (
-          <ProfileOpeningSkeleton />
+          <ProfileOpeningSkeleton onBack={onBack} />
         ) : loadError ? (
           <EmptyState title={t("profile.couldNotLoad")} message={translateUi(loadError)} />
         ) : accountUnavailable ? (
@@ -445,15 +443,10 @@ export default function ProfileScreen({
           />
         ) : null}
 
-        {!loadError && !accountUnavailable && (profile || editing) && holdForPosts && !editing ? (
-          <ProfileOpeningSkeleton profile={displayedValues} />
-        ) : null}
-
-        {!loadError && !accountUnavailable && (profile || editing) ? (
-          // Mounted while held, so the card's own details load at the same time.
-          <div className={holdForPosts && !editing ? "hidden" : "w-full space-y-3"}>
-        {/* One button to the person's Space and back; a list with several. */}
-        {editable && typeof onSwitchIdentity === "function" ? (
+        {/* One button to the person's Space and back; a list with several.
+            Above the loading view too, so the cover and its back button stay
+            where they are when the profile appears. */}
+        {!loadError && !accountUnavailable && (profile || editing) && editable && typeof onSwitchIdentity === "function" ? (
           <ProfileSwitcher
             activeSpaceId={isSpace ? profileIdentity.id : ""}
             activity={spaceActivity}
@@ -462,6 +455,14 @@ export default function ProfileScreen({
             spaces={spaces}
           />
         ) : null}
+
+        {!loadError && !accountUnavailable && (profile || editing) && holdForPosts && !editing ? (
+          <ProfileOpeningSkeleton onBack={onBack} profile={displayedValues} />
+        ) : null}
+
+        {!loadError && !accountUnavailable && (profile || editing) ? (
+          // Mounted while held, so the card's own details load at the same time.
+          <div className={holdForPosts && !editing ? "hidden" : "w-full space-y-3"}>
         {/* Viewing a Space you own/administer from outside it: the page stays
             public, with one tap to act as the Space and manage it. */}
         {!editable && isSpace && managedSpace && typeof onSwitchIdentity === "function" ? (
@@ -499,6 +500,10 @@ export default function ProfileScreen({
         ) : null}
         {nameDialog}
         <ProfileHeaderCard
+          // Held behind the loading view, which has its own way back.
+          onBack={holdForPosts && !editing ? undefined : onBack}
+          coverAction={coverAction}
+          onOpenVerification={onOpenVerification}
           currentUserId={currentUserId}
           editable={editable}
           editing={editing}

@@ -1,5 +1,6 @@
 import { useI18n } from "../../../../i18n";
 import Avatar from "../../shared/Avatar";
+import ProfileBackButton from "./ProfileBackButton";
 
 // Loading views for a profile. The screen behind them is slate-100, so each
 // one is a white card with slate-200 shapes: a slate-100 block would be the
@@ -24,13 +25,16 @@ export function PostCardsSkeleton({ count = 2 }) {
 // The profile card, its tabs and first posts, laid out like the real ones. A
 // photo and name already known (from the post that was tapped, or the last
 // visit) show at once.
-export default function ProfileOpeningSkeleton({ profile = null }) {
+export default function ProfileOpeningSkeleton({ onBack, profile = null }) {
   const { t } = useI18n();
   const name = profile?.displayName || "";
   return (
     <div className="w-full space-y-3" aria-busy="true">
       <section className="overflow-hidden rounded-[28px] border border-slate-200 bg-white shadow-sm">
-        <div className="h-28 animate-pulse border-b-[3px] border-amber-400 bg-slate-200 sm:h-36" />
+        <div className="relative">
+          <div className="h-28 animate-pulse border-b-[3px] border-amber-400 bg-slate-200 sm:h-36" />
+          <ProfileBackButton onBack={onBack} onCover />
+        </div>
         <div className="relative z-10 -mt-10 px-5 pb-5">
           <div className="inline-flex rounded-full border-[3px] border-amber-400 bg-white">
             {name || profile?.avatarUrl

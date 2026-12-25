@@ -8,6 +8,7 @@ import {
   getExploreVerificationApprovals,
   getExploreVerificationOfficers,
   getExploreVerificationSettings,
+  getExploreBadgeRemovals,
   getExploreNameChanges,
   getExploreVerificationStats,
   listExploreVerificationApplications,
@@ -31,6 +32,7 @@ import {
 } from "../exploreVerificationRules";
 import { limitsFrom } from "../../Backend/services/explore/exploreVerificationModel";
 import ExploreVerificationDrawer from "../components/ExploreVerificationDrawer";
+import ExploreBadgeRemovalsPanel from "./ExploreBadgeRemovalsPanel";
 import ExploreDirectVerificationPanel from "./ExploreDirectVerificationPanel";
 import ExploreInvitationsPanel from "./ExploreInvitationsPanel";
 import ExploreNameChangesPanel from "./ExploreNameChangesPanel";
@@ -424,8 +426,9 @@ function SettingsTab({ settings, onSaved }) {
 
 export default function ExploreVerificationView({ access, currentUserId }) {
   useUiLocale();
-  const [tab, setTab] = useState(() => (/[?&]tab=names\b/.test(window.location.hash) ? "names" : "applications"));
+  const [tab, setTab] = useState(() => window.location.hash.match(/[?&]tab=(names|removals)\b/)?.[1] || "applications");
   const [namesWaiting, setNamesWaiting] = useState(0);
+  const [removalsWaiting, setRemovalsWaiting] = useState(0);
   const [stats, setStats] = useState(null);
   const [settings, setSettings] = useState(null);
   const [officers, setOfficers] = useState([]);
@@ -438,6 +441,7 @@ export default function ExploreVerificationView({ access, currentUserId }) {
 
   const loadSummary = useCallback(async () => {
     getExploreNameChanges("pending").then((result) => setNamesWaiting(result.counts?.pending || 0)).catch(() => {});
+    getExploreBadgeRemovals("pending").then((result) => setRemovalsWaiting(result.counts?.pending || 0)).catch(() => {});
     setError("");
     setApprovalsLoading(true);
     const [statsResult, settingsResult, approvalsResult, officersResult] = await Promise.allSettled([
@@ -469,6 +473,7 @@ export default function ExploreVerificationView({ access, currentUserId }) {
     ["direct", "Direct verification", null],
     ["invitations", "Invitations", stats?.invitations?.active || 0],
     ["names", "Name changes", namesWaiting],
+    ["removals", "Badge removals", removalsWaiting],
     ["reviews", "Reviews due", null],
     ["approvals", "Second approvals", approvals.length],
     ["appeals", "Appeals", stats?.openAppeals || 0],
@@ -517,6 +522,7 @@ export default function ExploreVerificationView({ access, currentUserId }) {
       {tab === "applications" ? <ApplicationsTab currentUserId={currentUserId} officers={officers} onOpen={setOpenId} reloadKey={reloadKey} /> : null}
       {tab === "direct" ? <ExploreDirectVerificationPanel canGrant={canAccess(access, "explore_verification.direct_grant", "explore")} onChanged={loadSummary} /> : null}
       {tab === "names" ? <ExploreNameChangesPanel onChanged={loadSummary} reloadKey={reloadKey} /> : null}
+      {tab === "removals" ? <ExploreBadgeRemovalsPanel onChanged={loadSummary} reloadKey={reloadKey} /> : null}
       {tab === "reviews" ? (
         <ExploreReviewsDuePanel
           canDecide={canAccess(access, "explore_verification.decide", "explore")}

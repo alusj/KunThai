@@ -2787,11 +2787,6 @@ video[data-explore-active]::-webkit-media-controls-start-playback-button {
   100% { opacity: 0; transform: translateY(0); clip-path: var(--kt-invite-fold); }
 }
 
-/* The two buttons take the whole row on a phone. */
-@media (max-width: 480px) {
-  [data-own-profile-header]:has([data-profile-verification="invitation"]) h2 { opacity: 0; }
-}
-
 .kt-invite-drop-badge {
   animation: kt-invite-badge 5s cubic-bezier(0.34, 1.56, 0.64, 1) both;
 }

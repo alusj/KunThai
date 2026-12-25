@@ -1,17 +1,23 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { X } from "lucide-react";
 
 import supabase from "../../../../Backend/lib/supabaseClient";
+import { savedSessionUserId } from "../../../../Backend/services/notificationListCache";
+import { lazyWithRetry } from "../../../../Backend/utils/lazyWithRetry";
 import { useI18n } from "../../../../i18n";
 import { BADGE_COLORS, PROFESSIONAL_SECTORS, assuranceKey, badgeLabelKey, localCountryName } from "../../../../Backend/services/explore/verifiedIdentityModel";
+import BadgeRemovalStatus from "./BadgeRemovalStatus";
 import IdentityEmblem from "./IdentityEmblem";
+
+const BadgeRemovalForm = lazyWithRetry(() => import("./BadgeRemovalForm"));
 
 // One badge shape for every category; colour tells them apart, and the
 // accessible label names the category so colour is never the only cue.
 // Colours are inline so the dark-mode remapping of Tailwind classes leaves
-// them alone. Tapping opens a small card with the public facts.
+// them alone. Tapping opens a small card with the public facts; on the
+// person's own badge it is also where they ask for it to be removed.
 
 const LOBES = Array.from({ length: 12 }, (_, index) => {
   const angle = (index / 12) * Math.PI * 2;
@@ -75,6 +81,8 @@ export default function VerificationBadge({ category, userId = "", size = 14, in
   const [place, setPlace] = useState(null);
   const [card, setCard] = useState(null);
   const [state, setState] = useState("idle");
+  // null until they ask for it, then { open, credentialId }.
+  const [removal, setRemoval] = useState(null);
 
   const close = useCallback(() => setOpen(false), []);
   const label = t(badgeLabelKey(category) || "exploreVerification.standard");
@@ -86,7 +94,9 @@ export default function VerificationBadge({ category, userId = "", size = 14, in
     const left = Math.min(Math.max(12, rect.left + rect.width / 2 - width / 2), window.innerWidth - width - 12);
     const height = cardRef.current?.offsetHeight || 240;
     const below = rect.bottom + GAP + height <= window.innerHeight - 12 || rect.top - GAP - height < 12;
-    setPlace({ left, width, top: below ? rect.bottom + GAP : Math.max(12, rect.top - GAP - height), below });
+    // With no room on either side it covers the badge rather than run off the screen.
+    const lowest = Math.max(12, window.innerHeight - 12 - height);
+    setPlace({ left, width, top: below ? Math.min(rect.bottom + GAP, lowest) : rect.top - GAP - height, below });
   }, []);
 
   useLayoutEffect(() => {
@@ -102,17 +112,24 @@ export default function VerificationBadge({ category, userId = "", size = 14, in
     const onKey = (event) => {
       if (event.key === "Escape") close();
     };
+    const onScroll = (event) => {
+      if (!cardRef.current?.contains(event.target)) close();
+    };
+    // The card grows when the owner's part of it arrives.
+    const observer = typeof ResizeObserver === "undefined" || !cardRef.current ? null : new ResizeObserver(measure);
+    observer?.observe(cardRef.current);
     document.addEventListener("pointerdown", onPointer, true);
     window.addEventListener("keydown", onKey);
     window.addEventListener("resize", close);
-    window.addEventListener("scroll", close, true);
+    window.addEventListener("scroll", onScroll, true);
     return () => {
+      observer?.disconnect();
       document.removeEventListener("pointerdown", onPointer, true);
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("resize", close);
-      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("scroll", onScroll, true);
     };
-  }, [open, close]);
+  }, [open, close, measure]);
 
   useEffect(() => {
     if (!open || !userId) return undefined;
@@ -191,7 +208,7 @@ export default function VerificationBadge({ category, userId = "", size = 14, in
                   aria-label={label}
                   data-verification-card={shownCategory}
                   onClick={(event) => event.stopPropagation()}
-                  className="fixed z-[2147483100] overflow-hidden rounded-2xl border border-slate-200 bg-white text-left shadow-2xl shadow-slate-950/20"
+                  className="fixed z-[2147483100] max-h-[calc(100dvh-1.5rem)] overflow-y-auto overscroll-contain rounded-2xl border border-slate-200 bg-white text-left shadow-2xl shadow-slate-950/20"
                   style={{ left: place?.left ?? 12, top: place?.top ?? 12, width: place?.width ?? CARD_WIDTH, visibility: place ? "visible" : "hidden" }}
                   initial={{ opacity: 0, y: place?.below === false ? 6 : -6, scale: 0.97 }}
                   animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -248,6 +265,16 @@ export default function VerificationBadge({ category, userId = "", size = 14, in
                           <Fact label={t("exploreVerification.kunthaiId")} value={card.publicUserId} />
                         </div>
                         <p className="mt-3 text-[11px] font-medium leading-4 text-slate-400">{t("exploreVerification.disclaimer")}</p>
+                        {userId === savedSessionUserId() ? (
+                          <BadgeRemovalStatus
+                            category={shownCategory}
+                            className="mt-3"
+                            onAsk={(credentialId) => {
+                              close();
+                              setRemoval({ open: true, credentialId });
+                            }}
+                          />
+                        ) : null}
                       </>
                     ) : null}
                   </div>
@@ -257,6 +284,11 @@ export default function VerificationBadge({ category, userId = "", size = 14, in
             document.body,
           )
         : null}
+      {removal ? (
+        <Suspense fallback={null}>
+          <BadgeRemovalForm open={removal.open} category={shownCategory} credentialId={removal.credentialId} onClose={() => setRemoval((current) => ({ ...current, open: false }))} />
+        </Suspense>
+      ) : null}
     </>
   );
 }

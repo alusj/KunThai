@@ -7,6 +7,7 @@ import {
   displayCounter,
   evidenceExtension,
   hasUsableVideo,
+  hasVerificationRecord,
   isAdult,
   limitsFrom,
   missingForSubmit,
@@ -127,4 +128,11 @@ test("the profile header shows an invitation first, then the application, then t
   assert.deepEqual(profileVerificationEntry({ invitations: [invite("standard")] }, now, ["standard"]), { type: "invitation", invitationId: "standard", away: true, category: "standard" });
   // A declined application stays reachable, for the appeal.
   assert.equal(profileVerificationEntry({ applications: [{ kind: "standard", status: "rejected" }] }, now).type, "badge");
+});
+
+test("the profile menu leads to Verification only when there is something there", () => {
+  assert.equal(hasVerificationRecord(null), false);
+  assert.equal(hasVerificationRecord({ applications: [], credentials: [], invitations: [{ id: "i1" }] }), false, "an invitation shows on the cover");
+  assert.equal(hasVerificationRecord({ applications: [{ id: "a1", status: "draft" }] }), true);
+  assert.equal(hasVerificationRecord({ credentials: [{ id: "c1", status: "active" }] }), true);
 });

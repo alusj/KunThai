@@ -426,6 +426,19 @@ export const NAME_REASON_LABELS = {
 export const NAME_STATUS_LABELS = { pending: "Waiting", instant: "Instant", approved: "Approved", declined: "Declined", undone: "Put back", cancelled: "Cancelled" };
 export const NAME_FILTERS = [["pending", "Waiting"], ["instant", "Small changes"], ["decided", "Answered"]];
 
+// Why somebody wants their own badge taken off. Must match the check on
+// explore_badge_removal_requests.reason in the database.
+export const REMOVAL_REASON_LABELS = {
+  role_changed: "Job or position changed",
+  wrong_details: "Details on the badge are wrong",
+  privacy: "Wants to keep it private",
+  closed: "Business or organisation closed",
+  not_needed: "No longer needs it",
+  other: "Another reason",
+};
+export const REMOVAL_STATUS_LABELS = { pending: "Waiting", approved: "Badge removed", declined: "Declined", cancelled: "Cancelled" };
+export const REMOVAL_FILTERS = [["pending", "Waiting"], ["decided", "Answered"]];
+
 export const VERIFIED_FILTERS = [
   ["all", "All"], ["attention", "Needs action"], ["expiring", "Expires within 30 days"], ["paused", "Badge paused"], ["limited", "Restricted or suspended"],
   ["standard", "Standard"], ...Object.entries(SECTOR_LABELS),

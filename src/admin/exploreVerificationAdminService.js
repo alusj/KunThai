@@ -238,6 +238,19 @@ export async function decideExploreNameChange(changeId, action, note = "") {
   return call("admin_explore_verification_decide_name", { p_change_id: changeId, p_action: action, p_note: note }, "Unable to answer this name change.");
 }
 
+export async function getExploreBadgeRemovals(filter = "pending") {
+  if (isAdminPreview()) {
+    const rows = preview.badgeRemovals.filter((row) => (row.status === "pending") === (filter === "pending"));
+    return structuredClone({ counts: { pending: 1, decided: 1 }, rows });
+  }
+  return (await call("admin_explore_badge_removals", { p_filter: filter }, "Unable to load badge removal requests.")) || { counts: {}, rows: [] };
+}
+
+export async function decideExploreBadgeRemoval(requestId, action, note = "") {
+  if (isAdminPreview()) return { status: action };
+  return call("admin_explore_decide_badge_removal", { p_request_id: requestId, p_action: action, p_note: note }, "Unable to answer this request.");
+}
+
 export async function getVerifiedAccounts({ search = "", filter = "all", limit = 50, offset = 0 } = {}) {
   if (isAdminPreview()) return structuredClone(preview.verifiedAccounts);
   return (await call("admin_verified_accounts", { p_search: search, p_filter: filter, p_limit: limit, p_offset: offset }, "Unable to load verified accounts."))
@@ -287,6 +300,14 @@ const now = Date.now();
 const daysAgo = (days) => new Date(now - days * 86400000).toISOString();
 
 const preview = {
+  badgeRemovals: [
+    { id: "r1", userId: "user-2", publicUserId: "KTU-4D20-88AE-19F1", username: "kallon", displayName: "Kallon Home", avatarUrl: "", category: "business",
+      position: "Owner", institution: "Kallon Home Limited", verifiedSince: daysAgo(12), reason: "closed", details: "We closed the shop at the end of last month.",
+      status: "pending", note: "", decidedBy: "", createdAt: daysAgo(1), decidedAt: null, canDecide: true },
+    { id: "r2", userId: "user-3", publicUserId: "KTU-9B11-02FE-7A41", username: "aminata", displayName: "Aminata Jalloh", avatarUrl: "", category: "ngo",
+      position: "Programme Officer", institution: "Health For All", verifiedSince: daysAgo(340), reason: "role_changed", details: "I left this job in November.",
+      status: "approved", note: "", decidedBy: "Musa Kargbo", createdAt: daysAgo(6), decidedAt: daysAgo(5), canDecide: false },
+  ],
   nameChanges: [
     { id: "n1", userId: "user-1", publicUserId: "KTU-7F31-90C2-AB10", username: "mohamed", displayName: "Mohamed Kamara", avatarUrl: "", approvedName: "Mohamed Kamara",
       oldName: "Mohamed Kamara", newName: "Freetown Bank Support", newAvatarUrl: "", legalName: "Mohamed Sorie Kamara", status: "pending", reason: "reserved_word", userReason: "I now manage the help page for the bank.",

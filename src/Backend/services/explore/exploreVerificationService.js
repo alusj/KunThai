@@ -161,14 +161,10 @@ export async function setPrimaryAffiliation(affiliationId) {
   return overview;
 }
 
-export async function setProfessionalVisibility(affiliationId, show) {
-  const overview = await rpc("explore_verification_set_professional_visibility", { p_affiliation_id: affiliationId, p_show: show });
-  await refreshOwnBadge();
-  return overview;
-}
-
-export async function removeVerificationCredential(credentialId) {
-  const overview = await rpc("explore_verification_remove_credential", { p_credential_id: credentialId });
+// Shows an identity that was hidden by an older app version. Hiding one, or
+// taking a badge off, is asked for instead (badgeRemovalService.js).
+export async function showProfessionalIdentity(affiliationId) {
+  const overview = await rpc("explore_verification_set_professional_visibility", { p_affiliation_id: affiliationId, p_show: true });
   await refreshOwnBadge();
   return overview;
 }

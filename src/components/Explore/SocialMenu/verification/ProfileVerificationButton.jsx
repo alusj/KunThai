@@ -3,7 +3,7 @@ import { motion } from "framer-motion";
 import { LoaderCircle } from "lucide-react";
 
 import { useI18n } from "../../../../i18n";
-import { applicationStatusKey, profileVerificationEntry } from "../../../../Backend/services/explore/exploreVerificationModel";
+import { profileVerificationEntry } from "../../../../Backend/services/explore/exploreVerificationModel";
 import { checkVerificationInvitation, fetchMyVerification, respondToVerificationInvitation } from "../../../../Backend/services/explore/exploreVerificationService";
 import { awayInvitationIds, invitationMemory, rememberInvitation } from "../../../../Backend/services/explore/invitationSeen";
 import { MY_VERIFICATION_CHANGED_EVENT, readCachedMyVerification } from "../../../../Backend/services/explore/myVerificationCache";
@@ -16,12 +16,12 @@ import { VerificationBadgeIcon } from "../../shared/verification/VerificationBad
 // The profile's own slide-in finishes first, so the drop is seen whole.
 const DROP_DELAY_MS = 650;
 
-// Right side of one's own profile header. Invited: the announcement drops in
-// once, then "Apply for verification" and Cancel stay in its place. After
-// that, how the application is doing, or the badge they hold. Verification is
-// by invitation (5,000 followers, or from KunThai), so for everyone else the
-// space stays empty.
-export default function ProfileVerificationButton({ onOpen, onApply }) {
+// On the cover of one's own profile, for someone invited to get verified (5,000
+// followers, or by KunThai): the announcement drops in once, then "Apply for
+// verification" and Cancel stay in its place. Everyone else sees nothing here:
+// an application on its way is in the profile's "..." menu, and the badge they
+// hold is beside their name.
+export default function ProfileVerificationButton({ onApply }) {
   const { t } = useI18n();
   const [overview, setOverview] = useState(() => readCachedMyVerification());
   const [away, setAway] = useState(awayInvitationIds);
@@ -49,9 +49,9 @@ export default function ProfileVerificationButton({ onOpen, onApply }) {
   }, []);
 
   const entry = profileVerificationEntry(overview, Date.now(), away);
-  if (!entry) return null;
+  if (entry?.type !== "invitation") return null;
 
-  if (entry.type === "invitation" && !entry.away) {
+  if (!entry.away) {
     const id = entry.invitationId;
     if (playedId !== id && !invitationMemory(id).played) {
       if (!ready) return null;
@@ -60,7 +60,7 @@ export default function ProfileVerificationButton({ onOpen, onApply }) {
         setPlayedId(id);
       };
       return (
-        <div key={id} className="absolute bottom-2 end-3 start-16 h-10 sm:end-5 sm:start-auto sm:w-[320px]">
+        <div key={id} className="absolute end-0 start-0 top-0 h-10 sm:start-auto sm:w-[320px]">
           <InvitationDrop category={entry.category} onDone={finish} onOpen={finish} />
         </div>
       );
@@ -119,37 +119,21 @@ export default function ProfileVerificationButton({ onOpen, onApply }) {
     );
   }
 
-  if (entry.type === "application") {
-    return (
-      <button
-        type="button"
-        onClick={() => onOpen?.()}
-        data-profile-verification="application"
-        className="kt-pressable flex h-10 min-w-0 max-w-[60%] flex-none items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 text-[13px] font-black text-slate-700"
-      >
-        <VerificationBadgeIcon category={entry.category} size={16} />
-        <span className="truncate">{t(applicationStatusKey(entry.status))}</span>
-      </button>
-    );
-  }
-
-  // The badge they hold; or an invitation they put away, one tap from back.
-  const waiting = entry.type === "invitation";
+  // An invitation they put away, one tap from back.
   return (
     <button
       type="button"
       onClick={() => {
-        if (!waiting) { onOpen?.(); return; }
         rememberInvitation(entry.invitationId, { played: true, away: false });
         setPlayedId(entry.invitationId);
         setAway(awayInvitationIds());
       }}
-      aria-label={t(waiting ? "verificationApply.applyForVerification" : "verificationApply.yourBadges")}
-      data-profile-verification={waiting ? "away" : "badge"}
-      className="kt-pressable relative flex h-10 w-10 flex-none items-center justify-center rounded-full"
+      aria-label={t("verificationApply.applyForVerification")}
+      data-profile-verification="away"
+      className="kt-pressable relative flex h-10 w-10 flex-none items-center justify-center rounded-full bg-white shadow-md"
     >
       <VerificationBadgeIcon category={entry.category} size={20} />
-      {waiting ? <span aria-hidden="true" className="absolute end-1 top-1 h-2.5 w-2.5 rounded-full bg-rose-600 ring-2 ring-white" /> : null}
+      <span aria-hidden="true" className="absolute end-0 top-0 h-2.5 w-2.5 rounded-full bg-rose-600 ring-2 ring-white" />
     </button>
   );
 }

@@ -57,6 +57,7 @@ import { t } from "../../../../i18n";
 import CenteredModal from "../../../shared/CenteredModal";
 import Avatar from "../../shared/Avatar";
 import MediaGalleryViewer from "../../../shared/MediaGalleryViewer";
+import ProfileBackButton from "./ProfileBackButton";
 import ShareVisibilityCreditsModal from "./ShareVisibilityCreditsModal";
 import { t as i18nText } from "../../../../i18n/index";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../../../i18n/index.js";
@@ -84,6 +85,8 @@ function selectPhoto(event, onChange) {
 }
 
 export default function ProfileHeaderCard({
+  // Something of the account's own on the cover, across from the back button.
+  coverAction = null,
   coverInputRef,
   creditLoading = false,
   creditWallet = null,
@@ -95,6 +98,8 @@ export default function ProfileHeaderCard({
   fileInputRef,
   followed,
   onAvatarChange,
+  // The way back sits on the cover (a profile has no header bar).
+  onBack,
   // (field, file): the owner picked a new photo from the photo viewer; it is
   // saved at once. Without it, a photo picked there goes to the form.
   onSavePhoto,
@@ -107,6 +112,7 @@ export default function ProfileHeaderCard({
   onFollow,
   onMessage,
   onOpenDashboard,
+  onOpenVerification,
   onLookupCreditRecipient,
   onReport,
   onShare,
@@ -530,8 +536,16 @@ export default function ProfileHeaderCard({
         role={coverViewable ? "button" : undefined}
         aria-label={coverViewable ? t("profile.uploadCover") : undefined}
       >
+        <ProfileBackButton onBack={onBack} onCover />
+        {coverAction && !editing ? (
+          // The mark tells VerificationCelebrationHost that an invitation can
+          // be announced here.
+          <div data-own-profile-header className="absolute end-3 start-[4.25rem] top-3 z-10 flex h-11 items-center justify-end">
+            {coverAction}
+          </div>
+        ) : null}
         {editing && editable ? (
-          <div className="absolute inset-x-4 top-3 flex flex-wrap gap-2">
+          <div className={`absolute end-4 top-3 flex flex-wrap gap-2 ${onBack ? "start-[4.25rem]" : "start-4"}`}>
             {["gradient", "animated", "marketplace", "transport"].map((preset) => (
               <button
                 key={preset}
@@ -773,6 +787,16 @@ export default function ProfileHeaderCard({
                 >
                   <HiOutlineUserMinus className="text-lg" />
                   {t("post.removeConnection")}
+                </button>
+              ) : null}
+              {editable && !isSpace && typeof onOpenVerification === "function" ? (
+                <button
+                  type="button"
+                  onClick={() => runMenuAction(onOpenVerification)}
+                  className="flex w-full items-center gap-3 rounded-xl px-4 py-3 text-left text-slate-700 hover:bg-slate-100"
+                >
+                  <HiOutlineCheckBadge className="text-lg" />
+                  {t("screens.AccountVerificationTitle")}
                 </button>
               ) : null}
               {editable && !isSpace && typeof onCreateSpace === "function" ? (

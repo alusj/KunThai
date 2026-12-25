@@ -176,9 +176,15 @@ export function missingForSubmit(application, { limits = DEFAULT_LIMITS, reuseId
   return missing;
 }
 
-// What the header of one's own profile shows, most pressing first: an
-// invitation to answer, an application on its way, else the badge they hold
-// (the way back to manage it). null: nothing, not even an empty space.
+// Anything to look at on the Verification screen: the profile's "..." menu
+// then leads there.
+export function hasVerificationRecord(overview) {
+  return Boolean((overview?.applications || []).length || (overview?.credentials || []).length);
+}
+
+// What matters most about one's own verification: an invitation to answer
+// (shown on the profile's cover), an application on its way, else the badge
+// they hold. null: nothing.
 // `away`: ids of invitations they put away with Cancel.
 export function profileVerificationEntry(overview, now = Date.now(), away = []) {
   if (!overview) return null;

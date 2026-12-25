@@ -5,11 +5,10 @@ import { inlineErrorMessage } from "../../../../Backend/services/friendlyErrorSe
 import {
   fetchMyVerification,
   openVerificationAppeal,
-  removeVerificationCredential,
   respondToDisplayCorrection,
   respondToVerificationInvitation,
   setPrimaryAffiliation,
-  setProfessionalVisibility,
+  showProfessionalIdentity,
   withdrawVerification,
 } from "../../../../Backend/services/explore/exploreVerificationService";
 import { readCachedMyVerification, writeCachedMyVerification } from "../../../../Backend/services/explore/myVerificationCache";
@@ -19,6 +18,8 @@ import {
   credentialStatusKey,
   sectorKey,
 } from "../../../../Backend/services/explore/exploreVerificationModel";
+import BadgeRemovalForm from "../../shared/verification/BadgeRemovalForm";
+import BadgeRemovalStatus from "../../shared/verification/BadgeRemovalStatus";
 import { LinesWithEmblem } from "../../shared/verification/IdentityEmblem";
 import { VerificationBadgeIcon } from "../../shared/verification/VerificationBadge";
 import VerificationApplicationForm from "./VerificationApplicationForm";
@@ -119,6 +120,7 @@ export default function AccountVerificationScreen({ profileName = "", initialInv
   const [busy, setBusy] = useState("");
   const [form, setForm] = useState(initialApplication); // application being edited
   const [confirming, setConfirming] = useState("");
+  const [removal, setRemoval] = useState({ open: false, credentialId: "" });
   const viewedRef = useRef(new Set());
 
   const load = useCallback(async () => {
@@ -278,23 +280,7 @@ export default function AccountVerificationScreen({ profileName = "", initialInv
                         <p className="mt-1 text-xs font-medium text-slate-600">{credential.status_reason}</p>
                       ) : null}
                       {credential.status === "active" ? (
-                        confirming === credential.id ? (
-                          <div className="mt-2 space-y-2">
-                            <p className="text-xs font-semibold text-slate-700">{v("removeBadgeConfirm")}</p>
-                            <div className="flex gap-2">
-                              <button type="button" disabled={Boolean(busy)} onClick={() => act(`remove-${credential.id}`, () => removeVerificationCredential(credential.id))} className="kt-pressable h-9 rounded-xl bg-rose-600 px-3 text-xs font-black text-white disabled:opacity-50">
-                                {v("removeBadge")}
-                              </button>
-                              <button type="button" onClick={() => setConfirming("")} className="kt-pressable h-9 rounded-xl border border-slate-200 px-3 text-xs font-semibold text-slate-700">
-                                {v("back")}
-                              </button>
-                            </div>
-                          </div>
-                        ) : (
-                          <button type="button" onClick={() => setConfirming(credential.id)} className="kt-pressable mt-2 text-xs font-black text-rose-700">
-                            {v("removeBadge")}
-                          </button>
-                        )
+                        <BadgeRemovalStatus credentialId={credential.id} className="mt-3" onAsk={() => setRemoval({ open: true, credentialId: credential.id })} />
                       ) : null}
                       {["suspended", "revoked"].includes(credential.status) ? (
                         openAppealFor("credential_id", credential.id)
@@ -404,16 +390,12 @@ export default function AccountVerificationScreen({ profileName = "", initialInv
                         </button>
                       )}
                     </div>
-                    <label className="mt-3 flex items-center gap-2 text-xs font-semibold text-slate-700">
-                      <input
-                        type="checkbox"
-                        className="h-4 w-4"
-                        checked={Boolean(affiliation.show_on_posts && affiliation.public_consent_at)}
-                        disabled={Boolean(busy)}
-                        onChange={(event) => act(`show-${affiliation.id}`, () => setProfessionalVisibility(affiliation.id, event.target.checked))}
-                      />
-                      {v("showOnPosts")}
-                    </label>
+                    {/* Hidden from an older app version: it can be shown again, not hidden. */}
+                    {affiliation.show_on_posts && affiliation.public_consent_at ? null : (
+                      <button type="button" disabled={Boolean(busy)} onClick={() => act(`show-${affiliation.id}`, () => showProfessionalIdentity(affiliation.id))} className="kt-pressable mt-2 min-h-9 text-xs font-black text-sky-700 disabled:opacity-50">
+                        {t("badgeRemoval.show")}
+                      </button>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -436,6 +418,7 @@ export default function AccountVerificationScreen({ profileName = "", initialInv
           ) : null}
         </>
       ) : null}
+      <BadgeRemovalForm open={removal.open} credentialId={removal.credentialId} onClose={() => setRemoval((current) => ({ ...current, open: false }))} />
     </div>
   );
 }
