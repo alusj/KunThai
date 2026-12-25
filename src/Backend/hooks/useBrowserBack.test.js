@@ -2,6 +2,15 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
+// Steps still on their way: settle() waits for all of them, so a busy
+// computer cannot make a check come too early.
+const onTheWay = new Set();
+function soon(run, wait = 0) {
+  const timer = setTimeout(() => { onTheWay.delete(timer); run(); }, wait);
+  if (wait <= 100) onTheWay.add(timer);
+  return timer;
+}
+
 // A small browser history: back() arrives a moment later, like the real one.
 function fakeWindow() {
   const listeners = new Set();
@@ -15,7 +24,7 @@ function fakeWindow() {
       pushState(state) { entries.splice(index + 1); entries.push(state); index += 1; },
       replaceState(state) { entries[index] = state; },
       back() {
-        setTimeout(() => {
+        soon(() => {
           if (index === 0) { leftTheApp += 1; return; }
           index -= 1;
           arrive();
@@ -25,8 +34,8 @@ function fakeWindow() {
     location: { href: "https://kunthai.test/" },
     addEventListener: (_name, listener) => listeners.add(listener),
     removeEventListener: (_name, listener) => listeners.delete(listener),
-    setTimeout: (...args) => setTimeout(...args),
-    clearTimeout: (timer) => clearTimeout(timer),
+    setTimeout: soon,
+    clearTimeout: (timer) => { onTheWay.delete(timer); clearTimeout(timer); },
     steps: () => index,
     leftTheApp: () => leftTheApp,
   };
@@ -34,7 +43,10 @@ function fakeWindow() {
 
 globalThis.window = fakeWindow();
 const { openBackLayer, topBackBox } = await import("./useBrowserBack.js");
-const settle = () => new Promise((resolve) => setTimeout(resolve, 40));
+const settle = async () => {
+  do await new Promise((resolve) => setTimeout(resolve, 40));
+  while (onTheWay.size);
+};
 
 // A screen or box that closes itself when Back reaches it.
 function open(key, options = {}) {

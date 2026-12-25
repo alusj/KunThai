@@ -70,6 +70,20 @@ export default function ExploreHeader({ currentProfile, onAlertsClick, onNavigat
     return () => window.removeEventListener("explore-search-query", handleSearchQuery);
   }, []);
 
+  // A post KAI wrote (or a tapped alert) opens the feed itself: the search
+  // panel and the create menu left open on it would keep the page locked.
+  useEffect(() => {
+    function handleOpenTab(event) {
+      if (event.detail?.closeMenus !== true) return;
+      setSearchOpen(false);
+      setCreateOpen(false);
+      setCreateClosing(false);
+    }
+
+    window.addEventListener("explore-open-tab", handleOpenTab);
+    return () => window.removeEventListener("explore-open-tab", handleOpenTab);
+  }, []);
+
   useEffect(() => {
     onOverlayChange?.(searchOpen || createVisible);
     return () => onOverlayChange?.(false);

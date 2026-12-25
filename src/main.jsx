@@ -19,6 +19,7 @@ import { initCountryConfig } from "./Backend/services/countryConfigService.js";
 import { t as i18nText } from "./i18n/index";
 import { installMobileViewportVariables } from "./Backend/services/mobileViewportService";
 import { installKeyboardFieldVisibility } from "./Backend/services/keyboardFieldVisibility";
+import { installChatKeyboardGuard } from "./Backend/services/chatKeyboardGlide";
 import { installTypingLayers } from "./Backend/services/typingLayers";
 import { installOverlayScrollLock } from "./Backend/services/overlayScrollLock";
 import { installNativeShare } from "./Backend/services/nativeShare";
@@ -67,6 +68,8 @@ initCountryConfig();
 installMobileViewportVariables();
 // The field being typed in always glides clear of the keyboard.
 installKeyboardFieldVisibility();
+// The page always makes room for the keyboard outside a chat.
+installChatKeyboardGuard();
 installTypingLayers();
 installOverlayScrollLock();
 // In the iOS / Android app, Share buttons open the phone's share sheet and

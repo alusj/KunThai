@@ -592,7 +592,8 @@ export default function FeedComposer({ profile, creating, onSubmit }) {
     composerWasOpenRef.current = open;
   }, [open]);
 
-  useBrowserBack(open, () => closeComposer(), "explore-composer");
+  // Posting closes it without Back: its step goes with it.
+  useBrowserBack(open, () => closeComposer(), "explore-composer", { transient: true });
   // Only the full-screen composer freezes the page. The half-screen sheet is
   // deliberately a companion panel, not a modal: it docks over the feed while
   // the feed behind it stays readable, scrollable and tappable, and the sheet

@@ -79,6 +79,75 @@ function clearMotion(element) {
   element.style.transform = "";
 }
 
+// The open chats, newest last. While one chat slides away another may already
+// be open: only the newest decides how the page meets the keyboard, and the
+// page goes back to normal when the last chat has closed.
+const openChats = [];
+let nativeActive = false;
+// The native side keeps the chat mode when the page is loaded again (the phone
+// cleared it to free memory, an account switch); the page then finds it here.
+const LEFT_ON_KEY = "kunthai.chatKeyboardOn";
+const SHRINK_CHECK_MS = 320;
+
+function applyNative(platform, active, { force = false } = {}) {
+  if (nativeActive === active && !force) return;
+  nativeActive = active;
+  if (active) document.documentElement.dataset.ktChatKeyboard = "true";
+  else delete document.documentElement.dataset.ktChatKeyboard;
+  try {
+    if (active) window.localStorage.setItem(LEFT_ON_KEY, "1");
+    else window.localStorage.removeItem(LEFT_ON_KEY);
+  } catch {
+    // Only the reload case needs it.
+  }
+  if (platform === "ios") Keyboard.setResizeMode({ mode: active ? "none" : "native" }).catch(() => {});
+  setNativeChatKeyboard(active);
+}
+
+/**
+ * At start-up, once: no chat is open yet, so a chat mode left on by the
+ * previous page is ended. And whenever the keyboard is up for a field outside
+ * a chat while the page kept its full height, the page gets its room back.
+ */
+export function installChatKeyboardGuard() {
+  if (typeof window === "undefined" || !Capacitor.isNativePlatform()) return () => {};
+  const platform = Capacitor.getPlatform();
+  try {
+    if (window.localStorage.getItem(LEFT_ON_KEY)) applyNative(platform, false, { force: true });
+  } catch {
+    // Storage unavailable: the check below still applies.
+  }
+
+  let width = window.innerWidth;
+  let fullHeight = window.innerHeight;
+  const measure = () => {
+    if (window.innerWidth !== width) {
+      width = window.innerWidth;
+      fullHeight = 0;
+    }
+    fullHeight = Math.max(fullHeight, window.innerHeight);
+  };
+  let timer = 0;
+  const onShown = (event) => {
+    const keyboardHeight = Number(event?.keyboardHeight || 0);
+    window.clearTimeout(timer);
+    if (keyboardHeight < 120) return;
+    timer = window.setTimeout(() => {
+      measure();
+      const field = document.activeElement;
+      if (!isField(field) || field.closest(".kt-message-composer")) return;
+      if (window.innerHeight > fullHeight - keyboardHeight / 2) applyNative(platform, false, { force: true });
+    }, SHRINK_CHECK_MS);
+  };
+  window.addEventListener("resize", measure);
+  window.addEventListener("keyboardDidShow", onShown);
+  return () => {
+    window.clearTimeout(timer);
+    window.removeEventListener("resize", measure);
+    window.removeEventListener("keyboardDidShow", onShown);
+  };
+}
+
 export function startChatKeyboardGlide(getThread) {
   const platform = Capacitor.getPlatform();
   const motion = MOTION[platform] || MOTION.android;
@@ -91,7 +160,8 @@ export function startChatKeyboardGlide(getThread) {
   let framesSeen = false;
   let catchUpUntil = 0;
   let settleTimer = 0;
-  let nativeActive = null;
+  const chat = {};
+  let focusTimer = 0;
 
   function parts() {
     const thread = getThread();
@@ -100,13 +170,10 @@ export function startChatKeyboardGlide(getThread) {
     return thread && screen && composer ? { thread, screen, composer } : null;
   }
 
+  // A closed chat has no say any more: held at full height, the page would
+  // leave every other field (KAI, forms) under the keyboard.
   function setNative(active) {
-    if (nativeActive === active) return;
-    nativeActive = active;
-    if (active) document.documentElement.dataset.ktChatKeyboard = "true";
-    else delete document.documentElement.dataset.ktChatKeyboard;
-    if (platform === "ios") Keyboard.setResizeMode({ mode: active ? "none" : "native" }).catch(() => {});
-    setNativeChatKeyboard(active);
+    if (openChats[openChats.length - 1] === chat) applyNative(platform, active);
   }
 
   function composerHasFocus() {
@@ -245,28 +312,43 @@ export function startChatKeyboardGlide(getThread) {
   const onFocusIn = (event) => {
     if (isField(event.target)) setNative(Boolean(event.target.closest(".kt-message-composer")));
   };
+  // Closing the chat takes the focus off its message box as well: this then
+  // arrives after the chat has stopped, and must change nothing.
   const onFocusOut = () => {
-    window.setTimeout(() => {
+    window.clearTimeout(focusTimer);
+    focusTimer = window.setTimeout(() => {
       if (!isField(document.activeElement)) setNative(true);
     }, 0);
   };
 
+  // Before the tap on a field gives it the focus and the keyboard starts: a
+  // field outside the message box (KAI over an open chat) needs the page to
+  // make room, and the phone hears of the change a moment later.
+  const onPointerDown = (event) => {
+    const field = event.target?.closest?.("textarea, input, [contenteditable='true'], [contenteditable='']");
+    if (field) setNative(Boolean(field.closest(".kt-message-composer")));
+  };
+
+  openChats.push(chat);
   setNative(true);
   window.addEventListener("keyboardWillShow", onShow);
   window.addEventListener("keyboardDidShow", onDidShow);
   window.addEventListener("keyboardWillHide", onHide);
   window.addEventListener("keyboardDidHide", onDidHide);
   if (motion.frames) window.__ktChatKeyboardFrame = frame;
+  document.addEventListener("pointerdown", onPointerDown, true);
   document.addEventListener("focusin", onFocusIn, true);
   document.addEventListener("focusout", onFocusOut, true);
 
   return () => {
     window.clearTimeout(settleTimer);
+    window.clearTimeout(focusTimer);
     window.removeEventListener("keyboardWillShow", onShow);
     window.removeEventListener("keyboardDidShow", onDidShow);
     window.removeEventListener("keyboardWillHide", onHide);
     window.removeEventListener("keyboardDidHide", onDidHide);
     if (window.__ktChatKeyboardFrame === frame) delete window.__ktChatKeyboardFrame;
+    document.removeEventListener("pointerdown", onPointerDown, true);
     document.removeEventListener("focusin", onFocusIn, true);
     document.removeEventListener("focusout", onFocusOut, true);
     const found = parts();
@@ -275,6 +357,7 @@ export function startChatKeyboardGlide(getThread) {
       clearMotion(found.composer);
       clearMotion(found.thread);
     }
-    setNative(false);
+    openChats.splice(openChats.indexOf(chat), 1);
+    applyNative(platform, openChats.length > 0);
   };
 }
