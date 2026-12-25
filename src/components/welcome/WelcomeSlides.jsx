@@ -508,6 +508,7 @@ export default function WelcomeSlides({ onLeave, onDone }) {
                 </div>
                 <div className="kt-welcome__copy">
                   <h2 className="kt-welcome__title">{t(`welcomeSlides.${sector}Title`)}</h2>
+                  <p className="kt-welcome__tagline">{t(`welcomeSlides.${sector}Tagline`)}</p>
                   <p className="kt-welcome__body">{t(`welcomeSlides.${sector}Body`)}</p>
                   {sector === "urmall" ? (
                     <p className="kt-welcome__body kt-welcome__body--more">{t("welcomeSlides.urmallBusiness")}</p>
