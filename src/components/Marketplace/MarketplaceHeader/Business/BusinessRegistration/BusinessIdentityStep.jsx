@@ -2,6 +2,8 @@ import CategorySelector from "./CategorySelector";
 import RegistrationField from "./RegistrationField";
 import RegistrationInput from "./RegistrationInput";
 import { Building2 } from "lucide-react";
+import { resizedImageUrl } from "../../../../../Backend/lib/imageProxy";
+import { usePickedPhoto } from "../../../../../Backend/hooks/usePickedPhoto";
 import { useI18n, t } from "../../../../../i18n";
 import {
   supportsMarketplaceFulfillment,
@@ -26,6 +28,11 @@ export default function BusinessIdentityStep({ registration }) {
     addOtherCategory,
     businessKinds,
   } = registration;
+  // The picture just picked, else the one already saved (editing a business).
+  const pickedLogo = usePickedPhoto(form.identity.logoFile);
+  const pickedBanner = usePickedPhoto(form.identity.bannerFile);
+  const logoSrc = pickedLogo || resizedImageUrl(form.identity.logoUrl || "", { width: 256, quality: 70 });
+  const bannerSrc = pickedBanner || resizedImageUrl(form.identity.bannerUrl || "", { width: 900, quality: 70 });
 
   return (
     <div className="space-y-5">
@@ -94,6 +101,7 @@ export default function BusinessIdentityStep({ registration }) {
 
       <div className="grid gap-4 sm:grid-cols-2">
         <RegistrationField label={t("urmall.biz.reg.logoUpload")}>
+          {logoSrc ? <img src={logoSrc} alt="" className="mb-2 h-20 w-20 rounded-xl border border-gray-200 object-cover" /> : null}
           <RegistrationInput
             type="file"
             accept="image/*"
@@ -104,6 +112,7 @@ export default function BusinessIdentityStep({ registration }) {
           />
         </RegistrationField>
         <RegistrationField label={t("urmall.biz.reg.bannerOptional")}>
+          {bannerSrc ? <img src={bannerSrc} alt="" className="mb-2 h-20 w-full rounded-xl border border-gray-200 object-cover" /> : null}
           <RegistrationInput
             type="file"
             accept="image/*"

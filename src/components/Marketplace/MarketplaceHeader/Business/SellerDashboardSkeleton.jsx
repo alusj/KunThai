@@ -167,13 +167,13 @@ function SetupOutline() {
 function ProfileOutline({ kind, name }) {
   return (
     <section className="relative rounded-[24px] border border-gray-200 bg-white p-5 shadow-sm" data-loading-region="seller-profile">
-      <div className="pointer-events-none absolute inset-x-0 top-0 h-24 rounded-t-[24px] bg-gradient-to-br from-emerald-500/10 via-transparent to-sky-500/10" />
+      <span className="absolute inset-x-0 top-0 h-28 overflow-hidden rounded-t-[23px] sm:h-36"><Block className="h-full w-full" /></span>
       <span className="absolute right-4 top-4 z-10 grid h-10 w-10 place-items-center rounded-xl border border-gray-200 bg-white/90 text-gray-700 shadow-sm">
         <MoreHorizontal size={21} strokeWidth={2.4} />
       </span>
-      <div className="relative flex flex-col gap-4 sm:flex-row sm:items-start sm:pr-12">
+      <div className="relative mt-14 flex flex-col gap-4 sm:mt-[5.5rem] sm:flex-row sm:items-start">
         <div className="flex flex-col items-center gap-2">
-          <Block className="h-16 w-16 rounded-xl" />
+          <span className="rounded-2xl bg-white p-1 shadow-md"><Block className="h-16 w-16 rounded-xl" /></span>
           {hasBusinessPlans(kind) ? (
             <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-[11px] font-black uppercase tracking-wide text-emerald-700">
               <Crown size={13} strokeWidth={2.4} />
@@ -181,7 +181,7 @@ function ProfileOutline({ kind, name }) {
             </span>
           ) : null}
         </div>
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 sm:pt-10">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className={`text-xl font-bold text-gray-950 ${name ? "" : "w-full sm:w-auto"}`}>{name || <Bar className="w-56" />}</h2>
             <Pill className="w-28 border border-transparent py-1" />

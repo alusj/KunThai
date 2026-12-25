@@ -1447,7 +1447,7 @@ function SellerProfileDrawerContent({
               </button>
 
               <div className="relative h-24 bg-gradient-to-r from-gray-950 via-emerald-900 to-emerald-700 sm:h-32">
-                {safeSeller.bannerUrl ? <img src={resizedImageUrl(safeSeller.bannerUrl, { width: 900, quality: 70 })} alt="" className="h-full w-full object-cover opacity-75" /> : null}
+                {safeSeller.bannerUrl ? <img src={resizedImageUrl(safeSeller.bannerUrl, { width: 900, quality: 70 })} alt="" className="h-full w-full object-cover" /> : null}
                 <div className="absolute inset-0 bg-gradient-to-t from-black/30 to-transparent" />
                 <div className="absolute bottom-3 right-3 flex max-w-[calc(100%-1.5rem)] items-center justify-end gap-2">
                   <SellerActionIcon icon={MessageCircle} label={t("urmall.detail.messageSellerTitle")} onClick={openMessagePanel} />

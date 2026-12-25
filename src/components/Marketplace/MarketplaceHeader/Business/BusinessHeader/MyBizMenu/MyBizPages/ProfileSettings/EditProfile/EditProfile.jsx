@@ -12,6 +12,7 @@ import { uiText as translateUi, useI18n as useUiLocale } from "../../../../../..
 import { inlineErrorMessage } from "../../../../../../../../../Backend/services/friendlyErrorService";
 import { verificationStatusLabel } from "../../../../../../../../../Backend/services/marketplace/verificationStatusLabel";
 import { validateContactFields, whatsappToSave } from "../../settingsContact";
+import { usePickedPhoto } from "../../../../../../../../../Backend/hooks/usePickedPhoto";
 import usePhoneInUse from "../../../../../../../../../Backend/hooks/usePhoneInUse";
 
 const inputClass =
@@ -52,6 +53,10 @@ export default function EditProfile({ onBack }) {
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
+  const pickedLogo = usePickedPhoto(form.logoFile);
+  const pickedBanner = usePickedPhoto(form.bannerFile);
+  const logoSrc = pickedLogo || resizedImageUrl(business?.identity?.logoUrl || "", { width: 288, quality: 70 });
+  const bannerSrc = pickedBanner || resizedImageUrl(business?.identity?.bannerUrl || "", { width: 900, quality: 70 });
 
   useEffect(() => {
     let mounted = true;
@@ -159,24 +164,14 @@ export default function EditProfile({ onBack }) {
         <form onSubmit={saveProfile} className="space-y-5">
           <section className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
             <div className="relative h-28 bg-gradient-to-br from-gray-900 via-gray-800 to-emerald-900 sm:h-40">
-              {business?.identity?.bannerUrl ? (
-                <img
-                  src={resizedImageUrl(business.identity.bannerUrl, { width: 900, quality: 70 })}
-                  alt=""
-                  className="h-full w-full object-cover opacity-80"
-                />
-              ) : null}
+              {bannerSrc ? <img src={bannerSrc} alt="" className="h-full w-full object-cover" /> : null}
             </div>
 
             <div className="grid gap-5 p-4 sm:p-6 lg:grid-cols-[220px_1fr]">
               <div className="relative z-10 -mt-16 sm:-mt-20">
                 <div className="flex h-28 w-28 items-center justify-center overflow-hidden rounded-2xl border-4 border-white bg-gray-100 text-2xl font-black text-gray-700 shadow-md sm:h-36 sm:w-36">
-                  {business?.identity?.logoUrl ? (
-                    <img
-                      src={resizedImageUrl(business.identity.logoUrl, { width: 288, quality: 70 })}
-                      alt=""
-                      className="h-full w-full object-cover"
-                    />
+                  {logoSrc ? (
+                    <img src={logoSrc} alt="" className="h-full w-full object-cover" />
                   ) : (
                     <Store size={32} />
                   )}

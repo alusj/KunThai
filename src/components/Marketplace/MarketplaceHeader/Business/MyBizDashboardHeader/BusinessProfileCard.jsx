@@ -17,6 +17,7 @@ import {
 import { createPortal } from "react-dom";
 import { useState } from "react";
 
+import BusinessCover from "./BusinessCover";
 import BusinessLogo from "./BusinessLogo";
 import ShareProfileSheet from "../../../../shared/share/ShareProfileSheet";
 import useBodyScrollLock from "../../../../shared/useBodyScrollLock";
@@ -142,8 +143,7 @@ export default function BusinessProfileCard({ business, setupComplete = false, s
 
   return (
     <section className="relative rounded-[24px] border border-gray-200 bg-white p-5 shadow-sm">
-      {/* Rounded itself: the card does not clip, so the Trusted tag can sit on its top edge. */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 h-24 rounded-t-[24px] bg-gradient-to-br from-emerald-500/10 via-transparent to-sky-500/10" aria-hidden="true" />
+      <BusinessCover url={business.bannerUrl} />
       {isTrustedSetup(setupComplete, business.verificationStatus) ? (
         <TrustedTag verified={Boolean(business.verified) || isVerifiedStatus(business.verificationStatus)} />
       ) : null}
@@ -160,9 +160,12 @@ export default function BusinessProfileCard({ business, setupComplete = false, s
         </button>
       ) : null}
 
-      <div className={`relative flex flex-col gap-4 sm:flex-row sm:items-start ${onOpenSection ? "sm:pr-12" : ""}`}>
+      {/* The logo straddles the cover's bottom edge. */}
+      <div className="relative mt-14 flex flex-col gap-4 sm:mt-[5.5rem] sm:flex-row sm:items-start">
         <div className="flex flex-col items-center gap-2">
-          <BusinessLogo initials={business.logoInitials} logoUrl={business.logoUrl} />
+          <span className="rounded-2xl bg-white p-1 shadow-md">
+            <BusinessLogo initials={business.logoInitials} logoUrl={business.logoUrl} />
+          </span>
           {onOpenPlans ? (
             <button
               type="button"
@@ -176,7 +179,7 @@ export default function BusinessProfileCard({ business, setupComplete = false, s
           ) : null}
         </div>
 
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 sm:pt-10">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-xl font-bold text-gray-950">{business.name}</h2>
             <VerificationBadge
