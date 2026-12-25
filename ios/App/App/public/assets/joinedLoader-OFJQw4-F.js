@@ -1,0 +1,1 @@
+function i(u){let n=null,t=null;function o(){const e=Promise.resolve().then(u);n=e;const r=()=>{n===e&&(n=null)};return e.then(r,r),e}return function(){return t||(n?(t=n.then(()=>{},()=>{}).then(()=>(t=null,o())),t):o())}}export{i as c};
