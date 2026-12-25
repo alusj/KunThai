@@ -391,13 +391,14 @@ export default function MyBizMenu({
       ) : null}
 
       {businessToDelete ? (
-        <div className="absolute inset-0 z-20 flex items-center justify-center bg-slate-950/45 px-4 backdrop-blur-sm" role="presentation">
+        <div className="absolute inset-0 z-20 flex items-center justify-center bg-slate-950/45 px-4 pb-[max(1rem,var(--kt-safe-area-bottom,0px))] pt-[max(1rem,var(--kt-safe-area-top,0px))] backdrop-blur-sm" role="presentation">
           <section
             role="alertdialog"
             aria-modal="true"
             aria-label={t("urmall.biz.menu.deleteModalAria")}
-            className="kt-toast-expand-in max-h-[calc(100dvh-3rem)] w-full max-w-md overflow-y-auto rounded-[28px] border border-rose-100 bg-white p-6 shadow-2xl"
+            className="kt-toast-expand-in flex max-h-full w-full max-w-md flex-col overflow-hidden rounded-[28px] border border-rose-100 bg-white shadow-2xl"
           >
+            <div className="min-h-0 overflow-y-auto overscroll-contain p-6 pb-5">
             <span className="grid h-12 w-12 place-items-center rounded-2xl bg-rose-50 text-rose-600">
               <Trash2 size={22} />
             </span>
@@ -408,7 +409,9 @@ export default function MyBizMenu({
               {t("urmall.biz.menu.deleteWarning", { kind: String(businessToDelete.businessKind || i18nText("ui.literals.k6a577a7743f4")).replaceAll("_", " ") })}
             </p>
             <DeletionReasonPicker className="mt-4" value={deleteReason} onChange={setDeleteReason} disabled={requestingDeletion} />
-            <div className="mt-5 grid grid-cols-2 gap-2">
+            </div>
+            {/* Outside the scrolling part, so the button is in reach at once. */}
+            <div className="grid shrink-0 grid-cols-2 gap-2 border-t border-slate-100 px-6 py-4">
               <button
                 type="button"
                 disabled={requestingDeletion}

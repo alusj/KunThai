@@ -1944,7 +1944,7 @@ function DeleteCompanyDrawer({ busy, company, error = "", onClose, onConfirm, op
   return (
     <FleetHqActionSheet label={t("urrideDeleteCompany.confirm")} onClose={busy ? () => {} : onClose} open={open}>
       <ActionSheetHeader eyebrow={t("urrideDeleteCompany.eyebrow")} icon={Trash2} onClose={busy ? () => {} : onClose} title={t("urrideDeleteCompany.title", { name: companyName || t("urride.companyWs.companyFallback") })} />
-      <div className="p-5">
+      <div className="min-h-0 overflow-y-auto overscroll-contain p-5">
         <p className="rounded-2xl bg-rose-50 px-4 py-3 text-sm font-bold leading-6 text-rose-900">
           {t("urrideDeleteCompany.warning")}
         </p>
@@ -1963,8 +1963,11 @@ function DeleteCompanyDrawer({ busy, company, error = "", onClose, onConfirm, op
             className="mt-2 h-12 w-full rounded-2xl border border-slate-200 bg-white px-4 text-sm font-bold text-slate-900 outline-none focus:border-rose-400 focus:ring-2 focus:ring-rose-500/20"
           />
         </label>
-        {error ? <p role="alert" className="mt-3 text-sm font-bold leading-6 text-rose-700">{translateUi(error)}</p> : null}
-        <div className="mt-4 grid grid-cols-2 gap-2">
+      </div>
+      {/* Outside the scrolling part, so Delete is in reach at once. */}
+      <div className="shrink-0 border-t border-slate-100 bg-white px-5 py-4">
+        {error ? <p role="alert" className="mb-3 text-sm font-bold leading-6 text-rose-700">{translateUi(error)}</p> : null}
+        <div className="grid grid-cols-2 gap-2">
           <button type="button" disabled={busy} onClick={onClose} className="h-12 rounded-2xl border border-slate-200 bg-white text-sm font-black text-slate-700 disabled:opacity-60">{t("urrideDeleteCompany.keep")}</button>
           <button
             type="button"
@@ -2294,6 +2297,9 @@ function Activity({ company }) {
   );
 }
 
+// A sheet never grows past the screen that is left (with the keyboard up, that
+// is not much): its header, and a footer if it has one, stay put and the body
+// between them scrolls. Every body therefore needs `overflow-y-auto`.
 function FleetHqActionSheet({ children, label, onClose, open, widthClass = "max-w-lg" }) {
   useUiLocale();
   const { rendered, panelOpen } = useDrawerTransition(open);
@@ -2311,7 +2317,7 @@ function FleetHqActionSheet({ children, label, onClose, open, widthClass = "max-
   if (!rendered) return null;
   return (
     <AppPortal>
-      <div className="fixed inset-0 z-[1320] flex items-end justify-center px-3 py-4 sm:items-center">
+      <div className="fixed inset-0 z-[1320] flex items-end justify-center px-3 pb-[max(1rem,var(--kt-safe-area-bottom,0px))] pt-[max(1rem,var(--kt-safe-area-top,0px))] sm:items-center">
         <button
           type="button"
           aria-label={t("urride.companyWs.closePrefix", { label })}
@@ -2320,7 +2326,7 @@ function FleetHqActionSheet({ children, label, onClose, open, widthClass = "max-
         />
         <section
           aria-label={translateUi(label)}
-          className={`relative max-h-[88dvh] w-full ${widthClass} overflow-hidden rounded-[30px] border border-white/70 bg-white shadow-2xl transition duration-300 ease-[var(--kt-ease-emphasized)] ${
+          className={`relative flex max-h-full w-full flex-col ${widthClass} overflow-hidden rounded-[30px] border border-white/70 bg-white shadow-2xl transition duration-300 ease-[var(--kt-ease-emphasized)] ${
             panelOpen ? "kt-toast-expand-in translate-y-0 scale-100 opacity-100" : "translate-y-6 scale-95 opacity-0"
           }`}
         >
@@ -2526,7 +2532,7 @@ function FleetHqFullScreenHeader({ eyebrow, icon, label, onBack, rightAction = n
 function ActionSheetHeader({ eyebrow, icon, onClose, title }) {
   useUiLocale();
   return (
-    <div className="flex items-start gap-3 border-b border-slate-100 px-5 py-4">
+    <div className="flex shrink-0 items-start gap-3 border-b border-slate-100 px-5 py-4">
       <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-blue-50 text-blue-700">
         {createElement(icon, { size: 22 })}
       </span>
@@ -3146,7 +3152,7 @@ function PlanLimitDrawer({ canUpgrade = false, limit, onClose, onUpgrade }) {
         onClose={onClose}
         title={t("urrideAddMenu.limitTitle")}
       />
-      <div className="bg-slate-50 p-5">
+      <div className="min-h-0 overflow-y-auto overscroll-contain bg-slate-50 p-5">
         <p className="text-sm font-bold leading-6 text-slate-700">{body}</p>
         {!canUpgrade ? <p className="mt-2 text-xs font-bold text-slate-500">{t("urrideAddMenu.askOwner")}</p> : null}
         <div className="mt-4 grid gap-2">
@@ -3294,7 +3300,7 @@ function FleetConfirmDrawer({ busy, confirm, onClose, onConfirm, open }) {
         onClose={onClose}
         title={isDelete ? t("urride.companyWs.deleteFleetTitle", { name: fleetLabel }) : t("urride.companyWs.removeOperatorTitle", { name: fleetLabel })}
       />
-      <div className="p-5">
+      <div className="min-h-0 overflow-y-auto overscroll-contain p-5">
         <div className={`rounded-2xl border px-4 py-3 text-sm font-bold leading-6 ${isDelete ? "border-rose-100 bg-rose-50 text-rose-900" : "border-amber-100 bg-amber-50 text-amber-900"}`}>
           {isDelete
             ? t("urride.companyWs.deleteFleetWarning")
@@ -3363,7 +3369,7 @@ function RemoveOperatorDrawer({ busy, onClose, onConfirm, open, operator }) {
   return (
     <FleetHqActionSheet label={t("urride.companyWs.removeOpLabel")} onClose={onClose} open={open}>
       <ActionSheetHeader eyebrow={t("urride.companyWs.companyAccess")} icon={Trash2} onClose={onClose} title={t("urride.companyWs.removeOpTitle", { name: operator?.name || t("urride.companyWs.operatorFallback") })} />
-      <div className="p-5">
+      <div className="min-h-0 overflow-y-auto overscroll-contain p-5">
         <div className="rounded-2xl border border-rose-100 bg-rose-50 px-4 py-3 text-sm font-bold leading-6 text-rose-900">
           {t("urride.companyWs.removeOpWarning")}
         </div>
