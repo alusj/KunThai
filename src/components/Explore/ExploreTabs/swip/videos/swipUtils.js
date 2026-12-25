@@ -173,3 +173,21 @@ export function swipCentreIndicator({ active = false, mediaError = false, loadin
   if ((loading && spinnerDue) || (active && starting)) return "spinner";
   return "none";
 }
+
+// Whether a clip's card counts as on screen, from its visibility reports.
+// Several reports can arrive together when the phone is busy, so the last one
+// counts: reading the first left a clip that had slid fully into view marked
+// as off screen, paused under a spinner for good.
+//
+// `picked`: Swip and the profile viewer choose the one clip that plays, and
+// it plays from the moment it is chosen, while it is still sliding in; only
+// one that is really gone stops. In a list (saved posts, a profile's posts)
+// a card plays once most of it shows.
+export const SWIP_CARD_SHOWN = 0.72;
+export const SWIP_CARD_GONE = 0.02;
+
+export function swipCardOnScreen(reports, { picked = false } = {}) {
+  const latest = reports?.[reports.length - 1];
+  if (!latest?.isIntersecting) return false;
+  return latest.intersectionRatio >= (picked ? SWIP_CARD_GONE : SWIP_CARD_SHOWN);
+}

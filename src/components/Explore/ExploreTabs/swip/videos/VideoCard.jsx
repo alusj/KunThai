@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Capacitor } from "@capacitor/core";
 import { BarChart3, CircleHelp, Copy, Download, Eye, EyeOff, Flag, Link, Repeat2, Send, SlidersHorizontal, Sparkles, Trash2, VolumeX, X } from "lucide-react";
 
 import { useBrowserBack } from "../../../../../Backend/hooks/useBrowserBack";
@@ -16,7 +17,7 @@ import { haptics } from "../../../../../Backend/services/feedbackService";
 import { isGuestMode } from "../../../../../Backend/services/guestModeService";
 import { useI18n } from "../../../../../i18n";
 import { readExploreSettings } from "../../../../../Backend/services/explore/preferencesService";
-import { isExploreVideoHeld, mediaReleasedForHiding, pauseOtherExploreMedia, playExploreMedia, releaseVideoElement, stopAllExploreMedia } from "../../../shared/singleMediaPlayback";
+import { BEFORE_RELEASE_EVENT, MEDIA_BACK_EVENT, isExploreVideoHeld, mediaReleasedForHiding, pauseOtherExploreMedia, playExploreMedia, releaseVideoElement } from "../../../shared/singleMediaPlayback";
 import ExploreActionDrawer from "../../../shared/ExploreActionDrawer";
 import PostAnalyticsPanel from "../../../shared/PostAnalyticsPanel";
 import RepostComposer from "../../../shared/RepostComposer";
@@ -29,7 +30,8 @@ import { isTranslatableText } from "../../../../../Backend/services/ai/exploreAi
 import SwipActionRail from "./SwipActionRail";
 import SwipCaption from "./SwipCaption";
 import VideoProgress from "./VideoProgress";
-import { getKnownSwipVideoFit, getSwipVideoFit, rememberSwipVideoSize, swipCentreIndicator, swipClipIsStarting, swipStartNeedsTap } from "./swipUtils";
+import { drawKeptSwipStill, keepSwipStill } from "./swipStills";
+import { getKnownSwipVideoFit, getSwipVideoFit, rememberSwipVideoSize, SWIP_CARD_GONE, SWIP_CARD_SHOWN, swipCardOnScreen, swipCentreIndicator, swipClipIsStarting, swipStartNeedsTap } from "./swipUtils";
 import { t as i18nText } from "../../../../../i18n/index";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../../../../i18n/index.js";
 import { inlineErrorMessage } from "../../../../../Backend/services/friendlyErrorService";
@@ -41,6 +43,13 @@ import { endSwipStream, readBufferState, reportSwipStream } from "../../../../..
 import { probeConnectivity } from "../../../../../Backend/services/networkService";
 
 const MAX_SWIP_SECONDS = 15;
+// Back in the app: this long the clip may take to run again before a spinner
+// says so. Its last picture stays on screen meanwhile.
+const RETURN_GRACE_MS = 2500;
+// A clip slid away goes back to its start once it is out of sight, not while
+// it is still leaving the screen.
+const REWIND_AFTER_MS = 600;
+const NATIVE_APP = Capacitor.isNativePlatform();
 
 function logSwipPlayback(event, detail = {}) {
   if (import.meta.env.DEV) {
@@ -105,6 +114,13 @@ export default function VideoCard({
   // first frames are decoded and buffered before the swipe (iOS does not
   // buffer a video that never played, whatever `preload` says).
   prime = false,
+  // Whoever shows this card chooses the one clip that plays (Swip, a
+  // profile's player): `active` decides, from the first moment of a slide.
+  // In a list every card is active and plays once most of it shows.
+  picked = false,
+  // Android's Swip: a card waiting beside the one on screen shows its first
+  // picture as a still, its player hidden underneath, until it plays.
+  stillWhenIdle = false,
 }) {
   const { t, locale } = useI18n();
   const [commentOpen, setCommentOpen] = useState(false);
@@ -225,6 +241,12 @@ export default function VideoCard({
     let standingChecks = 0;
     const timer = window.setInterval(() => {
       const video = videoRef.current;
+      // Away from the app every clip stands still on purpose.
+      if (document.visibilityState !== "visible" || mediaReleasedForHiding() || returningRef.current) {
+        standingChecks = 0;
+        setStarting(false);
+        return;
+      }
       const waiting = swipClipIsStarting(video, {
         // The content warning holds the clip on purpose as well.
         covered: coveredRef.current || Boolean(warningGateRef.current),
@@ -241,6 +263,52 @@ export default function VideoCard({
       setStarting(false);
     };
   }, [active]);
+  // Just back in the app (or about to leave it): the clip is being picked up
+  // where it was, over its last picture, so neither the spinner nor the play
+  // button has anything to say yet.
+  const [returning, setReturning] = useState(false);
+  const returningRef = useRef(false);
+  const stillRef = useRef(null);
+  const rewindTimerRef = useRef(0);
+  // The picture the player shows now, drawn over it.
+  const drawStill = useCallback((video) => {
+    const still = stillRef.current;
+    if (!still || !video || video.readyState < 2 || !video.videoWidth) return;
+    const scale = Math.min(1, 540 / Math.min(video.videoWidth, video.videoHeight));
+    still.width = Math.round(video.videoWidth * scale);
+    still.height = Math.round(video.videoHeight * scale);
+    try {
+      still.getContext("2d")?.drawImage(video, 0, 0, still.width, still.height);
+      still.style.display = "block";
+      video.dataset.ktStill = "";
+    } catch {
+      still.style.display = "none";
+    }
+  }, []);
+  const dropStill = useCallback((video) => {
+    if (video) delete video.dataset.ktStill;
+    const still = stillRef.current;
+    if (!still || !still.width) return;
+    still.style.display = "none";
+    // Its memory goes too.
+    still.width = 0;
+    still.height = 0;
+  }, []);
+  const drawIdleStillRef = useRef(null);
+  drawIdleStillRef.current = (video) => {
+    if (activeRef.current || !video?.paused || video.seeking || video.readyState < 2) return;
+    if (stillWhenIdle) drawStill(video);
+    // For when this card is taken down and slid back to later.
+    if (picked) keepSwipStill(post.video_url, video, video.videoWidth, video.videoHeight);
+  };
+  // Slid back to a clip whose player was taken down: its first picture until
+  // it runs, instead of black.
+  useLayoutEffect(() => {
+    const video = videoRef.current;
+    if (!picked || !video || video.readyState >= 2 || !drawKeptSwipStill(post.video_url, stillRef.current)) return;
+    stillRef.current.style.display = "block";
+    video.dataset.ktStill = "";
+  }, [picked, post.video_url]);
   const primedUrlRef = useRef("");
   const playbackSignalRef = useRef({
     started: false,
@@ -291,7 +359,9 @@ export default function VideoCard({
     if (videoContained) drawBackdrop(videoRef.current, true);
   }, [drawBackdrop, videoContained]);
 
+  const clipStartRef = useRef(0);
   const clip = useMemo(() => getClipWindow(post, progress.realDuration || 0), [post, progress.realDuration]);
+  clipStartRef.current = clip.start;
   trackingPostRef.current = post;
   trackingClipDurationRef.current = clip.duration;
 
@@ -394,14 +464,17 @@ export default function VideoCard({
     video.pause();
     video.muted = false;
     video.volume = 1;
-    // Seeking drops what the phone buffered (the next clip then stalls on
-    // arrival), so a clip already at its start is left where it is.
-    if (Math.abs(video.currentTime - clip.start) > 0.25) video.currentTime = clip.start;
-    setProgress((current) => ({
-      ...current,
-      currentTime: 0,
-      duration: MAX_SWIP_SECONDS,
-    }));
+    // Its picture and progress bar stay as they are while it slides out.
+    window.clearTimeout(rewindTimerRef.current);
+    rewindTimerRef.current = window.setTimeout(() => {
+      if (activeRef.current || !video.isConnected || !video.getAttribute("src")) return;
+      // Seeking drops what the phone buffered (the next clip then stalls on
+      // arrival), so a clip already at its start is left where it is.
+      // (Its still picture is drawn once it is there: "seeked" below.)
+      if (Math.abs(video.currentTime - clip.start) > 0.25) video.currentTime = clip.start;
+      else drawIdleStillRef.current?.(video);
+      setProgress((current) => (current.currentTime ? { ...current, currentTime: 0 } : current));
+    }, REWIND_AFTER_MS);
   }, [clip.start]);
 
   // userGesture: the person tapped this video. Every other call (opening
@@ -523,15 +596,25 @@ export default function VideoCard({
     setProgress({ currentTime: 0, duration: MAX_SWIP_SECONDS, realDuration: 0 });
   }, [post.video_url]);
 
+  // The latest of each, for the effects below: they must run when the clip on
+  // screen changes, not each time its length becomes known (that paused and
+  // restarted a clip that had just begun).
+  const requestActivePlaybackRef = useRef(requestActivePlayback);
+  requestActivePlaybackRef.current = requestActivePlayback;
+  const pauseInactiveVideoRef = useRef(pauseInactiveVideo);
+  pauseInactiveVideoRef.current = pauseInactiveVideo;
+
   useEffect(
     () => () => {
+      window.clearTimeout(rewindTimerRef.current);
       window.clearTimeout(holdTimerRef.current);
       window.clearTimeout(tapTimerRef.current);
       window.clearTimeout(likeBurstTimerRef.current);
       window.clearTimeout(actionMenuTimerRef.current);
       window.clearTimeout(quickDeckTimerRef.current);
+      // Only this card's own player is let go (above). It used to stop every
+      // clip: a card leaving Swip's window silenced the one just started.
       flushPlaybackSignals();
-      stopAllExploreMedia(null, { muteVideos: false });
     },
     [flushPlaybackSignals]
   );
@@ -551,13 +634,13 @@ export default function VideoCard({
       startPlaybackSignals();
       // Keep the buffered (or primed) start: only rewind a clip that moved.
       if (video.ended || Math.abs(video.currentTime - clip.start) > 0.25) video.currentTime = clip.start;
-      requestActivePlayback();
+      requestActivePlaybackRef.current();
       return;
     }
 
     flushPlaybackSignals();
-    pauseInactiveVideo(video);
-  }, [active, post.video_url, clip.start, flushPlaybackSignals, pauseInactiveVideo, requestActivePlayback, startPlaybackSignals]);
+    pauseInactiveVideoRef.current(video);
+  }, [active, post.video_url, clip.start, flushPlaybackSignals, startPlaybackSignals]);
 
   useEffect(() => {
   if (!active) return undefined;
@@ -803,7 +886,10 @@ export default function VideoCard({
 
     // A plain tap simply toggles play/pause. The options deck is reserved for
     // tap-and-hold; double-tap stays reserved for Like.
-    if (video.paused) {
+    // A clip still loading is not playing yet: a tap on it asks for it to
+    // start, it does not pause it (which put the play button over a clip that
+    // had never been seen moving).
+    if (video.paused || video.readyState < 3) {
       // Resuming also lifts any pending mute lock so the clip returns with
       // sound rather than silently.
       if (needsSoundUnlock || video.muted || video.volume === 0) {
@@ -963,6 +1049,7 @@ export default function VideoCard({
       if (!activeRef.current) {
         video.pause();
         video.muted = false;
+        drawIdleStillRef.current?.(video);
       }
     };
     const timer = window.setTimeout(stop, 1500);
@@ -977,6 +1064,120 @@ export default function VideoCard({
       if (primingRef.current) stop();
     };
   }, [prime, active, post.video_url]);
+
+  // Leaving the app and coming back. Where the phone must let the clip go
+  // (singleMediaPlayback), its last picture is drawn over it first and stays
+  // until it really moves again, so the return shows neither black nor a
+  // spinner.
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return undefined;
+    let graceTimer = 0;
+    let frameId = 0;
+    let backAt = 0;
+    const setAway = (value) => {
+      returningRef.current = value;
+      setReturning(value);
+    };
+    const onHidden = () => {
+      window.clearTimeout(graceTimer);
+      // Refusals from before do not count towards "needs a tap" afterwards.
+      refusedSinceRef.current = 0;
+      if (activeRef.current) setAway(true);
+    };
+    const onRelease = () => {
+      onHidden();
+      if (activeRef.current) drawStill(video);
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") onHidden();
+    };
+    const onBack = () => {
+      refusedSinceRef.current = 0;
+      backAt = activeRef.current ? performance.now() : 0;
+      window.clearTimeout(graceTimer);
+      graceTimer = window.setTimeout(() => setAway(false), RETURN_GRACE_MS);
+      if (activeRef.current && !userPausedRef.current && !awaitingTapRef.current && !coveredRef.current && !isExploreVideoHeld(video)) {
+        requestActivePlaybackRef.current();
+      }
+    };
+    // The picture leaves once a new frame is on screen, not merely decoded.
+    const onMoving = () => {
+      if (!returningRef.current && !stillRef.current?.width) return;
+      const done = () => {
+        if (backAt && activeRef.current) {
+          recordLifecycle("swip-return", "moving", `${Math.round(performance.now() - backAt)} ms, sound ${video.muted ? "off" : "on"}, ${stillRef.current?.width ? "over its picture" : "kept loaded"}`);
+          backAt = 0;
+        }
+        // Priming ends with its own still (below).
+        if (activeRef.current) dropStill(video);
+        window.clearTimeout(graceTimer);
+        setAway(false);
+      };
+      if (typeof video.requestVideoFrameCallback === "function") {
+        video.cancelVideoFrameCallback?.(frameId);
+        frameId = video.requestVideoFrameCallback(done);
+      } else {
+        window.requestAnimationFrame(() => window.requestAnimationFrame(done));
+      }
+    };
+    // A clip the person had paused shows its own frame again once it is back
+    // at its place.
+    const onSeeked = () => {
+      if (!activeRef.current) drawIdleStillRef.current?.(video);
+      else if (video.paused && video.readyState >= 2 && (userPausedRef.current || !readExploreSettings().video.autoplay)) dropStill(video);
+    };
+    video.addEventListener(BEFORE_RELEASE_EVENT, onRelease);
+    video.addEventListener("playing", onMoving);
+    video.addEventListener("seeked", onSeeked);
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener(MEDIA_BACK_EVENT, onBack);
+    return () => {
+      window.clearTimeout(graceTimer);
+      video.cancelVideoFrameCallback?.(frameId);
+      video.removeEventListener(BEFORE_RELEASE_EVENT, onRelease);
+      video.removeEventListener("playing", onMoving);
+      video.removeEventListener("seeked", onSeeked);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener(MEDIA_BACK_EVENT, onBack);
+    };
+  }, [active, post.video_url, drawStill, dropStill]);
+  // Another clip in this card: the last one's picture goes.
+  useEffect(() => {
+    const video = videoRef.current;
+    return () => dropStill(video);
+  }, [post.video_url, dropStill]);
+
+  // A start with sound that the phone refused plays silently for the moment.
+  // In the app sound needs no touch, so it is turned back on as soon as the
+  // clip runs (it used to stay silent until the screen was touched). Should
+  // the phone stop the clip for it, it goes on silently as before.
+  useEffect(() => {
+    if (!active || !needsSoundUnlock || !NATIVE_APP) return undefined;
+    let tries = 0;
+    let checkTimer = 0;
+    const timer = window.setInterval(() => {
+      const video = videoRef.current;
+      if (!video || !activeRef.current || video.paused || document.visibilityState !== "visible" || mediaReleasedForHiding()) return;
+      tries += 1;
+      if (tries >= 4) window.clearInterval(timer);
+      video.muted = false;
+      video.volume = 1;
+      checkTimer = window.setTimeout(() => {
+        if (!activeRef.current || userPausedRef.current) return;
+        if (video.paused) {
+          video.muted = true;
+          video.play().catch(() => {});
+        } else {
+          setNeedsSoundUnlock(false);
+        }
+      }, 200);
+    }, 500);
+    return () => {
+      window.clearInterval(timer);
+      window.clearTimeout(checkTimer);
+    };
+  }, [active, needsSoundUnlock]);
 
   // Autoplay never waits for a touch: while this clip is on screen with
   // autoplay on, a pause nobody asked for (the app returning from the
@@ -1106,25 +1307,31 @@ export default function VideoCard({
     if (!video) return undefined;
 
     const observer = new IntersectionObserver(
-      ([entry]) => {
-        // Mostly on screen, not merely still in view: a card sliding out
-        // under the finger crosses the threshold too, and must not restart.
-        if (entry.isIntersecting && entry.intersectionRatio >= 0.72 && active) {
+      (reports) => {
+        if (active && swipCardOnScreen(reports, { picked })) {
+          // Already chosen: `active` started it as the slide began. (A clip
+          // just being left answered here and stopped the new one.)
+          if (activeRef.current && (picked || !video.paused)) return;
           activeRef.current = true;
           startPlaybackSignals();
           // Seeking throws away buffered data; only rewind when needed.
-          if (video.ended || Math.abs(video.currentTime - clip.start) > 0.25) video.currentTime = clip.start;
-          requestActivePlayback();
+          if (video.ended || (!picked && Math.abs(video.currentTime - clipStartRef.current) > 0.25)) video.currentTime = clipStartRef.current;
+          if (!userPausedRef.current) requestActivePlaybackRef.current();
           return;
         }
-
+        // The card on its way in is not gone: `active` says it plays.
         activeRef.current = false;
         flushPlaybackSignals();
+        // Scrolled past in a list: it plays again when it comes back.
+        if (!picked && userPausedRef.current) {
+          userPausedRef.current = false;
+          setPausedByTap(false);
+        }
         // A clip being primed off screen is paused by the priming itself.
         if (primingRef.current) return;
-        pauseInactiveVideo(video);
+        pauseInactiveVideoRef.current(video);
       },
-      { threshold: 0.72 }
+      { threshold: picked ? [0, SWIP_CARD_GONE] : SWIP_CARD_SHOWN }
     );
 
     observer.observe(video);
@@ -1133,11 +1340,9 @@ export default function VideoCard({
       observer.disconnect();
       // Not on screen any more: a start still in flight must see that.
       activeRef.current = false;
-      pauseInactiveVideo(video);
+      video.pause();
     };
-  }, [active, post.video_url, clip.start, flushPlaybackSignals, pauseInactiveVideo, requestActivePlayback, startPlaybackSignals]);
-
-
+  }, [active, picked, post.video_url, flushPlaybackSignals, startPlaybackSignals]);
 
   useEffect(() => {
     function unlockSoundOnGesture() {
@@ -1164,11 +1369,11 @@ export default function VideoCard({
   const centreIndicator = swipCentreIndicator({
     active,
     mediaError: Boolean(mediaError),
-    loading: videoLoading,
+    loading: videoLoading && !returning,
     spinnerDue: showSpinner,
     pausedByTap,
     awaitingTap,
-    starting,
+    starting: starting && !returning,
   });
 
   return (
@@ -1269,7 +1474,8 @@ export default function VideoCard({
         }}
         onSeeked={(event) => drawBackdrop(event.currentTarget, true)}
         onPlay={(event) => {
-          if (primingRef.current) return;
+          // Paused again before this arrived: it stops no one else.
+          if (primingRef.current || event.currentTarget.paused) return;
           pauseOtherExploreMedia(event.currentTarget, { muteVideos: false });
         }}
         onTimeUpdate={(event) => {
@@ -1278,6 +1484,8 @@ export default function VideoCard({
         }}
         className={`absolute inset-0 h-full w-full ${videoFitClass}`}
       />
+      {/* The clip's last picture, only while the app is left and returned to. */}
+      <canvas ref={stillRef} width={0} height={0} aria-hidden="true" style={{ display: "none" }} className={`pointer-events-none absolute inset-0 h-full w-full ${videoFitClass}`} />
 
       {mediaError ? (
         <div className="absolute inset-0 z-[1] flex items-center justify-center bg-slate-950 px-6 text-center">

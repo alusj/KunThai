@@ -136,7 +136,22 @@ export default function All({ active = true, standby = false, placeRef, currentU
   const wheelDeltaRef = useRef(0);
   const scrollPlayTimerRef = useRef(null);
   const handledFocusKeyRef = useRef("");
-  const glideRef = useRef(0);
+  const glideRef = useRef(null);
+  const trackRef = useRef(null);
+  // True while Swip itself moves a clip into place: the clip it goes to is
+  // already chosen.
+  const glidingRef = useRef(false);
+  // The cards kept built follow the clip on screen a moment later, once the
+  // slide has landed: building the next player during the slide made it
+  // hitch (50-66 ms without a frame on a Galaxy A06). The card slid to is
+  // built already. Two slides in a row catch up at once.
+  const [settledIndex, setSettledIndex] = useState(activeIndex);
+  useEffect(() => {
+    if (settledIndex === activeIndex) return undefined;
+    const timer = window.setTimeout(() => setSettledIndex(activeIndex), SWIP_SETTLED_MS);
+    return () => window.clearTimeout(timer);
+  }, [activeIndex, settledIndex]);
+  const builtAround = Math.abs(activeIndex - settledIndex) <= 1 ? settledIndex : activeIndex;
 
   useEffect(() => {
     if (focusPost?.id) feed.includePost(focusPost);
@@ -259,7 +274,8 @@ export default function All({ active = true, standby = false, placeRef, currentU
   useEffect(() => () => {
     window.clearTimeout(wheelUnlockTimerRef.current);
     window.clearTimeout(scrollPlayTimerRef.current);
-    window.cancelAnimationFrame(glideRef.current);
+    glideRef.current?.cancel();
+    glideRef.current = null;
     stopAllExploreMedia(null, { muteVideos: false });
   }, []);
 
@@ -304,12 +320,14 @@ export default function All({ active = true, standby = false, placeRef, currentU
           return;
         }
 
+        // The card leaving is still the larger one as a glide begins; it must
+        // not become current again for a moment.
+        if (glidingRef.current) return;
+
         const nextIndex = Number(centered.getAttribute("data-swip-index") || 0);
+        // The card that becomes current starts its own clip (VideoCard).
         setActiveIndex((current) => {
-          if (current !== nextIndex) {
-            stopAllExploreMedia(null, { muteVideos: false });
-            requestSwipActivePlay(0, true);
-          }
+          if (current !== nextIndex) stopAllExploreMedia(null, { muteVideos: false, rewind: false });
           return nextIndex;
         });
       },
@@ -325,7 +343,7 @@ export default function All({ active = true, standby = false, placeRef, currentU
     });
 
     return () => observer.disconnect();
-  }, [requestSwipActivePlay, videos.length]);
+  }, [videos.length]);
 
   function lockWheel() {
     wheelLockedRef.current = true;
@@ -343,7 +361,7 @@ export default function All({ active = true, standby = false, placeRef, currentU
       return;
     }
 
-    stopAllExploreMedia(null, { muteVideos: false });
+    stopAllExploreMedia(null, { muteVideos: false, rewind: false });
     setActiveIndex(next);
     node.scrollIntoView({ behavior: "smooth", block: "start" });
     requestSwipActivePlay(160, true);
@@ -451,7 +469,7 @@ export default function All({ active = true, standby = false, placeRef, currentU
         return;
       }
       // A finger that catches a gliding clip carries on from where it is.
-      window.cancelAnimationFrame(glideRef.current);
+      catchGlide();
       start.dragging = true;
       markSwipMoving();
       // The card picks up from where it is; the swipe still counts from
@@ -459,7 +477,6 @@ export default function All({ active = true, standby = false, placeRef, currentU
       start.scrollTop = scroller.scrollTop + start.dy;
       scroller.style.scrollSnapType = "none";
       scroller.style.scrollBehavior = "auto";
-      scroller.style.overflowY = "";
     }
     if (event.cancelable) event.preventDefault();
     scroller.scrollTop = start.scrollTop - start.dy;
@@ -512,48 +529,84 @@ export default function All({ active = true, standby = false, placeRef, currentU
     glideToIndex(target);
   }
 
-  // The clip glides into place on its own (the phone's scrolling is off
-  // meanwhile), so a hard fling still moves exactly one clip.
+  // Stops a glide where it is on screen now (a finger caught the clip).
+  function catchGlide() {
+    const glide = glideRef.current;
+    glideRef.current = null;
+    glidingRef.current = false;
+    const scroller = scrollerRef.current;
+    const track = trackRef.current;
+    if (!glide || !scroller || !track) return;
+    let shift = 0;
+    try {
+      shift = new DOMMatrixReadOnly(getComputedStyle(track).transform).m42 || 0;
+    } catch {
+      // No position to read: the clip continues from where it was going.
+    }
+    glide.cancel();
+    if (shift) scroller.scrollTop -= shift;
+  }
+
+  // The clip glides into place on its own (every touch move is held off from
+  // the phone's scrolling), so a hard fling still moves exactly one clip.
+  //
+  // Swip is scrolled to the clip at once and the cards are drawn sliding
+  // there by an animation the phone's graphics run by themselves. Moving the
+  // scroll position frame by frame left out frames whenever the page was busy
+  // starting the clip, which looked like the slide catching.
   function glideToIndex(index) {
     const scroller = scrollerRef.current;
+    const track = trackRef.current;
     const node = itemRefs.current[index];
-    if (!scroller || !node) return;
-    window.cancelAnimationFrame(glideRef.current);
+    if (!scroller || !track || !node) return;
+    catchGlide();
+    glidingRef.current = true;
     markSwipMoving();
-    scroller.style.overflowY = "hidden";
     scroller.style.scrollSnapType = "none";
-    // Each frame's position must apply at once: a smooth scroll per frame
-    // lags behind and leaves the card short.
     scroller.style.scrollBehavior = "auto";
     const from = scroller.scrollTop;
     // Where the card snaps: its top against the top of the scroller.
-    const to = from + node.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
-    const startedAt = performance.now();
-    if (index !== activeIndex) {
-      stopAllExploreMedia(null, { muteVideos: false });
+    scroller.scrollTop = from + node.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+    const distance = scroller.scrollTop - from;
+    const choose = () => {
+      if (index === activeIndex) return;
+      window.clearTimeout(scrollPlayTimerRef.current);
+      stopAllExploreMedia(null, { muteVideos: false, rewind: false });
       setActiveIndex(index);
-      requestSwipActivePlay(0, true);
-    }
-    const step = (now) => {
-      const progress = Math.min(1, (now - startedAt) / SWIP_GLIDE_MS);
-      const eased = 1 - (1 - progress) ** 3;
-      scroller.scrollTop = from + (to - from) * eased;
-      if (progress < 1) {
-        glideRef.current = window.requestAnimationFrame(step);
-        return;
-      }
-      scroller.style.overflowY = "";
+    };
+    const land = () => {
+      glideRef.current = null;
+      glidingRef.current = false;
       scroller.style.scrollSnapType = "";
       scroller.style.scrollBehavior = "";
     };
-    glideRef.current = window.requestAnimationFrame(step);
+    if (Math.abs(distance) < 1 || typeof track.animate !== "function") {
+      choose();
+      land();
+      return;
+    }
+    const glide = track.animate(
+      [{ transform: `translate3d(0, ${distance}px, 0)` }, { transform: "translate3d(0, 0, 0)" }],
+      { duration: SWIP_GLIDE_MS, easing: "cubic-bezier(0.215, 0.61, 0.355, 1)" },
+    );
+    glideRef.current = glide;
+    // The clip is chosen (and starts) once the glide is under way, so that
+    // work does not hold up its first frame.
+    glide.ready.then(() => {
+      if (glideRef.current === glide) choose();
+    }).catch(() => {});
+    glide.finished.then(() => {
+      if (glideRef.current === glide) land();
+    }).catch(() => {});
   }
 
   // A safety retry once scrolling stops (the card already starts playing
   // as soon as it becomes current).
   function handleScroll() {
     markSwipMoving();
-    requestSwipActivePlay(60, true);
+    // During a glide the clip being left is still the current one for a
+    // moment; it must not be started again.
+    if (!glidingRef.current) requestSwipActivePlay(60, true);
   }
 
   // At rest only the current clip's player is shown: on Android, two video
@@ -569,7 +622,9 @@ export default function All({ active = true, standby = false, placeRef, currentU
       scroller.classList.remove("kt-swip-still");
       // A paused player that was hidden shows black until it draws a frame
       // again: a seek to where it already is (buffered, so instant) does it.
-      scroller.querySelectorAll('video[data-explore-active="false"]').forEach((video) => {
+      // Only for one without its still picture (VideoCard): the seeks held
+      // the screen for 50-80 ms just as the finger began to move.
+      scroller.querySelectorAll('video[data-explore-active="false"]:not([data-kt-still])').forEach((video) => {
         if (!video.paused || video.readyState < 2 || video.seeking) return;
         const at = video.currentTime;
         video.currentTime = at;
@@ -577,7 +632,7 @@ export default function All({ active = true, standby = false, placeRef, currentU
     }
     window.clearTimeout(stillTimerRef.current);
     const settle = () => {
-      if (flickRef.current?.dragging) {
+      if (flickRef.current?.dragging || glidingRef.current) {
         stillTimerRef.current = window.setTimeout(settle, SWIP_STILL_MS);
         return;
       }
@@ -654,7 +709,7 @@ export default function All({ active = true, standby = false, placeRef, currentU
       ) : null}
       <div
         ref={scrollerRef}
-        className={`${OWN_SWIPE ? "kt-swip-still " : ""}relative h-full min-h-0 w-full min-w-0 snap-y snap-mandatory overflow-y-auto overflow-x-hidden bg-slate-950 scroll-smooth [scrollbar-width:none] [&::-webkit-scrollbar]:hidden`}
+        className={`${OWN_SWIPE ? "kt-swip-still kt-swip-still-ready " : ""}relative h-full min-h-0 w-full min-w-0 snap-y snap-mandatory overflow-y-auto overflow-x-hidden bg-slate-950 scroll-smooth [scrollbar-width:none] [&::-webkit-scrollbar]:hidden`}
       onScroll={handleScroll}
       onWheel={handleWheel}
       onTouchStart={handleTouchStart}
@@ -666,23 +721,27 @@ export default function All({ active = true, standby = false, placeRef, currentU
         overscrollBehavior: "contain",
       }}
       >
+      {/* Its own layer from the start: made only as a glide began, preparing
+          it held the first frames of the glide for 80-200 ms. */}
+      <div ref={trackRef} style={OWN_SWIPE ? { willChange: "transform" } : undefined}>
       {videos.map((post, index) => {
   // Three players at most: the clip before (paused), the current one and the
   // next one, which buffers and is primed (first frame ready) so a swipe
   // lands on a clip that plays at once. Four, plus players dropped without
   // being released, held up to 17 hardware decoders on a Galaxy A06 and
   // Android closed KunThai.
-  const offset = index - activeIndex;
+  const offset = index - builtAround;
+  const onScreen = index === activeIndex;
   // Standby (Swip is built but another Explore tab is on show): one player
   // only, the clip Swip will open on, loaded and with its first frame ready,
   // so it plays the moment Swip is entered.
-  const shouldMountVideo = standby ? offset === 0 : offset >= -1 && offset <= SWIP_PRELOAD_AHEAD;
+  const shouldMountVideo = standby ? onScreen : offset >= -1 && offset <= SWIP_PRELOAD_AHEAD;
   // The next clip starts loading only once the one being watched has enough
   // ahead of it (swipStreamPriority.js); until then the whole connection is
   // the playing clip's, so it does not stop to load.
   const nextMayLoad = offset === 0 || streamCalm;
-  const preloadMode = offset >= 0 && offset <= swipBufferAhead() && nextMayLoad ? "auto" : "metadata";
-  const prime = swipBufferAhead() >= 1 && (standby ? offset === 0 : active && offset === 1 && streamCalm);
+  const preloadMode = onScreen || (offset >= 0 && offset <= swipBufferAhead() && nextMayLoad) ? "auto" : "metadata";
+  const prime = swipBufferAhead() >= 1 && (standby ? onScreen : active && offset === 1 && !onScreen && streamCalm);
 
   return (
     <section
@@ -699,6 +758,8 @@ export default function All({ active = true, standby = false, placeRef, currentU
             profile={profile}
             post={post}
             active={active && index === activeIndex}
+            picked
+            stillWhenIdle={OWN_SWIPE}
             preloadMode={preloadMode}
             prime={prime}
             fullBleed
@@ -754,6 +815,7 @@ export default function All({ active = true, standby = false, placeRef, currentU
   );
 })}
       </div>
+      </div>
     </div>
   );
 }
@@ -774,6 +836,9 @@ const SWIP_FLICK_MIN_PX = 40;
 const SWIP_FLICK_DISTANCE = 0.18;
 const SWIP_FLICK_SPEED = 0.35;
 const SWIP_GLIDE_MS = 240;
+// The next player is built this long after a clip was slid to (past the
+// glide, or the iPhone's own snap).
+const SWIP_SETTLED_MS = 340;
 // Quiet time after the last movement before the other clips are hidden.
 const SWIP_STILL_MS = 300;
 // Movement before a touch counts as a drag (below it, a tap).

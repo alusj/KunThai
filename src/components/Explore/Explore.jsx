@@ -777,19 +777,8 @@ export default function Explore({ active = true, mainSlide = null, onNavigateMai
     return () => window.clearTimeout(stackCleanupTimerRef.current);
   }, [menuStack]);
 
-  useEffect(() => {
-    function handleVisibilityChange() {
-      if (document.hidden) {
-        stopAllExploreMedia();
-      }
-    }
-
-    document.addEventListener("visibilitychange", handleVisibilityChange);
-    return () => {
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
-      stopAllExploreMedia();
-    };
-  }, []);
+  // Leaving the app itself is handled in singleMediaPlayback.
+  useEffect(() => () => stopAllExploreMedia(), []);
 
   // Loads this account's Spaces (joined and invited) and checks the saved
   // Space identity against them. A failed load keeps what is on screen and

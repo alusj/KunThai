@@ -255,7 +255,9 @@ export function pauseOtherExploreMedia(activeMedia, { muteVideos = true, include
   });
 }
 
-export function stopAllExploreMedia(exceptMedia = null, { muteVideos = true } = {}) {
+// `rewind: false` only pauses: Swip moving from clip to clip, where a jump
+// back to the first picture would show on the clip still sliding away.
+export function stopAllExploreMedia(exceptMedia = null, { muteVideos = true, rewind = true } = {}) {
   if (typeof document === "undefined") {
     return;
   }
@@ -283,6 +285,7 @@ export function stopAllExploreMedia(exceptMedia = null, { muteVideos = true } = 
     if (muteVideos && media.tagName === "VIDEO") {
       media.muted = true;
     }
+    if (!rewind) return;
     // Only a clip that has played goes back to the start (a trimmed Swip
     // clip to its own start). Seeking one that is still downloading (Swip's
     // next clips) restarted its download on every swipe, so the next clip was
@@ -327,7 +330,22 @@ export function playExploreMedia(media, options) {
 // clip is paused, remembers where it was and drops its source, which ends the
 // media session and removes the card. Back on screen the sources and
 // positions return, and Swip's own resume loop starts the current clip again.
+//
+// Dropping the source also throws away everything loaded, so coming back
+// means loading again (0.2-0.5 s on an iPhone even for a clip saved on the
+// phone, about 1 s on a Galaxy A06). The Android app has no such lock-screen
+// card, so there the clips are only paused and stay loaded. Where they must
+// be let go, Swip keeps the last picture on screen meanwhile
+// (BEFORE_RELEASE_EVENT, sent on each element just before).
 const releasedMedia = new Map();
+export const BEFORE_RELEASE_EVENT = "kt-before-release";
+// Sent on the window once media may play again.
+export const MEDIA_BACK_EVENT = "kt-media-back";
+let pausedWhileHidden = false;
+
+function keepsMediaLoaded() {
+  return window.Capacitor?.getPlatform?.() === "android";
+}
 
 export function releaseMediaWhileHidden() {
   if (typeof document === "undefined") return 0;
@@ -351,9 +369,17 @@ export function releaseMediaWhileHidden() {
   } catch {
     // No Media Session support.
   }
+  if (keepsMediaLoaded()) {
+    pausedWhileHidden = true;
+    document.querySelectorAll("audio, video").forEach((media) => {
+      if (!media.paused) media.pause();
+    });
+    return 0;
+  }
   document.querySelectorAll("audio, video").forEach((media) => {
     const src = media.getAttribute("src");
     if (!src || releasedMedia.has(media)) return;
+    media.dispatchEvent(new Event(BEFORE_RELEASE_EVENT));
     releasedMedia.set(media, { src, time: Number.isFinite(media.currentTime) ? media.currentTime : 0 });
     try {
       media.pause();
@@ -369,7 +395,7 @@ export function releaseMediaWhileHidden() {
 // True while KunThai's media is let go (locked or in the background): Swip's
 // resume loop must not start the clip again before the app is back.
 export function mediaReleasedForHiding() {
-  return releasedMedia.size > 0;
+  return pausedWhileHidden || releasedMedia.size > 0;
 }
 
 export function restoreReleasedMedia() {
@@ -390,17 +416,47 @@ export function restoreReleasedMedia() {
     media.load();
   });
   releasedMedia.clear();
+  pausedWhileHidden = false;
+  window.dispatchEvent(new Event(MEDIA_BACK_EVENT));
 }
+
+// The iPhone app holds every sound and picture back until it is active again,
+// a moment after the page is told it is visible. A clip started in between
+// was refused and then played silently, so the page waits for the app's word;
+// if that never comes it carries on by itself after this long.
+export const NATIVE_RESTORE_WAIT_MS = 1500;
 
 export function installMediaReleaseOnHide() {
   if (typeof window === "undefined" || window.__ktReleaseMedia) return;
   // Also called by the iPhone app the moment KunThai stops being active
   // (KunThaiBridgeViewController), before the page itself is told.
-  window.__ktReleaseMedia = releaseMediaWhileHidden;
-  window.__ktRestoreMedia = restoreReleasedMedia;
+  let heldByApp = false;
+  let waitTimer = 0;
+  const release = () => {
+    window.clearTimeout(waitTimer);
+    // Sound turned down for a voice note comes back first, and nothing is
+    // muted or rewound: coming back carries on where it was.
+    stopAllExploreMedia(null, { muteVideos: false, rewind: false });
+    return releaseMediaWhileHidden();
+  };
+  const restore = () => {
+    window.clearTimeout(waitTimer);
+    heldByApp = false;
+    restoreReleasedMedia();
+  };
+  window.__ktReleaseMedia = () => {
+    heldByApp = true;
+    return release();
+  };
+  window.__ktRestoreMedia = restore;
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden") releaseMediaWhileHidden();
-    else restoreReleasedMedia();
+    if (document.visibilityState === "hidden") release();
+    else if (heldByApp) waitTimer = window.setTimeout(restore, NATIVE_RESTORE_WAIT_MS);
+    else restore();
   });
-  window.addEventListener("pagehide", releaseMediaWhileHidden);
+  window.addEventListener("pagehide", release);
+  // A page kept by the browser and shown again.
+  window.addEventListener("pageshow", () => {
+    if (document.visibilityState === "visible" && !heldByApp && mediaReleasedForHiding()) restore();
+  });
 }

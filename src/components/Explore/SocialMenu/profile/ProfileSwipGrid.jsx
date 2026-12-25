@@ -120,7 +120,7 @@ function ProfileSwipViewer({ posts, startIndex, feed, currentUserId, isOwner, on
   useBodyScrollLock(true);
 
   const close = useCallback(() => {
-    stopAllExploreMedia(null, { muteVideos: false });
+    stopAllExploreMedia(null, { muteVideos: false, rewind: false });
     onClose();
   }, [onClose]);
   // The phone's back button closes the player, not the profile.
@@ -139,7 +139,7 @@ function ProfileSwipViewer({ posts, startIndex, feed, currentUserId, isOwner, on
     requestPlay(160);
     return () => {
       window.clearTimeout(playTimerRef.current);
-      stopAllExploreMedia(null, { muteVideos: false });
+      stopAllExploreMedia(null, { muteVideos: false, rewind: false });
     };
     // Runs once per opening.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -156,7 +156,7 @@ function ProfileSwipViewer({ posts, startIndex, feed, currentUserId, isOwner, on
         const next = Number(centered.target.getAttribute("data-profile-swip-index") || 0);
         setActiveIndex((current) => {
           if (current !== next) {
-            stopAllExploreMedia(null, { muteVideos: false });
+            stopAllExploreMedia(null, { muteVideos: false, rewind: false });
             requestPlay(80);
           }
           return next;
@@ -197,6 +197,7 @@ function ProfileSwipViewer({ posts, startIndex, feed, currentUserId, isOwner, on
                 <VideoCard
                   post={post}
                   active={index === activeIndex}
+                  picked
                   fullBleed
                   currentUserId={currentUserId}
                   isOwner={isOwner}

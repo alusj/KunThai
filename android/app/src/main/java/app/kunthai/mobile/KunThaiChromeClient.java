@@ -2,6 +2,7 @@ package app.kunthai.mobile;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.graphics.Bitmap;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.MediaStore;
@@ -20,6 +21,7 @@ import com.getcapacitor.BridgeWebChromeClient;
  * picked video can be compressed straight from where it is instead of being
  * copied through the JavaScript bridge (19 s for 43 MB on a Galaxy A06).
  * Image galleries pass their remaining slots to the system photo picker.
+ * Loading videos do not show Android's own play-button picture.
  */
 public class KunThaiChromeClient extends BridgeWebChromeClient {
     private static final String PICK_IMAGES_IN_ORDER = "android.provider.extra.PICK_IMAGES_IN_ORDER";
@@ -48,6 +50,14 @@ public class KunThaiChromeClient extends BridgeWebChromeClient {
             }
             callback.onReceiveValue(picked);
         });
+    }
+
+    // A video with no picture yet shows nothing. Android's own stand-in is a
+    // grey picture with a large play button, which flashed up over clips that
+    // were still loading.
+    @Override
+    public Bitmap getDefaultVideoPoster() {
+        return Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888);
     }
 
     @Override

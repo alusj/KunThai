@@ -2695,7 +2695,10 @@ html[data-kt-platform="android"] .kt-feed-card {
 }
 
 /* Swip at rest shows only the current clip's player (see markSwipMoving). */
-.kt-swip-still video[data-explore-active="false"] {
+.kt-swip-still video[data-explore-active="false"],
+/* Its first picture is drawn over it (VideoCard), so it need not show even
+   while Swip moves: a picture slides smoothly, a second player does not. */
+.kt-swip-still-ready video[data-explore-active="false"][data-kt-still] {
   visibility: hidden;
 }
 

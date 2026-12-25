@@ -1033,13 +1033,14 @@ export default function App() {
       stopAllExploreMedia();
     }
 
+    // Leaving the app is not one of these: singleMediaPlayback pauses the
+    // clips then, and they carry on where they were. (Stopping here on the
+    // way back too muted and rewound the clip that was just starting again.)
     window.addEventListener("hashchange", cleanupMedia);
     window.addEventListener("popstate", cleanupMedia);
-    document.addEventListener("visibilitychange", cleanupMedia);
     return () => {
       window.removeEventListener("hashchange", cleanupMedia);
       window.removeEventListener("popstate", cleanupMedia);
-      document.removeEventListener("visibilitychange", cleanupMedia);
       stopAllExploreMedia();
     };
   }, []);

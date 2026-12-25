@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { getKnownSwipVideoFit, getSwipVideoFit, rememberSwipVideoSize, SWIP_REFUSED_FOR_MS, swipCentreIndicator, swipClipIsStarting, swipStartNeedsTap } from "./swipUtils.js";
+import { getKnownSwipVideoFit, getSwipVideoFit, rememberSwipVideoSize, SWIP_REFUSED_FOR_MS, swipCardOnScreen, swipCentreIndicator, swipClipIsStarting, swipStartNeedsTap } from "./swipUtils.js";
 
 test("phone-format clips fill the screen", () => {
   assert.equal(getSwipVideoFit(1080, 1920), "fill");
@@ -69,4 +69,19 @@ test("an error or an off-screen clip shows no play button", () => {
   assert.equal(swipCentreIndicator({ active: true, mediaError: true, pausedByTap: true }), "none");
   assert.equal(swipCentreIndicator({ active: false, pausedByTap: true }), "none");
   assert.equal(swipCentreIndicator({ active: true, loading: true, spinnerDue: false }), "none");
+});
+
+test("the newest visibility report counts when several arrive together", () => {
+  const sliding = { isIntersecting: true, intersectionRatio: 0.4 };
+  const landed = { isIntersecting: true, intersectionRatio: 1 };
+  assert.equal(swipCardOnScreen([sliding, landed]), true);
+  assert.equal(swipCardOnScreen([landed, sliding]), false);
+  assert.equal(swipCardOnScreen([]), false);
+});
+
+test("the clip Swip chose plays while it slides in; one in a list waits until most of it shows", () => {
+  const sliding = { isIntersecting: true, intersectionRatio: 0.2 };
+  assert.equal(swipCardOnScreen([sliding], { picked: true }), true);
+  assert.equal(swipCardOnScreen([sliding]), false);
+  assert.equal(swipCardOnScreen([{ isIntersecting: false, intersectionRatio: 0 }], { picked: true }), false);
 });
