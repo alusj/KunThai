@@ -2,8 +2,8 @@ import { Capacitor, registerPlugin } from "@capacitor/core";
 
 // Tells the native app that KunThai has drawn its first real screen (the
 // loading skeleton or the page itself), so the native splash can leave.
-// iOS shows the native logo only at launch and after a long absence.
-// WebKit process recovery also reports ready, without replaying that logo.
+// The native logo covers every start of the page: a launch, a long absence,
+// and a KunThai the phone had closed in the background to free memory.
 // Native: ios/App/App/KunThaiBridgeViewController.swift (KunThaiLaunchPlugin)
 // and android/app/src/main/java/app/kunthai/mobile/KunThaiLaunchPlugin.java.
 

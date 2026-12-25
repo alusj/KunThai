@@ -47,19 +47,26 @@ public class MainActivity extends BridgeActivity {
         // "FROM KAFT", and it stays until the app has drawn, then slides away.
         SplashScreen splashScreen = SplashScreen.installSplashScreen(this);
         KunThaiLaunchPlugin.reset();
-        // Only a fresh start: Android rebuilding the screen when someone comes
-        // back (savedInstanceState) never shows the logo again.
-        final boolean logo = savedInstanceState == null && KunThaiLaunchPlugin.isReturningUser(this);
-        // Android drew the logo itself this time; otherwise (older Android, or
-        // the first start after becoming a returning user) KunThai's cover does.
-        final boolean systemLogo = logo && KunThaiLaunchPlugin.launchedWithReturningTheme(this);
+        // Coming back after Android had closed KunThai in the background
+        // (savedInstanceState), or after its page alone was cleared
+        // (onRenderProcessGone): the page loads from nothing, and Android
+        // draws only the plain colour, 3.4 s of empty green on a Galaxy A06.
+        // KunThai's own logo covers that. Coming back to a KunThai that is
+        // still open does not pass here, and shows no logo.
+        final boolean comingBack = savedInstanceState != null;
+        final boolean logo = KunThaiLaunchPlugin.isReturningUser(this);
+        // Android drew the logo itself this time; otherwise (older Android, the
+        // first start after becoming a returning user, or a KunThai Android
+        // had closed: it then draws the plain colour only) KunThai's cover does.
+        final boolean systemLogo = logo && !comingBack
+            && KunThaiLaunchPlugin.launchedWithReturningTheme(this);
         KunThaiLaunchPlugin.applyLaunchTheme(this);
         final long splashStartedAt = android.os.SystemClock.uptimeMillis();
         splashScreen.setOnExitAnimationListener(provider -> {
             // What Android actually drew (it can differ from what KunThai last
             // asked for: after "Clear storage", or restored from a backup).
             Boolean seen = KunThaiLaunchPlugin.splashShowedLogo(provider.getView());
-            boolean shownLogo = seen != null ? seen : systemLogo;
+            boolean shownLogo = !comingBack && (seen != null ? seen : systemLogo);
             if (shownLogo && getBridge() != null && getBridge().getWebView() != null) {
                 // The one logo, from the tap until the app has drawn: it slides
                 // down into the app (same as the iPhone). A new user's welcome

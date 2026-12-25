@@ -17,7 +17,8 @@ class KunThaiBridgeViewController: CAPBridgeViewController {
     // LONG_AWAY_MINUTES in src/Backend/services/dashboardResume.js, saved
     // here by setLongAway; 30 minutes until it has been): the logo shows at
     // once and KunThai starts fresh under it, once, then the logo slides away
-    // (TikTok / Facebook style). Shorter breaks carry straight on, no logo.
+    // (TikTok / Facebook style). Shorter breaks carry straight on, no logo,
+    // unless iOS cleared the page meanwhile (see viewDidLoad).
     static let longAwayMinutesKey = "KunThaiLongAwayMinutes"
     // A live trip or Area View navigation: no restart and no logo.
     static let longAwayHeldKey = "KunThaiLongAwayHeld"
@@ -83,13 +84,16 @@ class KunThaiBridgeViewController: CAPBridgeViewController {
         center.addObserver(self, selector: #selector(appWillResignActive), name: UIApplication.willResignActiveNotification, object: nil)
         center.addObserver(self, selector: #selector(appDidBecomeActive), name: UIApplication.didBecomeActiveNotification, object: nil)
         center.addObserver(self, selector: #selector(memoryWarning), name: UIApplication.didReceiveMemoryWarningNotification, object: nil)
-        // Capacitor already resets the bridge and reloads when WebKit dies.
-        // Only a cold launch or a long absence should put up the logo.
+        // iOS clears the page of an app in the background to free memory, often
+        // well before a long absence; Capacitor then loads it again. That is a
+        // start like any other, so the logo covers it: without it the screen
+        // stayed empty for 3 to 6 seconds (an iPhone 13, 2026-12-25).
         if let webView, let original = webView.navigationDelegate {
             let proxy = KunThaiNavigationProxy(target: original) { [weak self] in
                 guard let self else { return }
                 self.webReady = false
                 self.noteNative("webcontent-terminated")
+                self.showSplash()
                 self.scheduleLaunchRecovery()
             }
             navigationProxy = proxy
