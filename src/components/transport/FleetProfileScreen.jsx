@@ -1,4 +1,5 @@
 import { createElement, useEffect, useState } from "react";
+import { useBackToClose } from "../../Backend/hooks/useBrowserBack";
 import {
   FiAlertCircle,
   FiBox,
@@ -716,6 +717,7 @@ function ReviewDrawer({ fleet, loading, onClose, onReviewAdded, open, reviewElig
   // Tracks whether `status` is a success ("added") message, kept separate from
   // the text so translated messages don't need to be pattern-matched.
   const [statusSuccess, setStatusSuccess] = useState(false);
+  useBackToClose(open, onClose, "transport-fleet-reviews");
 
   useEffect(() => {
     if (!open) return;

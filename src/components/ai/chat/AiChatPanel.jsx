@@ -98,6 +98,7 @@ import { DEFAULT_PROMPT_ICON, promptIconMap } from "./kaiPromptIcons";
 import { KaiUserBubble, KaiWorking } from "./KaiSession";
 import { guideProgress, orderProgress, quoteProgress, tripProgress } from "./kaiSessionProgress";
 import "../kaiTheme.css";
+import { useBackToClose } from "../../../Backend/hooks/useBrowserBack";
 
 // KAI — the conversational assistant.
 //
@@ -225,6 +226,7 @@ export default function AiChatPanel({ open, request, onClose }) {
 
   useBodyScrollLock(open);
   const closeFromBackdrop = useBackdropClose(open, onClose);
+  useBackToClose(open, onClose, "kai-chat");
 
   // Every new conversation opens at the default height. The size is reset
   // without its height animation, so it never grows or shrinks while the

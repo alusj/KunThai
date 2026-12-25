@@ -22,6 +22,7 @@ import AppPortal from "../../../../shared/AppPortal";
 import ProductStatusBadge from "./ProductStatusBadge";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../../../../i18n/index.js";
 import Photo from "../../../../shared/Photo";
+import { useBackToClose } from "../../../../../Backend/hooks/useBrowserBack";
 
 const PRODUCT_MENU_ANIMATION_MS = 180;
 const PRODUCT_MENU_WIDTH = 224;
@@ -140,6 +141,8 @@ export default function ProductManagementRow({ product, onAction, onViewProduct,
       window.removeEventListener("scroll", updateMenuPosition, true);
     };
   }, [closeMenu, menuOpen, updateMenuPosition]);
+
+  useBackToClose(menuOpen && !menuClosing, () => closeMenu(), "seller-product-menu");
 
   useEffect(() => () => clearMenuTimer(), [clearMenuTimer]);
 

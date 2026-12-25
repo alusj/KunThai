@@ -6,6 +6,7 @@ import {
   isVisibleGestureLayer,
   suppressNavigationGestures,
 } from "../services/gestureArbitration";
+import { topBackBox } from "./useBrowserBack";
 
 const DEFAULTS = {
   edgeWidth: 180,
@@ -121,6 +122,12 @@ function getLayerZIndex(node) {
 function chooseRegisteredTarget(eventTarget) {
   if (eventTarget?.closest?.("[data-local-back-swipe]")) return null;
 
+  // An open box answers first, wherever the finger starts.
+  const box = topBackBox();
+  if (box && box.swipe !== "own") {
+    return { onBackRef: { current: box.goBack }, optionsRef: { current: {} }, scope: null };
+  }
+
   const ownedLayer = eventTarget?.closest?.("[aria-modal='true'], [data-gesture-layer='active']");
   const visibleLayers = typeof document === "undefined"
     ? []
@@ -158,7 +165,7 @@ function handleCoordinatorTouchStart(event) {
   if (
     event.touches?.length !== 1 ||
     !touch ||
-    !canStartNavigationGesture(event.target, { allowInActiveLayer: true })
+    !canStartNavigationGesture(event.target, { allowInActiveLayer: true, allowOnFields: true })
   ) {
     coordinatorGesture = null;
     return;
@@ -305,7 +312,7 @@ export function useBackSwipe(active, onBack, options = {}) {
         event.touches?.length !== 1 ||
         !touch ||
         touch.clientX > settings.edgeWidth ||
-        !canStartNavigationGesture(event.target, { allowInActiveLayer: true })
+        !canStartNavigationGesture(event.target, { allowInActiveLayer: true, allowOnFields: true })
       ) {
         gestureRef.current = null;
         return;

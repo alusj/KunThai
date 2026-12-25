@@ -5,7 +5,6 @@ import { ReportSheet } from "./MessageActionParts";
 import { prepareImageForActions, runImageAction, submitReport } from "./messageActionDom.js";
 import { useMessageLongPress } from "./useMessageLongPress";
 import { haptics } from "../../../Backend/services/feedbackService";
-import { useBrowserBack } from "../../../Backend/hooks/useBrowserBack";
 
 const PUBLIC_STORAGE = "/storage/v1/object/public/";
 
@@ -26,9 +25,8 @@ export function usePhotoActions({ url, reportedUserId = null, context = "photo",
   const [reportOpen, setReportOpen] = useState(false);
   const reportable = /^https:\/\//i.test(String(url || "")) && String(url).includes(PUBLIC_STORAGE);
   const closeMenu = useCallback(() => setMenu(null), []);
-  // Back (Android's button, an edge swipe) closes the card, not the photo
-  // under it. Closing it any other way also takes its step off the history.
-  const requestCloseMenu = useBrowserBack(Boolean(menu), closeMenu, "photo-actions-menu");
+  // Back (Android's button, a finger swipe) closes the card, not the photo
+  // under it: the card has its own step (MessageActionMenu).
 
   // The photo closed or changed: its card and Report sheet go with it, so
   // they never come back the next time a photo opens.
@@ -76,7 +74,7 @@ export function usePhotoActions({ url, reportedUserId = null, context = "photo",
 
   const layer = (
     <>
-      <MessageActionMenu state={menu} onClose={requestCloseMenu} onSelect={select} />
+      <MessageActionMenu state={menu} onClose={closeMenu} onSelect={select} />
       <ReportSheet
         open={reportOpen}
         onClose={() => setReportOpen(false)}

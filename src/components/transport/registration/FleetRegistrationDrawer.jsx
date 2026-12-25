@@ -695,7 +695,9 @@ export default function FleetRegistrationDrawer({ onClose, onCancelRegistration,
           <AppBackTab
             onBack={handleRegistrationBack}
             label={step > 0 ? t("urride.fleetReg.backStep") : t("urride.fleetReg.backScreen")}
-            historyKey="transport-registration"
+            // One link per step: Back on step 3 goes to 2, then 1, then out.
+            historyKey={`transport-registration-${step}`}
+            transientLayer
             className="rounded-full border border-gray-200 bg-white hover:bg-gray-50"
           />
           <div className="min-w-0 flex-1">

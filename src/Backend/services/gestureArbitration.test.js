@@ -32,3 +32,18 @@ test("gesture-owned targets and active locks block navigation recognition", () =
   assert.equal(navigationGesturesLocked(), false);
   resetGestureArbitrationForTests();
 });
+
+test("a back swipe may start on a form field that is not being typed in", () => {
+  resetGestureArbitrationForTests();
+  const field = { closest: (selector) => (selector.startsWith("input, textarea") ? field : null) };
+  globalThis.document = { activeElement: null, querySelectorAll: () => [] };
+  try {
+    assert.equal(canStartNavigationGesture(field, { allowInActiveLayer: true, allowOnFields: true }), true);
+    // Changing tabs by swipe still never starts on a field.
+    assert.equal(canStartNavigationGesture(field, { allowInActiveLayer: true }), false);
+    globalThis.document.activeElement = field;
+    assert.equal(canStartNavigationGesture(field, { allowInActiveLayer: true, allowOnFields: true }), false);
+  } finally {
+    delete globalThis.document;
+  }
+});

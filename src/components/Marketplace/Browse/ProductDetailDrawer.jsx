@@ -41,6 +41,7 @@ import { constrainAddressPhone } from "../../shared/savedAddresses/savedAddressM
 import { mapSavedAddressToOrder } from "../shared/orderAddressFill";
 import NearbyAreaScreen from "../../transport/NearbyAreaScreen";
 import useBodyScrollLock from "../../shared/useBodyScrollLock";
+import { useBackToClose } from "../../../Backend/hooks/useBrowserBack";
 import { KaiFilled, KaiHandoffNote } from "../../ai/KaiFilled";
 import { changedKeys, kaiFilledKeys, useKaiFilled } from "../../ai/kaiFilledFields";
 import MediaGalleryViewer from "../../shared/MediaGalleryViewer";
@@ -253,6 +254,7 @@ function ProductReviewDrawer({
   reviewLabel = t("urmall.detail.productReview"),
 }) {
   useUiLocale();
+  useBackToClose(open, onClose, "urmall-product-reviews");
   return (
     <AppPortal><div
       aria-hidden={!open}
@@ -370,6 +372,7 @@ function ProductReviewDrawer({
 
 function ProductActionSheet({ children, labelledBy, maxWidth = "max-w-lg", onClose, open }) {
   useUiLocale();
+  useBackToClose(open, onClose, labelledBy || "urmall-product-sheet");
   return (
     <AppPortal><div
       aria-hidden={!open}
@@ -1037,6 +1040,7 @@ export default function ProductDetailDrawer({
             onBack={requestClose}
             label={t("urmall.detail.backToListings")}
             historyKey={historyKey}
+            transientLayer
           />
           <div className="min-w-0">
             <p className="truncate text-sm font-black uppercase text-emerald-700">{product.category}</p>

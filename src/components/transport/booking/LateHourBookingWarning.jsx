@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useBackToClose } from "../../../Backend/hooks/useBrowserBack";
 import { FiAlertOctagon, FiCheck, FiClock, FiMapPin, FiMoon, FiNavigation, FiPhoneCall, FiSunrise, FiSunset } from "react-icons/fi";
 import AppPortal from "../../shared/AppPortal";
 import { t, useI18n } from "../../../i18n";
@@ -46,6 +47,7 @@ const COPY_ROOT = {
 export default function LateHourBookingWarning({ phase, localTime = "", countryName = "", audience = "passenger", onConfirm, onCancel }) {
   useI18n();
   const [acknowledged, setAcknowledged] = useState(false);
+  useBackToClose(true, onCancel, "transport-late-hour");
   const meta = PHASES[phase] || PHASES.night;
   const Icon = meta.icon;
   const root = COPY_ROOT[audience] || COPY_ROOT.passenger;

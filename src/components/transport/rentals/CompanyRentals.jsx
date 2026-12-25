@@ -1,4 +1,5 @@
 import { imageSelection } from "../../../Backend/services/media/imageSelection";
+import { useBackToClose } from "../../../Backend/hooks/useBrowserBack";
 import { useCallback, useEffect, useRef, useState } from "react";
 import supabase from "../../../Backend/lib/supabaseClient";
 import { getActiveCountryProfile } from "../../../data/globalCountryProfiles";
@@ -56,11 +57,13 @@ export default function CompanyRentals({ company, onAddFleet, initialScreen = nu
     return () => { requestRef.current += 1; };
   }, [company.id]);
   useEffect(() => { if (allowed) refresh(); }, [allowed, refresh]);
-  if (!allowed) return <p>{i18nText("ui.literals.k3b68bcdb317d")}</p>;
   const selected = rentals.find((rental) => rental.id === screen?.id);
   const fleet = (company.fleets || []).find((item) => item.id === selected?.company_fleet_id);
   const open = (id, action = "Dashboard") => { setError(""); setScreen({ id, action }); };
   const back = () => { setScreen(screen?.action === "Dashboard" || selected?.deleted_at ? null : { id: selected.id, action: "Dashboard" }); setError(""); refresh(); };
+  // Back goes where the button does: a vehicle's page, its dashboard, the list.
+  useBackToClose(allowed && selected && screen, back, "transport-company-rental");
+  if (!allowed) return <p>{i18nText("ui.literals.k3b68bcdb317d")}</p>;
   // The switch flips the moment it is tapped; the save and the list refresh
   // run behind it, and a refused save puts the switch back with the reason.
   const toggleAvailability = async (rentalId, available) => {

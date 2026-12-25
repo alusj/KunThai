@@ -32,6 +32,7 @@ import MarketplaceChatMessages from "./MarketplaceChatMessages";
 import { addDeliveredMessage } from "../../Backend/services/marketplace/marketplaceLiveMessages";
 import { useAppReturn } from "../../Backend/hooks/useAppReturn";
 import GrowingMessageField from "../shared/GrowingMessageField";
+import { useBrowserBack } from "../../Backend/hooks/useBrowserBack";
 
 function readFileAsDataUrl(file) {
   return new Promise((resolve, reject) => {
@@ -42,7 +43,7 @@ function readFileAsDataUrl(file) {
   });
 }
 
-export default function Messages({ initialConversationId = "", onBack, onInitialConversationHandled, onProductOpen }) {
+export default function Messages({ active = true, initialConversationId = "", onBack, onInitialConversationHandled, onProductOpen }) {
   useI18n();
   // The list saved on this phone shows at once; a fresh copy replaces it.
   const [messages, setMessages] = useState(readCachedBuyerMessages);
@@ -79,6 +80,10 @@ export default function Messages({ initialConversationId = "", onBack, onInitial
     [activeId, messages],
   );
   const visibleMessage = activeMessage || closingMessage;
+  // Back leaves an open chat for the list, then the list for UrMall. Both
+  // here, in this order: this screen stays built while it is closed.
+  useBrowserBack(active, onBack, "urmall-messages", { transient: true });
+  useBrowserBack(Boolean(active && activeMessage), closeConversation, "urmall-message-conversation", { transient: true });
   const unreadCount = messages.filter((message) => message.unread).length;
 
   const threadMessages = useMemo(() => {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 const browserBackLayers = new Set();
 let browserBackListening = false;
@@ -24,6 +24,53 @@ function currentEntryIsClosedTransient(state = window.history.state) {
   return Boolean(key) && !Array.from(browserBackLayers).some((entry) => entry.stateKey === key);
 }
 
+// window.history.back() arrives a moment later, as a popstate. A step added
+// before it arrives would be the one taken off (a box opened in the same tap
+// that closed a menu closed again at once), so new steps wait for it.
+let backOnItsWay = false;
+const waitingSteps = new Set();
+// A box answering Back that closes the screen it stands on as well (the first
+// page of a form leaving the form): one more step back, after this one. Any
+// other second call is a double tap on the arrow, and counts once.
+let answeringBack = false;
+let oneMoreBack = false;
+
+function goBackOneStep() {
+  if (backOnItsWay) {
+    if (answeringBack) oneMoreBack = true;
+    return;
+  }
+  backOnItsWay = true;
+  let timer = 0;
+  const arrived = () => {
+    window.removeEventListener("popstate", arrived);
+    window.clearTimeout(timer);
+    // After every other popstate listener has answered.
+    window.setTimeout(() => {
+      backOnItsWay = false;
+      if (oneMoreBack) {
+        oneMoreBack = false;
+        goBackOneStep();
+        return;
+      }
+      const steps = Array.from(waitingSteps);
+      waitingSteps.clear();
+      steps.forEach((addStep) => addStep());
+      dropClosedSteps();
+    }, 0);
+  };
+  window.addEventListener("popstate", arrived);
+  timer = window.setTimeout(arrived, 1000);
+  window.history.back();
+}
+
+// Take the steps of closed sheets off the history, one after the other, so
+// Back never needs an extra press for something that is no longer there.
+function dropClosedSteps() {
+  if (backOnItsWay || clearingBackStack || !currentEntryIsClosedTransient()) return;
+  goBackOneStep();
+}
+
 function handleSharedPopState(event) {
   const exitedLayerKey = currentBrowserLayerKey;
   currentBrowserLayerKey = readLayerKey(event.state);
@@ -31,12 +78,18 @@ function handleSharedPopState(event) {
     if (readLayerDepth(event.state) === 0) clearingBackStack = false;
     return;
   }
+  window.setTimeout(dropClosedSteps, 0);
   if (!exitedLayerKey || exitedLayerKey === currentBrowserLayerKey) return;
 
   const exitedLayer = Array.from(browserBackLayers).find((entry) => entry.stateKey === exitedLayerKey);
   if (!exitedLayer || exitedLayer.handled) return;
   exitedLayer.handled = true;
-  exitedLayer.onBackRef.current?.();
+  answeringBack = true;
+  try {
+    exitedLayer.onBackRef.current?.();
+  } finally {
+    answeringBack = false;
+  }
 }
 
 function startBrowserBackCoordinator() {
@@ -53,24 +106,14 @@ function stopBrowserBackCoordinatorIfIdle() {
   window.removeEventListener("popstate", handleSharedPopState);
 }
 
-// transient: a sheet or panel that often closes because the person picked
-// something in it. Its step is never left behind as a dead Back press:
-//   - a screen opened from it takes over its step (replaceState) instead of
-//     stacking on top of it;
-//   - closed any other way than Back, with nothing opened from it, its step
-//     is taken off the history.
-export function useBrowserBack(active, onBack, key = "kuntai-layer", { transient = false } = {}) {
-  const onBackRef = useRef(onBack);
-  const stateKeyRef = useRef(null);
-
-  onBackRef.current = onBack;
-
-  useEffect(() => {
-    if (!active) return undefined;
-
-    const stateKey = `${key}-${Date.now()}-${nextBrowserLayerId++}`;
-    stateKeyRef.current = stateKey;
-    const entry = { handled: false, onBackRef, stateKey };
+// One open screen or box, with its own step in the history. Everything the
+// hooks below do, without React, so tests can run it.
+export function openBackLayer({ key = "kuntai-layer", onBackRef, transient = false, swipe = null }) {
+  const stateKey = `${key}-${Date.now()}-${nextBrowserLayerId++}`;
+  const entry = { handled: false, onBackRef, stateKey, box: null };
+  let closed = false;
+  const addStep = () => {
+    if (closed) return;
     // Read before this layer registers: a closed sheet's step is taken over.
     const takeOver = currentEntryIsClosedTransient();
     browserBackLayers.add(entry);
@@ -83,38 +126,88 @@ export function useBrowserBack(active, onBack, key = "kuntai-layer", { transient
     if (takeOver) window.history.replaceState(state, "", window.location.href);
     else window.history.pushState(state, "", window.location.href);
     currentBrowserLayerKey = stateKey;
-    return () => {
+  };
+  if (backOnItsWay) waitingSteps.add(addStep);
+  else addStep();
+
+  const goBack = () => {
+    if (readLayerKey() === stateKey) goBackOneStep();
+    else onBackRef.current?.();
+  };
+  if (swipe) entry.box = { swipe, goBack };
+
+  return {
+    goBack,
+    close() {
+      closed = true;
+      waitingSteps.delete(addStep);
       browserBackLayers.delete(entry);
-      if (stateKeyRef.current === stateKey) {
-        stateKeyRef.current = null;
-      }
-      if (transient && !entry.handled) {
-        // Closed by a tap, not by Back. After this commit (where a screen
-        // opened from the sheet may take the step over), a step still ours
-        // is removed.
-        window.setTimeout(() => {
-          if (readLayerKey() !== stateKey) return;
-          entry.handled = true;
-          window.history.back();
-        }, 0);
-      }
+      // Closed by a tap, not by Back. After this commit (where a screen opened
+      // from the sheet may take the step over), a step still ours is removed.
+      if (transient && !entry.handled) window.setTimeout(dropClosedSteps, 0);
       stopBrowserBackCoordinatorIfIdle();
+    },
+  };
+}
+
+// The box on top of everything, or null. A finger swipe goes back exactly like
+// the Back button (useBackSwipe asks here first), so it never closes the screen
+// behind a box. swipe "own": the box moves with the finger by itself.
+export function topBackBox() {
+  if (typeof window === "undefined") return null;
+  const state = window.history?.state;
+  // A locked map answers Back with its own warning.
+  if (state?.kuntaiAreaLock) return { swipe: "back", goBack: () => window.history.back() };
+  const key = readLayerKey(state);
+  if (!key) return null;
+  return Array.from(browserBackLayers).find((entry) => entry.stateKey === key)?.box || null;
+}
+
+// transient: a sheet or panel that often closes because the person picked
+// something in it. Its step is never left behind as a dead Back press:
+//   - a screen opened from it takes over its step (replaceState) instead of
+//     stacking on top of it;
+//   - closed any other way than Back, with nothing opened from it, its step
+//     is taken off the history.
+export function useBrowserBack(active, onBack, key = "kuntai-layer", { transient = false, swipe = null } = {}) {
+  const onBackRef = useRef(onBack);
+  const layerRef = useRef(null);
+
+  onBackRef.current = onBack;
+
+  useEffect(() => {
+    if (!active) return undefined;
+
+    const layer = openBackLayer({ key, onBackRef, transient, swipe });
+    layerRef.current = layer;
+    return () => {
+      if (layerRef.current === layer) layerRef.current = null;
+      layer.close();
     };
-  }, [active, key, transient]);
+  }, [active, key, swipe, transient]);
 
   return useCallback(() => {
-    if (!active || !stateKeyRef.current) {
-      onBackRef.current?.();
-      return;
-    }
-
-    if (window.history.state?.kuntaiBackLayer === stateKeyRef.current) {
-      window.history.back();
-      return;
-    }
-
-    onBackRef.current?.();
+    if (active && layerRef.current) layerRef.current.goBack();
+    else onBackRef.current?.();
   }, [active]);
+}
+
+// A box, sheet or menu over a screen: Back, or a finger swipe to the right,
+// closes the box and nothing else.
+// While it refuses to close (it is saving, or onClose is not given) or only
+// goes one step back inside itself, it keeps its step, so Back never reaches
+// the screen behind it and never leaves KunThai.
+export function useBackToClose(open, onClose, key = "kuntai-box", { swipe = "back" } = {}) {
+  const [round, setRound] = useState(0);
+  const openRef = useRef(false);
+  openRef.current = Boolean(open);
+
+  return useBrowserBack(Boolean(open), () => {
+    onClose?.();
+    window.setTimeout(() => {
+      if (openRef.current) setRound((count) => count + 1);
+    }, 0);
+  }, `${key}-${round}`, { transient: true, swipe });
 }
 
 // Drop every in-app screen entry from the browser history so Back starts from

@@ -7,6 +7,7 @@ import {
 } from "../../../Backend/services/marketplace/buyerMarketplaceService";
 import { buildSearchSuggestions, MIN_QUERY_LENGTH } from "../../../Backend/services/marketplace/productSearch";
 import { addRecentMarketplaceSearch, getRecentMarketplaceSearches } from "../../../Backend/services/marketplace/recentSearchesService";
+import { useBackToClose } from "../../../Backend/hooks/useBrowserBack";
 import { useI18n } from "../../../i18n";
 import { uiText as translateUi } from "../../../i18n/index.js";
 
@@ -48,6 +49,7 @@ export default function BuyerDiscoveryBar({
 }) {
   const { t , locale: memoLocale } = useI18n();
   const [filtersOpen, setFiltersOpen] = useState(false);
+  useBackToClose(filtersOpen, () => setFiltersOpen(false), "urmall-filters");
   // Once the shopper commits to a term (taps "see results"), collapse the
   // suggestion dropdown so the live results below are unobstructed — without
   // clearing the search the way closing the whole panel would.

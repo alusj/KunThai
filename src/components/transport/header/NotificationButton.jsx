@@ -2,6 +2,7 @@
 // Displays operator or passenger transport notifications.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useBackToClose } from "../../../Backend/hooks/useBrowserBack";
 import { Bell, BellRing, Truck } from "lucide-react";
 
 import AppBackTab from "../../shared/AppBackTab.jsx";
@@ -199,6 +200,9 @@ export default function NotificationButton({ companyAccount, openRequest = 0, op
   }, [notifications.length, open, seenScope]);
 
   useBodyScrollLock(open);
+  // The drawer stays loaded while closed, so it is linked to Back here and not
+  // through its arrow.
+  useBackToClose(open, () => setOpen(false), "transport-notifications");
 
   useEffect(() => {
     if (!open) return undefined;

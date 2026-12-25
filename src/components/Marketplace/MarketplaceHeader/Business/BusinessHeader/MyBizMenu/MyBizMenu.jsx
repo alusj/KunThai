@@ -12,7 +12,7 @@ import SellerDrawerSection from "./SellerDrawerSection";
 import AppPortal from "../../../../../shared/AppPortal";
 import DeletionReasonPicker from "../../../../../shared/DeletionReasonPicker";
 import useBodyScrollLock from "../../../../../shared/useBodyScrollLock";
-import { useBrowserBack } from "../../../../../../Backend/hooks/useBrowserBack";
+import { useBackToClose, useBrowserBack } from "../../../../../../Backend/hooks/useBrowserBack";
 
 import BusinessAdmins from "./MyBizPages/BusinessAdmins/BusinessAdmins";
 import BusinessSettings from "./MyBizPages/BusinessSettings/BusinessSettings";
@@ -175,14 +175,21 @@ export default function MyBizMenu({
   useBodyScrollLock(rendered);
 
   const goBackActiveScreen = useBrowserBack(
-    Boolean(rendered && activeScreenKey),
+    Boolean(rendered && panelOpen && activeScreenKey),
     closeActiveScreen,
     `marketplace-business-menu-${activeScreenKey || "screen"}`,
+    { transient: true },
   );
   const goBackDrawer = useBrowserBack(
-    Boolean(rendered && !activeScreenKey),
+    Boolean(rendered && panelOpen && !activeScreenKey),
     closeDrawer,
     "marketplace-business-menu-root",
+    { transient: true },
+  );
+  useBackToClose(
+    Boolean(businessToDelete),
+    () => { if (!requestingDeletion) setBusinessToDelete(null); },
+    "marketplace-business-delete",
   );
   const activeScreen = visibleScreenKey
     ? getDrawerScreen(visibleScreenKey, {

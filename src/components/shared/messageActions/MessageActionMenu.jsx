@@ -18,6 +18,7 @@ import { useI18n as useUiLocale } from "../../../i18n/index.js";
 import { groupActionKeys, placeMessageMenu } from "./messageActionModel.js";
 import { readMenuAnchor } from "./messageActionDom.js";
 import { haptics } from "../../../Backend/services/feedbackService";
+import { useBackToClose } from "../../../Backend/hooks/useBrowserBack";
 
 
 const ICONS = {
@@ -72,6 +73,7 @@ export default function MessageActionMenu({ state, labels, onSelect, onClose }) 
   const menuRef = useRef(null);
   const backdropPressRef = useRef(false);
   const [position, setPosition] = useState(null);
+  useBackToClose(Boolean(state?.keys?.length), onClose, "message-actions-menu");
 
   useLayoutEffect(() => {
     setPosition(null);

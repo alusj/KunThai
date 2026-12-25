@@ -9,10 +9,12 @@ import CommunityGuidelines from "./CommunityGuidelines/CommunityGuidelines";
 import DataUsage from "./DataUsage/DataUsage";
 import PrivacyPolicy from "./PrivacyPolicy/PrivacyPolicy";
 import TermsOfService from "./TermsOfServices/TermsOfService";
+import { useBrowserBack } from "../../../../../../../../../Backend/hooks/useBrowserBack";
 
 export default function Privacy({ onBack }) {
   useI18n();
   const [currentView, setCurrentView] = useState("menu");
+  useBrowserBack(currentView !== "menu", () => setCurrentView("menu"), "seller-legal-page", { transient: true });
 
   return (
     <div className="min-h-full bg-white">

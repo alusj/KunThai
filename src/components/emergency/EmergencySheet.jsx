@@ -14,6 +14,7 @@ import {
   Wrench,
   X,
 } from "lucide-react";
+import { useBackToClose } from "../../Backend/hooks/useBrowserBack";
 import { getEmergencyContacts } from "../../data/emergencyContacts";
 import { getCountryProfile } from "../../data/globalCountryProfiles";
 import FlagIcon from "../FlagIcon";
@@ -127,6 +128,7 @@ export default function EmergencySheet({
   presentation = "sheet",
 }) {
   useUiLocale();
+  useBackToClose(open, onClose, "emergency-sheet");
   if (!open) return null;
 
   const normalizedCountryCode = String(countryCode || "").toUpperCase();

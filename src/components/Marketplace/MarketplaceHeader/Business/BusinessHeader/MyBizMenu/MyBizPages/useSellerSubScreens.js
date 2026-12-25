@@ -14,6 +14,7 @@ export function useSellerSubScreens(name) {
     navigation.canPop,
     navigation.pop,
     `marketplace-seller-${name}-${navigation.entries.length}-${currentView}`,
+    { transient: true },
   );
   const open = useCallback((screen) => {
     if (!screen || screen === "menu") reset("menu");

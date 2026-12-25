@@ -1,4 +1,5 @@
 import { Building2, Check, ChevronDown, X } from "lucide-react";
+import { useBackToClose } from "../../Backend/hooks/useBrowserBack";
 import { FiBriefcase } from "react-icons/fi";
 import { useState } from "react";
 
@@ -10,6 +11,7 @@ export default function TransportGroupSwitcher({ accounts = [], activeAccount, b
   useI18n();
   const [open, setOpen] = useState(false);
   useBodyScrollLock(open);
+  useBackToClose(open, () => setOpen(false), "transport-group-switcher");
   if (!activeAccount) return null;
   const multiple = accounts.length > 1;
 

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useBackToClose } from "../../../Backend/hooks/useBrowserBack";
 import { createPortal } from "react-dom";
 
 import { useI18n } from "../../../i18n";
@@ -18,6 +19,7 @@ export default function NetworkSignal({ className = "" }) {
   const [quality, setQuality] = useState({ level: "checking", responseMs: null });
   const [open, setOpen] = useState(false);
   const [alerting, setAlerting] = useState(false);
+  useBackToClose(open, () => setOpen(false), "area-network-signal");
   const previousLevelRef = useRef("checking");
   const rootRef = useRef(null);
   const chipRef = useRef(null);

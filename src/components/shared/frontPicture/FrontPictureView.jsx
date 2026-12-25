@@ -5,6 +5,7 @@ import AppPortal from "../AppPortal";
 import { fetchFrontPicture } from "../../../Backend/services/frontPictureService";
 import { t, useI18n } from "../../../i18n";
 import Photo from "../Photo";
+import { useBackToClose } from "../../../Backend/hooks/useBrowserBack";
 
 // The buyer's / passenger's front picture on a seller order or an operator
 // request. Loads only when shown; renders nothing when there is none. Tap to
@@ -14,6 +15,7 @@ export default function FrontPictureView({ sources = [], className = "" }) {
   useI18n();
   const [picture, setPicture] = useState("");
   const [zoomed, setZoomed] = useState(false);
+  useBackToClose(zoomed, () => setZoomed(false), "front-picture");
   const key = sources.map((s) => `${s?.kind}:${s?.id || ""}`).join("|");
 
   useEffect(() => {

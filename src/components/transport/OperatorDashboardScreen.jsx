@@ -104,7 +104,7 @@ import {
 import { TripCardAccuracyNote } from "./live/LiveTripMetric";
 import { useI18n, t } from "../../i18n";
 import { useNavigationStack } from "../../Backend/hooks/useNavigationStack";
-import { useBrowserBack } from "../../Backend/hooks/useBrowserBack";
+import { useBackToClose, useBrowserBack } from "../../Backend/hooks/useBrowserBack";
 import { t as i18nText } from "../../i18n/index";
 import {
   AVAILABILITY_REFRESH_GRACE_MS,
@@ -909,7 +909,7 @@ export default function OperatorDashboardScreen({
             label={activeView === "dashboard" ? t("urride.opDash.backPrev") : t("urride.opDash.backDashboard")}
             historyKey="transport-operator-dashboard"
             className="rounded-full border border-gray-200 bg-white hover:bg-gray-50"
-            useHistoryLayer={false}
+            transientLayer
           />
 
           <div className="min-w-0 flex-1">
@@ -3441,6 +3441,7 @@ function OperatorLeaveCompanyDialog({ open, company, onClose, onConfirm }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   useBodyScrollLock(open);
+  useBackToClose(open, busy ? undefined : onClose, "transport-leave-company");
 
   useEffect(() => {
     if (!open) {
@@ -3605,6 +3606,7 @@ function OperatorSafetyTopic({ number, topic }) {
 
 function OperatorVerificationModal({ open, config, fleetName, onClose }) {
   useI18n();
+  useBackToClose(open, onClose, "transport-operator-verification");
   if (!open) return null;
 
   return (

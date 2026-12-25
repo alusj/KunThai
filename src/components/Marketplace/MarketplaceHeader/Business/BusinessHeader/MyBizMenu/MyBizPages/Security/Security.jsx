@@ -8,10 +8,12 @@ import SettingsSubMenuItem from "../SettingsSubMenuItem";
 import ChangePassword from "./ChangePassword/ChangePassword";
 import LoginActivity from "./LoginActivity/LoginActivity";
 import TwoFactorAuth from "./TwoFactorsAuth/TwoFactorAuth";
+import { useBrowserBack } from "../../../../../../../../Backend/hooks/useBrowserBack";
 
 export default function Security({ onBack }) {
   useI18n();
   const [currentView, setCurrentView] = useState("menu");
+  useBrowserBack(currentView !== "menu", () => setCurrentView("menu"), "seller-security-page", { transient: true });
 
   return (
     <div className="min-h-full bg-white">

@@ -22,8 +22,7 @@ import { formatOrderFulfillment, parseOrderDeliveryDetails } from "../../../../.
 import FrontPictureView from "../../../../shared/frontPicture/FrontPictureView";
 import { FRONT_PICTURE_KINDS } from "../../../../../Backend/services/frontPictureService";
 import { useI18n, t } from "../../../../../i18n";
-import { useBackSwipe } from "../../../../../Backend/hooks/useBackSwipe";
-import { useBrowserBack } from "../../../../../Backend/hooks/useBrowserBack";
+import { useBackToClose } from "../../../../../Backend/hooks/useBrowserBack";
 import BestSalesWindowCard from "./BestSalesWindowCard";
 import OrderStatusGrid from "./OrderStatusGrid";
 import RevenueMetrics from "./RevenueMetrics";
@@ -463,8 +462,8 @@ function SellerOrderQueue({ orders = [], onStatusChange, onDelete, onLocate }) {
   const [selectedOrderId, setSelectedOrderId] = useState("");
   const selectedOrder = orders.find((order) => order.id === selectedOrderId) || null;
   const closeSelectedOrder = useCallback(() => setSelectedOrderId(""), []);
-  const requestCloseSelectedOrder = useBrowserBack(Boolean(selectedOrder), closeSelectedOrder, "seller-order-detail");
-  const orderDetailSwipeRef = useBackSwipe(Boolean(selectedOrder), requestCloseSelectedOrder, { minDistance: 58, maxVerticalDrift: 92 });
+  const requestCloseSelectedOrder = useBackToClose(Boolean(selectedOrder), closeSelectedOrder, "seller-order-detail");
+  useBackToClose(Boolean(openMenuId), () => setOpenMenuId(""), "seller-order-menu");
 
   // A deleted or updated order list can leave the sheet pointing at nothing.
   useEffect(() => {
@@ -504,7 +503,7 @@ function SellerOrderQueue({ orders = [], onStatusChange, onDelete, onLocate }) {
   }
 
   return (
-    <section ref={orderDetailSwipeRef} className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+    <section className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h4 className="text-lg font-black text-gray-950">{t("urmall.biz.stats.orderQueue")}</h4>

@@ -34,6 +34,7 @@ import { t as i18nText } from "../../i18n/index";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../i18n/index.js";
 import AppPortal from "./AppPortal";
 import { translatePlanFeature } from "./planFeatureText";
+import { useBackToClose } from "../../Backend/hooks/useBrowserBack";
 
 const PLAN_ICONS = { free: Sparkles, pro: Crown, premium: Gem };
 const PLAN_STYLES = {
@@ -184,6 +185,7 @@ export default function BusinessPlanScreen({ surface, entityId, entityName = "Yo
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
   const [selectedPlan, setSelectedPlan] = useState(null);
+  useBackToClose(Boolean(selectedPlan), () => { if (!busy) setSelectedPlan(null); }, "business-plan-confirm");
   const [billingInterval, setBillingInterval] = useState("monthly");
   const [billingDirection, setBillingDirection] = useState("forward");
   const [selectedInterval, setSelectedInterval] = useState("monthly");

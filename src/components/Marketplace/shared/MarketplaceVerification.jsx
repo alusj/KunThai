@@ -3,6 +3,7 @@ import { AlertTriangle, BadgeCheck, Clock, Info, ShieldCheck, X } from "lucide-r
 import { useI18n, t } from "../../../i18n";
 import { useI18n as useUiLocale } from "../../../i18n/index.js";
 import AppPortal from "../../shared/AppPortal";
+import { useBackToClose } from "../../../Backend/hooks/useBrowserBack";
 
 // Text fields are i18n keys resolved via t() at render time; the icon and
 // colour classes stay literal. The status objects are consumed only through the
@@ -104,6 +105,7 @@ export function MarketplaceVerificationModal({
   onSecondaryAction,
 }) {
   useI18n();
+  useBackToClose(Boolean(onClose), onClose, "urmall-verification");
   if (!onClose) return null;
 
   const key = normalizeMarketplaceVerificationStatus(status, verified);

@@ -425,7 +425,6 @@ export default function FleetEditDrawer({ account, onBack, onSaved }) {
             label={t("urride.fleetEdit.back")}
             historyKey="transport-fleet-editor"
             className="rounded-full border border-gray-200 bg-white hover:bg-gray-50"
-            useHistoryLayer={false}
           />
           <div className="min-w-0">
             <p className="text-xs font-black uppercase text-green-700">{t("urride.fleetEdit.eyebrow")}</p>

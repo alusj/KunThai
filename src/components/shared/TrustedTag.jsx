@@ -2,7 +2,7 @@ import { useState } from "react";
 import { createPortal } from "react-dom";
 import { ShieldCheck } from "lucide-react";
 
-import { useBrowserBack } from "../../Backend/hooks/useBrowserBack";
+import { useBackToClose } from "../../Backend/hooks/useBrowserBack";
 import { t } from "../../i18n/index";
 import { useI18n } from "../../i18n/index.js";
 
@@ -16,7 +16,7 @@ import { useI18n } from "../../i18n/index.js";
 export default function TrustedTag({ verified = false, className = "absolute -top-3 right-5 z-10" }) {
   useI18n();
   const [open, setOpen] = useState(false);
-  useBrowserBack(open, () => setOpen(false), "trusted-tag");
+  useBackToClose(open, () => setOpen(false), "trusted-tag");
 
   return (
     <>

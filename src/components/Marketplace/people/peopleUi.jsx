@@ -9,7 +9,7 @@ import AppPortal from "../../shared/AppPortal";
 import useBodyScrollLock from "../../shared/useBodyScrollLock";
 import { resizedImageUrl } from "../../../Backend/lib/imageProxy";
 import Photo from "../../shared/Photo";
-import { useBrowserBack } from "../../../Backend/hooks/useBrowserBack";
+import { useBackToClose } from "../../../Backend/hooks/useBrowserBack";
 import { t } from "../../../i18n/index.js";
 
 export const inputClass = "h-11 w-full min-w-0 rounded-lg border border-gray-200 bg-white px-3 text-sm font-semibold text-gray-950 outline-none focus:border-emerald-500";
@@ -36,7 +36,7 @@ export function PeoplePanel({ open, onClose, title, subtitle = "", historyKey, c
       {/* data-gesture-layer: a left-edge swipe here goes back like the back button and never switches UrMall to Explore. */}
       <aside className={`kt-urmall-screen-panel kt-explore-stack-enter fixed inset-0 ${zClass} flex w-screen flex-col overflow-hidden bg-gray-50 shadow-2xl`} data-back-swipe-scope data-swipe-follow data-gesture-layer="active">
         <header className="kt-header-glass flex h-16 shrink-0 items-center gap-3 px-3 sm:px-4">
-          <AppBackTab onBack={onClose} label={t("urmall.shell.backToUrMall")} historyKey={historyKey} />
+          <AppBackTab onBack={onClose} label={t("urmall.shell.backToUrMall")} historyKey={historyKey} transientLayer />
           <div className="min-w-0">
             <p className="text-xs font-black uppercase text-emerald-700">UrMall</p>
             <h2 className="truncate text-lg font-black text-gray-950">{title}</h2>
@@ -56,10 +56,9 @@ export function PeoplePanel({ open, onClose, title, subtitle = "", historyKey, c
 
 // Bottom sheet (same as UrMall's order / review sheets).
 export function PeopleSheet({ open, onClose, labelledBy, title, eyebrow = "", children, maxWidth = "max-w-lg" }) {
-  // Back (Android's button) closes the sheet; before, it sent KunThai to the
-  // background. Transient: picking something that opens a screen leaves no
-  // dead Back step behind.
-  const requestClose = useBrowserBack(open, onClose, `people-sheet-${labelledBy || "sheet"}`, { transient: true });
+  // Back (Android's button, a finger swipe) closes the sheet; picking
+  // something that opens a screen leaves no dead Back step behind.
+  const requestClose = useBackToClose(open, onClose, `people-sheet-${labelledBy || "sheet"}`);
   return (
     <AppPortal>
       <div

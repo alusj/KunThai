@@ -11,7 +11,6 @@ import {
 } from "../../../../Backend/services/explore/badgeRemovalService";
 import { badgeLabelKey } from "../../../../Backend/services/explore/verifiedIdentityModel";
 import { inlineErrorMessage } from "../../../../Backend/services/friendlyErrorService";
-import { useBrowserBack } from "../../../../Backend/hooks/useBrowserBack";
 import { useI18n } from "../../../../i18n";
 import CenteredModal from "../../../shared/CenteredModal";
 import { VerificationBadgeIcon } from "./VerificationBadge";
@@ -42,7 +41,6 @@ export default function BadgeRemovalForm({ category = "", credentialId = "", onC
   const [state, setState] = useState("form"); // form | sending | sent
   const [error, setError] = useState("");
   const close = () => { if (state !== "sending") onClose?.(); };
-  useBrowserBack(open, close, "badge-removal", { transient: true });
 
   useEffect(() => {
     if (!open) return undefined;

@@ -62,6 +62,7 @@ function trackStage(tracker, setStage) {
   };
 }
 import useBodyScrollLock from "../../../shared/useBodyScrollLock";
+import { useBackToClose } from "../../../../Backend/hooks/useBrowserBack";
 import { useI18n, t } from "../../../../i18n";
 import PromotionSetupPanel from "./Promotion/PromotionSetupPanel";
 import { normalizePromotionSettings } from "./Promotion/promotionSetup";
@@ -843,6 +844,7 @@ function VerticalEditorSheet({ accentClass, actionLabel, children, error = "", f
   };
   useUiLocale();
   useBodyScrollLock(open);
+  useBackToClose(open, () => { if (!processing) onClose?.(); }, `seller-editor-${formId}`);
   if (!open) return null;
   return createPortal(
     <div className="fixed inset-0 z-[1200] flex items-end" role="presentation">
@@ -938,6 +940,12 @@ function SellerItemActions({ label, canManage = true, onDelete, onEdit, onInsigh
   const [open, setOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  useBackToClose(open, () => {
+    if (deleting) return;
+    // The question "Delete?" goes back to the menu first.
+    if (confirmDelete) setConfirmDelete(false);
+    else setOpen(false);
+  }, "seller-listing-menu");
 
   async function copyLink() {
     try { await navigator.clipboard.writeText(await decorateShareUrl(shareUrl)); showToast("Link has been copied", "success"); } catch { showToast(t("urmall.biz.vert.copyFailed"), "danger"); }
@@ -966,6 +974,7 @@ function SellerItemActions({ label, canManage = true, onDelete, onEdit, onInsigh
 function VerticalPromoteSheet({ listingType, listing, onClose, onPromoted }) {
   useUiLocale();
   useBodyScrollLock(true);
+  useBackToClose(true, onClose, "seller-listing-promote");
   const [settings, setSettings] = useState(() => normalizePromotionSettings({ audience: "recommended" }));
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
@@ -1032,6 +1041,7 @@ function VerticalInsightsSheet({ listingType, businessId, listing, onClose }) {
   useUiLocale();
   useBodyScrollLock(true);
   const plan = useContext(VerticalPlanContext);
+  useBackToClose(true, onClose, "seller-listing-insights");
   const fetchInsights = useCallback(() => fetchVerticalListingInsights(listingType, listing), [listingType, listing]);
   const name = listing?.name || listing?.title || "";
   // Must be referentially stable: ProductInsightsScreen refetches when its

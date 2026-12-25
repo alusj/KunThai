@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useBackToClose } from "../../Backend/hooks/useBrowserBack";
 import { createPortal } from "react-dom";
 import { FiBriefcase, FiCheckCircle, FiFileText, FiShield, FiX } from "react-icons/fi";
 import InviteLocationNotice from "./InviteLocationNotice";
@@ -2824,6 +2825,7 @@ function CompanyOperatorInviteCard({ invite, operatorHasDocuments = false, onAcc
 
 function DocumentReuseDecisionModal({ invite, onClose, onContinue, onDeny }) {
   useI18n();
+  useBackToClose(invite, onClose, "transport-document-reuse");
   if (!invite) return null;
 
   return (

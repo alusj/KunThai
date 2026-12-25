@@ -135,7 +135,9 @@ export default function TransportBookingDrawer({ open, target, onClose, onCreate
   useBodyScrollLock(open);
   // Android's Back and a swipe from the left edge close the drawer, which
   // follows the finger (data-swipe-follow).
-  const requestBack = useBrowserBack(open, onClose, "transport-booking", { transient: true });
+  // The caution card covers it all, so there a swipe goes back at once.
+  const [showPassengerCaution, setShowPassengerCaution] = useState(false);
+  const requestBack = useBrowserBack(open, onClose, "transport-booking", { transient: true, swipe: showPassengerCaution ? "back" : "own" });
   const swipeRef = useBackSwipeRegistration(open, requestBack);
   const initialSelection = useMemo(() => selectionFromTarget(target), [target]);
   const [selection, setSelection] = useState(initialSelection);
@@ -160,7 +162,6 @@ export default function TransportBookingDrawer({ open, target, onClose, onCreate
   // addresses it opens with do not count as the passenger starting to type.
   const [locationSession, setLocationSession] = useState(0);
   const [areaPicker, setAreaPicker] = useState(null);
-  const [showPassengerCaution, setShowPassengerCaution] = useState(false);
   const [dontShowPassengerCaution, setDontShowPassengerCaution] = useState(false);
   // The answers KAI filled keep a gold outline and a "KAI" tag until changed.
   const kai = useKaiFilled();

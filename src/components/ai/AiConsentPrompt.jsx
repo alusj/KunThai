@@ -5,6 +5,7 @@ import { HiOutlineArrowLeft, HiOutlineShieldCheck, HiOutlineSparkles } from "rea
 
 import { AI_CONSENT_EVENT } from "../../Backend/services/ai/aiConsent";
 import { t, useI18n as useUiLocale } from "../../i18n/index.js";
+import { useBackToClose } from "../../Backend/hooks/useBrowserBack";
 
 // Only downloaded when someone opens the policy from the card.
 const TermsPoliciesScreen = lazy(() => import("../Explore/SocialMenu/terms/TermsPoliciesScreen.jsx"));
@@ -30,6 +31,10 @@ export default function AiConsentPrompt() {
     window.addEventListener(AI_CONSENT_EVENT, onRequest);
     return () => window.removeEventListener(AI_CONSENT_EVENT, onRequest);
   }, []);
+
+  // Back closes the policy, then answers "not now".
+  useBackToClose(Boolean(resolver), () => answer(false), "kai-consent");
+  useBackToClose(policyOpen, () => setPolicyOpen(false), "kai-consent-policy");
 
   // Open the policy at its KAI section. The policy is lazy and keeps growing
   // for a moment after it mounts, so keep re-aiming until the spot holds still,

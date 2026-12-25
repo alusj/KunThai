@@ -95,6 +95,7 @@ export default function SellerBoard({ onBack, permissions = null }) {
     boardNavigation.canPop,
     popBoardView,
     `marketplace-seller-board-${boardNavigation.entries.length}-${currentView}`,
+    { transient: true },
   );
 
   function openBoardView(screen, state = {}) {

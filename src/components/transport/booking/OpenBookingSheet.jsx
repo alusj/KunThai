@@ -150,7 +150,9 @@ export default function OpenBookingSheet({ open, draft = null, onClose, onOpenTr
   const requestCloseRef = useRef(null);
   // Android's Back and a swipe from the left edge close the sheet, which
   // follows the finger (data-swipe-follow).
-  const requestBack = useBrowserBack(open, () => requestCloseRef.current?.(), "open-booking", { transient: true });
+  // The caution card covers it all, so there a swipe goes back at once.
+  const [showCaution, setShowCaution] = useState(false);
+  const requestBack = useBrowserBack(open, () => requestCloseRef.current?.(), "open-booking", { transient: true, swipe: showCaution ? "back" : "own" });
   const swipeRef = useBackSwipeRegistration(open, requestBack);
   const country = getActiveCountryProfile();
   const currency = country.currency.code;
@@ -182,7 +184,6 @@ export default function OpenBookingSheet({ open, draft = null, onClose, onOpenTr
   // until the notice changes (any edit clears it).
   const [inviteNotice, setInviteNotice] = useState("");
   const [session, setSession] = useState(0);
-  const [showCaution, setShowCaution] = useState(false);
   const [dontShowCaution, setDontShowCaution] = useState(false);
   // The booking just sent: the live "Finding an operator…" panel replaces the form.
   const [finding, setFinding] = useState(null);

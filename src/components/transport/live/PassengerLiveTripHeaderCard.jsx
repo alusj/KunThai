@@ -1,4 +1,5 @@
 import { createElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useBackToClose } from "../../../Backend/hooks/useBrowserBack";
 import {
   FiAlertTriangle,
   FiCheckCircle,
@@ -79,6 +80,8 @@ export default function PassengerLiveTripHeaderCard({ onOpenTrips }) {
       return false;
     });
   }, [clearCloseTimer]);
+
+  useBackToClose(menuOpen, () => closeMenu(), "transport-live-trip-menu");
 
   const openMenu = useCallback(() => {
     clearCloseTimer();

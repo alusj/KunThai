@@ -1,4 +1,5 @@
 import { createElement, useEffect, useMemo, useState } from "react";
+import { useBackToClose } from "../../../Backend/hooks/useBrowserBack";
 import { formatTripPickupTime } from "../shared/pickupTime";
 import {
   CheckCircle2,
@@ -148,6 +149,10 @@ export default function TransportMenuDrawer({ open, onClose, onViewFleet, onOpen
   }, [open]);
 
   useBodyScrollLock(open);
+  // The menu stays loaded while closed, so it and its open page are linked to
+  // Back here and not through their arrows.
+  useBackToClose(open, onClose, "transport-passenger-menu");
+  useBackToClose(open && activeScreen, closeActiveScreen, "transport-passenger-menu-screen");
 
   useEffect(() => {
     if (!open) return undefined;
@@ -168,6 +173,11 @@ export default function TransportMenuDrawer({ open, onClose, onViewFleet, onOpen
       window.removeEventListener("keydown", handleKeyDown);
     };
   }, [activeScreen, onClose, open]);
+
+  function closeActiveScreen() {
+    setActiveScreen(null);
+    setSupportSeed(null);
+  }
 
   function closeDrawer() {
     onClose?.();
@@ -290,10 +300,7 @@ export default function TransportMenuDrawer({ open, onClose, onViewFleet, onOpen
           <PassengerMenuPageHeader
             title={translateUi(activeTitle)}
             eyebrow="UrRide"
-            onBack={() => {
-              setActiveScreen(null);
-              setSupportSeed(null);
-            }}
+            onBack={closeActiveScreen}
           />
           <div className="kt-safe-scroll-bottom min-h-0 flex-1 overflow-y-auto bg-gray-50 px-4 pt-4 sm:px-6 lg:px-8">
             {renderActiveScreen(visibleScreen)}

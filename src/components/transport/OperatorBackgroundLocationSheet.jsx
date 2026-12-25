@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useBackToClose } from "../../Backend/hooks/useBrowserBack";
 import { FiBell, FiMapPin, FiPower, FiShield } from "react-icons/fi";
 
 import { t, useI18n } from "../../i18n";
@@ -31,7 +32,8 @@ export default function OperatorBackgroundLocationSheet() {
     };
   }, []);
 
-  if (!request) return null;
+  // Back is "Not now", like closing any other box.
+  useBackToClose(request, () => answer("later"), "transport-background-location");
 
   function answer(choice) {
     const current = requestRef.current;
@@ -39,6 +41,8 @@ export default function OperatorBackgroundLocationSheet() {
     setRequest(null);
     current?.resolve(choice);
   }
+
+  if (!request) return null;
 
   const android = request.platform === "android";
 

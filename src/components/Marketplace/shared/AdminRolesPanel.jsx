@@ -13,6 +13,7 @@ import { useI18n, t } from "../../../i18n";
 import { uiText as translateUi } from "../../../i18n/index.js";
 import { shortErrorToast } from "../../../Backend/services/friendlyErrorService";
 import AppPortal from "../../shared/AppPortal";
+import { useBackToClose } from "../../../Backend/hooks/useBrowserBack";
 
 // Invitee side of UrMall business admins: respond to invitations, see the
 // responsibilities each owner assigned, and leave a business at any time.
@@ -22,6 +23,7 @@ export default function AdminRolesPanel() {
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState("");
   const [leavingRow, setLeavingRow] = useState(null);
+  useBackToClose(Boolean(leavingRow), () => { if (!busyId) setLeavingRow(null); }, "urmall-leave-business");
 
   async function load() {
     try {

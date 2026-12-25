@@ -22,6 +22,7 @@ import { hasBusinessPlans } from "../../../../../../../../Backend/services/marke
 import { uiText as translateUi } from "../../../../../../../../i18n/index.js";
 import { shortErrorToast } from "../../../../../../../../Backend/services/friendlyErrorService";
 import AppPortal from "../../../../../../../shared/AppPortal";
+import { useBackToClose } from "../../../../../../../../Backend/hooks/useBrowserBack";
 
 const STATUS_STYLES = {
   pending: "bg-amber-50 text-amber-700 border-amber-100",
@@ -54,6 +55,8 @@ export default function BusinessAdmins({ onBack, onOpenPlans }) {
   const [lookup, setLookup] = useState({ status: "idle", name: "", message: "" });
   const [actionAdmin, setActionAdmin] = useState(null);
   const [responsibilityAdmin, setResponsibilityAdmin] = useState(null);
+  useBackToClose(Boolean(actionAdmin), () => setActionAdmin(null), "seller-admin-actions");
+  useBackToClose(Boolean(responsibilityAdmin), () => setResponsibilityAdmin(null), "seller-admin-responsibilities");
   const [responsibilityDraft, setResponsibilityDraft] = useState({});
   const [savingResponsibilities, setSavingResponsibilities] = useState(false);
   const [planState, setPlanState] = useState(null);

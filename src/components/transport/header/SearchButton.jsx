@@ -1,6 +1,7 @@
 // Opens transport identity search for operators, codes, plates, and fleet types.
 
 import { useEffect, useMemo, useState } from "react";
+import { useBackToClose } from "../../../Backend/hooks/useBrowserBack";
 import { Building2, MapPin, Search, Star, UserRound, X } from "lucide-react";
 
 import AppPortal from "../../shared/AppPortal";
@@ -50,6 +51,7 @@ export default function SearchButton({ onOpenChange, onViewCompany, onViewFleet 
   const [serverResults, setServerResults] = useState([]);
   const [searching, setSearching] = useState(false);
   const [serverFailed, setServerFailed] = useState(false);
+  useBackToClose(open, () => setOpen(false), "transport-search");
 
   useEffect(() => {
     if (!open) return undefined;

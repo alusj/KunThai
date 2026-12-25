@@ -1,10 +1,13 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { createPortal } from "react-dom";
 
+import { useBackToClose } from "../../Backend/hooks/useBrowserBack";
+
 // Shared registration / confirmation modal. Always centered on every screen
 // size, sits above a strong blurred backdrop so nothing behind it shows through,
 // and animates in and out with a spring pop. Driven by an `open` prop so
-// AnimatePresence can run the exit animation before unmounting.
+// AnimatePresence can run the exit animation before unmounting. The phone's Back
+// closes it (leave `onClose` out while it is saving).
 
 const backdrop = {
   hidden: { opacity: 0 },
@@ -29,6 +32,7 @@ export default function CenteredModal({
   // low-end phones, and a short tween instead of the spring.
   quick = false,
 }) {
+  useBackToClose(open, onClose, "kt-centered-modal");
   if (typeof document === "undefined") return null;
 
   return createPortal(

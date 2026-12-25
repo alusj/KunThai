@@ -14,12 +14,15 @@ export default function AppBackTab({
   className = "",
   iconSize = 32,
   useHistoryLayer = true,
+  // Closes in other ways than Back too (or goes one step back inside itself,
+  // with the step in historyKey): it never leaves a dead Back press behind.
+  transientLayer = false,
   enableSwipe = true,
   swipeOptions,
   style,
 }) {
   useUiLocale();
-  const goBack = useBrowserBack(Boolean(onBack && useHistoryLayer), onBack, historyKey);
+  const goBack = useBrowserBack(Boolean(onBack && useHistoryLayer), onBack, historyKey, { transient: transientLayer });
   const handleBack = useCallback(() => {
     if (useHistoryLayer) {
       goBack?.();

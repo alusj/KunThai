@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { ExternalLink, ShieldAlert } from "lucide-react";
 
 import { haptics, sounds } from "../../../Backend/services/feedbackService";
+import { useBackToClose } from "../../../Backend/hooks/useBrowserBack";
 import { useI18n } from "../../../i18n";
 import { openLegalPage } from "../../shared/legalLinks";
 import { listingCautionContent } from "./listingCaution";
@@ -15,6 +16,7 @@ import { listingCautionContent } from "./listingCaution";
 export default function ListingCautionDialog({ open, kind, onCancel, onConfirm }) {
   const { t } = useI18n();
   const content = listingCautionContent(kind);
+  useBackToClose(open, onCancel, "listing-caution");
 
   useEffect(() => {
     if (!open) return undefined;

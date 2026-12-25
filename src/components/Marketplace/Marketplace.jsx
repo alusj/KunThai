@@ -509,6 +509,7 @@ export default function Marketplace({ active = true, nav, setNav, onActivityChan
         hideHeader
       >
         <Messages
+          active={activeUtility === "messages"}
           initialConversationId={messageConversationId}
           onInitialConversationHandled={() => setMessageConversationId("")}
           onBack={() => setActiveUtility(null)}
@@ -523,7 +524,7 @@ export default function Marketplace({ active = true, nav, setNav, onActivityChan
         onClose={() => setActiveUtility(null)}
         hideHeader
       >
-        <Orders onBack={() => setActiveUtility(null)} onProductOpen={openProductFromUtility} />
+        <Orders active={activeUtility === "orders"} onBack={() => setActiveUtility(null)} onProductOpen={openProductFromUtility} />
       </UtilityScreen>
 
       <PeopleHub onRegisterBusiness={openMyBiz} />
@@ -560,7 +561,7 @@ function UtilityScreen({ children, hideHeader = false, open, onClose, subtitle, 
       >
         {!hideHeader ? (
           <header className="kt-header-glass flex h-16 items-center gap-3 px-3 sm:px-4">
-            <AppBackTab onBack={onClose} label={t("urmall.shell.backToUrMall")} historyKey={`urmall-${title}`} />
+            <AppBackTab onBack={onClose} label={t("urmall.shell.backToUrMall")} historyKey={`urmall-${title}`} useHistoryLayer={false} />
             <div className="min-w-0">
               <p className="text-xs font-black uppercase text-emerald-700">UrMall</p>
               <h2 className="truncate text-lg font-black text-gray-950">{translateUi(title)}</h2>

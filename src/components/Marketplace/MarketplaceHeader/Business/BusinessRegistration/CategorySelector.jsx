@@ -4,6 +4,7 @@ import { HiOutlineChevronDown, HiOutlineXMark } from "react-icons/hi2";
 
 import { useI18n, t } from "../../../../../i18n";
 import { uiText as translateUi } from "../../../../../i18n/index.js";
+import { useBackToClose } from "../../../../../Backend/hooks/useBrowserBack";
 
 export default function CategorySelector({
   categories,
@@ -17,6 +18,7 @@ export default function CategorySelector({
 }) {
   useI18n();
   const [open, setOpen] = useState(false);
+  useBackToClose(open, () => setOpen(false), "seller-category-list");
   const menuRef = useRef(null);
 
   useEffect(() => {

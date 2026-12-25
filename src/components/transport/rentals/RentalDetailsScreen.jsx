@@ -45,7 +45,7 @@ export default function RentalDetailsScreen({ rentalId, onBack, onOpenCompany })
   }
   if (mapOpen && rental) return <NearbyAreaScreen onBack={() => setMapOpen(false)} initialDestination={{ id: rental.id, type: "rental", name: rental.title, address: rental.pickup_address, latitude: rental.latitude, longitude: rental.longitude, lat: rental.latitude, lng: rental.longitude, description: i18nText("ui.literals.kc9e2ca1983f7") }} autoRoute />;
   return <div className="min-h-screen bg-slate-50 pb-20 text-slate-950">
-    <AppBackTab label={screen === "about" ? i18nText("ui.literals.k167914fa4745") : i18nText("ui.literals.kc796d78e4edf")} onBack={screen === "about" ? onBack : () => setScreen("about")} />
+    <AppBackTab label={screen === "about" ? i18nText("ui.literals.k167914fa4745") : i18nText("ui.literals.kc796d78e4edf")} onBack={screen === "about" ? onBack : () => setScreen("about")} historyKey={`transport-rental-${screen}`} transientLayer />
     <main className="w-full space-y-4 px-4 py-5 sm:px-6 lg:px-8">
       <h1 className="text-2xl font-black">{rental?.title || i18nText("ui.literals.k3980758569d2")}</h1>
       {error && <div role="alert" className="rounded-2xl bg-rose-50 p-4 font-semibold text-rose-800">{translateUi(error)}<button type="button" onClick={refresh} className="ml-3 underline">{i18nText("ui.literals.k042c862e4467")}</button></div>}

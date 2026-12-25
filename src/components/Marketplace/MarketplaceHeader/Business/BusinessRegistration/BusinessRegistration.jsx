@@ -23,6 +23,7 @@ import { useBusinessRegistrationAi } from "./useBusinessRegistrationAi";
 import { useI18n, t } from "../../../../../i18n";
 import { REGISTRATION_KINDS } from "../../../../../Backend/services/registration/registrationTaskCore";
 import { getAdoptableRegistrationTask } from "../../../../../Backend/services/registration/registrationTaskRunner";
+import { useBrowserBack } from "../../../../../Backend/hooks/useBrowserBack";
 
 const STEP_TITLE_KEYS = [
   "stepIdentity",
@@ -116,6 +117,15 @@ function BusinessRegistrationFlow({ mode = "create", onComplete, onExit, onResta
     onExit?.();
   }
 
+  // Back goes to the step before, like the arrow. The first page (or the
+  // editor) has the step of the screen it stands on, which leaves the form.
+  useBrowserBack(
+    Boolean(!editing && acceptedCaution && (registration.step > 0 || !resuming)),
+    handleRegistrationBack,
+    `seller-registration-form-${registration.step}`,
+    { transient: true },
+  );
+
   const enhancedRegistration = {
     ...registration,
     openCurrentLocationPicker() {
@@ -194,6 +204,7 @@ function BusinessRegistrationFlow({ mode = "create", onComplete, onExit, onResta
                       onBack={onExit}
                       label={t("urmall.biz.reg.backToUrmall")}
                       historyKey="seller-registration-caution"
+                      useHistoryLayer={false}
                       className="rounded-full border border-gray-200 bg-white hover:bg-gray-50"
                     />
                   </div>
@@ -280,6 +291,7 @@ function BusinessRegistrationFlow({ mode = "create", onComplete, onExit, onResta
             onBack={handleRegistrationBack}
             label={editing ? t("urmall.biz.reg.backPrevScreen") : registration.step > 0 ? t("urmall.biz.reg.backPrevStep") : t("urmall.biz.reg.backToGuidance")}
             historyKey={editing ? "seller-business-editor" : "seller-registration-form"}
+            useHistoryLayer={false}
             className="rounded-full border border-gray-200 bg-white hover:bg-gray-50"
           />
           <div className="min-w-0 flex-1">

@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 
 import AppPortal from "../AppPortal";
+import { useBackToClose } from "../../../Backend/hooks/useBrowserBack";
 import NearbyAreaScreen from "../../transport/NearbyAreaScreen";
 import {
   AddressAccuracyCaution,
@@ -465,6 +466,8 @@ export default function SavedAddressBook({
     () => addresses.find((address) => getKey(address) === menuKey) || null,
     [addresses, getKey, menuKey],
   );
+  useBackToClose(Boolean(form), () => setForm(null), "address-book-form");
+  useBackToClose(Boolean(menuAddress), () => setMenuKey(""), "address-book-menu");
 
   useEffect(() => {
     if (!highlightKey) return undefined;

@@ -20,6 +20,7 @@ import NotificationSettings from "../../Explore/ExploreTabs/notification/compone
 import { NAV_TRANSITION_MS, navMotionClass } from "../navigationMotion";
 import { t, useI18n } from "../../../i18n";
 import { t as i18nText } from "../../../i18n/index";
+import { useBackToClose } from "../../../Backend/hooks/useBrowserBack";
 
 // Each department's notifications on their own screen: Explore's settings
 // open Explore's, UrMall's open UrMall's, UrRide's open UrRide's. Every screen
@@ -315,6 +316,7 @@ export default function NotificationSettingsScreen({ open, onClose, sector = "ex
   useI18n();
   const [rendered, setRendered] = useState(open);
   const [closing, setClosing] = useState(false);
+  useBackToClose(open, onClose, "notification-settings");
   const timerRef = useRef(null);
 
   useEffect(() => {

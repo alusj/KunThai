@@ -1,4 +1,5 @@
 import { createElement, useCallback, useEffect, useRef, useState } from "react";
+import { useBackToClose } from "../../Backend/hooks/useBrowserBack";
 import { formatTripPickupTime } from "./shared/pickupTime";
 import { passengerPickupWarning, tripOnTheWayAt } from "./shared/tripTiming";
 import useNowTick from "./shared/useNowTick";
@@ -502,6 +503,7 @@ function TripCard({ trip, now, onOpenActions, onTrackParcel, onCancel, onFindAno
 function TripCardMenu({ trip, operatorPhone, completed, onViewFleet, onReport, onReview }) {
   useI18n();
   const [open, setOpen] = useState(false);
+  useBackToClose(open, () => setOpen(false), "transport-trip-card-menu");
   const rootRef = useRef(null);
 
   useEffect(() => {

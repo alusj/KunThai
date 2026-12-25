@@ -6,6 +6,7 @@ import { CheckCircle2, MapPin, PackageCheck, Truck } from "lucide-react";
 import AppPortal from "../../../shared/AppPortal";
 import AppBackTab from "../../../shared/AppBackTab";
 import useBodyScrollLock from "../../../shared/useBodyScrollLock";
+import { useBackToClose } from "../../../../Backend/hooks/useBrowserBack";
 import { formatCurrency } from "../../../../Backend/utils/formatCurrency";
 import { fetchBuyerDeliveryAddresses } from "../../../../Backend/services/marketplace/buyerMarketplaceService";
 import { useI18n, t } from "../../../../i18n";
@@ -58,6 +59,7 @@ export default function CartDrawer({
   onCheckout,
 }) {
   useI18n();
+  useBackToClose(open, onClose, "urmall-cart");
   const [deliveryLocation, setDeliveryLocation] = useState("");
   const [checkoutStatus, setCheckoutStatus] = useState("");
   const [deliveryMode, setDeliveryMode] = useState("delivery");

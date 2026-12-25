@@ -4,6 +4,7 @@ import { LockKeyhole, ShieldCheck, X } from "lucide-react";
 
 import { t } from "../../i18n";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../i18n/index.js";
+import { useBackToClose } from "../../Backend/hooks/useBrowserBack";
 
 // One slim line ("Private" / "Supervised" + a short hint + Read more); the
 // full explanation opens in a sheet only when asked for.
@@ -63,6 +64,7 @@ export default function MessagePrivacyNotice({ compact = false, variant = "explo
 }
 
 function PrivacySheet({ copy, Icon, label, pillClass, onClose }) {
+  useBackToClose(true, onClose, "message-privacy");
   useEffect(() => {
     function onKey(event) {
       if (event.key === "Escape") onClose();

@@ -179,10 +179,13 @@ export default function Business({ initialScreen = "", initialChat = null, initi
   const popSellerScreen = sellerNavigation.pop;
   const pushSellerScreen = sellerNavigation.push;
   const sellerCurrentEntry = sellerNavigation.current;
+  // The dashboard itself, then the screen over it: Back leaves one at a time.
+  useBrowserBack(Boolean(onBack), onBack, "marketplace-seller-dashboard", { transient: true });
   const goBackSellerScreen = useBrowserBack(
     sellerNavigation.canPop,
     popSellerScreen,
     `marketplace-seller-${sellerNavigation.entries.length}-${activeScreen}`,
+    { transient: true },
   );
 
   // Keeps the switch animation up until the newly selected business AND its

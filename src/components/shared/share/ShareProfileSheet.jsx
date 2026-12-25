@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useBackToClose } from "../../../Backend/hooks/useBrowserBack";
 import { createPortal } from "react-dom";
 import { Copy, Link2, QrCode, Share2, X } from "lucide-react";
 
@@ -64,6 +65,7 @@ export default function ShareProfileSheet({ open, onClose, kind, profileId, name
   // waits for it so a quick tap never sends a link that cannot credit them.
   const decoratedUrlRef = useRef(null);
   useBodyScrollLock(open);
+  useBackToClose(open, onClose, "share-profile");
 
   useEffect(() => {
     if (!open || !kind || !profileId) return undefined;

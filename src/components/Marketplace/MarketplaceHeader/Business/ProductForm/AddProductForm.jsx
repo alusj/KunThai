@@ -15,6 +15,7 @@ import { useListingCautionGate } from "../../../shared/useListingCautionGate";
 import AppBackTab from "../../../../shared/AppBackTab";
 import { StepScrollTransition } from "../../../../shared/motion";
 import { useDirectionalStep } from "../../../../shared/motionHooks";
+import { useBrowserBack } from "../../../../../Backend/hooks/useBrowserBack";
 
 const STEPS = [
   { titleKey: "stepBasics", component: ProductBasicsStep },
@@ -39,6 +40,8 @@ export default function AddProductForm({ mode = "create", product = null, onCanc
       window.setTimeout(() => onComplete?.(savedProduct), 360);
     },
   });
+  // Back goes to the step before, like the arrow; the first step leaves the form.
+  useBrowserBack(productForm.step > 0, productForm.back, `marketplace-product-form-${productForm.step}`, { transient: true });
   const StepComponent = STEPS[productForm.step].component;
   const editing = mode === "edit";
   const stepSlideDirection = useDirectionalStep(productForm.step);

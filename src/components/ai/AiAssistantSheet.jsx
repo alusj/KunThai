@@ -33,6 +33,7 @@ import { aiSurfaceLabel } from "../../Backend/services/ai/aiSurfaceService";
 import useBodyScrollLock from "../shared/useBodyScrollLock";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../i18n/index.js";
 import { inlineErrorMessage } from "../../Backend/services/friendlyErrorService";
+import { useBackToClose } from "../../Backend/hooks/useBrowserBack";
 
 // KAI — the shared assistant sheet.
 //
@@ -116,6 +117,7 @@ export default function AiAssistantSheet({ open, request, onClose }) {
 
   useBodyScrollLock(open);
   const closeFromBackdrop = useBackdropClose(open, onClose);
+  useBackToClose(open, onClose, "kai-sheet");
 
   const sourceText = String(request?.text || "").trim();
   const resultKind = ai.result?.kind || "";

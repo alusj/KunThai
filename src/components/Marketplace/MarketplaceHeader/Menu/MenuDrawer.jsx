@@ -26,6 +26,7 @@ import UrMallBuyerSettingsPanel from "./UrMallBuyerSettingsPanel";
 import AppBackTab from "../../../shared/AppBackTab";
 import { SlidePanel, useSlidePanel } from "../../../shared/SlideTransition";
 import useBodyScrollLock from "../../../shared/useBodyScrollLock";
+import { useBackToClose } from "../../../../Backend/hooks/useBrowserBack";
 import SavedAddressBook from "../../../shared/savedAddresses/SavedAddressBook";
 import { showToast } from "../../../../Backend/services/toastService";
 import { useI18n, t } from "../../../../i18n";
@@ -308,6 +309,9 @@ export default function MenuDrawer({ open, onClose, onRequestedScreenHandled, re
   }, [onRequestedScreenHandled, open, requestedScreen]);
 
   useBodyScrollLock(open);
+  // The menu first, then the page inside it: Back leaves them in turn.
+  useBackToClose(open, onClose, "urmall-buyer-menu");
+  useBackToClose(Boolean(open && active), () => setActive(null), "urmall-buyer-menu-page");
 
   useEffect(() => {
     if (!open) return undefined;

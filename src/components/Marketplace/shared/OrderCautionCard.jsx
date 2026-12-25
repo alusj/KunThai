@@ -107,7 +107,7 @@ export default function OrderCautionDialog({ kind, onResolve }) {
     onResolveRef.current?.(resultRef.current);
   }, []);
 
-  const closeLayer = useBrowserBack(true, finish, `urmall-order-caution-${content.kind}`);
+  const closeLayer = useBrowserBack(true, finish, `urmall-order-caution-${content.kind}`, { transient: true, swipe: "back" });
 
   const close = useCallback((action) => {
     if (resolvedRef.current) return;

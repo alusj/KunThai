@@ -22,6 +22,7 @@ import { t as i18nText } from "../../i18n/index";
 import { uiText as translateUi } from "../../i18n/index.js";
 import { inlineErrorMessage } from "../../Backend/services/friendlyErrorService";
 import Photo from "../shared/Photo";
+import { useBackToClose, useBrowserBack } from "../../Backend/hooks/useBrowserBack";
 
 const BUYER_ORDER_SCOPE = "urmall:buyer:orders";
 
@@ -58,13 +59,17 @@ function orderShareText(order) {
   ].filter(Boolean).join("\n");
 }
 
-export default function Orders({ compact = false, onBack, onProductOpen }) {
+export default function Orders({ active = true, compact = false, onBack, onProductOpen }) {
   useI18n();
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [openMenuId, setOpenMenuId] = useState("");
+  // This screen stays built while it is closed (active): only the open one
+  // has a Back step. In the buyer menu (compact) the menu has it.
+  useBrowserBack(Boolean(active && !compact), onBack, "urmall-orders", { transient: true });
+  useBackToClose(Boolean(active && openMenuId), () => setOpenMenuId(""), "urmall-order-menu");
 
   useEffect(() => {
     let alive = true;
@@ -204,7 +209,7 @@ export default function Orders({ compact = false, onBack, onProductOpen }) {
     <main className={compact ? "bg-gray-50" : "min-h-screen bg-gray-50"}>
       {!compact ? (
         <header className="sticky top-0 z-20 flex h-16 items-center gap-3 border-b bg-white px-4">
-          <AppBackTab onBack={onBack} label={t("urmall.shell.backToUrMall")} historyKey="marketplace-orders" />
+          <AppBackTab onBack={onBack} label={t("urmall.shell.backToUrMall")} historyKey="marketplace-orders" useHistoryLayer={false} />
           <div>
             <h1 className="text-lg font-black text-gray-950">{t("urmall.orders.title")}</h1>
             <p className="text-xs font-bold text-gray-500">{t("urmall.orders.subtitle")}</p>

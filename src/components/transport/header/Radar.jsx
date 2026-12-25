@@ -2,6 +2,7 @@
 // Passenger operator scanner.
 
 import { useEffect, useMemo, useState } from "react";
+import { useBackToClose } from "../../../Backend/hooks/useBrowserBack";
 import { MapPin, Radio, Target, X } from "lucide-react";
 
 import AppPortal from "../../shared/AppPortal";
@@ -47,6 +48,7 @@ export default function Radar({ onOpenChange, onViewFleet }) {
   const [operators, setOperators] = useState([]);
   const [error, setError] = useState("");
   const [category, setCategory] = useState("operators");
+  useBackToClose(open, () => setOpen(false), "transport-radar");
 
   const nearbyOperators = useMemo(
     () => sortNearby(operators.filter((fleet) => fleet.activeStatus === "active")),

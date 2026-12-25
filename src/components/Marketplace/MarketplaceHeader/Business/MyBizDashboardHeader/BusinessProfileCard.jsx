@@ -30,6 +30,7 @@ import { t as i18nText } from "../../../../../i18n/index";
 import TrustedTag from "../../../../shared/TrustedTag";
 import { isTrustedSetup, isVerifiedStatus } from "../../../../../Backend/services/setupStatus";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../../../../i18n/index.js";
+import { useBackToClose } from "../../../../../Backend/hooks/useBrowserBack";
 
 const TIER_BADGE = { pro: "Pro", premium: "Premium" };
 
@@ -67,6 +68,7 @@ export default function BusinessProfileCard({ business, canEditPictures = false,
   });
   // The page behind the Seller Board stays still while the board is open.
   useBodyScrollLock(actionsOpen);
+  useBackToClose(actionsOpen, () => setActionsOpen(false), "seller-board-menu");
 
   const actionItems = [
     ...(business?.id ? [{

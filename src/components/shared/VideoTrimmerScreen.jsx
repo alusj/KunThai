@@ -6,6 +6,7 @@ import { canTrimVideos, formatVideoMb, shouldTrimInstantly, trimVideoFile } from
 import { canCompressVideosNatively, compressVideoForUpload } from "../../Backend/services/media/nativeVideoCompression";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../i18n/index.js";
 import { inlineErrorMessage } from "../../Backend/services/friendlyErrorService";
+import { useBackToClose } from "../../Backend/hooks/useBrowserBack";
 
 const MIN_CLIP_SECONDS = 1;
 
@@ -57,6 +58,12 @@ export default function VideoTrimmerScreen({
   const [trimming, setTrimming] = useState(false);
   const [trimProgress, setTrimProgress] = useState(0);
   const [error, setError] = useState("");
+  // Back leaves without trimming. No swipe here: the trim handles are dragged.
+  useBackToClose(true, () => {
+    if (trimming) return;
+    stopPreview();
+    onCancel?.();
+  }, "video-trimmer", { swipe: "own" });
 
   const videoUrl = useMemo(() => URL.createObjectURL(file), [file]);
 

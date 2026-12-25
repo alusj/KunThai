@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useBackToClose } from "../../../Backend/hooks/useBrowserBack";
 import { FiRadio, FiX } from "react-icons/fi";
 
 import AppPortal from "../AppPortal";
@@ -16,6 +17,7 @@ export default function LiveShareDurationSheet({ open, onClose, onStart, body = 
   const [minutes, setMinutes] = useState(15);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  useBackToClose(open, busy ? undefined : onClose, "live-share-duration");
   if (!open) return null;
 
   async function start() {

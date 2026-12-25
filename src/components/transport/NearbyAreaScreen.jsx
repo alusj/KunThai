@@ -1,4 +1,5 @@
 import DialCodeInput from "../shared/DialCodeInput";
+import { useBackToClose } from "../../Backend/hooks/useBrowserBack";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import AreaViewErrorBoundary from "./area/AreaViewErrorBoundary";
 import { getPreciseCurrentPosition } from "../../Backend/utils/precisePosition";
@@ -2003,6 +2004,15 @@ function NearbyAreaScreenContent({
     closeAddLocation();
   }, [addLocationMode, closeAddLocation]);
 
+  // The phone's Back: the map (or its picker or price preview) first, then each
+  // box on top of it. This screen stays loaded while closed, so it is linked by
+  // `active`: a new Back step each time it opens, not only the first time.
+  useBackToClose(active, onBack, `area-${mode}`);
+  useBackToClose(active && !isSpecialMode && !focusMode && locationPanelOpen, () => setLocationPanelOpen(false), "area-place-card");
+  useBackToClose(active && !isSpecialMode && searchOverlayOpen, () => setSearchOverlayOpen(false), "area-search");
+  useBackToClose(active && !isSpecialMode && adding, handleAddLocationBack, "area-add-location");
+  useBackToClose(active && adding && addLocationLocateCautionOpen, () => setAddLocationLocateCautionOpen(false), "area-locate-caution");
+
   const startAddLocationDropPin = useCallback(() => {
     setAddLocationLocateCautionOpen(false);
     setAdding(true);
@@ -2570,6 +2580,8 @@ function NearbyAreaScreenContent({
               }}
               label={mapLocked ? t("urride.areaView.mapLocked") : backLabel}
               historyKey="transport-nearby-area"
+              // Linked above: this bar is gone while a pin is dropped.
+              useHistoryLayer={false}
               enableSwipe={false}
               className={`h-12 w-12 ${mapLocked ? "kt-glass-clear opacity-70" : "kt-glass-float"}`}
               iconSize={22}

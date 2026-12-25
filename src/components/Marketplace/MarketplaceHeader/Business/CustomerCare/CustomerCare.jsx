@@ -29,6 +29,7 @@ import { ComposerContextBar } from "../../../../shared/messageActions/MessageAct
 import MarketplaceChatMessages from "../../../MarketplaceChatMessages";
 import { addDeliveredMessage } from "../../../../../Backend/services/marketplace/marketplaceLiveMessages";
 import { useAppReturn } from "../../../../../Backend/hooks/useAppReturn";
+import { useBrowserBack } from "../../../../../Backend/hooks/useBrowserBack";
 
 const CONVERSATION_TRANSITION_MS = NAV_TRANSITION_MS;
 
@@ -89,6 +90,8 @@ export default function CustomerCare({ onBack, initialChat = null } = {}) {
     () => (activeId ? conversations.find((conversation) => conversation.id === activeId) || null : null),
     [activeId, conversations],
   );
+  // Back leaves an open chat for the list first.
+  useBrowserBack(Boolean(activeConversation), closeConversation, "seller-message-conversation", { transient: true });
   const visibleConversation = activeConversation || closingConversation;
   const activeConversationRef = useRef(null);
   activeConversationRef.current = activeConversation;

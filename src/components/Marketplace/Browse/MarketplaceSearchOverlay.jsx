@@ -23,6 +23,7 @@ import PhotoSearchPanel from "./PhotoSearchPanel";
 import { openPeopleScreen } from "../people/peopleEvents";
 import { openProductRequest } from "../requests/productRequestEvents";
 import { openExploreResult } from "../../../Backend/services/ai/aiEntityNavigation";
+import { useBackToClose } from "../../../Backend/hooks/useBrowserBack";
 import { useI18n } from "../../../i18n";
 import { useAiAvailability } from "../../../Backend/hooks/useAiTask";
 import { openAiChat } from "../../../Backend/services/ai/aiSurfaceService";
@@ -276,6 +277,11 @@ export default function MarketplaceSearchOverlay({
   const showCode = Boolean(detectPublicCodeKind(trimmed)) && codeLookup.kind;
   const hasResults = rows.length || stores.length || categoryMatches.length || showCode;
   const searchPending = catalogLoading || remote.loading;
+
+  // Back closes the list or the photo search first, then the search itself.
+  useBackToClose(open, close, "urmall-search");
+  useBackToClose(Boolean(open && photoFile), () => setPhotoFile(null), "urmall-photo-search");
+  useBackToClose(Boolean(open && filterOpen), () => setFilterOpen(false), "urmall-search-filter");
 
   if (!open) return null;
 

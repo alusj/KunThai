@@ -11,6 +11,7 @@ import { getProductMinimumOrderQuantity } from "../../../../Backend/services/mar
 import { useI18n, t } from "../../../../i18n";
 import { t as i18nText } from "../../../../i18n/index";
 import Photo from "../../../shared/Photo";
+import { useBackToClose } from "../../../../Backend/hooks/useBrowserBack";
 
 function productLink(item) {
   const productId = item.productId || item.product?.id;
@@ -21,6 +22,7 @@ function productLink(item) {
 export default function CartItem({ item, onUpdateQty, onRemoveItem, onViewProduct }) {
   useI18n();
   const [menuOpen, setMenuOpen] = useState(false);
+  useBackToClose(menuOpen, () => setMenuOpen(false), "urmall-cart-item-menu");
   const [copied, setCopied] = useState(false);
   const stock = Number(item.product?.stock || 0);
   const minimumQuantity = getProductMinimumOrderQuantity(item.product);

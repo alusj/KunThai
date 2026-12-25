@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useBackToClose } from "../../../Backend/hooks/useBrowserBack";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { FiCrosshair, FiNavigation, FiStopCircle, FiX } from "react-icons/fi";
@@ -146,6 +147,7 @@ const ADDRESS_REFRESH_METRES = 200;
 // measured speed, so it is not needed here.)
 export default function LiveLocationViewer({ open, onClose, onRoute, title = "", pinName = "", source, isMine = false, returnTo = "" }) {
   useI18n();
+  useBackToClose(open && source, onClose, "live-location-viewer");
   const mapNode = useRef(null);
   const mapRef = useRef(null);
   const targetMarker = useRef(null);

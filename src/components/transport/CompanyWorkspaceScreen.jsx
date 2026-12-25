@@ -57,7 +57,7 @@ import useProfilePictures from "../shared/useProfilePictures";
 import { companySetupChecklist, isTrustedSetup, isVerifiedStatus, setupScore } from "../../Backend/services/setupStatus";
 import { useI18n, t } from "../../i18n";
 import { useNavigationStack } from "../../Backend/hooks/useNavigationStack";
-import { useBrowserBack } from "../../Backend/hooks/useBrowserBack";
+import { useBackToClose, useBrowserBack } from "../../Backend/hooks/useBrowserBack";
 import { useBackSwipe, useBackSwipeRegistration } from "../../Backend/hooks/useBackSwipe";
 import { SlidePanel, useSlidePanel } from "../shared/SlideTransition";
 import { showToast } from "../../Backend/services/toastService";
@@ -1444,7 +1444,7 @@ function useDrawerTransition(open, duration = DRAWER_TRANSITION_MS) {
 function FleetHqMenuDrawer({ company, menuItems, open, onClose, onDeleteCompany, onEdit, onNavigate, onShareProfile }) {
   useUiLocale();
   const { rendered, panelOpen } = useDrawerTransition(open);
-  const requestClose = useBrowserBack(rendered, onClose, "transport-company-menu-drawer");
+  const requestClose = useBackToClose(open, onClose, "transport-company-menu-drawer");
   const drawerSwipeRef = useBackSwipe(rendered, requestClose, { minDistance: 58, maxVerticalDrift: 92 });
 
   useBodyScrollLock(rendered);
@@ -2329,6 +2329,7 @@ function Activity({ company }) {
 // between them scrolls. Every body therefore needs `overflow-y-auto`.
 function FleetHqActionSheet({ children, label, onClose, open, widthClass = "max-w-lg" }) {
   useUiLocale();
+  useBackToClose(open, onClose, "transport-company-sheet");
   const { rendered, panelOpen } = useDrawerTransition(open);
   useBodyScrollLock(rendered);
 
@@ -2420,6 +2421,7 @@ function CompanyDashboardTabDrawer({
   const { rendered, panelOpen } = useDrawerTransition(expanded, DRAWER_TRANSITION_MS);
   useBodyScrollLock(rendered);
   const uniqueTabs = [...new Set(tabs)];
+  useBackToClose(expanded, onCollapse, "transport-company-tab", { swipe: "own" });
   const swipeRef = useBackSwipeRegistration(rendered && expanded, onCollapse);
 
   if (!rendered) {
@@ -2504,6 +2506,7 @@ function CompanyDashboardTabDrawer({
 }
 function FleetHqFullScreen({ children, label, onClose, open }) {
   useUiLocale();
+  useBackToClose(open, onClose, "transport-company-page");
   const { rendered, panelOpen } = useDrawerTransition(open);
   useBodyScrollLock(rendered);
 

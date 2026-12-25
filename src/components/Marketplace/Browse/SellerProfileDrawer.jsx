@@ -36,6 +36,7 @@ import { FaWhatsapp } from "react-icons/fa";
 import AppBackTab from "../../shared/AppBackTab";
 import { useI18n, t } from "../../../i18n";
 import useBodyScrollLock from "../../shared/useBodyScrollLock";
+import { useBackToClose } from "../../../Backend/hooks/useBrowserBack";
 import { buildWhatsAppUrl } from "../../../Backend/services/marketplace/whatsappLink";
 import { sellerWebsiteLink } from "../../../Backend/services/marketplace/sellerWebsiteLink";
 import { formatCurrency } from "../../../Backend/utils/formatCurrency";
@@ -939,6 +940,8 @@ function SellerProfileDrawerContent({
   const [storeLocationRows, setStoreLocationRows] = useState([]);
   const [messagePanelOpen, setMessagePanelOpen] = useState(false);
   const [verificationOpen, setVerificationOpen] = useState(false);
+  useBackToClose(open && messagePanelOpen, () => setMessagePanelOpen(false), "urmall-seller-message");
+  useBackToClose(Boolean(open && openActionProductId), () => setOpenActionProductId(null), "urmall-seller-product-menu");
   const onNoticeRef = useRef(onNotice);
   const safeSeller = useMemo(() => asObject(seller), [seller]);
   // The person's own shop, seen as a buyer sees it: they can change its
@@ -1441,7 +1444,7 @@ function SellerProfileDrawerContent({
       <div className="fixed inset-0 z-[55] bg-black/40" onClick={onClose} />
       <aside className="kt-page-fade-slide kt-urmall-screen-panel fixed inset-0 z-[999] flex w-screen flex-col overflow-hidden bg-gray-50">
         <header className="flex h-16 shrink-0 items-center gap-3 border-b border-gray-200 bg-white px-4 shadow-sm">
-          <AppBackTab onBack={onClose} label={t("urmall.detail.backToProduct")} historyKey="marketplace-seller-profile" />
+          <AppBackTab onBack={onClose} label={t("urmall.detail.backToProduct")} historyKey="marketplace-seller-profile" transientLayer />
           <div className="min-w-0">
             <p className="text-xs font-black uppercase text-emerald-700">{t("urmall.seller.sellerEyebrow")}</p>
             <h2 className="truncate text-lg font-black text-gray-950">{sellerName}</h2>

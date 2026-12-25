@@ -1162,7 +1162,9 @@ export default function CompanyRegistrationScreen({ existingCompany = null, focu
           <AppBackTab
             onBack={handleRegistrationBack}
             label={!incrementalFleetMode && !editing && step > 0 ? t("urride.companyReg.back") : t("urride.companyReg.backScreen")}
-            historyKey="transport-company-registration"
+            // One link per step: Back on step 3 goes to 2, then 1, then out.
+            historyKey={`transport-company-registration-${step}`}
+            transientLayer
             className="rounded-full border border-slate-200 bg-white hover:bg-slate-50"
           />
           <div className="min-w-0 flex-1">

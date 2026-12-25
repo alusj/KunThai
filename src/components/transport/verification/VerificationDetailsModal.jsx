@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useBackToClose } from "../../../Backend/hooks/useBrowserBack";
 import { FiAlertTriangle, FiCheckCircle, FiX } from "react-icons/fi";
 import AppPortal from "../../shared/AppPortal";
 import { verificationStatuses } from "./verificationStatus";
@@ -43,6 +44,8 @@ export default function VerificationDetailsModal({
   const [reportMessage, setReportMessage] = useState("");
   const [reportFeedback, setReportFeedback] = useState("");
   const [reportError, setReportError] = useState("");
+
+  useBackToClose(status, onClose, "transport-verification-details");
 
   if (!status) return null;
 

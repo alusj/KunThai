@@ -1,3 +1,5 @@
+import { topBackBox } from "../hooks/useBrowserBack.js";
+
 const NAVIGATION_GESTURE_LOCK_SELECTOR = [
   "[data-gesture-lock]:not([data-gesture-lock='false'])",
   "[data-suppress-app-swipe]",
@@ -7,14 +9,15 @@ const NAVIGATION_GESTURE_LOCK_SELECTOR = [
   "video[controls]",
   "[data-carousel]",
   "[data-horizontal-scroll]",
-  "input",
-  "textarea",
-  "select",
-  "[contenteditable='true']",
+  "input[type='range']",
   ".overflow-x-auto",
   ".overflow-x-scroll",
   ".maplibregl-map",
 ].join(", ");
+
+// A form is mostly fields, so a back swipe may start on one that is not being
+// typed in; inside the one in use the finger moves the cursor.
+const FIELD_SELECTOR = "input, textarea, select, [contenteditable='true']";
 
 const ACTIVE_LAYER_SELECTOR = "[aria-modal='true'], [data-gesture-layer='active']";
 
@@ -55,9 +58,11 @@ export function isVisibleGestureLayer(element) {
   return rect.width > 0 && rect.height > 0;
 }
 
-export function isGestureOwnedTarget(target) {
+export function isGestureOwnedTarget(target, { allowOnFields = false } = {}) {
   if (!target?.closest) return false;
   if (target.closest(NAVIGATION_GESTURE_LOCK_SELECTOR)) return true;
+  const field = target.closest(FIELD_SELECTOR);
+  if (field && !(allowOnFields && field !== document.activeElement)) return true;
 
   if (typeof window !== "undefined" && typeof window.getSelection === "function") {
     const selection = window.getSelection();
@@ -68,6 +73,7 @@ export function isGestureOwnedTarget(target) {
 }
 
 export function hasActiveGestureLayer() {
+  if (topBackBox()) return true;
   if (typeof document === "undefined") return false;
   return Array.from(document.querySelectorAll(ACTIVE_LAYER_SELECTOR)).some(isVisibleGestureLayer);
 }
@@ -93,9 +99,9 @@ export function navigationGesturesLocked(at = nowMs()) {
   return activeLocks.size > 0 || at < navigationSuppressedUntil;
 }
 
-export function canStartNavigationGesture(target, { allowInActiveLayer = false, at } = {}) {
+export function canStartNavigationGesture(target, { allowInActiveLayer = false, allowOnFields = false, at } = {}) {
   if (navigationGesturesLocked(at ?? nowMs())) return false;
-  if (isGestureOwnedTarget(target)) return false;
+  if (isGestureOwnedTarget(target, { allowOnFields })) return false;
   if (!allowInActiveLayer && hasActiveGestureLayer()) return false;
   return true;
 }

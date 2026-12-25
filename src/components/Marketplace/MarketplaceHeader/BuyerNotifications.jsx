@@ -11,7 +11,7 @@ import {
 import { useI18n, t } from "../../../i18n";
 import AppBackTab from "../../shared/AppBackTab";
 import AppPortal from "../../shared/AppPortal";
-import { useBrowserBack } from "../../../Backend/hooks/useBrowserBack";
+import { useBackToClose } from "../../../Backend/hooks/useBrowserBack";
 import { PremiumHeaderButton } from "../../shared/PremiumHeader";
 import useBodyScrollLock from "../../shared/useBodyScrollLock";
 import {
@@ -45,10 +45,10 @@ function formatNotificationTime(value) {
 export default function BuyerNotifications({ onOpenChange, onUnreadCountChange, onViewOrders }) {
   useI18n();
   const [open, setOpen] = useState(false);
-  // Back (Android's button, an edge swipe) closes the panel; before, it went
-  // past it. Transient: a notice that opens a screen leaves no dead Back step.
+  // Back (Android's button, a finger swipe) closes the panel; a notice that
+  // opens a screen leaves no dead Back step.
   const closePanel = useCallback(() => setOpen(false), []);
-  const requestClose = useBrowserBack(open, closePanel, "urmall-buyer-notifications", { transient: true });
+  const requestClose = useBackToClose(open, closePanel, "urmall-buyer-notifications");
   // Starts from the list saved on this phone (cold start and iOS page
   // reloads included); the network copy replaces it quietly.
   const [notifications, setNotifications] = useState(() => readNotificationList("urmall-buyer"));
