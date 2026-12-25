@@ -45,6 +45,7 @@ import { useSellerBusinessStatus } from "../../../../Backend/hooks/useSellerBusi
 import { useAccountType } from "../../../../Backend/services/accountTypeService";
 import BusinessAccountRequired from "../../../shared/BusinessAccountRequired";
 import { useSellerOverview } from "../../../../Backend/hooks/useSellerOverview";
+import { preloadSellerCustomerCare } from "../../../../Backend/hooks/useSellerCustomerCare";
 import { useNavigationStack } from "../../../../Backend/hooks/useNavigationStack";
 import { useEffect, useRef, useState, Fragment } from "react";
 import { useBrowserBack } from "../../../../Backend/hooks/useBrowserBack";
@@ -109,7 +110,7 @@ function SellerFullScreen({ animation = "stack", children, hideHeader = false, e
         }`}
       >
         {!hideHeader ? (
-          <header className="kt-header-glass flex h-16 shrink-0 items-center gap-3 px-3 sm:px-4">
+          <header className="kt-header-glass flex min-h-16 shrink-0 items-center gap-3 px-3 py-2 sm:px-4">
             <AppBackTab
               onBack={onBack}
               label={t("urmall.biz.reg.backToDashboard")}
@@ -118,8 +119,8 @@ function SellerFullScreen({ animation = "stack", children, hideHeader = false, e
             />
             <div className="min-w-0">
               <p className="text-xs font-black uppercase text-emerald-700">{eyebrow}</p>
-              <h1 className="truncate text-lg font-black text-gray-950">{translateUi(title)}</h1>
-              {subtitle ? <p className="truncate text-xs text-gray-500">{translateUi(subtitle)}</p> : null}
+              <h1 className="truncate text-lg font-black leading-6 text-gray-950">{translateUi(title)}</h1>
+              {subtitle ? <p className="mt-0.5 truncate text-xs text-gray-500">{translateUi(subtitle)}</p> : null}
             </div>
           </header>
         ) : null}
@@ -205,6 +206,15 @@ export default function Business({ initialScreen = "", initialChat = null, initi
   const activeBusinessPlansEnabled = hasBusinessPlans(
     planBusinessKind,
   );
+  // The shop's messages are read shortly after the dashboard is up, so they
+  // are already there when Messages is tapped.
+  useEffect(() => {
+    if (!planEntityId) return undefined;
+    const timer = window.setTimeout(() => {
+      preloadSellerCustomerCare().catch(() => {});
+    }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [planEntityId]);
   useEffect(() => {
     if (!planEntityId || !activeBusinessPlansEnabled) {
       setSellerPlan({ planCode: "free", planName: "", available: false });

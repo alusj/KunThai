@@ -1,53 +1,21 @@
-import { useEffect, useMemo, useState } from "react";
-import { registerSellerMemory } from "./sellerMemoryRegistry";
+import { useMemo } from "react";
 
 import { fetchSellerAttentionItems } from "../services/marketplace/sellerAttentionService";
+import { createSavedSellerList, useSavedSellerList } from "./savedSellerList";
 
-const SELLER_ATTENTION_MEMORY = registerSellerMemory({
-  loaded: false,
-  items: [],
-  savedAt: 0,
-});
+export const SELLER_ATTENTION_STORAGE_KEY = "kunthai.sellerAttention";
+
+const attentionList = createSavedSellerList({ storageKey: SELLER_ATTENTION_STORAGE_KEY, fetchItems: fetchSellerAttentionItems });
+
+// As read for the bell's badge (useSellerHeader): the list is ready before the
+// bell is tapped.
+export function showSellerAttention(items, businessId) {
+  attentionList.set(items, businessId);
+}
 
 export function useSellerAttention() {
-  const [items, setItems] = useState(() => SELLER_ATTENTION_MEMORY.items);
-  const [loading, setLoading] = useState(() => !SELLER_ATTENTION_MEMORY.loaded);
-  const [refreshing, setRefreshing] = useState(false);
-
-  useEffect(() => {
-    let active = true;
-    const hasCachedItems = SELLER_ATTENTION_MEMORY.loaded;
-
-    if (hasCachedItems) {
-      setItems(SELLER_ATTENTION_MEMORY.items);
-      setLoading(false);
-      setRefreshing(true);
-    } else {
-      setLoading(true);
-      setRefreshing(false);
-    }
-
-    fetchSellerAttentionItems()
-      .then((nextItems) => {
-        SELLER_ATTENTION_MEMORY.loaded = true;
-        SELLER_ATTENTION_MEMORY.items = Array.isArray(nextItems) ? nextItems : [];
-        SELLER_ATTENTION_MEMORY.savedAt = Date.now();
-        if (active) {
-          setItems(SELLER_ATTENTION_MEMORY.items);
-        }
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (active) {
-          setLoading(false);
-          setRefreshing(false);
-        }
-      });
-
-    return () => {
-      active = false;
-    };
-  }, []);
+  const saved = useSavedSellerList(attentionList);
+  const items = useMemo(() => saved || [], [saved]);
 
   const summary = useMemo(
     () => ({
@@ -59,12 +27,5 @@ export function useSellerAttention() {
     [items],
   );
 
-  return {
-    items,
-    summary,
-    loading,
-    isInitialLoading: loading && !SELLER_ATTENTION_MEMORY.loaded,
-    refreshing,
-    isRefreshing: refreshing,
-  };
+  return { items, summary };
 }

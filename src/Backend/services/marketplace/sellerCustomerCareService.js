@@ -1,6 +1,7 @@
 import supabase from "../../lib/supabaseClient";
 import { t } from "../../../i18n";
-import { readRegisteredBusiness } from "./sellerRegistrationService";
+import { customerCareFor } from "./marketplaceLiveMessages";
+import { readCachedActiveRegisteredBusinessId, readRegisteredBusiness } from "./sellerRegistrationService";
 import { uploadMediaDataUrl } from "../explore/mediaService";
 import { fetchHiddenMarketplaceMessageIds, markMarketplaceMessagesDelivered, messageActionFields } from "./marketplaceMessageActionsService";
 
@@ -94,50 +95,37 @@ export async function fetchSellerCustomerCare() {
   const messages = (data || []).filter((message) => !hiddenIds.has(message.id));
   const conversations = groupMessages(messages);
 
-  return {
-    metrics: {
-      unreadMessages: conversations.filter((conversation) => conversation.unread).length,
-      averageResponseTime: messages.length ? "Pending" : "No messages yet",
-      responseRate: 0,
-      buyerQuestionsWaiting: conversations.filter((message) => message.type === "question" && message.unread).length,
-      negotiationRequests: conversations.filter((message) => message.type === "negotiation").length,
-      supportDisputes: conversations.filter((message) => message.supportDispute).length,
-    },
-    conversations,
-    supportThreads: conversations
-      .filter((message) => message.supportDispute)
-      .map((message) => ({
-        id: message.id,
-        title: message.topic || "Support dispute",
-        description: message.preview,
-        priority: "high",
-        time: "Needs review",
-      })),
-  };
+  return customerCareFor(conversations);
+}
+
+// The store open on this dashboard, known on the phone: asking the server for
+// it first made every reply and read receipt wait one round trip more.
+async function activeBusinessId() {
+  return readCachedActiveRegisteredBusinessId() || (await readRegisteredBusiness())?.id || "";
 }
 
 export async function sendSellerMarketplaceMessage(conversation, message, { mediaUrl = "", mediaType = "text", replyToId = "" } = {}) {
-  const business = await readRegisteredBusiness();
-  if (!business) throw new Error("Register a business before replying to buyers.");
+  const businessId = await activeBusinessId();
+  if (!businessId) throw new Error("Register a business before replying to buyers.");
   if (!conversation?.conversationKey) throw new Error("Choose a conversation to reply to.");
   // A reply always goes out from the store the buyer wrote to. If the seller
   // switched business while this chat was open, stop instead of answering as
   // the other store.
-  if (conversation.businessId && conversation.businessId !== business.id) {
+  if (conversation.businessId && conversation.businessId !== businessId) {
     throw new Error(t("sellerGuard.wrongBusinessReply"));
   }
 
   let uploadedMediaUrl = "";
   if (mediaUrl) {
     const { data: authData } = await supabase.auth.getUser();
-    uploadedMediaUrl = await uploadMediaDataUrl(mediaUrl, mediaType === "audio" ? "audio" : "image", authData?.user?.id || business.id);
+    uploadedMediaUrl = await uploadMediaDataUrl(mediaUrl, mediaType === "audio" ? "audio" : "image", authData?.user?.id || businessId);
   }
 
   const { data, error } = await supabase
     .from("marketplace_customer_messages")
     .insert({
       buyer_id: conversation.buyerId,
-      business_id: business.id,
+      business_id: businessId,
       product_id: conversation.productId || null,
       product_name: conversation.productName || "",
       buyer_name: conversation.buyerName || "Buyer",
@@ -156,7 +144,7 @@ export async function sendSellerMarketplaceMessage(conversation, message, { medi
 
   if (error) throw new Error(error.message);
   if (typeof window !== "undefined") {
-    window.dispatchEvent(new CustomEvent("marketplace-message-sent"));
+    window.dispatchEvent(new CustomEvent("marketplace-message-sent", { detail: { row: data } }));
   }
 
   return {
@@ -201,8 +189,8 @@ export async function subscribeSellerMarketplaceMessages(onMessage, options = {}
 }
 
 export async function markSellerConversationRead(conversation) {
-  const business = await readRegisteredBusiness();
-  if (!business) {
+  const businessId = conversation?.businessId || await activeBusinessId();
+  if (!businessId) {
     return;
   }
 
@@ -211,7 +199,7 @@ export async function markSellerConversationRead(conversation) {
   let query = supabase
     .from("marketplace_customer_messages")
     .update({ unread: false })
-    .eq("business_id", business.id)
+    .eq("business_id", businessId)
     .eq("unread", true)
     .or("sender_role.eq.buyer,sender_role.is.null");
 

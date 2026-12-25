@@ -3,6 +3,7 @@ import { Check, ImagePlus, MessageCircle, Send, X } from "lucide-react";
 import AiAssistButton from "../ai/AiAssistButton";
 import { productFactsForAi } from "../../Backend/services/ai/urmallAiModels";
 import {
+  announceBuyerMessages,
   fetchBuyerMessages,
   fetchBuyerProductForAssistant,
   markBuyerMarketplaceConversationRead,
@@ -29,7 +30,7 @@ import { invalidateCache } from "../../Backend/lib/queryCache";
 import { useMarketplaceMessageActions } from "../../Backend/hooks/useMarketplaceMessageActions";
 import { ComposerContextBar } from "../shared/messageActions/MessageActionParts";
 import MarketplaceChatMessages from "./MarketplaceChatMessages";
-import { addDeliveredMessage } from "../../Backend/services/marketplace/marketplaceLiveMessages";
+import { addDeliveredMessage, conversationsWithReads, conversationsWithRow } from "../../Backend/services/marketplace/marketplaceLiveMessages";
 import { useAppReturn } from "../../Backend/hooks/useAppReturn";
 import GrowingMessageField from "../shared/GrowingMessageField";
 import { useBrowserBack } from "../../Backend/hooks/useBrowserBack";
@@ -119,14 +120,60 @@ export default function Messages({ active = true, initialConversationId = "", on
   });
 
   const serverLoadedRef = useRef(false);
+  // Counts the changes shown here first (a message, an opened chat): an answer
+  // from the server that started before the newest one is older than the
+  // screen and is left out. readAtRef: chat id -> the newest message read.
+  const changesRef = useRef(0);
+  const readAtRef = useRef(new Map());
+  const confirmTimerRef = useRef(0);
+
+  // What is on screen has already changed; one quiet read confirms a burst.
+  function confirmSoon() {
+    window.clearTimeout(confirmTimerRef.current);
+    confirmTimerRef.current = window.setTimeout(() => loadMessages({ silent: true }), 900);
+  }
+  useEffect(() => () => window.clearTimeout(confirmTimerRef.current), []);
+
+  // A message that arrived, was sent, edited, deleted or read: its chat shows
+  // it at once and moves to the top of the list.
+  function showRow(row, type) {
+    changesRef.current += 1;
+    setMessages((current) => conversationsWithRow(current, row, {
+      type,
+      myRole: "buyer",
+      timeKey: "createdAt",
+      labels: { deleted: t("messageActions.deleted"), voiceNote: t("voiceNotes.voiceNote") },
+      matches: (conversation, message) => conversation.businessId === message.business_id,
+    }));
+    confirmSoon();
+  }
+
+  // Read on this phone at once (the list, the badge), then on the server.
+  // Always asked of the server, which only touches still-unread rows: the
+  // saved list can be older than the notification that opened this chat.
+  function readConversation(conversation) {
+    changesRef.current += 1;
+    readAtRef.current.set(conversation.id, Math.max(0, ...(conversation.messages || []).map((message) => new Date(message.createdAt).getTime() || 0)));
+    setMessages((current) => conversationsWithReads(current, readAtRef.current, "buyer"));
+    announceBuyerMessages({ readBusinessId: conversation.businessId });
+    markBuyerMarketplaceConversationRead(conversation)
+      .catch(() => readAtRef.current.delete(conversation.id))
+      .finally(confirmSoon);
+  }
 
   async function loadMessages({ silent = false } = {}) {
     if (!silent) setLoading(true);
     setError("");
 
     try {
-      const rows = await fetchBuyerMessages();
+      const startedAfter = changesRef.current;
+      const answer = await fetchBuyerMessages();
       serverLoadedRef.current = true;
+      if (startedAfter !== changesRef.current) {
+        confirmSoon();
+        return;
+      }
+      const rows = conversationsWithReads(answer, readAtRef.current, "buyer");
       setMessages(rows);
       setActiveId((current) => (rows.some((row) => row.id === current) ? current : current ? "" : current));
     } catch (err) {
@@ -159,29 +206,21 @@ export default function Messages({ active = true, initialConversationId = "", on
   useEffect(() => {
     let unsubscribe = null;
     let active = true;
-    let receiptReloadTimer = null;
 
     subscribeBuyerMarketplaceMessages((row) => {
-      // The seller's message shows at once; the quiet reload confirms it.
+      // The seller's message shows at once in the chat and on the list; a
+      // store not on the list yet comes with the quiet reload.
       const conversation = messagesRef.current.find((item) => item.businessId === row?.business_id);
       if (conversation) setEchoes((current) => addDeliveredMessage(current, conversation.id, row, "buyer"));
+      showRow(row, "INSERT");
       // Its chat is open: the store sees "Seen" now, not on the next visit.
       if (conversation && conversation.id === activeIdRef.current && row?.sender_role === "seller") {
-        markBuyerMarketplaceConversationRead(conversation).catch(() => {});
+        readConversation({ ...conversation, messages: [...(conversation.messages || []), { id: row.id, from: "seller", createdAt: row.created_at }] });
       }
-      loadMessages({ silent: true });
     }, {
       // Edits and deletes for everyone from the seller, and the receipts on
-      // my own messages (Delivered, Seen). Receipts come in bursts: one reload.
-      onUpdate: (row) => {
-        if (row?.edited_at || row?.deleted_at) {
-          loadMessages({ silent: true });
-          return;
-        }
-        if ((row?.sender_role || "buyer") !== "buyer") return;
-        window.clearTimeout(receiptReloadTimer);
-        receiptReloadTimer = window.setTimeout(() => { if (active) loadMessages({ silent: true }); }, 150);
-      },
+      // my own messages (Delivered, Seen).
+      onUpdate: (row) => showRow(row, "UPDATE"),
     })
       .then((cleanup) => {
         if (active) {
@@ -194,13 +233,19 @@ export default function Messages({ active = true, initialConversationId = "", on
         // Realtime is an enhancement; the screen still loads on demand.
       });
 
+    // My own message, sent here or from a product page.
+    const onSent = (event) => {
+      if (event.detail?.row?.sender_role === "buyer") showRow(event.detail.row, "INSERT");
+    };
+    window.addEventListener("marketplace-message-sent", onSent);
+
     return () => {
       active = false;
-      window.clearTimeout(receiptReloadTimer);
+      window.removeEventListener("marketplace-message-sent", onSent);
       unsubscribe?.();
     };
-    // Resubscribes when KunThai comes back (liveEpoch); loadMessages only
-    // uses state setters.
+    // Resubscribes when KunThai comes back (liveEpoch); what it calls only
+    // uses state setters and refs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [liveEpoch]);
 
@@ -225,17 +270,14 @@ export default function Messages({ active = true, initialConversationId = "", on
       // slid in a second time.
       setScreenAction("idle");
       setActiveId(conversation.id);
-      // Always: the saved list can be older than the notification that
-      // opened this chat (the server only touches still-unread rows).
-      if (conversation.unread) {
-        setMessages((current) => current.map((message) => message.id === conversation.id ? { ...message, unread: false } : message));
-      }
-      markBuyerMarketplaceConversationRead(conversation).catch(() => loadMessages({ silent: true }));
+      readConversation(conversation);
     } else if (!serverLoadedRef.current) {
       // The saved list may not have this chat yet: wait for the server's.
       return;
     }
     onInitialConversationHandled?.();
+    // readConversation only uses state setters and refs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialConversationId, loading, messages, onInitialConversationHandled]);
 
   function clearTransitionTimer() {
@@ -252,10 +294,7 @@ export default function Messages({ active = true, initialConversationId = "", on
     setScreenAction("push");
     setActiveId(messageId);
     const conversation = messages.find((message) => message.id === messageId);
-    if (conversation?.unread) {
-      setMessages((current) => current.map((message) => message.id === messageId ? { ...message, unread: false } : message));
-    }
-    if (conversation) markBuyerMarketplaceConversationRead(conversation).catch(() => loadMessages({ silent: true }));
+    if (conversation) readConversation(conversation);
     transitionTimerRef.current = window.setTimeout(() => {
       setScreenAction("idle");
       transitionTimerRef.current = null;
@@ -356,7 +395,6 @@ export default function Messages({ active = true, initialConversationId = "", on
       setEchoes((current) =>
         current.map((echo) => (echo.message.id === tempId ? { ...echo, message: savedMessage } : echo)),
       );
-      loadMessages({ silent: true });
     } catch (err) {
       setEchoes((current) => current.filter((echo) => echo.message.id !== tempId));
       if (fromAssistant) throw err;

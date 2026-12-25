@@ -18,6 +18,8 @@ export const ACCOUNT_COPY_KEYS = Object.freeze([
   "kunthai.sellerOverview",
   "kunthai.sellerBusinesses.v1",
   "kunthai.sellerCustomerCare",
+  "kunthai.sellerActivities",
+  "kunthai.sellerAttention",
   "kunthai.marketplace.active-business-hint.v1",
   "kunthai.marketplace.has-business.v1",
   "kunthai.marketplace.sellerVerticals.v1",

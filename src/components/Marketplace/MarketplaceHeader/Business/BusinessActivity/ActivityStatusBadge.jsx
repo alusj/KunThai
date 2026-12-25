@@ -23,7 +23,7 @@ export default function ActivityStatusBadge({ status, onDone }) {
       <button
         type="button"
         onClick={onDone}
-        className="kt-pressable rounded-full bg-emerald-50 px-3 py-1 text-xs font-black text-emerald-700 transition hover:bg-emerald-100"
+        className="kt-pressable shrink-0 whitespace-nowrap rounded-full bg-emerald-50 px-3 py-1 text-xs font-black text-emerald-700 transition hover:bg-emerald-100"
       >
         {t("urmall.biz.actv.done")}
       </button>
@@ -31,7 +31,7 @@ export default function ActivityStatusBadge({ status, onDone }) {
   }
 
   return (
-    <span className={`rounded-full px-2.5 py-1 text-xs font-black ${STATUS_STYLES[status]}`}>
+    <span className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-black ${STATUS_STYLES[status]}`}>
       {STATUS_LABEL_KEYS[status] ? t(`urmall.biz.actv.${STATUS_LABEL_KEYS[status]}`) : status}
     </span>
   );

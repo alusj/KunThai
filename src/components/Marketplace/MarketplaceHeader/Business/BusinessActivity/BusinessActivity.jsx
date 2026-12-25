@@ -9,7 +9,7 @@ import ActivitySummary from "./ActivitySummary";
 
 export default function BusinessActivity({ onViewProduct }) {
   useI18n();
-  const { activities, summary, loading } = useSellerActivities();
+  const { activities, summary, known } = useSellerActivities();
   const [actionBusyId, setActionBusyId] = useState("");
 
   async function handleAction(activity) {
@@ -25,8 +25,6 @@ export default function BusinessActivity({ onViewProduct }) {
     }
   }
 
-  if (loading) return null;
-
   return (
     <section className="space-y-4 rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
       <div>
@@ -37,7 +35,9 @@ export default function BusinessActivity({ onViewProduct }) {
         </p>
       </div>
 
-      <ActivitySummary summary={summary} />
+      {/* No loader: what is saved shows at once. Only the very first time on
+          this phone the counts wait for the answer. */}
+      {known ? <ActivitySummary summary={summary} /> : null}
 
       <div>
         {activities.map((activity) => (

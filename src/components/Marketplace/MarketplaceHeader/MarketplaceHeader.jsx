@@ -10,7 +10,7 @@ import { guardGuestAction } from "../../../Backend/services/guestModeService";
 import { useAccountType } from "../../../Backend/services/accountTypeService";
 import { useI18n } from "../../../i18n";
 import { onLiveActivity } from "../../../Backend/services/liveActivity";
-import { fetchBuyerMessages, fetchBuyerOrders } from "../../../Backend/services/marketplace/buyerMarketplaceService";
+import { BUYER_MESSAGES_LIVE_EVENT, fetchBuyerMessages, fetchBuyerOrders } from "../../../Backend/services/marketplace/buyerMarketplaceService";
 import PremiumHeader, { PremiumHeaderButton } from "../../shared/PremiumHeader";
 import BuyerNotifications from "./BuyerNotifications";
 import Cart from "./Cart/Cart";
@@ -123,14 +123,30 @@ export default function MarketplaceHeader({
       try {
         const messages = await fetchBuyerMessages();
         if (alive) {
-          setMessageItems(messages.filter((message) => message.unread).map((message) => mapHeaderItem("buyer-message", message)));
+          setMessageItems(messages.filter((message) => message.unread).map((message) => ({
+            ...mapHeaderItem("buyer-message", message),
+            businessId: message.businessId || "",
+          })));
         }
       } catch {
-        if (alive) setMessageItems([]);
+        // Not read this time: the badge stays as it was.
       }
     }
 
+    // A store's message counts the moment it arrives, and stops counting the
+    // moment its chat is opened; the reads below confirm it.
+    function showLiveMessage(event) {
+      const { row, readBusinessId } = event.detail || {};
+      if (readBusinessId) setMessageItems((current) => current.filter((item) => item.businessId !== readBusinessId));
+      if (!row?.business_id || row.unread === false) return;
+      setMessageItems((current) => (current.some((item) => item.businessId === row.business_id) ? current : [
+        ...current,
+        { id: `buyer-message:live:${row.id}`, unread: true, created_at: row.created_at || null, businessId: row.business_id },
+      ]));
+    }
+
     loadMessageCount();
+    window.addEventListener(BUYER_MESSAGES_LIVE_EVENT, showLiveMessage);
     // Events below refresh on new/read messages; this poll is only a backstop.
     const interval = window.setInterval(loadMessageCount, 60000);
     window.addEventListener("marketplace-message-sent", loadMessageCount);
@@ -140,6 +156,7 @@ export default function MarketplaceHeader({
       alive = false;
       stopLive();
       window.clearInterval(interval);
+      window.removeEventListener(BUYER_MESSAGES_LIVE_EVENT, showLiveMessage);
       window.removeEventListener("marketplace-message-sent", loadMessageCount);
       window.removeEventListener("marketplace-seller-messages-updated", loadMessageCount);
     };

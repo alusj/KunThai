@@ -15,8 +15,8 @@ export default function ActivitySummary({ summary }) {
 function SummaryItem({ label, value }) {
   useUiLocale();
   return (
-    <div className="rounded-lg bg-gray-50 p-3">
-      <p className="text-xs font-black uppercase text-gray-400">{translateUi(label)}</p>
+    <div className="flex min-w-0 flex-col justify-between rounded-lg bg-gray-50 px-2.5 py-3">
+      <p className="text-[10px] font-black uppercase leading-4 text-gray-400 [overflow-wrap:anywhere]">{translateUi(label)}</p>
       <p className="mt-1 text-xl font-black text-gray-950">{value}</p>
     </div>
   );

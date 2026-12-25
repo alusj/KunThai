@@ -1,6 +1,7 @@
 import supabase from "../../lib/supabaseClient";
 import { assertNotOwnBusiness, SELF_MESSAGE_CODE, toSelfActionError } from "../selfActionGuard";
 import { cachedQuery, invalidateCache } from "../../lib/queryCache";
+import { createJoinedLoader } from "../../lib/joinedLoader";
 import {
   fetchHiddenMarketplaceMessageIds,
   isMissingActionColumn,
@@ -1500,11 +1501,31 @@ export async function fetchBuyerMessages() {
   // database checks the account itself); asking the auth server first
   // added a second round trip to every open.
   const buyerId = savedSessionUserId() || await getCurrentUserId("Sign in to view your messages.");
-  return cachedQuery(`buyer-messages|${buyerId}`, async () => {
-    const rows = await loadBuyerMessages(buyerId);
-    saveBuyerMessagesSnapshot(buyerId, rows);
-    return rows;
-  }, BUYER_DASHBOARD_TTL_MS);
+  return cachedQuery(`buyer-messages|${buyerId}`, buyerMessagesLoader(buyerId), BUYER_DASHBOARD_TTL_MS);
+}
+
+// One read at a time for everybody who asks (Messages, the badges, the
+// bottom tab): a burst of changes is not a read each.
+const buyerMessageLoaders = new Map();
+
+function buyerMessagesLoader(buyerId) {
+  if (!buyerMessageLoaders.has(buyerId)) {
+    buyerMessageLoaders.set(buyerId, createJoinedLoader(async () => {
+      const rows = await loadBuyerMessages(buyerId);
+      saveBuyerMessagesSnapshot(buyerId, rows);
+      return rows;
+    }));
+  }
+  return buyerMessageLoaders.get(buyerId);
+}
+
+// Tells the badge at once: { row } a store's message just arrived, or
+// { readBusinessId } the buyer opened that store's chat. The read from the
+// server confirms it.
+export const BUYER_MESSAGES_LIVE_EVENT = "kunthai-buyer-messages-live";
+
+export function announceBuyerMessages(detail) {
+  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(BUYER_MESSAGES_LIVE_EVENT, { detail }));
 }
 
 function selectBuyerMessages(buyerId, withActions) {
@@ -1659,8 +1680,7 @@ export async function sendBuyerMarketplaceMessage({ seller, product, topic, mess
 
   if (error) throw toSelfActionError(new Error(error.message));
   invalidateCache("buyer-messages");
-  window.dispatchEvent(new CustomEvent("marketplace-message-sent"));
-  window.dispatchEvent(new CustomEvent("marketplace-seller-messages-updated"));
+  window.dispatchEvent(new CustomEvent("marketplace-message-sent", { detail: { row: data } }));
   window.dispatchEvent(new CustomEvent("marketplace-vertical-activity-updated", { detail: { businessId } }));
 
   return {
@@ -1692,7 +1712,10 @@ export async function subscribeBuyerMarketplaceMessages(onMessage, options = {})
       { event: "INSERT", schema: "public", table: "marketplace_customer_messages", filter: `buyer_id=eq.${buyerId}` },
       (payload) => {
         invalidateCache("buyer-messages");
-        if (payload.new?.sender_role === "seller") markMarketplaceMessagesDelivered();
+        if (payload.new?.sender_role === "seller") {
+          markMarketplaceMessagesDelivered();
+          announceBuyerMessages({ row: payload.new });
+        }
         onMessage?.(payload.new);
       },
     );

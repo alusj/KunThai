@@ -54,7 +54,6 @@ export default function BuyerNotifications({ onOpenChange, onUnreadCountChange, 
   const [notifications, setNotifications] = useState(() => readNotificationList("urmall-buyer"));
   const notificationsRef = useRef(notifications);
   notificationsRef.current = notifications;
-  const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
   const unreadCount = useMemo(
@@ -62,9 +61,7 @@ export default function BuyerNotifications({ onOpenChange, onUnreadCountChange, 
     [notifications],
   );
 
-  const refreshNotifications = useCallback(async ({ quiet = false } = {}) => {
-    const showSpinner = !quiet && !notificationsRef.current.length;
-    if (showSpinner) setLoading(true);
+  const refreshNotifications = useCallback(async () => {
     setError("");
 
     try {
@@ -85,8 +82,6 @@ export default function BuyerNotifications({ onOpenChange, onUnreadCountChange, 
     } catch (err) {
       // Keep the saved list on screen; only an empty bell shows the error.
       if (!notificationsRef.current.length) setError(inlineErrorMessage(err, t("urmall.notifications.loadError")));
-    } finally {
-      if (showSpinner) setLoading(false);
     }
   }, []);
 
@@ -95,9 +90,9 @@ export default function BuyerNotifications({ onOpenChange, onUnreadCountChange, 
     // Events below refresh on real order changes; this poll is only a backstop.
     const intervalId = window.setInterval(() => {
       if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
-      refreshNotifications({ quiet: true }).catch(() => {});
+      refreshNotifications().catch(() => {});
     }, 60000);
-    const refresh = () => refreshNotifications({ quiet: true }).catch(() => {});
+    const refresh = () => refreshNotifications().catch(() => {});
     // Back in the app: notices sent while it was away never came live.
     const refreshOnReturn = (event) => {
       const sector = String(event?.detail?.sector || "");
@@ -118,7 +113,7 @@ export default function BuyerNotifications({ onOpenChange, onUnreadCountChange, 
   useEffect(() => {
     let cleanup = () => {};
     let active = true;
-    subscribeToSurfacePlatformNotifications("marketplace", () => refreshNotifications({ quiet: true }).catch(() => {}))
+    subscribeToSurfacePlatformNotifications("marketplace", () => refreshNotifications().catch(() => {}))
       .then((unsubscribe) => {
         if (active) cleanup = unsubscribe;
         else unsubscribe?.();
@@ -235,8 +230,6 @@ export default function BuyerNotifications({ onOpenChange, onUnreadCountChange, 
             <div className="min-h-0 flex-1 overflow-y-auto bg-slate-50 p-4">
               {error ? (
                 <NotificationState title={t("urmall.notifications.errorTitle")} body={error} />
-              ) : loading && notifications.length === 0 ? (
-                <NotificationState title={t("urmall.notifications.loadingTitle")} body={t("urmall.notifications.loadingBody")} />
               ) : notifications.length === 0 ? (
                 <NotificationState title={t("urmall.notifications.emptyTitle")} body={t("urmall.notifications.emptyBody")} />
               ) : (

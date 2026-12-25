@@ -35,7 +35,7 @@ export default function ActivityItem({ actionBusy = false, activity, dismissing 
 
       <div className="min-w-0 flex-1">
         <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             {(() => {
               const text = notificationDisplayText(activity.title, activity.description);
               return (
@@ -46,24 +46,18 @@ export default function ActivityItem({ actionBusy = false, activity, dismissing 
               );
             })()}
           </div>
-          <ActivityStatusBadge status={activity.status} onDone={activity.dismissible === false ? null : handleDone} />
+          <ActivityStatusBadge status={activity.status} onDone={onDone && activity.dismissible !== false ? handleDone : null} />
         </div>
 
         <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2 text-xs font-black text-gray-400">
-            <span>{activity.time}</span>
-            {activity.meta ? (
-              <>
-                <span className="h-1 w-1 rounded-full bg-gray-300" />
-                <span>{activity.meta}</span>
-              </>
-            ) : null}
-          </div>
+          <p className="min-w-0 text-xs font-black leading-5 text-gray-400">
+            {[activity.time, activity.meta].filter(Boolean).join(" · ")}
+          </p>
 
           {activity.actionLabel ? (
             <button
               type="button"
-              className="rounded-lg border border-gray-200 px-3 py-2 text-xs font-black text-gray-800 hover:bg-gray-50"
+              className="shrink-0 rounded-lg border border-gray-200 px-3 py-2 text-xs font-black text-gray-800 hover:bg-gray-50"
               disabled={actionBusy}
               onClick={handleAction}
             >

@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { fetchCampaignInbox, subscribeToCampaignDeliveries } from "../services/campaigns/campaignDeliveryService";
+import { readNotificationList, writeNotificationList } from "../services/notificationListCache";
 
 /**
  * Admin campaigns delivered to one dashboard inbox (seller, operator or
- * company). Refreshes in real time; `unreadCount` feeds the dashboard badge.
+ * company). Starts from the list saved on this phone, so nothing slides in
+ * above a list already on screen, and refreshes in real time; `unreadCount`
+ * feeds the dashboard badge.
  */
 export function useCampaignInbox(inbox, { enabled = true } = {}) {
-  const [items, setItems] = useState([]);
+  const [items, setItems] = useState(() => (enabled && inbox ? readNotificationList(`campaigns:${inbox}`) : []));
   const [loading, setLoading] = useState(false);
 
   const refresh = useCallback(async () => {
@@ -17,7 +20,9 @@ export function useCampaignInbox(inbox, { enabled = true } = {}) {
     }
     setLoading(true);
     try {
-      setItems(await fetchCampaignInbox(inbox));
+      const next = await fetchCampaignInbox(inbox);
+      setItems(next);
+      writeNotificationList(`campaigns:${inbox}`, next);
     } catch {
       // Keep what is on screen; the next realtime change retries.
     } finally {

@@ -512,14 +512,18 @@ export default function CrossServiceActivityHost({
       }
     }, ACTIVITY_REFRESH_MS);
     const seenCleanup = subscribeNotificationSeen(refreshAll);
-    const eventNames = [
-      "marketplace-orders-updated",
-      "marketplace-message-sent",
-      "marketplace-seller-messages-updated",
-      "transport-booking-created",
-      "transport-trip-updated",
+    // Each area reads its own badges again: a message in UrMall has nothing to
+    // do with UrRide's.
+    const refreshMarketplaceNow = () => refreshMarketplace().catch(() => {});
+    const refreshTransportNow = () => refreshTransport().catch(() => {});
+    const eventHandlers = [
+      ["marketplace-orders-updated", refreshMarketplaceNow],
+      ["marketplace-message-sent", refreshMarketplaceNow],
+      ["marketplace-seller-messages-updated", refreshMarketplaceNow],
+      ["transport-booking-created", refreshTransportNow],
+      ["transport-trip-updated", refreshTransportNow],
     ];
-    eventNames.forEach((eventName) => window.addEventListener(eventName, refreshAll));
+    eventHandlers.forEach(([eventName, handler]) => window.addEventListener(eventName, handler));
 
     // A live change counts on every UrMall / UrRide badge at once, not only
     // on the bottom tabs, and is never read from a saved answer.
@@ -615,7 +619,7 @@ export default function CrossServiceActivityHost({
       buyerMessageCleanup();
       transportCompanyCleanup();
       passengerTripCleanup();
-      eventNames.forEach((eventName) => window.removeEventListener(eventName, refreshAll));
+      eventHandlers.forEach(([eventName, handler]) => window.removeEventListener(eventName, handler));
       window.removeEventListener(PRODUCT_REQUESTS_CHANGED_EVENT, onProductRequestAnswered);
       window.removeEventListener(LIVE_ACTIVITY_EVENT, onPushActivity);
       stopWatchingRequests();

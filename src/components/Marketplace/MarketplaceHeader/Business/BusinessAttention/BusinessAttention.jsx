@@ -6,12 +6,11 @@ import {
   subscribeNotificationSeen,
 } from "../../../../../Backend/services/notificationSeenStore";
 import { useI18n, t } from "../../../../../i18n";
-import AttentionEmptyState from "./AttentionEmptyState";
 import AttentionItem from "./AttentionItem";
 
 export default function BusinessAttention({ onAction }) {
   useI18n();
-  const { items, summary, loading } = useSellerAttention();
+  const { items, summary } = useSellerAttention();
   const [, setSeenVersion] = useState(0);
   const readScope = "urmall:seller:notifications:read";
   const urgentItems = applySeenNotificationState(
@@ -25,18 +24,6 @@ export default function BusinessAttention({ onAction }) {
     markNotificationsSeen(readScope, [item]);
     setSeenVersion((version) => version + 1);
     onAction?.(item);
-  }
-
-  if (loading) {
-    return (
-      <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm" aria-busy="true">
-        <div className="h-5 w-40 animate-pulse rounded bg-gray-200" />
-        <div className="mt-4 grid gap-3 lg:grid-cols-2">
-          <div className="h-20 animate-pulse rounded-lg bg-gray-100" />
-          <div className="h-20 animate-pulse rounded-lg bg-gray-100" />
-        </div>
-      </section>
-    );
   }
 
   if (urgentItems.length === 0) {

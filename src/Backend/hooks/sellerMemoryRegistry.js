@@ -32,6 +32,8 @@ const SELLER_ACCOUNT_STORAGE_KEYS = [
   "marketplace-seller-registration-draft",
   "kunthai.marketplace.has-business.v1",
   "kunthai.sellerCustomerCare",
+  "kunthai.sellerActivities",
+  "kunthai.sellerAttention",
 ];
 const SELLER_ACCOUNT_OWNER_KEY = "kunthai.marketplace.seller-account.v1";
 const accountResets = [];

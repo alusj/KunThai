@@ -185,7 +185,16 @@ export function useSellerOverview({ enabled = true } = {}) {
   useEffect(() => {
     if (!enabled) return undefined;
 
-    function handleMessagesUpdated() {
+    let settleTimer = 0;
+    // The dashboard's figures are about ten reads. A burst of message or order
+    // changes is one refresh, a moment later, so it never holds up the
+    // messages themselves.
+    function refreshSoon() {
+      window.clearTimeout(settleTimer);
+      settleTimer = window.setTimeout(() => loadOverview(() => true), 1500);
+    }
+
+    function handleBusinessUpdated() {
       loadOverview(() => true);
     }
 
@@ -199,17 +208,18 @@ export function useSellerOverview({ enabled = true } = {}) {
       loadOverview(() => true);
     }
 
-    window.addEventListener("marketplace-message-sent", handleMessagesUpdated);
-    window.addEventListener("marketplace-seller-messages-updated", handleMessagesUpdated);
-    window.addEventListener("marketplace-orders-updated", handleMessagesUpdated);
+    window.addEventListener("marketplace-message-sent", refreshSoon);
+    window.addEventListener("marketplace-seller-messages-updated", refreshSoon);
+    window.addEventListener("marketplace-orders-updated", refreshSoon);
     // A saved profile/settings change keeps the business: refresh in place.
-    window.addEventListener(MARKETPLACE_BUSINESS_UPDATED_EVENT, handleMessagesUpdated);
+    window.addEventListener(MARKETPLACE_BUSINESS_UPDATED_EVENT, handleBusinessUpdated);
     window.addEventListener(MARKETPLACE_BUSINESS_CHANGED_EVENT, handleBusinessChanged);
     return () => {
-      window.removeEventListener("marketplace-message-sent", handleMessagesUpdated);
-      window.removeEventListener("marketplace-seller-messages-updated", handleMessagesUpdated);
-      window.removeEventListener("marketplace-orders-updated", handleMessagesUpdated);
-      window.removeEventListener(MARKETPLACE_BUSINESS_UPDATED_EVENT, handleMessagesUpdated);
+      window.clearTimeout(settleTimer);
+      window.removeEventListener("marketplace-message-sent", refreshSoon);
+      window.removeEventListener("marketplace-seller-messages-updated", refreshSoon);
+      window.removeEventListener("marketplace-orders-updated", refreshSoon);
+      window.removeEventListener(MARKETPLACE_BUSINESS_UPDATED_EVENT, handleBusinessUpdated);
       window.removeEventListener(MARKETPLACE_BUSINESS_CHANGED_EVENT, handleBusinessChanged);
     };
   }, [enabled, loadOverview]);

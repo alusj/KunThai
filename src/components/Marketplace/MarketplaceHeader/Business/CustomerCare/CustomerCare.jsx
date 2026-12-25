@@ -1,4 +1,5 @@
-import { useSellerCustomerCare } from "../../../../../Backend/hooks/useSellerCustomerCare";
+import { forgetSellerChatRead, showSellerChatRead, showSellerMessageRow, useSellerCustomerCare } from "../../../../../Backend/hooks/useSellerCustomerCare";
+import { showSellerBadgeRead } from "../../../../../Backend/hooks/useSellerHeader";
 import { LiveRecordingStrip } from "../../../../shared/recording/LiveRecording";
 import { useVoiceRecorder } from "../../../../shared/voice/useVoiceRecorder";
 import { VoiceNoteDraft } from "../../../../shared/voice/VoiceNotePlayer";
@@ -175,31 +176,21 @@ export default function CustomerCare({ onBack, initialChat = null } = {}) {
   useEffect(() => {
     let unsubscribe = null;
     let active = true;
-    let receiptReloadTimer = null;
 
     subscribeSellerMarketplaceMessages((row) => {
-      // One thread per buyer: the buyer's message shows at once in it, and
-      // the quiet reload confirms it.
+      // One thread per buyer: the buyer's message shows at once in it and on
+      // the list; one quiet read confirms it.
       if (row?.buyer_id) setEchoes((current) => addDeliveredMessage(current, row.buyer_id, row, "seller"));
+      showSellerMessageRow(row, "INSERT");
       // That buyer's chat is open: they see "Seen" now, not on the next visit.
       const open = activeConversationRef.current;
       if (open && row?.buyer_id && (open.buyerId === row.buyer_id || open.id === row.buyer_id) && (row.sender_role || "buyer") === "buyer") {
-        markSellerConversationRead(open).then(() => reload?.()).catch(() => {});
-        return;
+        readConversation(open);
       }
-      reload?.();
     }, {
       // Edits and deletes for everyone from the buyer, and the receipts on
-      // the store's own replies (Delivered, Seen). Receipts come in bursts.
-      onUpdate: (row) => {
-        if (row?.edited_at || row?.deleted_at) {
-          reload?.();
-          return;
-        }
-        if (row?.sender_role !== "seller") return;
-        window.clearTimeout(receiptReloadTimer);
-        receiptReloadTimer = window.setTimeout(() => { if (active) reload?.(); }, 150);
-      },
+      // the store's own replies (Delivered, Seen).
+      onUpdate: (row) => showSellerMessageRow(row, "UPDATE"),
     })
       .then((cleanup) => {
         if (active) {
@@ -214,10 +205,18 @@ export default function CustomerCare({ onBack, initialChat = null } = {}) {
 
     return () => {
       active = false;
-      window.clearTimeout(receiptReloadTimer);
       unsubscribe?.();
     };
-  }, [reload, liveEpoch]);
+  }, [liveEpoch]);
+
+  // Read on this phone at once (the list, the badge), then on the server.
+  // Always asked of the server, which only touches still-unread rows: the list
+  // on screen can be older than the notification that opened this chat.
+  function readConversation(conversation) {
+    showSellerChatRead(conversation.id);
+    showSellerBadgeRead(conversation.buyerId);
+    markSellerConversationRead(conversation).catch(() => forgetSellerChatRead(conversation.id));
+  }
 
   function clearTransitionTimer() {
     if (transitionTimerRef.current) {
@@ -244,7 +243,7 @@ export default function CustomerCare({ onBack, initialChat = null } = {}) {
     if (!standalone) return null;
 
     return (
-      <header className="kt-header-glass flex h-16 shrink-0 items-center gap-3 px-3 sm:px-4">
+      <header className="kt-header-glass flex min-h-16 shrink-0 items-center gap-3 px-3 py-2 sm:px-4">
         <AppBackTab
           onBack={onBack}
           label={t("urmall.biz.reg.backToDashboard")}
@@ -351,7 +350,6 @@ export default function CustomerCare({ onBack, initialChat = null } = {}) {
       setEchoes((current) =>
         current.map((echo) => (echo.message.id === tempId ? { ...echo, message: savedMessage } : echo)),
       );
-      reload?.();
     } catch (err) {
       setEchoes((current) => current.filter((echo) => echo.message.id !== tempId));
       if (fromAssistant) throw err;
@@ -364,7 +362,7 @@ export default function CustomerCare({ onBack, initialChat = null } = {}) {
   }
 
 
-  async function openConversation(conversation, { slide = true } = {}) {
+  function openConversation(conversation, { slide = true } = {}) {
     clearTransitionTimer();
     setSendError("");
     setClosingConversation(null);
@@ -375,14 +373,7 @@ export default function CustomerCare({ onBack, initialChat = null } = {}) {
       transitionTimerRef.current = null;
     }, CONVERSATION_TRANSITION_MS);
 
-    // Always (the server only touches still-unread rows): the list on screen
-    // can be older than the notification that opened this chat.
-    try {
-      await markSellerConversationRead(conversation);
-      await reload?.();
-    } catch {
-      // The conversation is still readable even if the read receipt cannot sync.
-    }
+    readConversation(conversation);
   }
 
   // Replies KAI drafts go into the reply box; the seller still presses
@@ -426,7 +417,7 @@ export default function CustomerCare({ onBack, initialChat = null } = {}) {
     return (
       <section className={`kt-conversation-screen absolute inset-0 z-10 flex flex-col bg-gray-50 ${panelClass}`} data-back-swipe-scope>
         <div className="kt-chat-top bg-white">
-        <header className="kt-header-glass flex h-16 shrink-0 items-center gap-3 px-3 sm:px-4">
+        <header className="kt-header-glass flex min-h-16 shrink-0 items-center gap-3 px-3 py-2 sm:px-4">
           <AppBackTab
             onBack={closeConversation}
             label={t("urmall.biz.care.backToMessages")}

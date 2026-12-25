@@ -1,76 +1,31 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { registerSellerMemory } from "./sellerMemoryRegistry";
+import { useEffect, useMemo } from "react";
 
-import {
-  dismissSellerActivity,
-  fetchSellerActivities,
-} from "../services/marketplace/sellerActivityService";
+import { dismissSellerActivity, fetchSellerActivities } from "../services/marketplace/sellerActivityService";
+import { createSavedSellerList, useSavedSellerList } from "./savedSellerList";
 
-const SELLER_ACTIVITIES_MEMORY = registerSellerMemory({
-  loaded: false,
-  activities: [],
-  savedAt: 0,
-});
+export const SELLER_ACTIVITIES_STORAGE_KEY = "kunthai.sellerActivities";
+
+const activityList = createSavedSellerList({ storageKey: SELLER_ACTIVITIES_STORAGE_KEY, fetchItems: fetchSellerActivities });
+
+// As read for the bell's badge (useSellerHeader): the list is ready before the
+// bell is tapped.
+export function showSellerActivities(activities, businessId) {
+  activityList.set(activities, businessId);
+}
 
 export function useSellerActivities() {
-  const [activities, setActivities] = useState(() => SELLER_ACTIVITIES_MEMORY.activities);
-  const [loading, setLoading] = useState(() => !SELLER_ACTIVITIES_MEMORY.loaded);
-  const [refreshing, setRefreshing] = useState(false);
-
-  const loadActivities = useCallback((isActive = () => true, quiet = false) => {
-    if (!quiet && !SELLER_ACTIVITIES_MEMORY.loaded) setLoading(true);
-    return fetchSellerActivities()
-      .then((nextActivities) => {
-        SELLER_ACTIVITIES_MEMORY.loaded = true;
-        SELLER_ACTIVITIES_MEMORY.activities = Array.isArray(nextActivities) ? nextActivities : [];
-        SELLER_ACTIVITIES_MEMORY.savedAt = Date.now();
-        if (isActive()) setActivities(SELLER_ACTIVITIES_MEMORY.activities);
-      })
-      .finally(() => {
-        if (isActive()) {
-          setLoading(false);
-          setRefreshing(false);
-        }
-      });
-  }, []);
+  const saved = useSavedSellerList(activityList);
+  const activities = useMemo(() => saved || [], [saved]);
 
   useEffect(() => {
-    let active = true;
-    const hasCachedActivities = SELLER_ACTIVITIES_MEMORY.loaded;
-
-    if (hasCachedActivities) {
-      setActivities(SELLER_ACTIVITIES_MEMORY.activities);
-      setLoading(false);
-      setRefreshing(true);
-    } else {
-      setLoading(true);
-      setRefreshing(false);
-    }
-
-    loadActivities(() => active).catch(() => {});
-
-    const refresh = () => loadActivities(() => active, true).catch(() => {});
+    const refresh = () => activityList.load().catch(() => {});
     window.addEventListener("marketplace-seller-notifications-updated", refresh);
-
-    return () => {
-      active = false;
-      window.removeEventListener("marketplace-seller-notifications-updated", refresh);
-    };
-  }, [loadActivities]);
-
-  function updateActivities(updater) {
-    setActivities((current) => {
-      const nextActivities = updater(current);
-      SELLER_ACTIVITIES_MEMORY.loaded = true;
-      SELLER_ACTIVITIES_MEMORY.activities = nextActivities;
-      SELLER_ACTIVITIES_MEMORY.savedAt = Date.now();
-      return nextActivities;
-    });
-  }
+    return () => window.removeEventListener("marketplace-seller-notifications-updated", refresh);
+  }, []);
 
   function dismissActivity(activityId) {
     if (!activityId) return;
-    updateActivities((current) => current.filter((activity) => activity.id !== activityId));
+    activityList.set((activityList.peek() || []).filter((activity) => activity.id !== activityId));
     dismissSellerActivity(activityId).catch(() => {});
   }
 
@@ -83,13 +38,5 @@ export function useSellerActivities() {
     [activities],
   );
 
-  return {
-    activities,
-    summary,
-    dismissActivity,
-    loading,
-    isInitialLoading: loading && !SELLER_ACTIVITIES_MEMORY.loaded,
-    refreshing,
-    isRefreshing: refreshing,
-  };
+  return { activities, summary, dismissActivity, known: saved !== null };
 }

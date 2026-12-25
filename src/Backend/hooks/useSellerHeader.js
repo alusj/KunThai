@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { isHeavyUploadActive } from "../services/uploadActivity";
 
 import {
@@ -9,10 +9,16 @@ import {
 } from "../services/notificationSeenStore";
 import {
   fetchSellerHeaderState,
+  sellerMessageItem,
   subscribeSellerHeaderChanges,
 } from "../services/marketplace/sellerHeaderService";
 import { MARKETPLACE_BUSINESS_CHANGED_EVENT } from "../services/marketplace/sellerRegistrationService";
 import { PLATFORM_NOTIFICATIONS_CHANGED_EVENT } from "../services/surfaceNotificationModels";
+import { writeNotificationList } from "../services/notificationListCache";
+import { registerSellerAccountReset } from "./sellerMemoryRegistry";
+import { showSellerActivities } from "./useSellerActivities";
+import { showSellerAttention } from "./useSellerAttention";
+import { showSellerMessageRow } from "./useSellerCustomerCare";
 
 const SELLER_SEEN_SCOPES = {
   orders: "urmall:seller:orders",
@@ -29,114 +35,161 @@ const DEFAULT_HEADER_STATE = {
   notificationItems: [],
 };
 
-const SELLER_HEADER_MEMORY = {
+const POLL_MS = 20000;
+// A burst of changes (one opened chat is an update per message) is one read.
+const SETTLE_MS = 250;
+
+// One copy for both headers that show these badges (UrMall's and the
+// dashboard's), with one timer and one live line between them.
+const store = {
   loaded: false,
   headerState: DEFAULT_HEADER_STATE,
-  savedAt: 0,
+  listeners: new Set(),
+  // Counts the changes made here (a message arrived, a chat was opened, the
+  // store was switched): an answer that started before the newest is left out.
+  changes: 0,
+  // Bumped when the active business changes, for the live line below.
+  business: 0,
+  timer: 0,
+  stop: null,
 };
 
-function normalizeHeaderState(headerState) {
-  return { ...DEFAULT_HEADER_STATE, ...headerState };
+function publish(headerState) {
+  store.headerState = headerState;
+  store.listeners.forEach((listener) => listener({ headerState, loaded: store.loaded }));
+}
+
+// Another account signed in on this phone (or nobody is).
+registerSellerAccountReset(() => {
+  store.changes += 1;
+  store.loaded = false;
+  publish(DEFAULT_HEADER_STATE);
+});
+
+async function load() {
+  const startedAfter = store.changes;
+  const { notices, ...answer } = await fetchSellerHeaderState();
+  if (startedAfter !== store.changes) return;
+  // The bell opens with exactly what its badge counted.
+  if (notices?.activities) showSellerActivities(notices.activities, notices.businessId);
+  if (notices?.attention) showSellerAttention(notices.attention, notices.businessId);
+  if (notices?.campaigns) writeNotificationList("campaigns:urmall.seller", notices.campaigns);
+  const fetchedState = { ...DEFAULT_HEADER_STATE, ...answer };
+  // Keep the previous object identity when a poll returns identical data,
+  // so consumers depending on headerState (or callbacks built from it)
+  // don't churn every 20 seconds.
+  const same = store.loaded && JSON.stringify(fetchedState) === JSON.stringify(store.headerState);
+  store.loaded = true;
+  publish(same ? store.headerState : fetchedState);
+}
+
+function loadSoon() {
+  window.clearTimeout(store.timer);
+  store.timer = window.setTimeout(() => load().catch(() => {}), SETTLE_MS);
+}
+
+function showMessages(messageItems) {
+  store.changes += 1;
+  publish({ ...store.headerState, messageItems, messageCount: messageItems.length });
+}
+
+// A buyer's message counts on the badge the moment it arrives, and stops
+// counting the moment it is read; the read from the server confirms it.
+function handleLiveChange(payload) {
+  const row = payload?.table === "marketplace_customer_messages" ? payload.new : null;
+  if (row?.id) {
+    showSellerMessageRow(row, payload.eventType);
+    const item = sellerMessageItem(row);
+    const items = store.headerState.messageItems;
+    const fromBuyer = (row.sender_role || "buyer") === "buyer";
+    if (fromBuyer && payload.eventType === "INSERT" && row.unread !== false) {
+      showMessages([item, ...items.filter((known) => known.id !== item.id && (!row.buyer_id || known.buyerId !== row.buyer_id))]);
+    } else if (fromBuyer && row.unread === false) {
+      const readAt = new Date(row.created_at).getTime();
+      const left = items.filter((known) => !row.buyer_id || known.buyerId !== row.buyer_id || new Date(known.created_at).getTime() > readAt);
+      if (left.length !== items.length) showMessages(left);
+    }
+  }
+  loadSoon();
+}
+
+/** The seller opened this buyer's chat. */
+export function showSellerBadgeRead(buyerId) {
+  const items = store.headerState.messageItems;
+  if (buyerId && items.some((item) => item.buyerId === buyerId)) showMessages(items.filter((item) => item.buyerId !== buyerId));
+}
+
+function openLiveLine() {
+  const openedFor = store.business;
+  let stop = null;
+  let closed = false;
+  subscribeSellerHeaderChanges(handleLiveChange)
+    .then((unsubscribe) => {
+      if (closed || openedFor !== store.business) unsubscribe();
+      else stop = unsubscribe;
+    })
+    .catch(() => {});
+  return () => {
+    closed = true;
+    stop?.();
+  };
+}
+
+function start() {
+  let closeLine = openLiveLine();
+  const interval = window.setInterval(() => {
+    // Skipped while a video uploads (see uploadActivity).
+    if (isHeavyUploadActive()) return;
+    load().catch(() => {});
+  }, POLL_MS);
+
+  function handleBusinessChanged() {
+    store.business += 1;
+    store.changes += 1;
+    store.loaded = false;
+    publish(DEFAULT_HEADER_STATE);
+    // Live changes for the business active now.
+    closeLine();
+    closeLine = openLiveLine();
+    load().catch(() => {});
+  }
+
+  const events = [
+    "marketplace-message-sent",
+    "marketplace-seller-messages-updated",
+    "marketplace-orders-updated",
+    "marketplace-seller-notifications-updated",
+    PLATFORM_NOTIFICATIONS_CHANGED_EVENT,
+  ];
+  events.forEach((name) => window.addEventListener(name, loadSoon));
+  window.addEventListener(MARKETPLACE_BUSINESS_CHANGED_EVENT, handleBusinessChanged);
+  return () => {
+    closeLine();
+    window.clearInterval(interval);
+    window.clearTimeout(store.timer);
+    events.forEach((name) => window.removeEventListener(name, loadSoon));
+    window.removeEventListener(MARKETPLACE_BUSINESS_CHANGED_EVENT, handleBusinessChanged);
+  };
 }
 
 export function useSellerHeader() {
-  const [headerState, setHeaderState] = useState(() => SELLER_HEADER_MEMORY.headerState);
-  const [loading, setLoading] = useState(() => !SELLER_HEADER_MEMORY.loaded);
-  const [refreshing, setRefreshing] = useState(false);
+  const [{ headerState, loaded }, setShown] = useState(() => ({ headerState: store.headerState, loaded: store.loaded }));
+  const [refreshing, setRefreshing] = useState(true);
   const [, setSeenVersion] = useState(0);
-  // Bumped whenever the active business changes: the live subscription below
-  // is rebuilt for the new business, and loads started for the previous one
-  // are ignored when they finish.
-  const [businessVersion, setBusinessVersion] = useState(0);
-  const businessVersionRef = useRef(0);
-
-  async function loadHeaderState(isActive = () => true) {
-    const startedFor = businessVersionRef.current;
-    const isCurrent = () => isActive() && businessVersionRef.current === startedFor;
-    const hasCachedHeader = SELLER_HEADER_MEMORY.loaded;
-
-    if (hasCachedHeader && isCurrent()) {
-      setHeaderState(SELLER_HEADER_MEMORY.headerState);
-      setLoading(false);
-      setRefreshing(true);
-    } else if (isCurrent()) {
-      setLoading(true);
-      setRefreshing(false);
-    }
-
-    const fetchedState = normalizeHeaderState(await fetchSellerHeaderState());
-    if (businessVersionRef.current !== startedFor) return;
-    // Keep the previous object identity when a poll returns identical data,
-    // so consumers depending on headerState (or callbacks built from it)
-    // don't churn every 20 seconds.
-    const nextState =
-      SELLER_HEADER_MEMORY.loaded && JSON.stringify(fetchedState) === JSON.stringify(SELLER_HEADER_MEMORY.headerState)
-        ? SELLER_HEADER_MEMORY.headerState
-        : fetchedState;
-    SELLER_HEADER_MEMORY.loaded = true;
-    SELLER_HEADER_MEMORY.headerState = nextState;
-    SELLER_HEADER_MEMORY.savedAt = Date.now();
-    if (isActive()) {
-      setHeaderState(nextState);
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }
 
   useEffect(() => {
     let active = true;
-    let unsubscribeRealtime = () => {};
-
-    loadHeaderState(() => active).catch(() => {
-      if (active) {
-        setLoading(false);
-        setRefreshing(false);
-      }
-    });
-    const interval = window.setInterval(() => {
-      // Skipped while a video uploads (see uploadActivity).
-      if (isHeavyUploadActive()) return;
-      loadHeaderState(() => active).catch(() => {});
-    }, 20000);
-    // Live changes for the business active now; re-run on every switch.
-    subscribeSellerHeaderChanges(() => loadHeaderState(() => active).catch(() => {}))
-      .then((unsubscribe) => { if (active) unsubscribeRealtime = unsubscribe; else unsubscribe(); })
-      .catch(() => {});
-
+    store.listeners.add(setShown);
+    if (store.listeners.size === 1) store.stop = start();
+    load()
+      .catch(() => {})
+      .finally(() => { if (active) setRefreshing(false); });
     return () => {
       active = false;
-      window.clearInterval(interval);
-      unsubscribeRealtime();
-    };
-  // businessVersion re-runs it (and resubscribes) for a newly active business.
-  }, [businessVersion]);
-
-  useEffect(() => {
-    function handleMessagesUpdated() {
-      loadHeaderState(() => true).catch(() => {});
-    }
-
-    function handleBusinessChanged() {
-      businessVersionRef.current += 1;
-      SELLER_HEADER_MEMORY.loaded = false;
-      SELLER_HEADER_MEMORY.headerState = DEFAULT_HEADER_STATE;
-      setHeaderState(DEFAULT_HEADER_STATE);
-      setBusinessVersion((version) => version + 1);
-    }
-
-    window.addEventListener("marketplace-message-sent", handleMessagesUpdated);
-    window.addEventListener("marketplace-seller-messages-updated", handleMessagesUpdated);
-    window.addEventListener("marketplace-orders-updated", handleMessagesUpdated);
-    window.addEventListener("marketplace-seller-notifications-updated", handleMessagesUpdated);
-    window.addEventListener(PLATFORM_NOTIFICATIONS_CHANGED_EVENT, handleMessagesUpdated);
-    window.addEventListener(MARKETPLACE_BUSINESS_CHANGED_EVENT, handleBusinessChanged);
-    return () => {
-      window.removeEventListener("marketplace-message-sent", handleMessagesUpdated);
-      window.removeEventListener("marketplace-seller-messages-updated", handleMessagesUpdated);
-      window.removeEventListener("marketplace-orders-updated", handleMessagesUpdated);
-      window.removeEventListener("marketplace-seller-notifications-updated", handleMessagesUpdated);
-      window.removeEventListener(PLATFORM_NOTIFICATIONS_CHANGED_EVENT, handleMessagesUpdated);
-      window.removeEventListener(MARKETPLACE_BUSINESS_CHANGED_EVENT, handleBusinessChanged);
+      store.listeners.delete(setShown);
+      if (store.listeners.size) return;
+      store.stop?.();
+      store.stop = null;
     };
   }, []);
 
@@ -164,6 +217,7 @@ export function useSellerHeader() {
     setSeenVersion((version) => version + 1);
   }, [headerState]);
 
+  const loading = refreshing && !loaded;
   return {
     ...headerState,
     // The orders badge tracks live pending orders: it stays visible until the
@@ -175,7 +229,7 @@ export function useSellerHeader() {
     messageCount: headerState.messageCount,
     notificationCount: getUnseenNotificationCount(SELLER_SEEN_SCOPES.notifications, headerState.notificationItems, { unreadOnly: true }),
     loading,
-    isInitialLoading: loading && !SELLER_HEADER_MEMORY.loaded,
+    isInitialLoading: loading,
     refreshing,
     isRefreshing: refreshing,
     markSellerSectionSeen,

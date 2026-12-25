@@ -1,8 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { registerSellerMemory } from "./sellerMemoryRegistry";
+import { useCallback, useEffect, useState } from "react";
+import { registerSellerAccountReset, registerSellerMemory } from "./sellerMemoryRegistry";
 
+import { t } from "../../i18n";
+import { createJoinedLoader } from "../lib/joinedLoader";
+import { conversationsWithReads, conversationsWithRow, customerCareFor } from "../services/marketplace/marketplaceLiveMessages";
 import { fetchSellerCustomerCare } from "../services/marketplace/sellerCustomerCareService";
-import { readCachedActiveRegisteredBusinessId } from "../services/marketplace/sellerRegistrationService";
+import { MARKETPLACE_BUSINESS_CHANGED_EVENT, readCachedActiveRegisteredBusinessId } from "../services/marketplace/sellerRegistrationService";
 
 const DEFAULT_CUSTOMER_CARE = {
   metrics: null,
@@ -10,6 +13,7 @@ const DEFAULT_CUSTOMER_CARE = {
   supportThreads: [],
 };
 
+// One copy for every screen that shows the shop's messages.
 const SELLER_CUSTOMER_CARE_MEMORY = registerSellerMemory({
   customerCare: null,
   savedAt: 0,
@@ -20,6 +24,9 @@ const SELLER_CUSTOMER_CARE_MEMORY = registerSellerMemory({
 // (the memory copy above is lost then). Cleared with the seller's account
 // (sellerMemoryRegistry SELLER_ACCOUNT_STORAGE_KEYS).
 export const CUSTOMER_CARE_STORAGE_KEY = "kunthai.sellerCustomerCare";
+// A burst of changes (a chat opened, five messages read) is confirmed by one
+// read from the server; what is on screen has already changed.
+const CONFIRM_AFTER_MS = 900;
 
 function readStoredCustomerCare() {
   try {
@@ -58,10 +65,6 @@ function cachedCustomerCareNow() {
   return SELLER_CUSTOMER_CARE_MEMORY.customerCare;
 }
 
-function normalizeCustomerCare(customerCare) {
-  return { ...DEFAULT_CUSTOMER_CARE, ...customerCare };
-}
-
 function hasCustomerCareData(customerCare) {
   return Boolean(
     customerCare?.metrics ||
@@ -70,95 +73,153 @@ function hasCustomerCareData(customerCare) {
   );
 }
 
+const listeners = new Set();
+const joinedLoad = createJoinedLoader(fetchSellerCustomerCare);
+// Counts the changes made here: an answer from the server that started before
+// the newest one is older than the screen and is left out.
+let changes = 0;
+let confirmTimer = 0;
+// Chats opened here (chat id -> the newest message read, by the server's
+// clock), until the server has it too.
+const readAt = new Map();
+registerSellerAccountReset(() => readAt.clear());
+
+function publish(customerCare, { fromServer = false } = {}) {
+  SELLER_CUSTOMER_CARE_MEMORY.customerCare = customerCare;
+  if (fromServer) SELLER_CUSTOMER_CARE_MEMORY.savedAt = Date.now();
+  storeCustomerCare(customerCare);
+  listeners.forEach((listener) => listener(customerCare));
+}
+
+async function loadCustomerCare() {
+  const startedAfter = changes;
+  const businessId = readCachedActiveRegisteredBusinessId();
+  const answer = { ...DEFAULT_CUSTOMER_CARE, ...(await joinedLoad()) };
+  // Another store is open now (a first visit has no saved store yet).
+  if (businessId && businessId !== readCachedActiveRegisteredBusinessId()) return;
+  // Something changed here meanwhile: its own read is on the way.
+  if (startedAfter !== changes) return;
+  publish(readAt.size ? { ...answer, ...customerCareFor(conversationsWithReads(answer.conversations, readAt, "seller")) } : answer, { fromServer: true });
+}
+
+function confirmSoon() {
+  if (typeof window === "undefined") return;
+  window.clearTimeout(confirmTimer);
+  confirmTimer = window.setTimeout(() => {
+    if (listeners.size) loadCustomerCare().catch(() => {});
+    // Nobody is looking: the next screen that opens reads it.
+    else SELLER_CUSTOMER_CARE_MEMORY.savedAt = 0;
+  }, CONFIRM_AFTER_MS);
+}
+
+function change(update) {
+  const current = cachedCustomerCareNow();
+  if (!current?.metrics) return;
+  const conversations = update(current.conversations || []);
+  if (conversations === current.conversations) return;
+  changes += 1;
+  publish({ ...current, ...customerCareFor(conversations) });
+}
+
+/**
+ * A message row the live feed delivered, or one this phone just sent: the chat
+ * list shows it at once. type: "INSERT" (new) or "UPDATE" (edited, deleted for
+ * everyone, delivered, read).
+ */
+export function showSellerMessageRow(row, type = "INSERT") {
+  if (!row?.id || !row.business_id || row.business_id !== readCachedActiveRegisteredBusinessId()) return;
+  change((conversations) => conversationsWithRow(conversations, row, {
+    type,
+    myRole: "seller",
+    timeKey: "time",
+    labels: { deleted: t("messageActions.deleted"), voiceNote: t("voiceNotes.voiceNote") },
+    // One thread per buyer, as fetchSellerCustomerCare groups them.
+    matches: (conversation, message) => Boolean(message.buyer_id) && conversation.id === message.buyer_id,
+    create: (message) => (message.buyer_id ? {
+      id: message.buyer_id,
+      conversationKey: message.conversation_key || "",
+      buyerId: message.buyer_id,
+      businessId: message.business_id,
+      productId: message.product_id,
+      buyerName: message.buyer_name || "Buyer",
+      topic: message.topic || message.product_name || "UrMall message",
+      productName: message.product_name || "",
+      type: message.message_type,
+      supportDispute: Boolean(message.support_dispute),
+      messages: [],
+    } : null),
+  }));
+  confirmSoon();
+}
+
+/** The seller opened this chat: it is read now, before the server says so. */
+export function showSellerChatRead(conversationId) {
+  const open = cachedCustomerCareNow()?.conversations?.find((conversation) => conversation.id === conversationId);
+  if (!open) return;
+  readAt.set(conversationId, Math.max(0, ...(open.messages || []).map((message) => new Date(message.createdAt).getTime() || 0)));
+  if (open.unread) change((conversations) => conversationsWithReads(conversations, readAt, "seller"));
+}
+
+/** The server did not take the read receipt: its own answer counts again. */
+export function forgetSellerChatRead(conversationId) {
+  if (readAt.delete(conversationId)) confirmSoon();
+}
+
+// Ahead of time, when the dashboard opens: Messages then has it ready.
+export function preloadSellerCustomerCare() {
+  cachedCustomerCareNow();
+  if (Date.now() - SELLER_CUSTOMER_CARE_MEMORY.savedAt < 60_000) return Promise.resolve();
+  return loadCustomerCare();
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("marketplace-message-sent", (event) => {
+    if (event.detail?.row) showSellerMessageRow(event.detail.row);
+    else confirmSoon();
+  });
+  window.addEventListener("marketplace-seller-messages-updated", confirmSoon);
+  window.addEventListener(MARKETPLACE_BUSINESS_CHANGED_EVENT, () => {
+    changes += 1;
+    readAt.clear();
+    const customerCare = cachedCustomerCareNow() || DEFAULT_CUSTOMER_CARE;
+    listeners.forEach((listener) => listener(customerCare));
+    if (listeners.size) loadCustomerCare().catch(() => {});
+  });
+}
+
 export function useSellerCustomerCare() {
   const [customerCare, setCustomerCare] = useState(() => cachedCustomerCareNow() || DEFAULT_CUSTOMER_CARE);
-  const [loading, setLoading] = useState(() => !hasCustomerCareData(cachedCustomerCareNow()));
-  const [refreshing, setRefreshing] = useState(false);
-  const customerCareRef = useRef(customerCare);
+  const [refreshing, setRefreshing] = useState(true);
 
-  useEffect(() => {
-    customerCareRef.current = customerCare;
-  }, [customerCare]);
-
-  const load = useCallback(async () => {
-    const cachedCustomerCare = cachedCustomerCareNow();
-    const hasCachedCustomerCare = hasCustomerCareData(cachedCustomerCare) || hasCustomerCareData(customerCareRef.current);
-
-    if (cachedCustomerCare) {
-      setCustomerCare(cachedCustomerCare);
-    }
-
-    if (hasCachedCustomerCare) {
-      setLoading(false);
-      setRefreshing(true);
-    } else {
-      setLoading(true);
-      setRefreshing(false);
-    }
-
+  const reload = useCallback(async () => {
+    setRefreshing(true);
     try {
-      const nextCustomerCare = normalizeCustomerCare(await fetchSellerCustomerCare());
-      SELLER_CUSTOMER_CARE_MEMORY.customerCare = nextCustomerCare;
-      SELLER_CUSTOMER_CARE_MEMORY.savedAt = Date.now();
-      storeCustomerCare(nextCustomerCare);
-      setCustomerCare(nextCustomerCare);
+      await loadCustomerCare();
     } finally {
-      setLoading(false);
       setRefreshing(false);
     }
   }, []);
 
   useEffect(() => {
+    listeners.add(setCustomerCare);
+    if (cachedCustomerCareNow()) setCustomerCare(cachedCustomerCareNow());
     let active = true;
-    const cachedCustomerCare = cachedCustomerCareNow();
-
-    if (cachedCustomerCare) {
-      setCustomerCare(cachedCustomerCare);
-      setLoading(false);
-      setRefreshing(true);
-    } else {
-      setLoading(true);
-      setRefreshing(false);
-    }
-
-    fetchSellerCustomerCare()
-      .then((nextCustomerCare) => {
-        const normalizedCustomerCare = normalizeCustomerCare(nextCustomerCare);
-        SELLER_CUSTOMER_CARE_MEMORY.customerCare = normalizedCustomerCare;
-        SELLER_CUSTOMER_CARE_MEMORY.savedAt = Date.now();
-        storeCustomerCare(normalizedCustomerCare);
-        if (active) {
-          setCustomerCare(normalizedCustomerCare);
-        }
-      })
+    loadCustomerCare()
       .catch(() => {})
-      .finally(() => {
-        if (active) {
-          setLoading(false);
-          setRefreshing(false);
-        }
-      });
-
+      .finally(() => { if (active) setRefreshing(false); });
     return () => {
       active = false;
+      listeners.delete(setCustomerCare);
     };
   }, []);
 
-  useEffect(() => {
-    window.addEventListener("marketplace-message-sent", load);
-    window.addEventListener("marketplace-seller-messages-updated", load);
-    return () => {
-      window.removeEventListener("marketplace-message-sent", load);
-      window.removeEventListener("marketplace-seller-messages-updated", load);
-    };
-  }, [load]);
-
+  const loading = refreshing && !hasCustomerCareData(customerCare);
   return {
     ...customerCare,
     loading,
-    isInitialLoading: loading && !hasCustomerCareData(customerCare),
+    isInitialLoading: loading,
     refreshing,
     isRefreshing: refreshing,
-    reload: load,
+    reload,
   };
 }
