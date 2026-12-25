@@ -17,3 +17,21 @@ export function localProfilePhotoUrl(publicUrl) {
   }
   return "";
 }
+
+// Pictures changed since the app opened: old address -> new one. Lists that
+// were loaded before the change still carry the old address; they show the
+// new picture without being loaded again.
+const replacedBy = new Map();
+
+export function noteReplacedPhoto(oldUrl, newUrl) {
+  if (!oldUrl || !newUrl || oldUrl === newUrl) return;
+  replacedBy.set(oldUrl, newUrl);
+  // Never a circle: the new picture is the current one.
+  replacedBy.delete(newUrl);
+}
+
+export function currentPhotoUrl(url) {
+  let current = url;
+  for (let step = 0; step < 20 && replacedBy.has(current); step += 1) current = replacedBy.get(current);
+  return current;
+}

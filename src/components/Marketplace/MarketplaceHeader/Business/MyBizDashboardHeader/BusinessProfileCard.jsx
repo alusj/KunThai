@@ -17,11 +17,12 @@ import {
 import { createPortal } from "react-dom";
 import { useState } from "react";
 
-import BusinessCover from "./BusinessCover";
-import BusinessLogo from "./BusinessLogo";
 import ShareProfileSheet from "../../../../shared/share/ShareProfileSheet";
 import useBodyScrollLock from "../../../../shared/useBodyScrollLock";
 import VerificationBadge from "./VerificationBadge";
+import { ProfileCover, ProfilePicture } from "../../../../shared/ProfilePictureFrames";
+import useProfilePictures from "../../../../shared/useProfilePictures";
+import { saveBusinessPicture } from "../../../../../Backend/services/marketplace/sellerRegistrationService";
 import { MarketplaceVerificationInline, MarketplaceVerificationModal } from "../../../shared/MarketplaceVerification";
 import { planTierMeets } from "../../../../../Backend/services/businessSubscriptionService";
 import { useI18n, t } from "../../../../../i18n";
@@ -47,13 +48,23 @@ function StatusPill({ icon: Icon, label, active }) {
   );
 }
 
-export default function BusinessProfileCard({ business, setupComplete = false, status, onEditProfile, onOpenSection, onOpenPlans, planName = "Free", planCode = "free", planAvailable = false }) {
+export default function BusinessProfileCard({ business, canEditPictures = false, setupComplete = false, status, onEditProfile, onOpenSection, onOpenPlans, planName = "Free", planCode = "free", planAvailable = false }) {
   useI18n();
   const [verificationOpen, setVerificationOpen] = useState(false);
   const [verificationAnchor, setVerificationAnchor] = useState(null);
   const [actionsOpen, setActionsOpen] = useState(false);
   const [actionsAnchor, setActionsAnchor] = useState(null);
   const [shareOpen, setShareOpen] = useState(false);
+  // Tap the logo or the cover to see it full screen and change it there.
+  const pictures = useProfilePictures({
+    subject: business.id,
+    name: business.name,
+    main: "logo",
+    mainUrl: business.logoUrl,
+    coverUrl: business.bannerUrl,
+    onSave: canEditPictures ? (field, file) => saveBusinessPicture(business.id, field, file) : null,
+    backKey: "urmall-dashboard-pictures",
+  });
   // The page behind the Seller Board stays still while the board is open.
   useBodyScrollLock(actionsOpen);
 
@@ -143,7 +154,13 @@ export default function BusinessProfileCard({ business, setupComplete = false, s
 
   return (
     <section className="relative rounded-[24px] border border-gray-200 bg-white p-5 shadow-sm">
-      <BusinessCover url={business.bannerUrl} />
+      {/* The card does not clip (the Trusted tag sits on its top edge), so the
+          cover rounds its own corners. The green shows without a picture. */}
+      <ProfileCover
+        pictures={pictures}
+        className="absolute inset-x-0 top-0 h-28 w-full rounded-t-[23px] bg-gradient-to-br from-emerald-800 via-emerald-700 to-teal-600 sm:h-36"
+        addClassName="left-4 top-4"
+      />
       {isTrustedSetup(setupComplete, business.verificationStatus) ? (
         <TrustedTag verified={Boolean(business.verified) || isVerifiedStatus(business.verificationStatus)} />
       ) : null}
@@ -160,18 +177,25 @@ export default function BusinessProfileCard({ business, setupComplete = false, s
         </button>
       ) : null}
 
-      {/* The logo straddles the cover's bottom edge. */}
-      <div className="relative mt-14 flex flex-col gap-4 sm:mt-[5.5rem] sm:flex-row sm:items-start">
+      {/* The logo straddles the cover's bottom edge. The empty space beside it
+          lets taps through to the cover. */}
+      <div className="pointer-events-none relative mt-14 flex flex-col gap-4 sm:mt-[5.5rem] sm:flex-row sm:items-start">
         <div className="flex flex-col items-center gap-2">
-          <span className="rounded-2xl bg-white p-1 shadow-md">
-            <BusinessLogo initials={business.logoInitials} logoUrl={business.logoUrl} />
+          <span className="pointer-events-auto rounded-2xl bg-white p-1 shadow-md">
+            <ProfilePicture
+              pictures={pictures}
+              corners="rounded-xl"
+              className="h-16 w-16 bg-gray-900 text-base font-bold text-white"
+            >
+              {business.logoInitials}
+            </ProfilePicture>
           </span>
           {onOpenPlans ? (
             <button
               type="button"
               onClick={onOpenPlans}
               aria-label={t("urmall.biz.vert.actionsFor", { label: i18nText("ui.literals.k7ab579cf93a4", { value0: planName }) })}
-              className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-[11px] font-black uppercase tracking-wide text-emerald-700 transition-all duration-300 hover:-translate-y-0.5 hover:border-emerald-300 hover:bg-emerald-100 hover:shadow-sm"
+              className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-[11px] font-black uppercase tracking-wide text-emerald-700 transition-all duration-300 hover:-translate-y-0.5 hover:border-emerald-300 hover:bg-emerald-100 hover:shadow-sm"
             >
               <Crown size={13} strokeWidth={2.4} />
               {i18nText("ui.literals.kfb47bb60dcb3")} {planName}
@@ -179,7 +203,7 @@ export default function BusinessProfileCard({ business, setupComplete = false, s
           ) : null}
         </div>
 
-        <div className="min-w-0 flex-1 sm:pt-10">
+        <div className="pointer-events-auto min-w-0 flex-1 sm:pt-10">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-xl font-bold text-gray-950">{business.name}</h2>
             <VerificationBadge
@@ -320,6 +344,7 @@ export default function BusinessProfileCard({ business, setupComplete = false, s
         </div>,
         document.body,
       ) : null}
+      {pictures.viewer}
       <ShareProfileSheet
         open={shareOpen}
         onClose={() => setShareOpen(false)}

@@ -29,6 +29,9 @@ import { formatCountryMoney } from "../../data/globalCountryProfiles";
 import AppBackTab from "../shared/AppBackTab";
 import AppPortal from "../shared/AppPortal";
 import MediaGalleryViewer from "../shared/MediaGalleryViewer";
+import { ProfileCover, ProfilePicture } from "../shared/ProfilePictureFrames";
+import useProfilePictures from "../shared/useProfilePictures";
+import { ownOperatorRecord, saveOperatorPicture } from "../services/transportOperatorAccountService";
 import VerificationBadge from "./verification/VerificationBadge";
 import { verificationStatuses } from "./verification/verificationStatus";
 import { resizedImageUrl } from "../../Backend/lib/imageProxy";
@@ -116,6 +119,20 @@ export default function FleetProfileScreen({ fleetId, onBack, onOpenCompany, onS
   const [reviewsError, setReviewsError] = useState("");
   const [reviewsOpen, setReviewsOpen] = useState(false);
   const [mediaViewer, setMediaViewer] = useState(null);
+  // The operator's photo and cover. An operator on their own profile can
+  // change them here as well.
+  const ownRecord = ownOperatorRecord();
+  const ownProfile = Boolean(ownRecord && fleet?.operatorRecordId === ownRecord.id);
+  const pictures = useProfilePictures({
+    subject: fleet?.operatorRecordId || "",
+    name: fleet?.operatorName || t("urride.fleetProfile.transportOperator"),
+    main: "photo",
+    mainUrl: fleet?.operatorPhotoUrl,
+    coverUrl: fleet?.operatorCoverUrl,
+    onSave: ownProfile ? saveOperatorPicture : null,
+    canChange: { main: true, cover: Boolean(ownRecord?.canSetCover) },
+    backKey: "urride-fleet-pictures",
+  });
   const [reviewEligibility, setReviewEligibility] = useState({
     eligible: false,
     tripId: null,
@@ -259,10 +276,7 @@ export default function FleetProfileScreen({ fleetId, onBack, onOpenCompany, onS
             fleet={fleet}
             isActive={isActive}
             onBook={openBookingRequest}
-            onOpenPhoto={() => fleet.operatorPhotoUrl && setMediaViewer({
-              images: [{ label: fleet.operatorName || t("urride.fleetProfile.transportOperator"), url: fleet.operatorPhotoUrl }],
-              index: 0,
-            })}
+            pictures={pictures}
             onOpenReviews={() => setReviewsOpen(true)}
             onShowVerification={() => onShowVerification(fleet)}
             reviewAverage={reviewAverage}
@@ -405,6 +419,7 @@ export default function FleetProfileScreen({ fleetId, onBack, onOpenCompany, onS
         reviews={reviews}
         reviewsError={reviewsError}
       />
+      {pictures.viewer}
       <MediaGalleryViewer
         activeIndex={mediaViewer?.index ?? -1}
         images={mediaViewer?.images || []}
@@ -430,7 +445,7 @@ function OperatorIdentityCard({
   fleet,
   isActive,
   onBook,
-  onOpenPhoto,
+  pictures,
   onOpenReviews,
   onShowVerification,
   reviewAverage,
@@ -440,26 +455,22 @@ function OperatorIdentityCard({
   useUiLocale();
   const initials = String(fleet.operatorName || fleet.fleetName || "O").slice(0, 1).toUpperCase();
 
+  const hasCover = pictures.canOpen("cover");
+
   return (
     <section className="relative overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
+      {hasCover ? (
+        <ProfileCover pictures={pictures} className="relative h-28 w-full bg-gradient-to-br from-blue-800 via-blue-700 to-sky-600 sm:h-40" />
+      ) : null}
       <div className="pointer-events-none absolute inset-x-0 top-0 h-36 bg-[radial-gradient(circle_at_top_right,rgba(59,130,246,0.14),transparent_55%),linear-gradient(180deg,rgba(148,163,184,0.10),transparent)]" />
       <div className="relative p-4 sm:p-5">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-          <div className="flex min-w-0 items-center gap-3">
-            <button
-              type="button"
-              onClick={onOpenPhoto}
-              disabled={!fleet.operatorPhotoUrl}
-              className="group relative flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-[1.65rem] border border-slate-200 bg-slate-100 text-2xl font-black text-slate-700 shadow-sm disabled:cursor-default"
-              aria-label={fleet.operatorPhotoUrl ? t("urride.fleetProfile.openOperatorPhoto") : undefined}
-            >
-              {fleet.operatorPhotoUrl ? <Photo src={resizedImageUrl(fleet.operatorPhotoUrl, { width: 200, quality: 70 })} alt={i18nText("ui.literals.kaa8beb42f5ff", { value0: fleet.operatorName || t("urride.fleetProfile.transportOperator") })} className="h-full w-full object-cover transition duration-300 group-hover:scale-105" /> : initials}
-              {fleet.operatorPhotoUrl ? (
-                <span className="absolute bottom-1.5 right-1.5 grid h-7 w-7 place-items-center rounded-full border border-white/70 bg-slate-950/80 text-white shadow-lg backdrop-blur">
-                  <FiMaximize2 size={13} />
-                </span>
-              ) : null}
-            </button>
+          <div className={`flex min-w-0 gap-3 ${hasCover ? "items-start" : "items-center"}`}>
+            <span className={`relative flex shrink-0 ${hasCover ? "-mt-11 rounded-[1.9rem] bg-white p-1 shadow-md" : ""}`}>
+              <ProfilePicture pictures={pictures} corners="rounded-[1.65rem]" className="h-20 w-20 bg-slate-100 text-2xl font-black text-slate-700">
+                {initials}
+              </ProfilePicture>
+            </span>
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <p className="text-[10px] font-black uppercase tracking-[0.22em] text-blue-700">{fleet.isCompanyFleet ? t("urride.fleetProfile.companyFleetOperator") : t("urride.fleetProfile.transportOperator")}</p>

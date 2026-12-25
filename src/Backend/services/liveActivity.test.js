@@ -22,20 +22,22 @@ test("a push route names its area", () => {
 
 test("a burst is one count; the next waits its turn; other areas are quiet", async () => {
   let counts = 0;
-  const stop = onLiveActivity("marketplace", () => { counts += 1; }, { settleMs: 5, minGapMs: 60 });
+  // The gap is long next to the waits below, so a busy computer cannot use it up.
+  const stop = onLiveActivity("marketplace", () => { counts += 1; }, { settleMs: 5, minGapMs: 400 });
+  const reaches = async (count) => {
+    for (let waited = 0; counts < count && waited < 3000; waited += 10) await wait(10);
+    assert.equal(counts, count);
+  };
   announceLiveActivity("marketplace");
   announceLiveActivity("marketplace", "push");
   announceLiveActivity("transport");
-  await wait(25);
-  assert.equal(counts, 1);
+  await reaches(1);
   announceLiveActivity("marketplace");
-  await wait(15);
+  await wait(30);
   assert.equal(counts, 1);
-  await wait(60);
-  assert.equal(counts, 2);
+  await reaches(2);
   window.dispatchEvent(new CustomEvent(LIVE_CONNECTION_RESTORED_EVENT));
-  await wait(80);
-  assert.equal(counts, 3);
+  await reaches(3);
   stop();
   announceLiveActivity("marketplace");
   await wait(80);

@@ -294,6 +294,7 @@ function mapLiveFleet(row, companyAffiliation = null, publicStats = null, public
     safety: buildSafety(row),
     photos: normalizePublicFleetPhotos(row.public_fleet_photos),
     operatorPhotoUrl: row.public_operator_photo_url || "",
+    operatorCoverUrl: row.public_operator_cover_url || "",
     make: row.make || "",
     model: row.model || "",
     year: row.manufacture_year || "",

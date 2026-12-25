@@ -693,6 +693,10 @@ function normalizeCompanyAccount(input = {}, userId = "") {
         ? company.operating_areas
         : [],
     supportPolicy: company.supportPolicy || company.support_policy || "",
+    logoUrl: company.logoUrl || company.logo_url || "",
+    coverUrl: company.coverUrl || company.cover_url || "",
+    // The picture columns are installed (20261230093700_urride_profile_pictures.sql).
+    canSetPictures: company.canSetPictures ?? "logo_url" in company,
     documents: company.documents || {},
     fleets: (input.fleets || company.fleets || []).map(normalizeFleet),
     invites: input.invites || company.invites || [],
@@ -2246,6 +2250,40 @@ export async function lookupTransportOperatorByKunThaiId(value) {
   }
 
   return null;
+}
+
+// The signed-in owner's company, from the copy kept on the phone, or null.
+// Decides only what is offered; the database decides what is saved.
+export function ownTransportCompany(companyId) {
+  if (!companyId) return null;
+  return getLocalCompanyAccounts().map(({ account }) => account)
+    .find((account) => account.id === companyId && account.access?.isOwner) || null;
+}
+
+// A new logo ("main") or cover ("cover") picked from the picture itself: only
+// that picture is saved, at once.
+export async function saveTransportCompanyPicture(company, field, file) {
+  const user = await getCurrentUser();
+  const cover = field === "cover";
+  const url = await uploadTransportPublicImage({
+    file,
+    ownerUserId: user.id,
+    scope: "company",
+    label: cover ? "cover" : "logo",
+    keepAs: cover ? "company-cover" : "company-logo",
+  });
+  const { data, error } = await supabase
+    .from("transport_companies")
+    .update({ [cover ? "cover_url" : "logo_url"]: url })
+    .eq("id", company.id)
+    .eq("owner_user_id", user.id)
+    .select("id")
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!data) throw new Error("You can't change this picture.");
+  const stored = ownTransportCompany(company.id);
+  if (stored) writeLocalCompanyAccount(user.id, { ...stored, [cover ? "coverUrl" : "logoUrl"]: url });
+  return url;
 }
 
 export async function updateTransportCompanyAccount(patch) {

@@ -236,6 +236,11 @@ function mapOperatorAccount(row, fleet, extras = {}) {
     walletBalance: Number(row.wallet_balance || 0),
     pendingPayout: Number(row.pending_payout || 0),
     status: row.account_status || "pending_review",
+    // What passengers see on the profile. canSetCover: the cover's column is
+    // installed (20261230093700_urride_profile_pictures.sql).
+    photoUrl: row.public_selfie_url || "",
+    coverUrl: row.public_cover_url || "",
+    canSetCover: "public_cover_url" in row,
     savedAt: row.updated_at || row.created_at,
     dashboard: extras.dashboard || null,
   };
@@ -256,6 +261,40 @@ function patchStoredOperatorAccount(patch) {
         : patch.dashboard || stored.dashboard,
     }),
   );
+}
+
+// The signed-in person's own operator record, from the copy kept on the phone:
+// { id, canSetCover } or null. Decides only what is offered; the database
+// decides what is saved.
+export function ownOperatorRecord() {
+  if (typeof localStorage === "undefined") return null;
+  const stored = safeParse(localStorage.getItem(LEGACY_ACCOUNT_KEY));
+  return stored?.id ? { id: stored.id, canSetCover: Boolean(stored.canSetCover) } : null;
+}
+
+// A new profile photo ("main") or cover ("cover") picked from the picture
+// itself: only that picture is saved, at once. The database copies it to the
+// operator's vehicles, which is where passengers read it.
+export async function saveOperatorPicture(field, file) {
+  const userId = await getCurrentUserId();
+  const cover = field === "cover";
+  const url = await uploadTransportPublicImage({
+    file,
+    ownerUserId: userId,
+    scope: "operator",
+    label: cover ? "cover" : "selfie",
+    keepAs: cover ? "operator-cover" : "operator-photo",
+  });
+  const { data, error } = await supabase
+    .from("transport_operators")
+    .update({ [cover ? "public_cover_url" : "public_selfie_url"]: url })
+    .eq("user_id", userId)
+    .select("id")
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!data) throw new Error("You can't change this picture.");
+  patchStoredOperatorAccount({ [cover ? "coverUrl" : "photoUrl"]: url });
+  return url;
 }
 
 function parseOptionalCoordinate(value) {

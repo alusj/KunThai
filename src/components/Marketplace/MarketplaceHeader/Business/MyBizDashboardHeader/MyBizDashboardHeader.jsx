@@ -4,6 +4,7 @@ import BusinessProfileCard from "./BusinessProfileCard";
 import HealthScoreCard from "./HealthScoreCard";
 
 export default function MyBizDashboardHeader({
+  canEditPictures = false,
   onEditProfile,
   onOpenSection,
   onOpenPlans,
@@ -27,6 +28,7 @@ export default function MyBizDashboardHeader({
       {setupComplete ? null : <HealthScoreCard health={health} onEditProfile={onEditProfile} />}
       <BusinessProfileCard
         business={business}
+        canEditPictures={canEditPictures}
         setupComplete={setupComplete}
         status={storeStatus}
         onEditProfile={onEditProfile}

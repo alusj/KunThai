@@ -1,6 +1,7 @@
 import supabase from "../../Backend/lib/supabaseClient";
 import { photoPreviewCode, uploadSmallCopy } from "../../Backend/lib/smallImageCopy";
 import { withPreviewCode } from "../../Backend/lib/photoPreviewModel";
+import { rememberLocalProfilePhoto } from "../../Backend/lib/localProfilePhotos";
 import { prepareMedia } from "../../Backend/services/media/prepareMedia";
 
 export const TRANSPORT_PUBLIC_MEDIA_BUCKET = "transport-public-media";
@@ -31,7 +32,9 @@ export function getTransportUploadUrl(value) {
   return value.publicUrl || value.fileUrl || value.url || "";
 }
 
-export async function uploadTransportPublicImage({ file: picked, ownerUserId, scope = "fleet", label = "image" }) {
+// `keepAs` (profile pictures and covers): the picture just uploaded is shown
+// from the phone, not downloaded.
+export async function uploadTransportPublicImage({ file: picked, ownerUserId, scope = "fleet", label = "image", keepAs = "" }) {
   if (!picked || !ownerUserId) return "";
   if (!String(picked.type || "").startsWith("image/")) {
     throw new Error(`${label} must be an image file.`);
@@ -53,6 +56,7 @@ export async function uploadTransportPublicImage({ file: picked, ownerUserId, sc
   uploadSmallCopy(TRANSPORT_PUBLIC_MEDIA_BUCKET, path, file);
 
   const { data } = supabase.storage.from(TRANSPORT_PUBLIC_MEDIA_BUCKET).getPublicUrl(path);
+  if (keepAs) rememberLocalProfilePhoto(keepAs, data?.publicUrl, file);
   return data?.publicUrl || "";
 }
 

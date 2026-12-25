@@ -22,10 +22,13 @@
 // (smallImageCopyModel.js): the whole frame, scaled down, never cropped. Larger
 // sizes, full-screen viewers and anything without a small copy get the
 // original. `quality` is accepted for older callers and ignored.
-import { localProfilePhotoUrl } from "./localProfilePhotos.js";
+import { currentPhotoUrl, localProfilePhotoUrl, noteReplacedPhoto } from "./localProfilePhotos.js";
 import { smallCopyUrl } from "./smallImageCopyModel.js";
 import { missingSmallCopies } from "./smallImageCopy.js";
 
+export { currentPhotoUrl, noteReplacedPhoto };
+
 export function resizedImageUrl(url, options = {}) {
-  return localProfilePhotoUrl(url) || smallCopyUrl(url, Number(options.width) || 0, missingSmallCopies);
+  const current = currentPhotoUrl(url);
+  return localProfilePhotoUrl(current) || smallCopyUrl(current, Number(options.width) || 0, missingSmallCopies);
 }

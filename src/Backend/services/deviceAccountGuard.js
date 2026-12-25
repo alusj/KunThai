@@ -28,6 +28,7 @@ export const ACCOUNT_COPY_KEYS = Object.freeze([
   "explore-saved-posts",
   "explore-hidden-posts",
   "explore-followed-users",
+  "kunthai.explore.connections.v4",
   "explore-notifications-cache",
   "explore-notifications-cache:meta",
 ]);

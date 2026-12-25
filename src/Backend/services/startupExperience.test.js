@@ -9,7 +9,7 @@ const sessionSource = readFileSync(new URL("./sessionService.js", import.meta.ur
 const skeletonSource = readFileSync(new URL("../../components/shared/AppStartupSkeleton.jsx", import.meta.url), "utf8");
 const sellerDashboardSource = readFileSync(new URL("../../components/Marketplace/MarketplaceHeader/Business/Business.jsx", import.meta.url), "utf8");
 const sellerInfoSource = readFileSync(new URL("../../components/Marketplace/MarketplaceHeader/Business/MyBizDashboardHeader/MyBizDashboardHeader.jsx", import.meta.url), "utf8");
-const sellerLogoSource = readFileSync(new URL("../../components/Marketplace/MarketplaceHeader/Business/MyBizDashboardHeader/BusinessLogo.jsx", import.meta.url), "utf8");
+const profilePictureSource = readFileSync(new URL("../../components/shared/ProfilePictureFrames.jsx", import.meta.url), "utf8");
 const sellerSkeletonSource = readFileSync(new URL("../../components/Marketplace/MarketplaceHeader/Business/SellerDashboardSkeleton.jsx", import.meta.url), "utf8");
 const sellerCatalogSource = readFileSync(new URL("../../components/Marketplace/MarketplaceHeader/Business/BusinessCatalog/BusinessCatalog.jsx", import.meta.url), "utf8");
 const verticalSellerSource = readFileSync(new URL("../../components/Marketplace/MarketplaceHeader/Business/VerticalSellerDashboard.jsx", import.meta.url), "utf8");
@@ -78,7 +78,7 @@ test("the seller dashboard loads as an outline of itself, for every business typ
   assert.doesNotMatch(sellerSkeletonSource, /from "[^"]*(?:Service|BusinessProfileCard|VerticalSellerDashboard|supabase[^"]*)"/);
   // Real cards never shimmer themselves.
   assert.match(sellerInfoSource, /return null/);
-  assert.doesNotMatch(sellerLogoSource, /animate-pulse|kt-startup-shimmer/);
+  assert.doesNotMatch(profilePictureSource, /animate-pulse|kt-startup-shimmer/);
   assert.match(verticalSellerSource, /VerticalListingsSkeleton variant="meal"/);
   assert.match(verticalSellerSource, /VerticalListingsSkeleton variant="property"/);
 });

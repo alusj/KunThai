@@ -52,6 +52,8 @@ import ShareProfileSheet from "../shared/share/ShareProfileSheet";
 import HealthScoreCard from "../Marketplace/MarketplaceHeader/Business/MyBizDashboardHeader/HealthScoreCard";
 import OperatorGrowthTips from "./OperatorGrowthTips";
 import TrustedTag from "../shared/TrustedTag";
+import { ProfileCover, ProfilePicture } from "../shared/ProfilePictureFrames";
+import useProfilePictures from "../shared/useProfilePictures";
 import { companySetupChecklist, isTrustedSetup, isVerifiedStatus, setupScore } from "../../Backend/services/setupStatus";
 import { useI18n, t } from "../../i18n";
 import { useNavigationStack } from "../../Backend/hooks/useNavigationStack";
@@ -97,6 +99,7 @@ import {
   deleteTransportCompany,
   manageTransportCompanyFleet,
   manageTransportCompanyOperator,
+  saveTransportCompanyPicture,
 } from "../services/transportCompanyService";
 import { listCompanyRentalActivity, listTransportRentals, subscribeRentalChanges } from "../services/transportRentalService";
 import { t as i18nText } from "../../i18n/index";
@@ -193,6 +196,21 @@ export default function CompanyWorkspaceScreen({ company, initialTab = "Overview
   const [companyTabOpen, setCompanyTabOpen] = useState(() => firstTab !== "Overview");
   const [companyTabDirection, setCompanyTabDirection] = useState("forward");
   const [menuOpen, setMenuOpen] = useState(false);
+  // The logo and cover passengers see: tap to look, and the owner changes
+  // them there.
+  const pictures = useProfilePictures({
+    subject: company?.id || "",
+    name: company?.companyName || "",
+    main: "logo",
+    mainUrl: company?.logoUrl,
+    coverUrl: company?.coverUrl,
+    onSave: company?.access?.isOwner && company.canSetPictures ? async (field, file) => {
+      const url = await saveTransportCompanyPicture(company, field, file);
+      onCompanyUpdate?.((current) => (current?.id === company.id ? { ...current, [field === "cover" ? "coverUrl" : "logoUrl"]: url } : current));
+      return url;
+    } : null,
+    backKey: "urride-company-dashboard-pictures",
+  });
   const [shareProfileOpen, setShareProfileOpen] = useState(false);
   // The header "+": one place to add an operator, a fleet or a rental vehicle.
   const [addMenuOpen, setAddMenuOpen] = useState(false);
@@ -1033,8 +1051,17 @@ export default function CompanyWorkspaceScreen({ company, initialTab = "Overview
           ) : null}
           <section className="relative rounded-3xl border border-blue-100 bg-white p-5 shadow-sm">
             {isTrustedSetup(companyHealth.score >= 100, company.verificationStatus) ? <TrustedTag verified={isVerifiedStatus(company.verificationStatus)} /> : null}
-            <div className="flex flex-col items-center gap-2 text-center">
-              <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-50 text-blue-700"><Building2 size={28} /></span>
+            <ProfileCover
+              pictures={pictures}
+              className="relative -mx-5 -mt-5 h-28 w-[calc(100%+2.5rem)] rounded-t-[23px] bg-gradient-to-br from-blue-800 via-blue-700 to-sky-600 sm:h-36"
+            />
+            {pictures.viewer}
+            <div className="pointer-events-none relative -mt-10 flex flex-col items-center gap-2 text-center [&>*]:pointer-events-auto">
+              <span className="rounded-3xl bg-white p-1 shadow-md">
+                <ProfilePicture pictures={pictures} corners="rounded-[1.25rem]" className="h-[4.5rem] w-[4.5rem] bg-blue-50 text-blue-700">
+                  <Building2 size={30} />
+                </ProfilePicture>
+              </span>
               <h2 className="max-w-full break-words text-2xl font-black leading-tight text-slate-950">{company.companyName}</h2>
               <button type="button" disabled={!canManagePlans} onClick={() => openMenuScreen("plans")} className="inline-flex items-center gap-2 rounded-full bg-blue-50 px-3 py-1 text-xs font-bold text-blue-700">
                 <Crown size={14} />{planState?.entitlement?.planName || i18nText("ui.literals.k75f527181b57")}

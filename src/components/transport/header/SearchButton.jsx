@@ -18,6 +18,8 @@ import { t as i18nText } from "../../../i18n/index";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../../i18n/index.js";
 import { inlineErrorMessage } from "../../../Backend/services/friendlyErrorService";
 import FleetTypeIcon from "../shared/FleetTypeIcon";
+import Photo from "../../shared/Photo";
+import { resizedImageUrl } from "../../../Backend/lib/imageProxy";
 
 // Search scopes shown as pills so a passenger can target a specific identity —
 // operator or fleet name, plate, vehicle type, operator code, or pickup area —
@@ -237,7 +239,9 @@ export default function SearchButton({ onOpenChange, onViewCompany, onViewFleet 
                   {companies.map((company) => (
                     <article key={`company-${company.id}`} className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-3 shadow-sm">
                       <div className="flex items-start gap-3">
-                        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-emerald-700 text-white"><Building2 size={20} /></span>
+                        <span className="grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-2xl bg-emerald-700 text-white">
+                          {company.logoUrl ? <Photo src={resizedImageUrl(company.logoUrl, { width: 88 })} className="h-11 w-11 object-cover" /> : <Building2 size={20} />}
+                        </span>
                         <div className="min-w-0 flex-1">
                           <p className="text-[10px] font-black uppercase tracking-[0.16em] text-emerald-700">{i18nText("ui.literals.kd19b78e4cb46")}</p>
                           <h3 className="mt-0.5 truncate text-base font-black text-slate-950">{company.companyName}</h3>

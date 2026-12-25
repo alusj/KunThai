@@ -1039,6 +1039,7 @@ export default function Business({ initialScreen = "", initialChat = null, initi
             ) : null}
             {permissions.canAccessDashboard ? (
               <MyBizDashboardHeader
+                canEditPictures={permissions.canEditBusiness}
                 onEditProfile={() => {
                   if (!permissions.canEditBusiness) {
                     showToast("No edit permission", "info");

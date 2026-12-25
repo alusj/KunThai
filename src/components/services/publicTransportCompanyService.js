@@ -77,6 +77,8 @@ function normalizeCompany(row = {}) {
     address: text(row.address),
     operatingAreas: Array.isArray(row.operating_areas) ? row.operating_areas.filter(Boolean) : [],
     supportPolicy: text(row.support_policy),
+    logoUrl: text(row.logo_url),
+    coverUrl: text(row.cover_url),
     verificationStatus: text(row.verification_status) || "pending",
     rating: toNumber(row.rating),
     reviewCount: toNumber(row.review_count),

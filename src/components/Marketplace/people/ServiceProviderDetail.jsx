@@ -15,9 +15,11 @@ import { inlineErrorMessage, shortErrorToast } from "../../../Backend/services/f
 import useBodyScrollLock from "../../shared/useBodyScrollLock";
 import AppBackTab from "../../shared/AppBackTab";
 import MediaGalleryViewer from "../../shared/MediaGalleryViewer";
+import { ProfilePicture } from "../../shared/ProfilePictureFrames";
+import useProfilePictures from "../../shared/useProfilePictures";
 import { useI18n } from "../../../i18n";
 import { t } from "../../../i18n/index.js";
-import { Avatar, ChoiceChips, FieldLabel, InlineError, PeopleSheet, inputClass, primaryButtonClass, secondaryButtonClass, textareaClass } from "./peopleUi";
+import { ChoiceChips, FieldLabel, InlineError, PeopleSheet, inputClass, primaryButtonClass, secondaryButtonClass, textareaClass } from "./peopleUi";
 import { ProviderPortfolioThumb } from "./ServicesMarketplace";
 import { serviceCategoryIcon, serviceDistance, servicePriceLine } from "./serviceIcons";
 import { useAiScreen } from "../../../Backend/services/ai/aiScreenContext";
@@ -27,6 +29,15 @@ import { kaiFilledKeys, useKaiFilled } from "../../ai/kaiFilledFields";
 export default function ServiceProviderDetail({ provider, onClose, currentUserId = "", onOpenJobs, onManage, kaiQuote = null, onKaiQuoteUsed }) {
   useI18n();
   const [closing, setClosing] = useState(false);
+  // Their KunThai profile picture: changed on their Explore profile, seen here.
+  // This page stays mounted with nobody in it until someone is opened.
+  const pictures = useProfilePictures({
+    subject: provider?.id || "",
+    name: provider?.businessName || provider?.person?.name || "",
+    main: "photo",
+    mainUrl: provider?.person?.avatarUrl,
+    backKey: "urmall-service-picture",
+  });
   const [reviews, setReviews] = useState([]);
   const [requestOpen, setRequestOpen] = useState(false);
   const [request, setRequest] = useState({ category: "", description: "", preferredTime: "", areaLabel: "", photos: [] });
@@ -235,7 +246,9 @@ export default function ServiceProviderDetail({ provider, onClose, currentUserId
         <div className="min-h-0 flex-1 overflow-y-auto p-3 pb-32 sm:p-5 sm:pb-28">
           <div className="mx-auto max-w-3xl space-y-4">
             <section className="flex items-start gap-4">
-              <Avatar person={provider.person} size="h-20 w-20" />
+              <ProfilePicture pictures={pictures} corners="rounded-lg" className="h-20 w-20 bg-gray-950 text-sm font-black text-white">
+                {(provider.person.name || "").slice(0, 2).toUpperCase() || "KT"}
+              </ProfilePicture>
               <div className="min-w-0 flex-1">
                 <p className="text-xl font-black text-gray-950">{name}</p>
                 {provider.businessName ? <p className="text-xs font-bold text-gray-500">{provider.person.name}</p> : null}
@@ -487,6 +500,7 @@ export default function ServiceProviderDetail({ provider, onClose, currentUserId
         </div>
       </PeopleSheet>
 
+      {pictures.viewer}
       <MediaGalleryViewer
         activeIndex={workIndex}
         images={provider.portfolioUrls}

@@ -85,6 +85,7 @@ import { ADDRESS_BOOK } from "./addressBook";
 import { EXPLORE_VERIFICATION } from "./exploreVerification";
 import { NAME_CHANGE } from "./nameChange";
 import { BADGE_REMOVAL } from "./badgeRemoval";
+import { PROFILE_PICTURES } from "./profilePictures";
 import { SPACE_VOICE } from "./spaceVoice";
 import { VERIFICATION_APPLY } from "./verificationApply";
 import { VERIFICATION_SECTORS } from "./verificationSectors";
@@ -2001,7 +2002,6 @@ export const TRANSLATIONS = {
         registerBusiness: "Register your business",
         closeSearch: "Close search",
         searchProducts: "Search UrMall products",
-        newSellerMessage: "New seller message",
         openMessages: "Open messages",
       },
       notifications: {
@@ -5955,7 +5955,6 @@ export const TRANSLATIONS = {
         registerBusiness: "Enregistrer votre entreprise",
         closeSearch: "Fermer la recherche",
         searchProducts: "Rechercher des produits UrMall",
-        newSellerMessage: "Nouveau message du vendeur",
         openMessages: "Ouvrir les messages",
       },
       cart: {
@@ -9913,7 +9912,6 @@ export const TRANSLATIONS = {
         registerBusiness: "Registra tu negocio",
         closeSearch: "Cerrar búsqueda",
         searchProducts: "Buscar productos UrMall",
-        newSellerMessage: "Nuevo mensaje del vendedor",
         openMessages: "Mensajes abiertos"
       },
       cart: {
@@ -13902,7 +13900,6 @@ export const TRANSLATIONS = {
         registerBusiness: "注册您的企业",
         closeSearch: "关闭搜索",
         searchProducts: "搜索 UrMall 产品",
-        newSellerMessage: "新卖家留言",
         openMessages: "打开消息"
       },
       cart: {
@@ -17891,7 +17888,6 @@ export const TRANSLATIONS = {
         registerBusiness: "سجّل نشاطك التجاري",
         closeSearch: "إغلاق البحث",
         searchProducts: "ابحث عن منتجات UrMall",
-        newSellerMessage: "رسالة جديدة من البائع",
         openMessages: "فتح الرسائل",
       },
       cart: {
@@ -21928,7 +21924,6 @@ export const TRANSLATIONS = {
         "registerBusiness": "Cadastre sua empresa",
         "closeSearch": "Fechar pesquisa",
         "searchProducts": "Pesquise produtos UrMall",
-        "newSellerMessage": "Mensagem do novo vendedor",
         "openMessages": "Abrir mensagens"
       },
       "notifications": {
@@ -25913,7 +25908,6 @@ export const TRANSLATIONS = {
         "registerBusiness": "अपना व्यवसाय पंजीकृत करें",
         "closeSearch": "खोज बंद करें",
         "searchProducts": "UrMall उत्पाद खोजें",
-        "newSellerMessage": "नया विक्रेता संदेश",
         "openMessages": "संदेश खोलें"
       },
       "notifications": {
@@ -29898,7 +29892,6 @@ export const TRANSLATIONS = {
         "registerBusiness": "আপনার ব্যবসা নিবন্ধন",
         "closeSearch": "অনুসন্ধান বন্ধ করুন",
         "searchProducts": "UrMall পণ্য অনুসন্ধান করুন",
-        "newSellerMessage": "নতুন বিক্রেতার বার্তা",
         "openMessages": "বার্তা খুলুন"
       },
       "notifications": {
@@ -33883,7 +33876,6 @@ export const TRANSLATIONS = {
         "registerBusiness": "Daftarkan bisnis Anda",
         "closeSearch": "Tutup pencarian",
         "searchProducts": "Cari produk UrMall",
-        "newSellerMessage": "Pesan penjual baru",
         "openMessages": "Buka pesan"
       },
       "notifications": {
@@ -37868,7 +37860,6 @@ export const TRANSLATIONS = {
         "registerBusiness": "اپنے کاروبار کو رجسٹر کریں۔",
         "closeSearch": "تلاش بند کریں۔",
         "searchProducts": "UrMall مصنوعات تلاش کریں۔",
-        "newSellerMessage": "نیا بیچنے والے کا پیغام",
         "openMessages": "پیغامات کھولیں۔"
       },
       "notifications": {
@@ -41853,7 +41844,6 @@ export const TRANSLATIONS = {
         "registerBusiness": "Зарегистрируйте свой бизнес",
         "closeSearch": "Закрыть поиск",
         "searchProducts": "Поиск продуктов UrMall",
-        "newSellerMessage": "Новое сообщение продавца",
         "openMessages": "Открытые сообщения"
       },
       "notifications": {
@@ -45839,7 +45829,6 @@ export const TRANSLATIONS = {
         "registerBusiness": "ビジネスを登録する",
         "closeSearch": "検索を閉じる",
         "searchProducts": "UrMall 製品を検索",
-        "newSellerMessage": "新しい販売者のメッセージ",
         "openMessages": "メッセージを開く"
       },
       "notifications": {
@@ -49824,7 +49813,6 @@ export const TRANSLATIONS = {
         "registerBusiness": "तुमच्या व्यवसायाची नोंदणी करा",
         "closeSearch": "शोध बंद करा",
         "searchProducts": "UrMall उत्पादने शोधा",
-        "newSellerMessage": "नवीन विक्रेता संदेश",
         "openMessages": "संदेश उघडा"
       },
       "notifications": {
@@ -53809,7 +53797,6 @@ export const TRANSLATIONS = {
         "registerBusiness": "Đăng ký doanh nghiệp của bạn",
         "closeSearch": "Đóng tìm kiếm",
         "searchProducts": "Tìm kiếm sản phẩm UrMall",
-        "newSellerMessage": "Tin nhắn người bán mới",
         "openMessages": "Mở tin nhắn"
       },
       "notifications": {
@@ -57794,7 +57781,6 @@ export const TRANSLATIONS = {
         "registerBusiness": "Registrieren Sie Ihr Unternehmen",
         "closeSearch": "Suche schließen",
         "searchProducts": "Suchen Sie nach UrMall-Produkten",
-        "newSellerMessage": "Neue Verkäufernachricht",
         "openMessages": "Nachrichten öffnen"
       },
       "notifications": {
@@ -60348,6 +60334,12 @@ for (const [locale, section] of Object.entries(NAME_CHANGE)) {
 for (const [locale, section] of Object.entries(BADGE_REMOVAL)) {
   if (TRANSLATIONS[locale]) {
     TRANSLATIONS[locale].badgeRemoval = section;
+  }
+}
+
+for (const [locale, section] of Object.entries(PROFILE_PICTURES)) {
+  if (TRANSLATIONS[locale]) {
+    TRANSLATIONS[locale].profilePictures = section;
   }
 }
 

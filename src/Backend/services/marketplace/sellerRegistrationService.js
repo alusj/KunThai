@@ -1,6 +1,7 @@
 import supabase from "../../lib/supabaseClient";
 import { photoPreviewCode, uploadSmallCopy } from "../../lib/smallImageCopy";
 import { withPreviewCode } from "../../lib/photoPreviewModel";
+import { rememberLocalProfilePhoto } from "../../lib/localProfilePhotos";
 import { prepareMedia } from "../media/prepareMedia";
 import { assertCanCreateBusinessType } from "./businessTypeCapacityService";
 import { canonicalBusinessType } from "./businessTypePolicy";
@@ -166,6 +167,8 @@ async function uploadBusinessFile(userId, picked, folder) {
   uploadSmallCopy("marketplace-business-media", path, file);
 
   const { data } = supabase.storage.from("marketplace-business-media").getPublicUrl(path);
+  // The logo and cover just uploaded are shown from the phone, not downloaded.
+  if (folder === "logos" || folder === "banners") rememberLocalProfilePhoto(`shop-${folder}`, data.publicUrl, file);
   return data.publicUrl;
 }
 
@@ -986,6 +989,26 @@ export async function updateRegisteredBusinessProfile(updates) {
   await insertBusinessDocumentRows(buildBusinessDocumentRows(currentBusiness.id, documentUploads));
 
   return announceBusinessUpdated(await readRegisteredBusiness({ fresh: true }));
+}
+
+// A new logo ("main") or cover ("cover") picked from the picture itself: only
+// that picture is saved, at once. Row level security lets the owner, and an
+// admin trusted with editing the business, change it.
+export async function saveBusinessPicture(businessId, field, picked) {
+  if (!businessId || !picked) throw new Error("Choose a picture.");
+  const userId = await getCurrentUserId();
+  const url = await uploadBusinessFile(userId, picked, field === "cover" ? "banners" : "logos");
+  const { data, error } = await supabase
+    .from("marketplace_businesses")
+    .update({ [field === "cover" ? "banner_url" : "logo_url"]: url, updated_at: new Date().toISOString() })
+    .eq("id", businessId)
+    .select("id")
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!data) throw new Error("You can't change this picture.");
+  invalidateRegisteredBusinessesCache();
+  announceBusinessUpdated({ id: businessId });
+  return url;
 }
 
 // Tells the overview, dashboard business list, header and switcher to reload

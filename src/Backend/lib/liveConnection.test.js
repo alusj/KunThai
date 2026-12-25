@@ -57,19 +57,21 @@ function hangUp(client) {
   clearInterval(client.heartbeatTimer);
 }
 
-async function openLine(net) {
+async function openLine(net, t) {
   const client = new RealtimeClient("wss://live.test/realtime/v1", { transport: net.Socket, params: { apikey: "key" } });
+  // First of all: a test that fails halfway still ends the run.
+  t.after(() => hangUp(client));
   keepSlowLines(client);
   const line = client.channel("explore-user:me").on("broadcast", { event: "message" }, () => {}).subscribe();
-  await wait(60);
+  // Normally some 15 ms; a busy computer gets longer.
+  for (let waited = 0; line.state !== "joined" && waited < 3000; waited += 10) await wait(10);
   assert.equal(line.state, "joined");
   return { client, line };
 }
 
 test("back in the app, a dropped line is joined again at once", async (t) => {
   const net = network();
-  const { client, line } = await openLine(net);
-  t.after(() => hangUp(client));
+  const { client, line } = await openLine(net, t);
   net.last().close();
   assert.equal(line.state, "errored");
 
@@ -85,8 +87,7 @@ test("back in the app, a dropped line is joined again at once", async (t) => {
 
 test("a healthy connection is left alone", async (t) => {
   const net = network();
-  const { client } = await openLine(net);
-  t.after(() => hangUp(client));
+  const { client } = await openLine(net, t);
   let restored = 0;
   const result = await createLiveConnectionKeeper(client, { onRestored: () => { restored += 1; } }).check();
   assert.equal(result, "healthy");
@@ -97,8 +98,7 @@ test("a healthy connection is left alone", async (t) => {
 
 test("a connection that looks open but does not answer is replaced", async (t) => {
   const net = network();
-  const { client, line } = await openLine(net);
-  t.after(() => hangUp(client));
+  const { client, line } = await openLine(net, t);
   const old = net.last();
   net.silent = true;
   const check = createLiveConnectionKeeper(client, { answerMs: 80 }).check();
@@ -111,8 +111,7 @@ test("a connection that looks open but does not answer is replaced", async (t) =
 
 test("without internet it stops waiting once KunThai is left", async (t) => {
   const net = network();
-  const { client } = await openLine(net);
-  t.after(() => hangUp(client));
+  const { client } = await openLine(net, t);
   net.up = false;
   net.last().close();
   let visible = true;
@@ -122,8 +121,7 @@ test("without internet it stops waiting once KunThai is left", async (t) => {
 
 test("checks that come together run once", async (t) => {
   const net = network();
-  const { client } = await openLine(net);
-  t.after(() => hangUp(client));
+  const { client } = await openLine(net, t);
   const keeper = createLiveConnectionKeeper(client);
   const first = keeper.check();
   assert.equal(keeper.check(), first);
@@ -139,8 +137,7 @@ test("signed out, no connection is opened", async () => {
 
 test("a line whose answer is slower than the retry wait never leaves itself", async (t) => {
   const net = network();
-  const { client, line } = await openLine(net);
-  t.after(() => hangUp(client));
+  const { client, line } = await openLine(net, t);
   net.last().close();
   client.connect();
   await wait(30);

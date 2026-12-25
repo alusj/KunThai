@@ -3,7 +3,7 @@ import { Capacitor } from "@capacitor/core";
 import { FiCrosshair, FiMapPin } from "react-icons/fi";
 
 import { useI18n, t } from "../../../i18n";
-import { locationAccuracyAdvice } from "../../services/liveDiscovery";
+import { formatLiveDistance, locationAccuracyAdvice } from "../../services/liveDiscovery";
 import { openOperatorLocationSettings } from "../../services/operatorLiveLocationService";
 import {
   PRECISE_PURPOSE_PASSENGER,
@@ -12,6 +12,7 @@ import {
   readLocationAccuracy,
   subscribeLocationAccuracy,
 } from "../../services/preciseLocationAccess";
+import { liveDistanceText } from "./liveDistanceText";
 
 function platform() {
   try {
@@ -25,8 +26,8 @@ function platform() {
 // or that others see (operator) are rough too. Says how to fix it: when the
 // phone only allows approximate location (iOS Precise Location off, Android
 // "Approximate"), "Use precise location" asks the phone for it and, when the
-// phone won't ask, opens KunThai's settings; otherwise Wi-Fi / going outside
-// and a refresh. Nothing when the fix is fine.
+// phone won't ask, opens KunThai's settings; otherwise going outside and a
+// refresh. Nothing when the fix is fine.
 export default function LocationAccuracyNote({
   accuracy,
   roughTextKey,
@@ -72,7 +73,7 @@ export default function LocationAccuracyNote({
 
   const text = precise
     ? t(os === "android" ? "urrideLocationTrust.preciseLocationHintAndroid" : "urrideLocationTrust.preciseLocationHint", { m: advice.m })
-    : t(roughTextKey, { m: advice.m });
+    : t(roughTextKey, { m: advice.m, distance: liveDistanceText(formatLiveDistance(advice.m / 1000)) });
 
   return (
     <div

@@ -16,7 +16,7 @@ import BuyerNotifications from "./BuyerNotifications";
 import Cart from "./Cart/Cart";
 import Menu from "./Menu/Menu";
 import { usePeopleAttentionCount, useServiceJobsAttentionCount } from "../people/peopleHooks";
-import { uiText as translateUi, useI18n as useUiLocale } from "../../../i18n/index.js";
+import { uiText as translateUi } from "../../../i18n/index.js";
 
 const BUYER_MESSAGE_SCOPE = "urmall:buyer:messages";
 
@@ -67,7 +67,6 @@ export default function MarketplaceHeader({
   // the buyer actually opens the conversation (which marks it read), not when
   // the header is merely glanced at.
   const messageCount = messageItems.length;
-  const activeHint = messageCount ? "messages" : "";
   const unreadCount = notificationCount + messageCount;
 
   useEffect(() => {
@@ -209,21 +208,15 @@ export default function MarketplaceHeader({
             label={searchOpen ? t("urmall.header.closeSearch") : t("urmall.header.searchProducts")}
             onClick={() => onSearchClick?.()}
           />
-          <HeaderButtonWithHint
-            hint={t("urmall.header.newSellerMessage")}
-            visible={activeHint === "messages"}
+          <PremiumHeaderButton
+            active={activeUtility === "messages"}
+            accent="emerald"
+            badge={messageCount}
+            direction="urmall-messages"
+            icon={MessageCircle}
+            label={t("urmall.header.openMessages")}
             onClick={openMessages}
-          >
-            <PremiumHeaderButton
-              active={activeUtility === "messages"}
-              accent="emerald"
-              badge={messageCount}
-              direction="urmall-messages"
-              icon={MessageCircle}
-              label={t("urmall.header.openMessages")}
-              onClick={openMessages}
-            />
-          </HeaderButtonWithHint>
+          />
           <BuyerNotifications
             onOpenChange={setNotificationsOpen}
             onUnreadCountChange={setNotificationCount}
@@ -239,24 +232,5 @@ export default function MarketplaceHeader({
         </>
       )}
     />
-  );
-}
-
-function HeaderButtonWithHint({ children, hint, onClick, visible }) {
-  useUiLocale();
-  return (
-    <div className="relative">
-      {children}
-      {visible ? (
-        <button
-          type="button"
-          onClick={onClick}
-          className="absolute right-0 top-[calc(100%+0.55rem)] z-50 w-36 rounded-xl border border-emerald-100 bg-white px-3 py-2 text-left text-xs font-black text-slate-700 shadow-xl shadow-slate-900/10"
-        >
-          {translateUi(hint)}
-          <span className="absolute -top-1 right-5 h-3 w-3 rotate-45 border-l border-t border-emerald-100 bg-white" />
-        </button>
-      ) : null}
-    </div>
   );
 }

@@ -38,3 +38,11 @@ test("translations are translated, not copied from English", () => {
     assert.deepEqual(copied, [], `${locale} copies English`);
   }
 });
+
+test("the passenger's card names the Refresh button as it is written on it", () => {
+  for (const locale of LOCALES) {
+    const { roughPassengerHint, refreshPosition } = URRIDE_LOCATION_TRUST[locale];
+    assert.ok(roughPassengerHint.includes(refreshPosition), locale);
+    assert.ok(roughPassengerHint.includes("{distance}"), locale);
+  }
+});

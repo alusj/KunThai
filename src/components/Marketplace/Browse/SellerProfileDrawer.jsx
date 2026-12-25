@@ -71,6 +71,11 @@ import { uiText as translateUi, useI18n as useUiLocale } from "../../../i18n/ind
 import { shortErrorToast } from "../../../Backend/services/friendlyErrorService";
 import { guardGuestAction, isGuestMode } from "../../../Backend/services/guestModeService";
 import Photo from "../../shared/Photo";
+import { ProfileCover, ProfilePicture } from "../../shared/ProfilePictureFrames";
+import useProfilePictures from "../../shared/useProfilePictures";
+import { rememberedSellerBusinesses } from "../../../Backend/hooks/sellerBusinessesMemory";
+import { getBusinessPermissions } from "../../../Backend/services/marketplace/businessPermissions";
+import { saveBusinessPicture } from "../../../Backend/services/marketplace/sellerRegistrationService";
 
 function StarRatingInput({ value, onChange }) {
   useUiLocale();
@@ -936,6 +941,18 @@ function SellerProfileDrawerContent({
   const [verificationOpen, setVerificationOpen] = useState(false);
   const onNoticeRef = useRef(onNotice);
   const safeSeller = useMemo(() => asObject(seller), [seller]);
+  // The person's own shop, seen as a buyer sees it: they can change its
+  // pictures here too. The database has the last word.
+  const ownShop = safeSeller.id ? (rememberedSellerBusinesses() || []).find((business) => business.id === safeSeller.id) : null;
+  const pictures = useProfilePictures({
+    subject: safeSeller.id || "",
+    name: safeSeller.name || "",
+    main: "logo",
+    mainUrl: safeSeller.logoUrl,
+    coverUrl: safeSeller.bannerUrl,
+    onSave: ownShop && getBusinessPermissions(ownShop).canEditBusiness ? (field, file) => saveBusinessPicture(safeSeller.id, field, file) : null,
+    backKey: "urmall-shop-pictures",
+  });
   const sellerWhatsAppUrl = useMemo(
     () => buildWhatsAppUrl(
       safeSeller.whatsapp,
@@ -1446,9 +1463,10 @@ function SellerProfileDrawerContent({
                 </span>
               </button>
 
-              <div className="relative h-24 bg-gradient-to-r from-gray-950 via-emerald-900 to-emerald-700 sm:h-32">
-                {safeSeller.bannerUrl ? <Photo src={resizedImageUrl(safeSeller.bannerUrl, { width: 900, quality: 70 })} alt="" className="h-full w-full object-cover" /> : null}
-                <div className="absolute inset-0 bg-gradient-to-t from-black/30 to-transparent" />
+              <div className="relative h-24 sm:h-32">
+                <ProfileCover pictures={pictures} className="absolute inset-0 h-full w-full bg-gradient-to-r from-gray-950 via-emerald-900 to-emerald-700">
+                  <span className="absolute inset-0 bg-gradient-to-t from-black/30 to-transparent" />
+                </ProfileCover>
                 <div className="absolute bottom-3 right-3 flex max-w-[calc(100%-1.5rem)] items-center justify-end gap-2">
                   <SellerActionIcon icon={MessageCircle} label={t("urmall.detail.messageSellerTitle")} onClick={openMessagePanel} />
                   {showSaveStore ? <SellerActionIcon icon={Heart} label={sellerSaved ? t("urmall.seller.savedStore") : t("urmall.seller.saveStore")} active={sellerSaved} onClick={handleSaveStore} /> : null}
@@ -1463,15 +1481,17 @@ function SellerProfileDrawerContent({
               <div className="p-3 sm:p-5">
                 <div className="space-y-3">
                   {/* relative z-10: the cover above is positioned, so without this it paints over the logo's top edge. */}
-                  <div className="relative z-10 -mt-10 flex w-full max-w-full items-end gap-3">
-                    <div className="flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-lg border-4 border-white bg-gray-950 text-white shadow-lg sm:h-28 sm:w-28">
-                      {safeSeller.logoUrl ? <Photo src={resizedImageUrl(safeSeller.logoUrl, { width: 224, quality: 70 })} alt="" className="h-full w-full object-cover" /> : <Store size={32} />}
-                    </div>
+                  <div className="pointer-events-none relative z-10 -mt-10 flex w-full max-w-full items-end gap-3">
+                    <span className="pointer-events-auto inline-flex shrink-0 rounded-lg border-4 border-white bg-white shadow-lg">
+                      <ProfilePicture pictures={pictures} corners="rounded" className="h-[5.5rem] w-[5.5rem] bg-gray-950 text-white sm:h-[6.5rem] sm:w-[6.5rem]">
+                        <Store size={32} />
+                      </ProfilePicture>
+                    </span>
 
                     <button
                       type="button"
                       onClick={handleLocateStore}
-                      className="mb-1 inline-flex h-12 min-w-0 flex-1 items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 text-sm font-black text-white shadow-sm transition hover:bg-emerald-700"
+                      className="pointer-events-auto mb-1 inline-flex h-12 min-w-0 flex-1 items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 text-sm font-black text-white shadow-sm transition hover:bg-emerald-700"
                     >
                       <Navigation size={18} />
                       <span className="truncate">{t("urmall.seller.locate")}</span>
@@ -1800,6 +1820,7 @@ function SellerProfileDrawerContent({
           />
         ) : null}
       </aside>
+      {pictures.viewer}
 
       {selectedListingProduct ? (
         <VerticalBuyerDetail

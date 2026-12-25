@@ -14,6 +14,9 @@ import {
 
 import AppBackTab from "../shared/AppBackTab";
 import MediaGalleryViewer from "../shared/MediaGalleryViewer";
+import { ProfileCover, ProfilePicture } from "../shared/ProfilePictureFrames";
+import useProfilePictures from "../shared/useProfilePictures";
+import { ownTransportCompany, saveTransportCompanyPicture } from "../services/transportCompanyService";
 import { useI18n, t } from "../../i18n";
 import {
   buildPublicCompanyTabs,
@@ -53,6 +56,17 @@ export default function PublicCompanyProfileScreen({ companyId, onBack, onViewFl
   const [profile, setProfile] = useState(null);
   // Fleet and rental covers open the same full-screen viewer UrMall products use.
   const [photoViewer, setPhotoViewer] = useState(null);
+  // The company's logo and cover; its owner can change them here as well.
+  const ownCompany = useMemo(() => ownTransportCompany(companyId), [companyId]);
+  const pictures = useProfilePictures({
+    subject: companyId,
+    name: profile?.company?.companyName || "",
+    main: "logo",
+    mainUrl: profile?.company?.logoUrl,
+    coverUrl: profile?.company?.coverUrl,
+    onSave: ownCompany?.canSetPictures ? (field, file) => saveTransportCompanyPicture(ownCompany, field, file) : null,
+    backKey: "urride-company-pictures",
+  });
   const [error, setError] = useState("");
   const [activeTab, setActiveTab] = useState("");
   const [eligibility, setEligibility] = useState({ eligible: false, tripId: null, reason: "" });
@@ -156,10 +170,17 @@ export default function PublicCompanyProfileScreen({ companyId, onBack, onViewFl
 
       <main className="mx-auto w-full max-w-5xl space-y-4 px-3 py-4 sm:px-5">
         <section className="overflow-hidden rounded-[2rem] bg-gradient-to-br from-slate-950 via-slate-900 to-emerald-950 p-5 text-white shadow-xl shadow-slate-300/30 sm:p-7">
+          {pictures.viewer}
+          {pictures.canOpen("cover") ? (
+            <ProfileCover
+              pictures={pictures}
+              className="relative -mx-5 -mt-5 mb-4 h-32 w-[calc(100%+2.5rem)] bg-gradient-to-br from-emerald-800 to-slate-800 sm:-mx-7 sm:-mt-7 sm:h-44 sm:w-[calc(100%+3.5rem)]"
+            />
+          ) : null}
           <div className="flex items-start gap-4">
-            <span className="grid h-16 w-16 shrink-0 place-items-center rounded-3xl bg-emerald-400 text-2xl font-black text-slate-950">
+            <ProfilePicture pictures={pictures} corners="rounded-3xl" className="h-16 w-16 bg-emerald-400 text-2xl font-black text-slate-950">
               {company.companyName.slice(0, 2).toUpperCase()}
-            </span>
+            </ProfilePicture>
             <div className="min-w-0 flex-1">
               <p className="text-xs font-black uppercase tracking-[0.2em] text-emerald-300">{i18nText("ui.literals.kf8cbf2f09568")}</p>
               <h2 className="mt-1 text-2xl font-black sm:text-3xl">{company.companyName}</h2>

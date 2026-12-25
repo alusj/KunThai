@@ -49,6 +49,8 @@ import OperatorTripAcceptedCard from "./live/OperatorTripAcceptedCard";
 import { OPERATOR_LIVE_TRIP_STATUSES } from "./live/operatorLiveTripStatuses";
 import HealthScoreCard from "../Marketplace/MarketplaceHeader/Business/MyBizDashboardHeader/HealthScoreCard";
 import TrustedTag from "../shared/TrustedTag";
+import { ProfileCover, ProfilePicture } from "../shared/ProfilePictureFrames";
+import useProfilePictures from "../shared/useProfilePictures";
 import { isTrustedSetup, isVerifiedStatus, operatorDocumentsComplete, operatorSetupChecklist, setupScore } from "../../Backend/services/setupStatus";
 import useOperatorDocumentsOnFile from "./registration/useOperatorDocumentsOnFile";
 import { getUrRideDocumentRequirements } from "../../data/globalDocumentRequirements";
@@ -78,6 +80,7 @@ import {
   markOperatorAlertRead,
   invalidateOperatorDashboardCache,
   readOperatorOnlineFleets,
+  saveOperatorPicture,
   subscribeOperatorTrips,
   updateOperatorAvailability,
   updateTripControls,
@@ -203,6 +206,22 @@ export default function OperatorDashboardScreen({
   const { locale: memoLocale } = useI18n();
   useAiRoleContext("urride", "operator", { screen: "operator dashboard" });
   useCampaignSurfaceRole("transport", "operator");
+  // The photo and cover passengers see: tap to look, and change them there. A
+  // company looking at its operator's dashboard can only look.
+  const pictures = useProfilePictures({
+    subject: account?.id || "",
+    name: account?.form?.name || "",
+    main: "photo",
+    mainUrl: account?.photoUrl,
+    coverUrl: account?.coverUrl,
+    onSave: readOnly || !account?.id ? null : async (field, file) => {
+      const url = await saveOperatorPicture(field, file);
+      onAccountUpdate?.((current) => (current ? { ...current, [field === "cover" ? "coverUrl" : "photoUrl"]: url } : current));
+      return url;
+    },
+    canChange: { main: true, cover: Boolean(account?.canSetCover) },
+    backKey: "urride-operator-pictures",
+  });
   const [isActive, setIsActive] = useState(account?.activeStatus === "active");
   // The operator is now looking at their requests, so a ride request ringing
   // in the background has been answered.
@@ -1123,6 +1142,18 @@ export default function OperatorDashboardScreen({
 
         <section className="relative mb-4 rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
           {operatorHealth.known && isTrustedSetup(operatorHealth.score >= 100, verificationStatus) ? <TrustedTag verified={isVerifiedStatus(verificationStatus)} /> : null}
+          <ProfileCover
+            pictures={pictures}
+            className="relative -mx-4 -mt-4 h-28 w-[calc(100%+2rem)] rounded-t-[15px] bg-gradient-to-br from-green-800 via-green-700 to-emerald-600 sm:h-36"
+          />
+          <div className="pointer-events-none relative -mt-11 mb-3 flex">
+            <span className="pointer-events-auto rounded-3xl bg-white p-1 shadow-md">
+              <ProfilePicture pictures={pictures} corners="rounded-[1.25rem]" className="h-20 w-20 bg-gray-900 text-2xl font-black text-white">
+                {String(operatorName || "O").slice(0, 1).toUpperCase()}
+              </ProfilePicture>
+            </span>
+          </div>
+          {pictures.viewer}
           <div className="flex flex-wrap items-center gap-2">
             <span className="rounded-full bg-green-50 px-3 py-1 text-xs font-black uppercase tracking-wide text-green-700">
               {t("urride.opDash.fleetProfile")}

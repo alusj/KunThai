@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { inlineErrorMessage, shortErrorToast } from "../services/friendlyErrorService";
 import supabase from "../lib/supabaseClient";
 import { t as i18nText } from "../../i18n/index";
 
 import { fetchExploreConnections } from "../services/exploreService";
+import { keepConnections, readKeptConnections } from "../services/explore/keptConnections";
 import { getIdentityKey, normalizeIdentityTarget } from "../services/exploreService";
 import { blockExploreIdentity, fetchBlockedIdentityKeys, unblockExploreIdentity } from "../services/explore/safetyService";
 import { GUEST_MODE_CHANGED_EVENT, isGuestMode } from "../services/guestModeService";
@@ -13,8 +14,6 @@ import { EXPLORE_FOLLOW_CHANGED_EVENT, useExploreFollows } from "./useExploreFol
 const BLOCK_STORAGE_KEY = "explore-blocked-users";
 const CONNECTIONS_MEMORY = new Map();
 const CONNECTIONS_MEMORY_TTL = 120_000;
-const CONNECTIONS_STORAGE_PREFIX = "kunthai.explore.connections.";
-const CONNECTIONS_CACHE_VERSION = "v3";
 // The list renders a page at a time instead of the whole directory at once.
 export const CONNECTIONS_PAGE_SIZE = 30;
 
@@ -33,43 +32,32 @@ async function removeFollower(followerUserId) {
 }
 
 function getConnectionsKey(kind, currentUserId) {
-  return `${CONNECTIONS_CACHE_VERSION}:${kind || "discover"}:${currentUserId || "guest"}`;
+  return `${kind || "discover"}:${currentUserId || "guest"}`;
 }
 
-function readConnectionsMemory(key) {
+function browserStorage() {
+  try {
+    return typeof localStorage === "undefined" ? null : localStorage;
+  } catch {
+    return null;
+  }
+}
+
+// This list as last seen: in memory while the app runs, else the copy kept on
+// the phone (keptConnections.js). A kept copy counts as old (savedAt 0), so
+// the live list is always read behind it.
+function readConnectionsMemory(key, kind, userId) {
   const cached = CONNECTIONS_MEMORY.get(key);
-  if (cached) {
-    return cached;
-  }
-
-  const storedItems = readStoredConnections(key);
-  return storedItems.length ? { items: storedItems, savedAt: 0 } : null;
+  if (cached) return cached;
+  const storage = browserStorage();
+  const kept = storage ? readKeptConnections(storage, userId, kind) : null;
+  return kept ? { items: kept.items, more: kept.total - kept.items.length, savedAt: 0 } : null;
 }
 
-function writeConnectionsMemory(key, items) {
-  CONNECTIONS_MEMORY.set(key, { items, savedAt: Date.now() });
-  writeStoredConnections(key, items);
-}
-
-function getConnectionsStorageKey(key) {
-  return `${CONNECTIONS_STORAGE_PREFIX}${key}`;
-}
-
-function readStoredConnections(key) {
-  try {
-    const value = JSON.parse(sessionStorage.getItem(getConnectionsStorageKey(key)) || "[]");
-    return Array.isArray(value) ? value : [];
-  } catch {
-    return [];
-  }
-}
-
-function writeStoredConnections(key, items) {
-  try {
-    sessionStorage.setItem(getConnectionsStorageKey(key), JSON.stringify(Array.isArray(items) ? items : []));
-  } catch {
-    // Connections cache is only an instant-return convenience.
-  }
+function writeConnectionsMemory(key, kind, userId, { items, more = 0, savedAt }) {
+  CONNECTIONS_MEMORY.set(key, { items, more, savedAt });
+  const storage = browserStorage();
+  if (storage) keepConnections(storage, userId, kind, items, items.length + more);
 }
 
 function readBlockedUsers() {
@@ -95,10 +83,13 @@ function getConnectionIdentity(item) {
 export function useExploreConnections(kind, currentUserId = "", placeRef) {
   const [guestMode, setGuestMode] = useState(isGuestMode);
   const cacheKey = getConnectionsKey(kind, guestMode ? "guest" : currentUserId);
-  const cached = guestMode ? null : readConnectionsMemory(cacheKey);
-  const initialItems = cached?.items || [];
-  const [items, setItems] = useState(() => initialItems);
-  const [loading, setLoading] = useState(() => !guestMode && initialItems.length === 0);
+  const [initial] = useState(() => (guestMode ? null : readConnectionsMemory(cacheKey, kind, currentUserId)));
+  const [items, setItems] = useState(() => initial?.items || []);
+  // Accounts beyond the kept copy, so its count is right from the start.
+  const [moreThanKept, setMoreThanKept] = useState(() => initial?.more || 0);
+  // Whose list `items` is, and when it was read live (0: a kept copy).
+  const shownRef = useRef({ key: initial ? cacheKey : "", savedAt: initial?.savedAt || 0 });
+  const [loading, setLoading] = useState(() => !guestMode && !initial?.items?.length);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
   const [blockedUsers, setBlockedUsers] = useState(readBlockedUsers);
@@ -114,9 +105,18 @@ export function useExploreConnections(kind, currentUserId = "", placeRef) {
     return () => window.removeEventListener(GUEST_MODE_CHANGED_EVENT, handleGuestModeChanged);
   }, []);
 
+  // Every change to the list on screen is kept too, under the account it
+  // belongs to and with the time it was really read.
   useEffect(() => {
-    writeConnectionsMemory(cacheKey, items);
-  }, [cacheKey, items]);
+    if (guestMode || shownRef.current.key !== cacheKey) return;
+    writeConnectionsMemory(cacheKey, kind, currentUserId, { items, more: moreThanKept, savedAt: shownRef.current.savedAt });
+  }, [cacheKey, currentUserId, guestMode, items, kind, moreThanKept]);
+
+  function showLive(nextItems) {
+    shownRef.current = { key: cacheKey, savedAt: Date.now() };
+    setItems(nextItems);
+    setMoreThanKept(0);
+  }
 
   async function load(options = {}) {
     if (guestMode) {
@@ -128,7 +128,7 @@ export function useExploreConnections(kind, currentUserId = "", placeRef) {
     }
 
     const force = Boolean(options.force);
-    const currentCache = readConnectionsMemory(cacheKey);
+    const currentCache = readConnectionsMemory(cacheKey, kind, currentUserId);
     const hasCachedItems = Boolean(currentCache?.items?.length || items.length);
     const fresh = currentCache?.items?.length && Date.now() - currentCache.savedAt < CONNECTIONS_MEMORY_TTL;
 
@@ -149,9 +149,7 @@ export function useExploreConnections(kind, currentUserId = "", placeRef) {
 
     try {
       setError("");
-      const nextItems = await fetchExploreConnections(kind, currentUserId);
-      setItems(nextItems);
-      writeConnectionsMemory(cacheKey, nextItems);
+      showLive(await fetchExploreConnections(kind, currentUserId));
     } catch (err) {
       setError(hasCachedItems ? "" : inlineErrorMessage(err, "Unable to load connections."));
     } finally {
@@ -172,14 +170,20 @@ export function useExploreConnections(kind, currentUserId = "", placeRef) {
         return;
       }
 
-      const currentCache = readConnectionsMemory(cacheKey);
+      const currentCache = readConnectionsMemory(cacheKey, kind, currentUserId);
       const hasCachedItems = Boolean(currentCache?.items?.length);
       const fresh = hasCachedItems && Date.now() - currentCache.savedAt < CONNECTIONS_MEMORY_TTL;
 
       if (hasCachedItems) {
+        shownRef.current = { key: cacheKey, savedAt: currentCache.savedAt };
         setItems(currentCache.items);
+        setMoreThanKept(currentCache.more || 0);
         setLoading(false);
         setRefreshing(!fresh);
+      } else if (shownRef.current.key !== cacheKey) {
+        // Another account's list never stays on screen.
+        setItems([]);
+        setMoreThanKept(0);
       }
 
       if (fresh) {
@@ -196,10 +200,7 @@ export function useExploreConnections(kind, currentUserId = "", placeRef) {
         }
         setError("");
         const nextItems = await fetchExploreConnections(kind, currentUserId);
-        if (active) {
-          setItems(nextItems);
-          writeConnectionsMemory(cacheKey, nextItems);
-        }
+        if (active) showLive(nextItems);
       } catch (err) {
         if (active) {
           setError(hasCachedItems ? "" : inlineErrorMessage(err, "Unable to load connections."));
@@ -224,6 +225,8 @@ export function useExploreConnections(kind, currentUserId = "", placeRef) {
     return () => {
       active = false;
     };
+    // showLive only uses the values listed here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cacheKey, currentUserId, guestMode, kind]);
 
   useEffect(() => {
@@ -241,9 +244,10 @@ export function useExploreConnections(kind, currentUserId = "", placeRef) {
 
     window.addEventListener(EXPLORE_FOLLOW_CHANGED_EVENT, handleFollowChanged);
     return () => window.removeEventListener(EXPLORE_FOLLOW_CHANGED_EVENT, handleFollowChanged);
-    // load is intentionally kept local so follow events force only this connection cache.
+    // load is intentionally kept local so follow events force only this
+    // connection cache; cacheKey: the list of the account signed in now.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [kind]);
+  }, [cacheKey, kind]);
 
   async function followUser(target) {
     const targetIdentity = getConnectionIdentity(typeof target === "object" ? target : { user_id: target });
@@ -361,7 +365,7 @@ export function useExploreConnections(kind, currentUserId = "", placeRef) {
 
   return {
     items: visibleItems.slice(0, shownCount),
-    totalCount: visibleItems.length,
+    totalCount: visibleItems.length + (visibleItems.length ? moreThanKept : 0),
     hasMoreItems: visibleItems.length > shownCount,
     showMore: () => {
       const next = shownCount + CONNECTIONS_PAGE_SIZE;

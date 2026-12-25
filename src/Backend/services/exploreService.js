@@ -705,17 +705,18 @@ export async function fetchExploreConnections(kind = "discover", profileUserId =
   if (!user || user.is_anonymous || isGuestMode()) return [];
 
   const currentUserId = profileUserId || user.id;
-  let recommendedItems = null;
+  let recommendedRead = null;
 
   if (currentUserId) {
     if (kind === "discover") {
       const authenticatedUserId = await getCurrentUserId();
       if (authenticatedUserId === currentUserId) {
-        recommendedItems = await fetchRecommendedPeople(currentUserId, 200);
+        recommendedRead = fetchRecommendedPeople(currentUserId, 200);
       }
     }
 
-    const liveItems = await fetchProfileConnections(kind, currentUserId);
+    // Both at the same time: the list waits for the slower one, not for both.
+    const [recommendedItems, liveItems] = await Promise.all([recommendedRead, fetchProfileConnections(kind, currentUserId)]);
     if (liveItems) {
       if (kind === "discover" && recommendedItems) {
         const people = recommendedItems.map((profile) => ({
@@ -846,11 +847,39 @@ function normalizeConnectionItem(base, identityType, identityId) {
   };
 }
 
+// Everything the Connections lists are made of, read at the same time (one
+// after the other took five round trips). The screen's three lists ask at the
+// same moment for the same things, so they share one read; a list asked for
+// later, for example after connecting with someone, reads again.
+const CONNECTION_READ_SHARED_MS = 300;
+let connectionRead = null;
+
+function readConnectionSources(currentUserId) {
+  if (connectionRead?.userId === currentUserId && Date.now() - connectionRead.startedAt < CONNECTION_READ_SHARED_MS) {
+    return connectionRead.promise;
+  }
+  const promise = Promise.all([
+    supabase
+      .from("explore_follows")
+      .select("follower_id, following_id")
+      .or(`follower_id.eq.${currentUserId},following_id.eq.${currentUserId}`),
+    fetchIdentityConnectionRows(currentUserId),
+    supabase
+      .from("explore_user_blocks")
+      .select("blocker_id, blocked_id")
+      .or(`blocker_id.eq.${currentUserId},blocked_id.eq.${currentUserId}`),
+    fetchAllExploreProfiles(currentUserId),
+    fetchExploreSpacesForDiscovery(80),
+  ]).then(([followsResult, identityRows, blocksResult, allProfiles, spaceProfiles]) => (
+    { followsResult, identityRows, blocksResult, allProfiles, spaceProfiles }
+  ));
+  connectionRead = { userId: currentUserId, startedAt: Date.now(), promise };
+  return promise;
+}
+
 async function fetchProfileConnections(kind, currentUserId) {
-  const followsResult = await supabase
-    .from("explore_follows")
-    .select("follower_id, following_id")
-    .or(`follower_id.eq.${currentUserId},following_id.eq.${currentUserId}`);
+  const sources = await readConnectionSources(currentUserId);
+  const { followsResult, identityRows, blocksResult, allProfiles, spaceProfiles } = sources;
 
   if (followsResult.error) {
     if (isMissingTable(followsResult.error)) {
@@ -860,17 +889,12 @@ async function fetchProfileConnections(kind, currentUserId) {
   }
 
   const follows = followsResult.data || [];
-  const identityRows = await fetchIdentityConnectionRows(currentUserId);
   const followingIds = follows.filter((item) => item.follower_id === currentUserId).map((item) => item.following_id);
   const followerIds = follows.filter((item) => item.following_id === currentUserId).map((item) => item.follower_id);
   const followingSet = new Set(followingIds);
   const followerSet = new Set(followerIds);
   const mutualIds = followerIds.filter((id) => followingSet.has(id));
   const mutualSet = new Set(mutualIds);
-  const blocksResult = await supabase
-    .from("explore_user_blocks")
-    .select("blocker_id, blocked_id")
-    .or(`blocker_id.eq.${currentUserId},blocked_id.eq.${currentUserId}`);
 
   if (blocksResult.error && !isMissingTable(blocksResult.error)) {
     throw blocksResult.error;
@@ -894,8 +918,6 @@ async function fetchProfileConnections(kind, currentUserId) {
   } else if (kind === "followers") {
     targetIds = followerIds;
   }
-
-  const allProfiles = await fetchAllExploreProfiles(currentUserId);
 
   if (!allProfiles) {
     return null;
@@ -933,7 +955,6 @@ async function fetchProfileConnections(kind, currentUserId) {
       }, PROFILE_IDENTITY_TYPE, profile.user_id);
     });
 
-  const spaceProfiles = await fetchExploreSpacesForDiscovery(80);
   const spaceItems = spaceProfiles
     .filter((space) => space.spaceId)
     .filter((space) => space.ownerUserId !== currentUserId || kind !== "discover")
