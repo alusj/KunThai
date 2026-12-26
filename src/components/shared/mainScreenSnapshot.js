@@ -113,10 +113,10 @@ function copyElement(element, view, state, pinned = false) {
 
 // Copies what `section` shows now, or returns null when there is nothing
 // worth showing (or a screen inside asks not to be copied: it opens
-// differently the next time).
-export function captureMainScreen(section, { win = globalThis.window } = {}) {
+// differently the next time). `always`: it opens again just as it is now.
+export function captureMainScreen(section, { win = globalThis.window, always = false } = {}) {
   if (!section || !win) return null;
-  if (section.querySelector('[data-main-snapshot="off"]')) return null;
+  if (!always && section.querySelector('[data-main-snapshot="off"]')) return null;
   try {
     const box = section.getBoundingClientRect();
     if (!box.width || !box.height) return null;

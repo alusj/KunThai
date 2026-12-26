@@ -17,6 +17,7 @@ import { PEOPLE_DEEP_LINK_SCREENS, openPeopleScreen, peopleScreenFromDeepLink } 
 import { usePeopleParentAvailability } from "./people/peopleHooks";
 import AppBackTab from "../shared/AppBackTab";
 import AppPortal from "../shared/AppPortal";
+import { MainScreenSkeleton } from "../shared/AppStartupSkeleton";
 import useBodyScrollLock from "../shared/useBodyScrollLock";
 import { useI18n } from "../../i18n";
 import { useSellerHeader } from "../../Backend/hooks/useSellerHeader";
@@ -31,6 +32,7 @@ import {
 } from "../../Backend/services/notificationBannerService";
 import { uiText as translateUi } from "../../i18n/index.js";
 import { NAV_TRANSITION_MS } from "../shared/navigationMotion";
+import { swipedAway, useBuyerScreenBehind } from "./useBuyerScreenBehind";
 
 import { useLifecycleAudit } from "../../Backend/services/lifecycleAudit";
 import { KAI_ORDER_EVENT } from "../../Backend/services/ai/aiEntityNavigation";
@@ -100,6 +102,10 @@ export default function Marketplace({ active = true, nav, setNav, onActivityChan
   // The product request a notification asked for ({ businessId, requestId }).
   const [businessInitialRequest, setBusinessInitialRequest] = useState(null);
 
+  // The buyer's screen, as it stood, behind the seller's dashboard.
+  const businessStageRef = useRef(null);
+  const { buyerRef, copyRef, hostRef, outline, behind } = useBuyerScreenBehind(nav.sub === "business");
+
   // Cross-service deep-links switch to UrMall and open the requested buyer or
   // seller workspace. Consume pending requests on mount and also honor them
   // while Marketplace is already mounted.
@@ -139,6 +145,7 @@ export default function Marketplace({ active = true, nav, setNav, onActivityChan
         setBusinessInitialScreen(BUSINESS_DEEP_LINK_SCREENS[screen]);
         setBusinessInitialChat(screen === "business-messages" && detail.chat?.buyerId ? detail.chat : null);
         setBusinessInitialRequest(screen === "business-requests" ? detail.request || {} : null);
+        behind.remember();
         setNav({ root: "marketplace", sub: "business" });
       }
     }
@@ -149,7 +156,7 @@ export default function Marketplace({ active = true, nav, setNav, onActivityChan
     }
     window.addEventListener(OPEN_MARKETPLACE_SCREEN_EVENT, handleOpenMarketplaceScreen);
     return () => window.removeEventListener(OPEN_MARKETPLACE_SCREEN_EVENT, handleOpenMarketplaceScreen);
-  }, [setNav]);
+  }, [behind, setNav]);
   const [productMode, setProductMode] = useState(false);
   const [headerActivityOpen, setHeaderActivityOpen] = useState(false);
   const [businessClosing, setBusinessClosing] = useState(false);
@@ -197,6 +204,7 @@ export default function Marketplace({ active = true, nav, setNav, onActivityChan
   // orders screen.
   useEffect(() => {
     if (!peekSellerOrdersAreaViewReturn()) return;
+    behind.remember();
     setNav({ root: "marketplace", sub: "business" });
     // Runs only on mount: the flag is only ever set right before this
     // component unmounts for the Area View.
@@ -346,6 +354,7 @@ export default function Marketplace({ active = true, nav, setNav, onActivityChan
     // left alone: it keeps its badge inside the dashboard until the seller opens it.
     sellerHeader.markSellerSectionSeen("orders");
     sellerHeader.markSellerSectionSeen("messages");
+    behind.remember();
     setNav({
       root: "marketplace",
       sub: "business",
@@ -357,15 +366,23 @@ export default function Marketplace({ active = true, nav, setNav, onActivityChan
       window.clearTimeout(businessCloseTimer.current);
     }
 
-    setBusinessClosing(true);
-    businessCloseTimer.current = window.setTimeout(() => {
+    const finish = () => {
       setNav({
         root: "marketplace",
         sub: null,
       });
       setBusinessClosing(false);
       businessCloseTimer.current = null;
-    }, NAV_TRANSITION_MS);
+    };
+    // The buyer's screen stands behind the dashboard as it goes.
+    behind.leaving();
+    // A finger already pulled it off the screen: nothing left to slide.
+    if (swipedAway(businessStageRef.current)) {
+      finish();
+      return;
+    }
+    setBusinessClosing(true);
+    businessCloseTimer.current = window.setTimeout(finish, NAV_TRANSITION_MS);
   }
 
   useEffect(() => {
@@ -394,21 +411,41 @@ export default function Marketplace({ active = true, nav, setNav, onActivityChan
     // opening that bell clears it.
   }, [nav.sub, markSellerSectionSeen, sellerNotificationCount]);
 
+  const buyerCopy = (
+    <div key="buyer-copy" ref={copyRef} className="kt-buyer-screen-behind" aria-hidden="true" inert="true">
+      <div ref={hostRef} className="kt-main-slide-copy" />
+      {outline ? <div className="absolute inset-0 overflow-hidden"><MainScreenSkeleton page="marketplace" /></div> : null}
+    </div>
+  );
+
   if (nav.sub === "business") {
     return (
-      <div className={`${businessClosing ? "kt-explore-stack-leave-right" : "kt-explore-stack-enter"} kt-mobile-viewport`}>
-        <Business
-          initialScreen={businessInitialScreen}
-          initialChat={businessInitialChat}
-          initialRequest={businessInitialRequest}
-          onInitialScreenHandled={() => setBusinessInitialScreen("")}
-          onBack={closeMyBiz}
-        />
-      </div>
+      <>
+        {buyerCopy}
+        <div
+          key="business"
+          ref={businessStageRef}
+          onTouchStart={behind.touched}
+          onTouchEnd={businessClosing ? undefined : behind.released}
+          onTouchCancel={businessClosing ? undefined : behind.released}
+          className={`${businessClosing ? "kt-explore-stack-leave-right" : "kt-explore-stack-enter"} kt-mobile-viewport relative z-[1]`}
+        >
+          <Business
+            initialScreen={businessInitialScreen}
+            initialChat={businessInitialChat}
+            initialRequest={businessInitialRequest}
+            onInitialScreenHandled={() => setBusinessInitialScreen("")}
+            onBack={closeMyBiz}
+          />
+        </div>
+      </>
     );
   }
 
   return (
+    <>
+    {buyerCopy}
+    <div key="buyer" ref={buyerRef}>
     <div
       className="w-full"
       // UrMall opens on this first view again; a copy of another one would
@@ -530,6 +567,8 @@ export default function Marketplace({ active = true, nav, setNav, onActivityChan
       <PeopleHub onRegisterBusiness={openMyBiz} />
       <ProductRequestHub />
     </div>
+    </div>
+    </>
   );
 }
 

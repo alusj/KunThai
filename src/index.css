@@ -688,6 +688,18 @@
     overflow-anchor: none;
   }
 
+  /* The buyer's UrMall behind the seller's dashboard (useBuyerScreenBehind.js). */
+  .kt-buyer-screen-behind {
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    overflow: hidden;
+    visibility: hidden;
+    pointer-events: none;
+    contain: strict;
+    background: var(--kt-app-bg, #f1f5f9);
+  }
+
   /* A still picture: nothing in it plays its entrance again. */
   .kt-main-slide-copy * {
     animation: none !important;
