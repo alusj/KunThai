@@ -3,7 +3,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useBackToClose } from "../../../Backend/hooks/useBrowserBack";
-import { Bell, BellRing, Truck } from "lucide-react";
+import { Bell } from "lucide-react";
 
 import AppBackTab from "../../shared/AppBackTab.jsx";
 import AppPortal from "../../shared/AppPortal";
@@ -31,20 +31,28 @@ import { t as i18nText } from "../../../i18n/index";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../../i18n/index.js";
 import { inlineErrorMessage } from "../../../Backend/services/friendlyErrorService";
 import { notificationDisplayText } from "../../../Backend/services/notificationText";
-import ExpandableText from "../../shared/ExpandableText";
+import NoticeCard, { NoNotices } from "../../shared/notifications/NoticeCard";
+import { noticeLook } from "../notices/noticeLooks";
+import { useNoticeList } from "../../../Backend/hooks/useNoticeList";
+import { formatRelativeTime } from "../../../Backend/services/explore/time";
+import { passengerNoticeKind } from "../../../Backend/services/urrideNotices";
 import { readNotificationList, savedSessionUserId, writeNotificationList } from "../../../Backend/services/notificationListCache";
 import { PLATFORM_NOTIFICATIONS_CHANGED_EVENT } from "../../../Backend/services/surfaceNotificationModels";
 
 export default function NotificationButton({ companyAccount, openRequest = 0, operatorAccount, onOpenChange, onUnreadCountChange, onViewFleet, onViewTrip }) {
   useI18n();
   const [open, setOpen] = useState(false);
-  // Opening the bell must not rebuild the live channels or wait for the
-  // network: the list starts from the copy saved on this phone and the
-  // refresh reads "open" from a ref.
-  const openRef = useRef(open);
-  openRef.current = open;
+  // Each visit starts its own list: only what is new this time is tinted.
+  const [visit, setVisit] = useState(0);
+  function openList() {
+    setVisit((count) => count + 1);
+    setOpen(true);
+  }
+  // Opening the bell never waits for the network: the list starts from the
+  // copy saved on this phone.
   const [notifications, setNotifications] = useState(() => readNotificationList("urride-passenger"));
-  const [loading, setLoading] = useState(false);
+  // False until the list was loaded once on this phone.
+  const [known, setKnown] = useState(() => notifications.length > 0);
   const [error, setError] = useState("");
   const seenScope = "transport:passenger";
   const readScope = `${seenScope}:read`;
@@ -57,10 +65,8 @@ export default function NotificationButton({ companyAccount, openRequest = 0, op
     [notifications],
   );
 
-  const refreshNotifications = useCallback(({ quiet = false } = {}) => {
+  const refreshNotifications = useCallback(() => {
     let alive = true;
-    const open = openRef.current;
-    if (open && !quiet) setLoading(true);
     setError("");
 
     Promise.all([
@@ -75,18 +81,16 @@ export default function NotificationButton({ companyAccount, openRequest = 0, op
         if (!alive) return;
         const items = [...transportItems, ...platformItems]
           .sort((first, second) => new Date(second.createdAt || 0) - new Date(first.createdAt || 0));
-        const badgeItems = open
-          ? applySeenNotificationState(seenScope, items.map((item) => ({ ...item, unread: false })))
-          : applySeenNotificationState(seenScope, items);
+        // What the open list shows is marked there (PassengerNotices).
+        const badgeItems = applySeenNotificationState(seenScope, items);
         const readItems = applySeenNotificationState(readScope, items);
         const nextItems = badgeItems.map((item, index) => ({
           ...item,
           read: items[index]?.unread === false || readItems[index]?.unread === false,
         }));
-        if (open) markNotificationsSeen(seenScope, items);
         setNotifications(nextItems);
+        setKnown(true);
         writeNotificationList("urride-passenger", nextItems);
-
       })
       .catch((err) => {
         if (alive) {
@@ -94,15 +98,12 @@ export default function NotificationButton({ companyAccount, openRequest = 0, op
           // shows the error.
           if (!notificationsRef.current.length) setError(inlineErrorMessage(err, t("urride.notifications.loadError")));
         }
-      })
-      .finally(() => {
-        if (alive && open && !quiet) setLoading(false);
       });
 
     return () => {
       alive = false;
     };
-    }, [companyAccount, operatorAccount, readScope, seenScope]);
+  }, [companyAccount, operatorAccount, readScope, seenScope]);
 
   useEffect(() => {
     onUnreadCountChange?.(unreadCount);
@@ -112,7 +113,7 @@ export default function NotificationButton({ companyAccount, openRequest = 0, op
   // sound), like UrMall and Explore; the bell only keeps the count. A toast
   // here as well stacked a second card on every alert.
 
-  useEffect(() => subscribeNotificationSeen(() => refreshNotifications({ quiet: true })), [refreshNotifications]);
+  useEffect(() => subscribeNotificationSeen(() => refreshNotifications()), [refreshNotifications]);
 
   function markNotificationRead(notification) {
     if (!notification || notification.read) return;
@@ -133,24 +134,21 @@ export default function NotificationButton({ companyAccount, openRequest = 0, op
     markSurfacePlatformNotificationRead(notification, { actioned: true }).catch(() => {});
   }
 
-  // Opening shows the saved list at once; the spinner only shows when there
-  // is nothing to show yet.
-  useEffect(() => {
-    return refreshNotifications({ quiet: !open || notificationsRef.current.length > 0 });
-  }, [open, refreshNotifications]);
+  // Opening shows the saved list at once and reads it again underneath.
+  useEffect(() => refreshNotifications(), [open, refreshNotifications]);
 
   // Back in the app: alerts sent while it was away never came live.
   useEffect(() => {
     const refreshQuietly = (event) => {
       const sector = String(event?.detail?.sector || "");
-      if (!sector || sector === "all") refreshNotifications({ quiet: true });
+      if (!sector || sector === "all") refreshNotifications();
     };
     window.addEventListener(PLATFORM_NOTIFICATIONS_CHANGED_EVENT, refreshQuietly);
     return () => window.removeEventListener(PLATFORM_NOTIFICATIONS_CHANGED_EVENT, refreshQuietly);
   }, [refreshNotifications]);
 
   useEffect(() => {
-    const refreshQuietly = () => refreshNotifications({ quiet: true });
+    const refreshQuietly = () => refreshNotifications();
     const unsubscribe = subscribePassengerTrips(refreshQuietly);
     window.addEventListener("transport-trip-updated", refreshQuietly);
     window.addEventListener("transport-booking-created", refreshQuietly);
@@ -165,7 +163,7 @@ export default function NotificationButton({ companyAccount, openRequest = 0, op
   useEffect(() => {
     let cleanup = () => {};
     let active = true;
-    subscribeToSurfacePlatformNotifications("transport", () => refreshNotifications({ quiet: true }))
+    subscribeToSurfacePlatformNotifications("transport", () => refreshNotifications())
       .then((unsubscribe) => {
         if (active) cleanup = unsubscribe;
         else unsubscribe?.();
@@ -183,21 +181,32 @@ export default function NotificationButton({ companyAccount, openRequest = 0, op
   }, [onOpenChange, open]);
 
   useEffect(() => {
-    if (openRequest) setOpen(true);
+    if (openRequest) openList();
   }, [openRequest]);
 
+  // The open list has marked them as seen by now: the bell stops counting.
   useEffect(() => {
     if (!open) return;
+    setNotifications((current) => (current.some((notification) => notification.unread)
+      ? current.map((notification) => (notification.unread ? { ...notification, unread: false } : notification))
+      : current));
+  }, [notifications, open]);
 
-    setNotifications((current) => {
-      if (!current.length) return current;
-      markNotificationsSeen(seenScope, current);
-      if (!current.some((notification) => notification.unread)) return current;
-      return current.map((notification) => (
-        notification.unread ? { ...notification, unread: false } : notification
-      ));
+  // What the button of a notice opens.
+  function actionOf(notification) {
+    if (notification.sourceTable === "platform_notifications") {
+      if (!notification.actionTarget) return null;
+      return { label: translateUi(notification.actionLabel) || i18nText("ui.literals.kcf9b77061f7b"), run: () => openPlatformNotification(notification) };
+    }
+    const openScreen = (show) => runNotificationAction(() => {
+      markNotificationRead(notification);
+      setOpen(false);
+      show();
     });
-  }, [notifications.length, open, seenScope]);
+    if (notification.tripId) return { label: t("urride.notifications.viewTrip"), run: () => openScreen(() => onViewTrip?.(notification.tripId)) };
+    if (notification.fleetId) return { label: t("urride.notifications.viewFleet"), run: () => openScreen(() => onViewFleet?.(notification.fleetId)) };
+    return null;
+  }
 
   useBodyScrollLock(open);
   // The drawer stays loaded while closed, so it is linked to Back here and not
@@ -225,7 +234,7 @@ export default function NotificationButton({ companyAccount, openRequest = 0, op
           badge={unreadCount}
           icon={Bell}
           label={t("urride.notifications.button")}
-          onClick={() => setOpen(true)}
+          onClick={openList}
           title={t("urride.notifications.button")}
         />
       </div>
@@ -276,93 +285,49 @@ export default function NotificationButton({ companyAccount, openRequest = 0, op
             <div className="min-h-0 flex-1 overflow-y-auto bg-slate-50 p-4">
               {error ? (
                 <NotificationState title={t("urride.notifications.errorTitle")} body={error} />
-              ) : loading && notifications.length === 0 ? (
-                <NotificationState title={t("urride.notifications.loadingTitle")} body={t("urride.notifications.loadingBody")} />
-              ) : notifications.length === 0 ? (
-                <NotificationState title={t("urride.notifications.emptyTitle")} body={t("urride.notifications.emptyBody")} />
               ) : (
-                <div className="space-y-3">
-                  {notifications.map((notification) => (
-                    <article
-                      key={notification.id}
-                      onClick={() => notification.sourceTable === "platform_notifications" ? openPlatformNotification(notification) : markNotificationRead(notification)}
-                      className={`rounded-2xl border p-3 ${
-                        !notification.read ? "kt-notif-unread kt-notif-tone-green" : "kt-notif-read"
-                      }`}
-                    >
-                      <div className="flex items-start gap-3">
-                        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-white text-green-700 shadow-sm">
-                          {notification.sourceTable === "platform_notifications" ? <BellRing size={18} /> : <Truck size={18} />}
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          {(() => {
-                            const text = notificationDisplayText(notification.title, notification.body);
-                            return (
-                              <>
-                                <div className="flex items-start justify-between gap-3">
-                                  <h3 className="break-words text-sm font-black text-slate-950">{translateUi(text.title)}</h3>
-                                </div>
-                                {text.body ? <ExpandableText text={text.body} className="mt-1 text-sm font-semibold text-slate-600" /> : null}
-                              </>
-                            );
-                          })()}
-                          {notification.meta ? (
-                            <p className="mt-1 text-xs font-bold text-slate-400">{notification.meta}</p>
-                          ) : null}
-
-                          {notification.sourceTable === "platform_notifications" ? (
-                            <button
-                              type="button"
-                              onClick={(event) => {
-                                event.stopPropagation();
-                                openPlatformNotification(notification);
-                              }}
-                              className="kt-touchable mt-3 text-sm font-black text-green-700 hover:text-green-800"
-                            >
-                              {notification.actionLabel || i18nText("ui.literals.kcf9b77061f7b")}
-                            </button>
-                          ) : notification.tripId ? (
-                            <button
-                              type="button"
-                              onClick={(event) => {
-                                event.stopPropagation();
-                                runNotificationAction(() => {
-                                  markNotificationRead(notification);
-                                  setOpen(false);
-                                  onViewTrip?.(notification.tripId);
-                                });
-                              }}
-                              className="kt-touchable mt-3 text-sm font-black text-green-700 hover:text-green-800"
-                            >
-                              {notification.actionLabel || t("urride.notifications.viewTrip")}
-                            </button>
-                          ) : notification.fleetId ? (
-                            <button
-                              type="button"
-                              onClick={(event) => {
-                                event.stopPropagation();
-                                runNotificationAction(() => {
-                                  markNotificationRead(notification);
-                                  setOpen(false);
-                                  onViewFleet?.(notification.fleetId);
-                                });
-                              }}
-                              className="kt-touchable mt-3 text-sm font-black text-green-700 hover:text-green-800"
-                            >
-                              {t("urride.notifications.viewFleet")}
-                            </button>
-                          ) : null}
-                        </div>
-                      </div>
-                    </article>
-                  ))}
-                </div>
+                <PassengerNotices key={visit} active={open} actionOf={actionOf} known={known} notifications={notifications} scope={seenScope} />
               )}
             </div>
           </section>
         </div>
       </AppPortal>
     </>
+  );
+}
+
+// One visit to the list: what was new when it opened is tinted.
+function PassengerNotices({ active, actionOf, known, notifications, scope }) {
+  useI18n();
+  const fresh = useNoticeList({ active, notices: notifications, scope });
+
+  if (!notifications.length) {
+    // The very first time on this phone nothing is known yet: say nothing.
+    if (!known) return null;
+    return <NoNotices title={t("urride.notifications.emptyTitle")} body={t("urride.notifications.emptyBody")} />;
+  }
+
+  return (
+    <div className="space-y-3">
+      {notifications.map((notification) => {
+        const { Icon, tone } = noticeLook(passengerNoticeKind(notification));
+        const text = notificationDisplayText(notification.title, notification.body);
+        const action = actionOf(notification);
+        return (
+          <NoticeCard
+            key={notification.id}
+            accent="green"
+            action={action?.label || ""}
+            details={[notification.createdAt ? formatRelativeTime(notification.createdAt) : ""]}
+            Icon={Icon}
+            isNew={fresh.has(notification.id)}
+            onOpen={action?.run}
+            text={{ title: translateUi(text.title), body: text.body ? translateUi(text.body) : "" }}
+            tone={tone}
+          />
+        );
+      })}
+    </div>
   );
 }
 

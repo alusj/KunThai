@@ -25,6 +25,7 @@ import { PRODUCT_REQUESTS_CHANGED_EVENT, isProductRequestNotice, waitingProductR
 import { announceProductRequest, markProductRequestsSeen, watchProductRequestsOpening } from "../../Backend/services/marketplace/productRequestNoticeService";
 import { App as CapacitorApp } from "@capacitor/app";
 import { sellerNoticeMayInterrupt } from "../../Backend/services/marketplace/sellerNotices";
+import { urrideNoticeMayInterrupt } from "../../Backend/services/urrideNotices";
 import { getUrMallBuyerSettings } from "../../Backend/services/marketplace/marketplaceBuyerSettings";
 import { describeActivity } from "../../Backend/services/activityBannerText";
 import { LIVE_ACTIVITY_EVENT, announceLiveActivity } from "../../Backend/services/liveActivity";
@@ -487,7 +488,12 @@ export default function CrossServiceActivityHost({
               : undefined,
             onOpened: ringForBooking ? stopRinging : undefined,
           });
-          const newNotification = firstNewItem(nextState.notificationItems, previous.notificationItems);
+          // A dashboard's notices only when they are news to this person; the
+          // passenger's own trip updates always.
+          const newNotification = firstNewItem(
+            nextState.notificationItems.filter((item) => !item.activityScope || urrideNoticeMayInterrupt(item, userId)),
+            previous.notificationItems,
+          );
           announceActivity({
             title: i18nText("ui.literals.kd72dbe16af0c"),
             body: i18nText("ui.literals.k8b400f126918"),

@@ -1,9 +1,8 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   BadgeCheck,
   Bell,
   BellRing,
-  ChevronRight,
   Megaphone,
   MessageSquare,
   PackageCheck,
@@ -13,13 +12,9 @@ import {
 } from "lucide-react";
 
 import { useCampaignInbox } from "../../../../../Backend/hooks/useCampaignInbox";
+import { useNoticeList, useNoticeNews } from "../../../../../Backend/hooks/useNoticeList";
 import { useSellerActivities } from "../../../../../Backend/hooks/useSellerActivities";
 import { useSellerAttention } from "../../../../../Backend/hooks/useSellerAttention";
-import {
-  recordCampaignClick,
-  recordCampaignRead,
-  recordCampaignSeenInInbox,
-} from "../../../../../Backend/services/campaigns/campaignDeliveryService";
 import { campaignContentFromRow } from "../../../../../Backend/services/campaigns/campaignModel";
 import { formatRelativeTime } from "../../../../../Backend/services/explore/time";
 import { shortErrorToast } from "../../../../../Backend/services/friendlyErrorService";
@@ -28,13 +23,10 @@ import {
   buildSellerNotices,
   sellerNoticeListOpened,
 } from "../../../../../Backend/services/marketplace/sellerNotices";
-import { markNotificationsSeen, unseenNotifications } from "../../../../../Backend/services/notificationSeenStore";
 import { notificationDisplayText } from "../../../../../Backend/services/notificationText";
-import { mapSurfacePlatformNotification } from "../../../../../Backend/services/surfaceNotificationModels";
 import { showToast } from "../../../../../Backend/services/toastService";
-import { openUnifiedNotification } from "../../../../../Backend/services/unifiedNotificationService";
 import { t, uiText as translateUi, useI18n } from "../../../../../i18n";
-import ExpandableText from "../../../../shared/ExpandableText";
+import NoticeCard, { NoNotices } from "../../../../shared/notifications/NoticeCard";
 
 const ACTIVITY_ICONS = {
   message: MessageSquare,
@@ -102,46 +94,18 @@ export default function SellerNotices({ onOpenNews, onOpenProduct, onOpenTask })
   const { items: attention, known: attentionKnown } = useSellerAttention();
   const { activities, known: activitiesKnown } = useSellerActivities();
   const [busyId, setBusyId] = useState("");
-  // New since the last visit; they keep their tint while the list is open.
-  const [fresh, setFresh] = useState(() => new Set());
-  const reported = useRef(new Set());
 
   const notices = useMemo(() => buildSellerNotices({ campaigns, attention, activities }), [activities, attention, campaigns]);
 
   useEffect(() => sellerNoticeListOpened(), []);
 
-  // On the list is seen: the bell stops counting them, on every phone.
-  useLayoutEffect(() => {
-    const unseen = unseenNotifications(SELLER_NOTICE_SCOPE, notices, { unreadOnly: true });
-    if (!unseen.length) return;
-    setFresh((current) => new Set([...current, ...unseen.map((notice) => notice.id)]));
-    markNotificationsSeen(SELLER_NOTICE_SCOPE, unseen);
-  }, [notices]);
-
-  useEffect(() => {
-    campaigns.forEach((item) => {
-      if (item.seen_at || reported.current.has(item.id)) return;
-      reported.current.add(item.id);
-      recordCampaignSeenInInbox(item).catch(() => {});
-    });
-  }, [campaigns]);
-
-  function openCampaign(item) {
-    if (item.action_target) {
-      if (!openUnifiedNotification(mapSurfacePlatformNotification(item))) return;
-      recordCampaignClick(item, { cta: true }).catch(() => {});
-    } else {
-      if (item.status !== "unread") return;
-      recordCampaignRead(item).catch(() => {});
-    }
-    setCampaigns((current) => current.map((known) => (known.id === item.id ? { ...known, status: "read" } : known)));
-    if (item.action_target) onOpenNews?.(item);
-  }
+  const fresh = useNoticeList({ scope: SELLER_NOTICE_SCOPE, notices });
+  const openNews = useNoticeNews({ campaigns, setCampaigns, onOpened: onOpenNews });
 
   async function open(notice) {
     if (busyId) return;
     if (notice.kind === "campaign") {
-      openCampaign(notice.source);
+      openNews(notice.source);
       return;
     }
     if (notice.kind === "task") {
@@ -162,13 +126,7 @@ export default function SellerNotices({ onOpenNews, onOpenProduct, onOpenTask })
   if (!notices.length) {
     // The very first time on this phone nothing is known yet: say nothing.
     if (!attentionKnown || !activitiesKnown) return null;
-    return (
-      <div className="rounded-2xl border border-dashed border-gray-200 bg-white p-8 text-center">
-        <Bell size={22} className="mx-auto text-gray-400" aria-hidden="true" />
-        <p className="mt-3 text-sm font-black text-gray-950">{t("urmall.notifications.emptyTitle")}</p>
-        <p className="mt-1 text-sm font-semibold text-gray-500">{t("urmall.notifications.emptyBody")}</p>
-      </div>
-    );
+    return <NoNotices title={t("urmall.notifications.emptyTitle")} body={t("urmall.notifications.emptyBody")} />;
   }
 
   return (
@@ -188,38 +146,18 @@ export default function SellerNotices({ onOpenNews, onOpenProduct, onOpenTask })
 
 function SellerNoticeCard({ busy, isNew, notice, onOpen }) {
   const { Icon, action, badge, text, tone } = cardOf(notice);
-  const details = [notice.created_at ? formatRelativeTime(notice.created_at) : "", notice.source.meta ? translateUi(notice.source.meta) : ""];
-
   return (
-    <article className={`rounded-2xl border p-3 ${isNew ? "kt-notif-unread kt-notif-tone-emerald" : "border-gray-100 bg-white"}`}>
-      <div className="flex items-start gap-3">
-        <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-2xl ${tone}`}>
-          <Icon size={18} aria-hidden="true" />
-        </span>
-        <div className="min-w-0 flex-1">
-          <div className="flex items-start gap-2">
-            <h3 className="min-w-0 flex-1 break-words text-sm font-black text-gray-950">{text.title}</h3>
-            {badge ? <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-black text-amber-800">{badge}</span> : null}
-            {isNew ? <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-emerald-600" aria-label={t("urmall.biz.actv.stNew")} /> : null}
-          </div>
-          {text.body ? <ExpandableText text={text.body} className="mt-1 text-sm font-semibold leading-5 text-gray-600" /> : null}
-          <div className="mt-2 flex items-center justify-between gap-3">
-            <p className="min-w-0 text-xs font-bold leading-5 text-gray-400">{details.filter(Boolean).join(" · ")}</p>
-            {action ? (
-              <button
-                type="button"
-                data-kt-feedback="off"
-                disabled={busy}
-                onClick={onOpen}
-                className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-xl border border-gray-200 bg-white px-3 text-xs font-black text-gray-800"
-              >
-                {busy ? t("urmall.biz.actv.opening") : action}
-                <ChevronRight size={14} aria-hidden="true" />
-              </button>
-            ) : null}
-          </div>
-        </div>
-      </div>
-    </article>
+    <NoticeCard
+      action={action}
+      badge={badge}
+      busy={busy}
+      busyLabel={t("urmall.biz.actv.opening")}
+      details={[notice.created_at ? formatRelativeTime(notice.created_at) : "", notice.source.meta ? translateUi(notice.source.meta) : ""]}
+      Icon={Icon}
+      isNew={isNew}
+      onOpen={onOpen}
+      text={text}
+      tone={tone}
+    />
   );
 }

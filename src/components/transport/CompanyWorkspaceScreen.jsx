@@ -37,13 +37,11 @@ import {
 } from "lucide-react";
 import { FiActivity, FiClock, FiMapPin } from "react-icons/fi";
 import { formatRelativeTime } from "../../Backend/services/explore/time";
-import { HiOutlineCheckCircle } from "react-icons/hi2";
 
 import AppBackTab from "../shared/AppBackTab";
 import KunThaiAccountSearchField from "../shared/KunThaiAccountSearchField";
 import { useAiRoleContext } from "../../Backend/services/ai/aiSurfaceService";
 import { useCampaignSurfaceRole } from "../../Backend/services/campaigns/campaignSurfaceStore";
-import CampaignInboxSection from "../shared/campaigns/CampaignInboxSection";
 import { useCampaignInbox } from "../../Backend/hooks/useCampaignInbox";
 import AppPortal from "../shared/AppPortal";
 import DeletionReasonPicker from "../shared/DeletionReasonPicker";
@@ -69,21 +67,22 @@ import {
 } from "../../Backend/services/surfaceNotificationService";
 import { findCompanyPlacement } from "../services/companyOperatorUniqueness";
 import {
-  companyActivityNotificationEnabled,
   DEFAULT_COMPANY_NOTIFICATION_PREFERENCES,
   fetchCompanyNotificationPreferences,
-  isCompanyInboxActivity,
+  getCompanyActivityPreferenceKey,
   readCompanyNotificationPreferences,
   updateCompanyNotificationPreferences,
 } from "../../Backend/services/transportCompanyNotificationPreferences";
 import {
   applySeenNotificationState,
   getUnseenNotificationCount,
-  markNotificationScopeVisited,
   markNotificationsSeen,
-  readSeenNotificationIds,
   subscribeNotificationSeen,
 } from "../../Backend/services/notificationSeenStore";
+import { readNotificationList, writeNotificationList } from "../../Backend/services/notificationListCache";
+import { openUnifiedNotification } from "../../Backend/services/unifiedNotificationService";
+import { buildCompanyNotices, urrideNoticeScope } from "../../Backend/services/urrideNotices";
+import DashboardNotices from "./notices/DashboardNotices";
 import OperatorTripRequestCard from "./operator/OperatorTripRequestCard";
 import LiveLocationViewer from "../shared/liveLocation/LiveLocationViewer";
 import {
@@ -327,32 +326,23 @@ export default function CompanyWorkspaceScreen({ company, initialTab = "Overview
   const canViewBookingQueue = Boolean(canViewAllBookings || access.operatorId);
   const canViewCompanyNotifications = Boolean(access.isOwner || access.canViewCompanyActivity);
   const [planState, setPlanState] = useState(null);
-  const companyNotifications = (company?.activities || []).filter((activity) =>
-    isCompanyInboxActivity(activity) && companyActivityNotificationEnabled(activity, companyNotificationPreferences));
   // Rental updates for the company (platform_notifications in the company
-  // workspace) share this inbox with company activity.
-  const [companyPlatformNotifications, setCompanyPlatformNotifications] = useState([]);
-  const notificationSeenScope = `transport:${company?.id || "company"}`;
-  const notificationReadScope = `${notificationSeenScope}:read`;
-  const notificationDismissedScope = `${notificationSeenScope}:dismissed`;
-  const dismissedNotificationIds = readSeenNotificationIds(notificationDismissedScope);
-  const companyNotificationItems = [
-    ...companyNotifications.map((activity) => ({
-      ...activity,
-      id: `company-activity-${activity.id}`,
-      unread: true,
-    })),
-    ...companyPlatformNotifications.map((notification) => ({
-      ...notification,
-      id: `company-platform-${notification.rawId}`,
-    })),
-  ]
-    .filter((item) => !dismissedNotificationIds.has(item.id))
-    .sort((a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime());
-  const companyNotificationRows = applySeenNotificationState(notificationReadScope, companyNotificationItems).map((activity) => ({
-    ...activity,
-    read: activity.unread === false,
-  }));
+  // workspace) and KunThai's news share one list with company activity
+  // (urrideNotices.js); the bell counts exactly what it shows.
+  const [companyPlatformNotifications, setCompanyPlatformNotifications] = useState(() => readNotificationList(`urride-company:${company?.id || ""}`));
+  const notificationSeenScope = urrideNoticeScope(company?.id || "company");
+  const { items: companyCampaigns, setItems: setCompanyCampaigns } = useCampaignInbox("urride.company", { enabled: canViewCompanyNotifications });
+  const companyActivities = company?.activities;
+  const companyNotices = useMemo(
+    () => buildCompanyNotices({
+      activities: companyActivities,
+      platform: companyPlatformNotifications,
+      campaigns: companyCampaigns,
+      preferences: companyNotificationPreferences,
+    }),
+    [companyActivities, companyCampaigns, companyNotificationPreferences, companyPlatformNotifications],
+  );
+  const companyNotificationCount = getUnseenNotificationCount(notificationSeenScope, companyNotices, { unreadOnly: true });
   const visibleBookingQueue = bookingQueue;
   const bookingNotificationItems = visibleBookingQueue.map((booking) => ({
     id: `company-booking-${booking.id}`,
@@ -365,9 +355,6 @@ export default function CompanyWorkspaceScreen({ company, initialTab = "Overview
       .filter((item) => item.unread === false)
       .map((item) => item.id),
   );
-  // Admin campaigns sent to transport companies share the company notification badge.
-  const companyCampaigns = useCampaignInbox("urride.company", { enabled: canViewCompanyNotifications });
-  const companyNotificationCount = getUnseenNotificationCount(notificationSeenScope, companyNotificationItems, { unreadOnly: true }) + companyCampaigns.unreadCount;
   // A booking is operational work, not a read receipt. Keep its badge until
   // the booking leaves the actionable queue through a status action.
   const bookingNotificationCount = bookingNotificationItems.length;
@@ -488,7 +475,9 @@ export default function CompanyWorkspaceScreen({ company, initialTab = "Overview
     const load = () => {
       fetchCompanyPlatformNotifications(company.id)
         .then((rows) => {
-          if (active) setCompanyPlatformNotifications(rows);
+          if (!active) return;
+          setCompanyPlatformNotifications(rows);
+          writeNotificationList(`urride-company:${company.id}`, rows);
         })
         .catch(() => {});
     };
@@ -854,6 +843,32 @@ export default function CompanyWorkspaceScreen({ company, initialTab = "Overview
     if (fresh?.id === company?.id) onCompanyUpdate?.(fresh);
   }
 
+  // What the button of a company notice opens.
+  function companyNoticeAction(notice) {
+    const openTab = (tab, label) => (availableTabs.includes(tab)
+      ? { label, run: () => { setCompanyNotificationsOpen(false); switchCompanyTab(tab); } }
+      : null);
+    if (notice.kind === "team" || notice.kind === "teamLeft") return openTab("Operators", t("urride.companyWs.metricOperators"));
+    if (notice.kind === "vehicle") return openTab("Fleets", t("urride.companyWs.metricFleets"));
+    if (notice.from !== "platform" || !notice.source.actionTarget) return null;
+    const seen = (actioned) => {
+      if (notice.source.unread) markSurfacePlatformNotificationRead(notice.source, { actioned }).then(() => {}, () => {});
+    };
+    // A rental update opens the Rentals tab it is about.
+    if (notice.kind === "rental") {
+      const open = openTab("Rentals", t("urride.companyFix.metricRentals"));
+      return open ? { label: open.label, run: () => { seen(true); open.run(); } } : null;
+    }
+    return {
+      label: translateUi(notice.source.actionLabel),
+      run: () => {
+        if (!openUnifiedNotification(notice.source)) return;
+        seen(true);
+        setCompanyNotificationsOpen(false);
+      },
+    };
+  }
+
   function switchCompanyTab(tab) {
   if (!tab) return;
 
@@ -909,7 +924,7 @@ export default function CompanyWorkspaceScreen({ company, initialTab = "Overview
   }
 
   return (
-    <div className="kt-mobile-viewport kt-safe-screen bg-slate-50" data-back-swipe-scope>
+    <div className="kt-mobile-viewport kt-safe-screen bg-slate-50" data-back-swipe-scope data-swipe-follow>
       <header className="sticky top-0 z-30 border-b border-slate-100 bg-white/95 px-3 py-3 shadow-sm backdrop-blur sm:px-5 lg:px-8">
         <div className="flex items-center gap-3">
           <AppBackTab
@@ -927,12 +942,7 @@ export default function CompanyWorkspaceScreen({ company, initialTab = "Overview
           {company && canViewCompanyNotifications ? (
             <button
               type="button"
-              onClick={() => {
-                markNotificationsSeen(notificationSeenScope, companyNotificationItems);
-                markNotificationScopeVisited(notificationSeenScope);
-                setSeenVersion((version) => version + 1);
-                setCompanyNotificationsOpen(true);
-              }}
+              onClick={() => setCompanyNotificationsOpen(true)}
               aria-label={t("urride.companyWs.notificationsAria")}
               title={t("urride.companyWs.notificationsAria")}
               className="kt-touchable relative flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-slate-200 bg-white text-slate-800 transition hover:border-blue-200 hover:bg-blue-50"
@@ -1181,7 +1191,6 @@ export default function CompanyWorkspaceScreen({ company, initialTab = "Overview
             />
           ) : null}
           <CompanyActivityDrawer
-            activities={companyNotificationRows}
             company={company}
             notificationPreferences={companyNotificationPreferences}
             onTogglePreference={toggleCompanyNotificationPreference}
@@ -1189,27 +1198,18 @@ export default function CompanyWorkspaceScreen({ company, initialTab = "Overview
             onToggleSettings={() => setCompanyNotificationSettingsOpen((current) => !current)}
             open={companyNotificationsOpen}
             onClose={() => setCompanyNotificationsOpen(false)}
-            onMarkAllRead={() => {
-              markNotificationsSeen(notificationReadScope, companyNotificationItems);
-              companyNotificationItems
-                .filter((item) => item.platformNotificationId && item.unread)
-                .forEach((item) => markSurfacePlatformNotificationRead(item).then(() => {}, () => {}));
-              setSeenVersion((version) => version + 1);
-              showToast("All alerts marked read", "success");
-            }}
-            onRead={(activity) => {
-              markNotificationsSeen(notificationReadScope, [activity]);
-              setSeenVersion((version) => version + 1);
-              if (activity.platformNotificationId) {
-                if (activity.unread) markSurfacePlatformNotificationRead(activity, { actioned: true }).then(() => {}, () => {});
-                // A rental update opens the Rentals tab it is about.
-                if (String(activity.actionTarget || "").startsWith("urride:rental:") && availableTabs.includes("Rentals")) {
-                  setCompanyNotificationsOpen(false);
-                  switchCompanyTab("Rentals");
-                }
-              }
-            }}
-          />
+          >
+            <DashboardNotices
+              accent="blue"
+              actionOf={companyNoticeAction}
+              campaigns={companyCampaigns}
+              notices={companyNotices}
+              onNewsOpened={() => setCompanyNotificationsOpen(false)}
+              scope={notificationSeenScope}
+              setCampaigns={setCompanyCampaigns}
+              titleOf={companyNoticeTitle}
+            />
+          </CompanyActivityDrawer>
           <CompanyBookingQueueDrawer
             bookings={visibleBookingQueue.map((booking) => ({
               ...booking,
@@ -2582,7 +2582,7 @@ function ActionSheetHeader({ eyebrow, icon, onClose, title }) {
   );
 }
 
-function CompanyActivityDrawer({ activities, company, notificationPreferences, onClose, onMarkAllRead, onRead, onTogglePreference, onToggleSettings, open, settingsOpen }) {
+function CompanyActivityDrawer({ children, company, notificationPreferences, onClose, onTogglePreference, onToggleSettings, open, settingsOpen }) {
   useUiLocale();
   return (
     <FleetHqFullScreen label={t("urride.companyWs.notificationsLabel")} onClose={onClose} open={open}>
@@ -2591,27 +2591,16 @@ function CompanyActivityDrawer({ activities, company, notificationPreferences, o
         label={t("urride.companyWs.backToFleetHq")}
         onBack={onClose}
         rightAction={(
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onMarkAllRead}
-              aria-label={t("urride.companyWs.markAllReadAria")}
-              title={t("urride.companyWs.markAllReadTitle")}
-              className="kt-touchable grid h-11 w-11 flex-none place-items-center rounded-2xl bg-blue-50 text-xl text-blue-700 transition hover:bg-blue-100"
-            >
-              <HiOutlineCheckCircle />
-            </button>
-            <button
-              type="button"
-              onClick={onToggleSettings}
-              aria-label={t("urride.companyWs.settingsAria")}
-              aria-expanded={settingsOpen}
-              title={t("urride.companyWs.settingsTitle")}
-              className={`kt-touchable grid h-11 w-11 flex-none place-items-center rounded-2xl text-blue-700 transition ${settingsOpen ? "bg-blue-100" : "bg-blue-50 hover:bg-blue-100"}`}
-            >
-              <Settings2 size={19} />
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={onToggleSettings}
+            aria-label={t("urride.companyWs.settingsAria")}
+            aria-expanded={settingsOpen}
+            title={t("urride.companyWs.settingsTitle")}
+            className={`kt-touchable grid h-11 w-11 flex-none place-items-center rounded-2xl text-blue-700 transition ${settingsOpen ? "bg-blue-100" : "bg-blue-50 hover:bg-blue-100"}`}
+          >
+            <Settings2 size={19} />
+          </button>
         )}
         title={company?.companyName || t("urride.companyWs.fleetHqFallback")}
       />
@@ -2619,43 +2608,28 @@ function CompanyActivityDrawer({ activities, company, notificationPreferences, o
         {settingsOpen ? (
           <CompanyNotificationSettings settings={notificationPreferences} onToggle={onTogglePreference} />
         ) : null}
-        <CampaignInboxSection inbox="urride.company" tone="blue" className={settingsOpen ? "mt-4 mb-4" : "mb-4"} onNavigate={onClose} />
-        {activities.length ? (
-          <div className={`grid gap-3 ${settingsOpen ? "mt-4" : ""}`}>
-            {activities.map((activity) => (
-              <article
-                key={activity.id}
-                onClick={() => onRead?.(activity)}
-                className={`rounded-2xl border p-4 shadow-sm transition ${activity.read ? "kt-notif-read" : "kt-notif-unread kt-notif-tone-sky"}`}
-              >
-                <div className="flex items-start gap-3">
-                  <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-700">
-                    <Bell size={17} />
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    {(() => {
-                      const text = notificationDisplayText(activity.title, activity.body);
-                      return (
-                        <>
-                          <h3 className="break-words text-sm font-black text-slate-950">{translateUi(text.title)}</h3>
-                          {text.body ? <ExpandableText text={text.body} className="mt-1 text-xs font-semibold leading-5 text-slate-600" /> : null}
-                        </>
-                      );
-                    })()}
-                    {activity.created_at ? (
-                      <p className="mt-2 text-[11px] font-bold text-slate-400">{new Date(activity.created_at).toLocaleString()}</p>
-                    ) : null}
-                  </div>
-                </div>
-              </article>
-            ))}
-          </div>
-        ) : (
-          <EmptyPanel title={t("urride.companyWs.noNotifTitle")} body={t("urride.companyWs.noNotifBody")} />
-        )}
+        <div className={settingsOpen ? "mt-4" : ""}>{children}</div>
       </div>
     </FleetHqFullScreen>
   );
+}
+
+// Every trip step is stored as "Company trip updated": say which step it is, in
+// the words of its switch in the settings.
+const TRIP_STEP_TITLES = {
+  bookingAccepted: "urride.companyWs.optBookingAcceptedTitle",
+  operatorArrived: "urride.companyWs.optArrivedTitle",
+  startApproval: "urride.companyWs.optStartTitle",
+  tripStarted: "urride.companyWs.optStartedTitle",
+  tripPaused: "urride.companyWs.optPausedTitle",
+  tripCompleted: "urride.companyWs.optCompletedTitle",
+  tripCancelled: "urride.companyWs.optCancelledTitle",
+};
+
+function companyNoticeTitle(notice) {
+  if (notice.from !== "activity" || notice.source.activity_type !== "trip_status_updated") return "";
+  const key = TRIP_STEP_TITLES[getCompanyActivityPreferenceKey(notice.source)];
+  return key ? t(key) : "";
 }
 
 const COMPANY_NOTIFICATION_OPTIONS = [

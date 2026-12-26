@@ -34,7 +34,6 @@ import {
   FiX,
   FiLogOut,
 } from "react-icons/fi";
-import { HiOutlineCheckCircle } from "react-icons/hi2";
 import TransportGroupSwitcher from "./TransportGroupSwitcher";
 import OperatorDashboardSwitcher from "./OperatorDashboardSwitcher";
 import { OperatorOutline } from "./OwnSurfaceOpeningSkeleton";
@@ -57,7 +56,6 @@ import RequestAccountDeletionPage from "./shared/RequestAccountDeletionPage";
 import AppBackTab from "../shared/AppBackTab";
 import { useAiRoleContext } from "../../Backend/services/ai/aiSurfaceService";
 import { useCampaignSurfaceRole } from "../../Backend/services/campaigns/campaignSurfaceStore";
-import CampaignInboxSection from "../shared/campaigns/CampaignInboxSection";
 import { useCampaignInbox } from "../../Backend/hooks/useCampaignInbox";
 import useBodyScrollLock from "../shared/useBodyScrollLock";
 import { updateTransportTripProgress } from "../services/bookingService";
@@ -66,7 +64,6 @@ import useNowTick from "./shared/useNowTick";
 import { showToast } from "../../Backend/services/toastService";
 import { haptics, sounds, stopRinging } from "../../Backend/services/feedbackService";
 import {
-  applySeenNotificationState,
   getUnseenNotificationCount,
   markNotificationsSeen,
   subscribeNotificationSeen,
@@ -75,7 +72,7 @@ import { createSupportTicket } from "../../Backend/services/explore/supportServi
 import { formatCountryMoney, getCountryCurrencyCode } from "../../data/globalCountryProfiles";
 import {
   fetchOperatorDashboard,
-  markOperatorAlertRead,
+  markOperatorAlertsRead,
   invalidateOperatorDashboardCache,
   readOperatorOnlineFleets,
   saveDeliverySetup,
@@ -129,8 +126,9 @@ import { fleetPhotoCount } from "../../Backend/services/growth/growthFigures";
 import EnforcementNoticeBanner from "../shared/EnforcementNoticeBanner";
 import VerificationRequestNotice from "../shared/VerificationRequestNotice";
 import { useDashboardResumeHold } from "../../Backend/hooks/useDashboardResumeHold";
-import { notificationDisplayText } from "../../Backend/services/notificationText";
-import ExpandableText from "../shared/ExpandableText";
+import { readNotificationList, writeNotificationList } from "../../Backend/services/notificationListCache";
+import { buildOperatorNotices, urrideNoticeScope } from "../../Backend/services/urrideNotices";
+import DashboardNotices from "./notices/DashboardNotices";
 import TripLiveLocationControls from "./live/TripLiveLocationControls";
 import { NAV_TRANSITION_MS } from "../shared/navigationMotion";
 
@@ -477,19 +475,18 @@ export default function OperatorDashboardScreen({
   const tripControls = dashboard?.tripControls || {};
   const earnings = dashboard?.earnings || {};
   const reviews = dashboard?.reviews || {};
-  const alerts = dashboard?.alerts || [];
-  const alertSeenScope = `transport:${account?.id || "operator"}`;
-  const alertReadScope = `${alertSeenScope}:read`;
-  const alertNotificationItems = alerts.map((alert) => ({
-    ...alert,
-    alertId: alert.id,
-    id: `operator-alert-${alert.id}`,
-    unread: alert.status !== "read",
-  }));
-  const alertRows = applySeenNotificationState(alertReadScope, alertNotificationItems).map((alert) => ({ ...alert, read: alert.unread === false }));
-  // Admin campaigns sent to operators are part of the same alert badge.
-  const operatorCampaigns = useCampaignInbox("urride.operator", { enabled: !dashboardReadOnly });
-  const unreadAlertCount = getUnseenNotificationCount(alertSeenScope, alertNotificationItems, { unreadOnly: true }) + operatorCampaigns.unreadCount;
+  // Alerts and KunThai's news are one list (urrideNotices.js); the bell counts
+  // exactly what it shows, also before the dashboard was read again.
+  const savedAlertsKey = `urride-operator:${operatorDashboardCacheKey(account, readOnly)}`;
+  const savedAlerts = useMemo(() => (dashboardReadOnly ? [] : readNotificationList(savedAlertsKey)), [dashboardReadOnly, savedAlertsKey]);
+  const alerts = dashboard?.alerts || savedAlerts;
+  const alertSeenScope = urrideNoticeScope(account?.id);
+  const { items: operatorCampaigns, setItems: setOperatorCampaigns } = useCampaignInbox("urride.operator", { enabled: !dashboardReadOnly });
+  const operatorNotices = useMemo(
+    () => buildOperatorNotices({ alerts, campaigns: operatorCampaigns }),
+    [alerts, operatorCampaigns],
+  );
+  const unreadAlertCount = getUnseenNotificationCount(alertSeenScope, operatorNotices, { unreadOnly: true });
   const tripHistory = dashboard?.tripHistory || [];
   const liveTrip = useMemo(
     () => waitingPassengers.find((passenger) => ["in_progress", "paused", "start_requested"].includes(passenger.status)) || null,
@@ -506,6 +503,46 @@ export default function OperatorDashboardScreen({
   const showAcceptedCard = Boolean(acceptedTrip) && !dashboardReadOnly && !(onDashboardView && liveTrip);
 
   useEffect(() => subscribeNotificationSeen(() => setSeenVersion((version) => version + 1)), []);
+
+  useEffect(() => {
+    if (dashboard?.alerts && !dashboardReadOnly) writeNotificationList(savedAlertsKey, dashboard.alerts);
+  }, [dashboard?.alerts, dashboardReadOnly, savedAlertsKey]);
+
+  // On the open list is read, for KunThai's other screens as well.
+  useEffect(() => {
+    if (!operatorAlertsOpen) return;
+    const unreadIds = alerts.filter((alert) => alert.status !== "read").map((alert) => alert.id);
+    if (unreadIds.length) markOperatorAlertsRead(unreadIds).catch(() => {});
+  }, [alerts, operatorAlertsOpen]);
+
+  // What the button of a notice opens. A trip that is over is in the history;
+  // one that is in neither list was never this operator's.
+  function operatorNoticeAction(notice) {
+    if (notice.kind === "review") {
+      return { label: t("urride.opDash.reviewsLabel"), run: () => leaveAlertsFor(OPERATOR_REVIEWS_SECTION_ID) };
+    }
+    if (notice.kind === "hours" && canSetHours) {
+      return { label: t("onlineHours.title"), run: () => { leaveAlertsFor(); showHoursCard(true); } };
+    }
+    if (!notice.tripId) return null;
+    if (waitingPassengers.some((trip) => String(trip.id) === notice.tripId)) {
+      return {
+        label: t("urride.notifications.viewTrip"),
+        run: () => { setOperatorAlertsOpen(false); setFocusTripId(notice.tripId); openDashboardView("waiting"); },
+      };
+    }
+    if (tripHistory.some((trip) => String(trip.id) === notice.tripId)) {
+      return { label: t("urride.opDash.tripHistory"), run: () => { setOperatorAlertsOpen(false); openDashboardView("history"); } };
+    }
+    return null;
+  }
+
+  // Back on the dashboard itself, and there at one of its cards.
+  function leaveAlertsFor(sectionId = "") {
+    setOperatorAlertsOpen(false);
+    if (activeView !== "dashboard") resetDashboardView();
+    if (sectionId) window.setTimeout(() => document.getElementById(sectionId)?.scrollIntoView({ behavior: "smooth", block: "start" }), 320);
+  }
 
   useEffect(() => {
     if (activeView !== "waiting" || !waitingPassengers.length) return;
@@ -887,7 +924,13 @@ export default function OperatorDashboardScreen({
   }
 
   return (
-    <div className="kt-mobile-screen kt-safe-screen flex flex-col overflow-hidden bg-gray-50" data-back-swipe-scope>
+    <div
+      className="kt-mobile-screen kt-safe-screen flex flex-col overflow-hidden bg-gray-50"
+      data-back-swipe-scope
+      // The dashboard follows the finger back to UrRide. Not a page inside it:
+      // Back there is one step back inside the dashboard.
+      data-swipe-follow={operatorNavigation.canPop ? undefined : ""}
+    >
       {switching ? (
         <div
           className="kt-mobile-viewport kt-safe-screen fixed inset-0 z-[70] flex flex-col bg-gray-50"
@@ -1003,11 +1046,7 @@ export default function OperatorDashboardScreen({
             type="button"
             aria-label={t("urride.opDash.notificationsAria")}
             data-direction="urride-notifications"
-            onClick={() => {
-              markNotificationsSeen(alertSeenScope, alertNotificationItems);
-              setSeenVersion((version) => version + 1);
-              setOperatorAlertsOpen(true);
-            }}
+            onClick={() => setOperatorAlertsOpen(true)}
             className="kt-touchable relative h-10 w-10 rounded-full border border-gray-200 bg-white flex items-center justify-center hover:bg-gray-50"
           >
             <FiBell size={18} />
@@ -1307,7 +1346,6 @@ export default function OperatorDashboardScreen({
           />
           <EarningsContainer earnings={earnings} account={account} />
           <ReviewsContainer reviews={reviews} />
-          <OperatorAlertsContainer alerts={alertRows} />
           <OperatorToolsContainer
             hasWaitingPassengers={hasWaitingPassengers}
             readOnly={dashboardReadOnly}
@@ -1337,31 +1375,21 @@ export default function OperatorDashboardScreen({
 
       <OperatorAlertsDrawer
         open={operatorAlertsOpen}
-        alerts={alertRows}
-        showCampaigns={!dashboardReadOnly}
         fleetName={fleetName}
         operatorName={operatorName}
         onClose={() => setOperatorAlertsOpen(false)}
-        onMarkAllRead={() => {
-          markNotificationsSeen(alertReadScope, alertNotificationItems);
-          Promise.all(alertNotificationItems.filter((alert) => alert.unread).map((alert) => markOperatorAlertRead(alert.alertId))).catch(() => {});
-          setSeenVersion((version) => version + 1);
-          showToast("All alerts marked read", "success");
-        }}
-        onRead={(alert) => {
-          markNotificationsSeen(alertReadScope, [alert]);
-          if (alert.alertId) markOperatorAlertRead(alert.alertId).catch(() => {});
-          setSeenVersion((version) => version + 1);
-        }}
-        onOpenWaiting={hasWaitingPassengers ? () => {
-          openDashboardView("waiting");
-          setOperatorAlertsOpen(false);
-        } : undefined}
-        onOpenHistory={() => {
-          openDashboardView("history");
-          setOperatorAlertsOpen(false);
-        }}
-      />
+      >
+        <DashboardNotices
+          accent="green"
+          actionOf={operatorNoticeAction}
+          campaigns={operatorCampaigns}
+          known={Boolean(dashboard) || !dashboardLoading}
+          notices={operatorNotices}
+          onNewsOpened={() => setOperatorAlertsOpen(false)}
+          scope={alertSeenScope}
+          setCampaigns={setOperatorCampaigns}
+        />
+      </OperatorAlertsDrawer>
 
       <OperatorMenuDrawer
         open={operatorMenuOpen}
@@ -2250,45 +2278,7 @@ function ReviewsContainer({ reviews }) {
   );
 }
 
-function OperatorAlertsContainer({ alerts }) {
-  useUiLocale();
-  return (
-    <DashboardContainer title={t("urride.opDash.operatorAlerts")} subtitle={t("urride.opDash.operatorAlertsSub")} icon={FiBell}>
-      <div className="grid gap-2">
-        {alerts.length ? alerts.slice(0, 4).map((alert) => (
-          <div key={alert.id} className={`rounded-2xl border px-4 py-3 ${alert.read ? "kt-notif-read" : "kt-notif-unread kt-notif-tone-green"}`}>
-            {(() => {
-              const text = notificationDisplayText(alert.title, alert.body);
-              return (
-                <>
-                  <p className="break-words text-sm font-black text-gray-950">{translateUi(text.title)}</p>
-                  {text.body ? <ExpandableText text={text.body} className="mt-1 text-xs font-semibold text-gray-500" /> : null}
-                </>
-              );
-            })()}
-          </div>
-        )) : (
-          <p className="rounded-2xl bg-gray-50 px-4 py-3 text-sm font-bold text-gray-500">
-            {t("urride.opDash.noAlerts")}
-          </p>
-        )}
-      </div>
-    </DashboardContainer>
-  );
-}
-
-function OperatorAlertsDrawer({
-  open,
-  alerts,
-  fleetName,
-  operatorName,
-  onClose,
-  onMarkAllRead,
-  onRead,
-  onOpenWaiting,
-  onOpenHistory,
-  showCampaigns = false,
-}) {
+function OperatorAlertsDrawer({ children, fleetName, onClose, open, operatorName }) {
   useI18n();
   const { rendered, panelOpen } = useDrawerTransition(open);
   useBodyScrollLock(rendered);
@@ -2330,6 +2320,7 @@ function OperatorAlertsDrawer({
             label={t("urride.opDash.alertsBack")}
             historyKey="transport-operator-alerts"
             className="shrink-0 rounded-full border border-gray-200 bg-white hover:bg-gray-50"
+            transientLayer
           />
           <div className="min-w-0 flex-1">
             <p className="text-xs font-black uppercase tracking-wide text-green-700">{t("urride.opDash.operatorAlerts")}</p>
@@ -2338,58 +2329,10 @@ function OperatorAlertsDrawer({
               {t("urride.opDash.alertsStatusLine", { fleet: fleetName, operator: operatorName })}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onMarkAllRead}
-            aria-label={t("urride.opDash.markAllAria")}
-            title={t("urride.opDash.markAllTitle")}
-            className="kt-touchable grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-green-50 text-xl text-green-700 transition hover:bg-green-100"
-          >
-            <HiOutlineCheckCircle />
-          </button>
         </header>
 
         <div className="min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain bg-gray-50 px-4 pb-[calc(var(--kt-safe-area-bottom)+1rem)] pt-4 [-webkit-overflow-scrolling:touch]">
-          {showCampaigns ? <CampaignInboxSection inbox="urride.operator" className="mb-4" onNavigate={onClose} /> : null}
-          <div className="space-y-3">
-            {alerts.length ? alerts.map((alert) => (
-              <article
-                key={alert.id}
-                onClick={() => onRead?.(alert)}
-                className={`rounded-2xl border p-4 shadow-sm transition ${alert.read ? "kt-notif-read" : "kt-notif-unread kt-notif-tone-green"}`}
-              >
-                {(() => {
-                  const text = notificationDisplayText(alert.title, alert.body);
-                  return (
-                    <>
-                      <p className="break-words text-sm font-black text-gray-950">{translateUi(text.title)}</p>
-                      {text.body ? <ExpandableText text={text.body} className="mt-1 text-sm font-semibold leading-6 text-gray-600" /> : null}
-                    </>
-                  );
-                })()}
-              </article>
-            )) : (
-              <div className="rounded-2xl border border-dashed border-gray-200 bg-white p-6 text-center">
-                <p className="text-sm font-black text-gray-950">{t("urride.opDash.noAlertsTitle")}</p>
-                <p className="mt-1 text-sm font-semibold text-gray-500">{t("urride.opDash.noAlertsBody")}</p>
-              </div>
-            )}
-          </div>
-
-          <div className="mt-4 grid gap-2">
-            <ActionRow
-              icon={FiUsers}
-              label={t("urride.opDash.waitingPassengers")}
-              detail={onOpenWaiting ? t("urride.opDash.reviewDemand") : t("urride.opDash.noWaitingNow")}
-              onClick={onOpenWaiting}
-            />
-            <ActionRow
-              icon={FiMap}
-              label={t("urride.opDash.tripHistory")}
-              detail={t("urride.opDash.viewCompletedRoutes")}
-              onClick={onOpenHistory}
-            />
-          </div>
+          {children}
         </div>
       </section>
     </div></AppPortal>

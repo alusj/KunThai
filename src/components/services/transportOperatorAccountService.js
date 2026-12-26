@@ -1040,7 +1040,7 @@ async function loadOperatorDashboard(operatorId = null, preferredFleetId = null,
             .select("*")
             .eq("operator_id", operator.id);
           if (alertQuery.orFilter) query = query.or(alertQuery.orFilter);
-          return query.order("created_at", { ascending: false }).limit(8);
+          return query.order("created_at", { ascending: false }).limit(30);
         })()
       : { data: [], error: null },
     fleetScoped
@@ -1541,12 +1541,12 @@ export async function saveDeliverySetup({ fleetId, operatorId, patch, photo = nu
   return answers;
 }
 
-export async function markOperatorAlertRead(alertId) {
-  if (!alertId) return;
+export async function markOperatorAlertsRead(alertIds = []) {
+  if (!alertIds.length) return;
   const { error } = await supabase
     .from("transport_operator_alerts")
     .update({ status: "read", read_at: new Date().toISOString() })
-    .eq("id", alertId);
+    .in("id", alertIds);
   if (error) throw new Error(error.message);
 }
 

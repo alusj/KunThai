@@ -5,10 +5,12 @@ import test from "node:test";
 const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
 const business = "components/Marketplace/MarketplaceHeader/Business/";
 
-test("UrMall's notifications never show a loader", () => {
+test("the notification lists never show a loader", () => {
   const screens = [
     `${business}SellerNotices/SellerNotices.jsx`,
-    "components/shared/campaigns/CampaignInboxSection.jsx",
+    "components/shared/notifications/NoticeCard.jsx",
+    "components/transport/notices/DashboardNotices.jsx",
+    "components/transport/header/NotificationButton.jsx",
     "components/Marketplace/MarketplaceHeader/BuyerNotifications.jsx",
   ];
   screens.forEach((path) => {

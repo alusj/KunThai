@@ -1,6 +1,8 @@
 import supabase from "../../Backend/lib/supabaseClient";
 import { getUnseenNotificationCount } from "../../Backend/services/notificationSeenStore";
 import { fetchCompanyPlatformNotifications } from "../../Backend/services/surfaceNotificationService";
+import { fetchCompanyNotificationPreferences, readCompanyNotificationPreferences } from "../../Backend/services/transportCompanyNotificationPreferences";
+import { buildCompanyNotices, buildOperatorNotices, urrideNoticeScope } from "../../Backend/services/urrideNotices";
 import { fetchCampaignInbox } from "../../Backend/services/campaigns/campaignDeliveryService";
 import { fetchActiveTrips } from "./passengerTransportService";
 import { getTransportCompanyBookingQueue } from "./transportCompanyService";
@@ -181,9 +183,24 @@ export async function fetchTransportOperationBadgeCount(operatorAccount, company
   return state.totalCount;
 }
 
-// Rows in a dashboard inbox the person has not opened or looked at yet.
-function unopenedInboxRows(rows = []) {
-  return rows.filter((row) => row.status === "unread" && !row.seen_at);
+// Which updates the company wants to hear about (Fleet HQ > settings), read
+// from the account once, then from this phone, where the switches save too.
+const companyPreferencesRead = new Set();
+
+async function companyPreferences(companyAccount) {
+  const companyId = companyAccount.id;
+  const userId = companyAccount.access?.userId || companyAccount.userId || "";
+  const key = `${companyId}:${userId}`;
+  if (!companyPreferencesRead.has(key)) {
+    try {
+      const settings = await fetchCompanyNotificationPreferences(companyId, userId);
+      companyPreferencesRead.add(key);
+      return settings;
+    } catch {
+      // Read again with the next count.
+    }
+  }
+  return readCompanyNotificationPreferences(companyId, userId);
 }
 
 export async function fetchTransportOperationBadgeState(operatorAccount, companyAccount) {
@@ -207,7 +224,7 @@ export async function fetchTransportOperationBadgeState(operatorAccount, company
         fetchCampaignInbox("urride.operator").catch(() => []),
       ])
         .then(([dashboard, inboxRows]) => {
-          const scope = `transport:${operatorAccount.id}`;
+          const scope = urrideNoticeScope(operatorAccount.id);
           const operatorFleetId = operatorAccount.fleetId || dashboard?.fleetId || null;
           const operatorFleetName = operatorAccount.fleetName || dashboard?.fleetName || "My fleet";
           const bookingItems = (dashboard?.waitingPassengers || []).map((passenger) => ({
@@ -219,26 +236,9 @@ export async function fetchTransportOperationBadgeState(operatorAccount, company
             fleetName: passenger.fleetName || operatorFleetName,
             unread: true,
           }));
-          const notificationItems = [
-            ...(dashboard?.alerts || []).map((alert) => ({
-              ...alert,
-              id: `operator-alert-${alert.id}`,
-              activityScope: scope,
-              activitySource: "operator",
-              unread: alert.status !== "read",
-            })),
-            // KunThai's own notices for the operator (plans, verification,
-            // credits). Listing them in the dashboard inbox clears them.
-            ...unopenedInboxRows(inboxRows).map((row) => ({
-              id: `operator-platform-${row.id}`,
-              created_at: row.created_at,
-              title: row.title,
-              body: row.body,
-              activityScope: scope,
-              activitySource: "operator",
-              unread: true,
-            })),
-          ];
+          // The list behind the operator's bell; opening it clears these.
+          const notificationItems = buildOperatorNotices({ alerts: dashboard?.alerts, campaigns: inboxRows })
+            .map((notice) => ({ ...notice, activityScope: scope, activitySource: "operator" }));
           return {
             bookingCount: bookingItems.length,
             notificationCount: getUnseenNotificationCount(scope, notificationItems, { unreadOnly: true }),
@@ -252,9 +252,10 @@ export async function fetchTransportOperationBadgeState(operatorAccount, company
         getTransportCompanyBookingQueue(companyAccount).catch(() => []),
         canViewCompanyNotifications ? fetchCompanyPlatformNotifications(companyAccount.id).catch(() => []) : [],
         canViewCompanyNotifications ? fetchCampaignInbox("urride.company").catch(() => []) : [],
+        canViewCompanyNotifications ? companyPreferences(companyAccount) : null,
       ])
-        .then(([bookings, platformRows, inboxRows]) => {
-          const scope = `transport:${companyAccount.id}`;
+        .then(([bookings, platformRows, inboxRows, preferences]) => {
+          const scope = urrideNoticeScope(companyAccount.id);
           const bookingItems = (canViewCompanyBookings ? bookings : []).map((booking) => ({
             ...booking,
             id: `company-booking-${booking.id}`,
@@ -264,41 +265,11 @@ export async function fetchTransportOperationBadgeState(operatorAccount, company
             fleetName: booking.fleetName || "Company fleet",
             unread: true,
           }));
-          const platformIds = new Set(platformRows.map((row) => row.rawId));
-          const notificationItems = [
-            ...(canViewCompanyNotifications ? companyAccount.activities || [] : [])
-              .filter((activity) => {
-                const type = String(activity.activity_type || activity.activityType || "");
-                return type.startsWith("operator_invite_") || type === "trip_status_updated";
-              })
-              .map((activity) => ({
-                ...activity,
-                id: `company-activity-${activity.id}`,
-                activityScope: scope,
-                activitySource: "company",
-                unread: true,
-              })),
-            // KunThai's notices for Fleet HQ (plan renewals, rentals). Same
-            // ids as the company inbox, so opening it clears them.
-            ...platformRows.filter((row) => row.unread).map((row) => ({
-              id: `company-platform-${row.rawId}`,
-              created_at: row.created_at,
-              title: row.title,
-              body: row.body,
-              activityScope: scope,
-              activitySource: "company",
-              unread: true,
-            })),
-            ...unopenedInboxRows(inboxRows).filter((row) => !platformIds.has(row.id)).map((row) => ({
-              id: `company-campaign-${row.id}`,
-              created_at: row.created_at,
-              title: row.title,
-              body: row.body,
-              activityScope: scope,
-              activitySource: "company",
-              unread: true,
-            })),
-          ];
+          // The list behind Fleet HQ's bell; opening it clears these.
+          const notificationItems = canViewCompanyNotifications
+            ? buildCompanyNotices({ activities: companyAccount.activities, platform: platformRows, campaigns: inboxRows, preferences })
+              .map((notice) => ({ ...notice, activityScope: scope, activitySource: "company" }))
+            : [];
           return {
             bookingCount: bookingItems.length,
             notificationCount: getUnseenNotificationCount(scope, notificationItems, { unreadOnly: true }),
