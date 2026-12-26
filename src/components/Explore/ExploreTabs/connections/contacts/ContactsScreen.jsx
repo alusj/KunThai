@@ -80,6 +80,9 @@ export default function ContactsScreen({ currentUserId, onViewProfile }) {
           body={t("importContacts.deniedBody")}
           action={t("importContacts.openSettings")}
           onAction={() => openContactsSettings().catch(() => {})}
+          // Android calls a question closed with Back "denied" too, and can still ask again.
+          secondAction={t("importContacts.again")}
+          onSecondAction={start}
         />
       ) : null}
 
@@ -190,7 +193,7 @@ function ContactRow({ busy, connected, onConnect, onOpen, person }) {
   );
 }
 
-function Notice({ action, body, icon: Icon, onAction, title }) {
+function Notice({ action, body, icon: Icon, onAction, onSecondAction, secondAction, title }) {
   return (
     <div className="rounded-[24px] border border-slate-200 bg-white p-6 text-center shadow-sm">
       <span className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-sky-50 text-2xl text-sky-700"><Icon /></span>
@@ -199,6 +202,11 @@ function Notice({ action, body, icon: Icon, onAction, title }) {
       <button type="button" onClick={onAction} className="kt-pressable mt-4 h-11 rounded-full bg-slate-950 px-6 text-sm font-black text-white">
         {action}
       </button>
+      {secondAction ? (
+        <button type="button" onClick={onSecondAction} className="mx-auto mt-2 block h-11 px-4 text-sm font-black text-sky-700">
+          {secondAction}
+        </button>
+      ) : null}
     </div>
   );
 }
