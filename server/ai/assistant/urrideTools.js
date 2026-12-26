@@ -44,7 +44,7 @@ registerToolGroup({
     surfaces: ["urride", "global"],
     roles: PASSENGER_ROLES,
     description:
-      "Prepare a trip to a place returned by find_place. This offers a 'Plan trip' button; when pressed, KunThai itself asks the booking questions in this chat (open booking or a chosen operator by their code, pickup, time, contact, fare) and opens the filled booking form for the person to check and send. It does not book anything. Do not ask those booking questions yourself.",
+      "Prepare a trip to a place returned by find_place. This offers a 'Plan trip' button; when pressed, KunThai itself asks the booking questions in this chat (a ride or a parcel; open booking or a chosen operator by their code; pickup, time, fare; for a parcel also who hands it over, what it is and who receives it) and opens the filled booking form for the person to check and send. It does not book anything. Do not ask those booking questions yourself.",
     parameters: {
       type: "object",
       properties: { placeId: { type: "string", description: "The id of a place from find_place results." } },

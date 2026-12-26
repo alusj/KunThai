@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 
-import { getLocale, uiText } from "../../../i18n/index.js";
+import { getLocale, t, uiText } from "../../../i18n/index.js";
 import { KAI_TRIP_FLOW_COPY } from "../../../i18n/kaiTripFlow";
 import { searchLocations } from "../locationSearchService";
 import { getPreciseCurrentPosition } from "../../utils/precisePosition";
@@ -11,6 +11,8 @@ import { getOnboardingProfile } from "../onboardingService";
 import { formatCountryMoney, formatInternationalPhone, getActiveCountryProfile, getCountryPhoneHint, validateInternationalPhone } from "../../../data/globalCountryProfiles";
 import { getTransportCapabilities } from "../../../data/globalTransportCapabilities";
 import { getTransportSavedPlaces } from "../../../components/services/passengerTransportService";
+import { PARCEL_KINDS, PARCEL_SIZES, senderIdentity } from "../../../components/services/deliveryBooking";
+import { getSavedAddressContact } from "../../../components/shared/savedAddresses/savedAddressModel";
 import { findBookableFleetByCode } from "../../../components/services/transportFleetService";
 import { estimateOpenBookingFares, maxPassengersForVehicle, roundOfferAmount } from "../../../components/services/openBookingService";
 import { calculateBookingRoute, calculateFleetFare } from "../../../components/services/transportPricingService";
@@ -19,8 +21,9 @@ import { runAiTask } from "./aiService";
 import { hasAiConsent } from "./aiConsent";
 import { openKaiTripBooking } from "./aiEntityNavigation";
 import { cancelFormGuide } from "./formGuideFlow";
-import { defaultFleetService, fleetServices } from "../../../components/services/fleetServiceOffer";
+import { fleetOffersService } from "../../../components/services/fleetServiceOffer";
 import { enterKaiFlow, registerKaiFlow } from "./kaiFlowSwitch";
+import { DELIVERY_PARTS, deliveryDraftFields, deliverySummary, nextDeliveryStep } from "./kaiDeliverySteps";
 import {
   distanceMeters,
   extractPhone,
@@ -28,6 +31,7 @@ import {
   fold,
   formatDistanceShort,
   looksLikeSentence,
+  parcelKindInRequest,
   toLocalDateTimeValue,
   understandTripAnswer,
   understandTripRequest,
@@ -36,10 +40,15 @@ import {
 // KAI — guided UrRide booking.
 //
 // "Plan trip" on a place KAI found no longer jumps to the map. KAI asks the
-// booking questions in the chat, one at a time: open booking or a chosen
-// operator (by their code only), then everything the booking form needs. The
-// answers are handed to UrRide's REAL booking form, already filled in; the
-// passenger checks it there and presses Send. KAI never books anything.
+// booking questions in the chat, one at a time: a ride or a parcel, open
+// booking or a chosen operator (by their code only), then everything the
+// booking form needs. The answers are handed to UrRide's REAL booking form,
+// already filled in; the person checks it there and presses Send. KAI never
+// books anything.
+//
+// Book Ride and Send Delivery are two bookings with their own questions, as in
+// UrRide itself (kaiDeliverySteps.js): a parcel has someone who hands it over
+// and someone who receives it, never passengers or hours.
 //
 // The flow is deterministic (no model call per question), so it cannot skip a
 // question, invent an operator, or send a booking by itself. Typed answers are
@@ -83,6 +92,16 @@ export function tripText(key, vars = null) {
   return template.replace(/\{(\w+)\}/g, (match, name) => (vars[name] !== undefined && vars[name] !== null ? String(vars[name]) : match));
 }
 
+/** While a parcel is being booked: the line of the same name written for it. */
+function flowText(key, vars = null) {
+  const parcelKey = `${key}Parcel`;
+  return tripText(isParcel() && KAI_TRIP_FLOW_COPY.en[parcelKey] ? parcelKey : key, vars);
+}
+
+function isParcel() {
+  return state.data.mode === "delivery";
+}
+
 let messageSeq = 0;
 function message(from, text, extra = {}) {
   messageSeq += 1;
@@ -93,17 +112,18 @@ function say(text, extra = {}) {
   emit({ transcript: [...state.transcript, message("kai", text, extra)] });
 }
 
-function ask(step, text, { options = [], input = null, card = null } = {}) {
+// `wrap`: the options are short words of one kind, shown side by side.
+function ask(step, text, { options = [], input = null, card = null, wrap = false } = {}) {
   emit({
     transcript: [...state.transcript, message("kai", text, card ? { card } : {})],
-    question: { step, options, input },
+    question: { step, options, input, wrap },
     busy: "",
   });
 }
 
 /** The same question again, after an answer KAI could not use. */
 function reask(question, text) {
-  ask(question.step, text, { options: question.options, input: question.input });
+  ask(question.step, text, { options: question.options, input: question.input, wrap: question.wrap });
 }
 
 function answered(label) {
@@ -299,22 +319,23 @@ function pinOption() {
 // --- start / stop ------------------------------------------------------------
 
 /**
- * "Help me book a ride" with no place yet: KAI asks where to, searches it with
- * KunThai's place search, and the chosen place starts the guided booking
- * below. No model call, so the suggestion always leads to a booking.
+ * "Help me book a ride" or "Help me send a parcel" with no place yet: KAI asks
+ * where to, searches it with KunThai's place search, and the chosen place
+ * starts the guided booking below. No model call, so the suggestion always
+ * leads to a booking. `mode`: which of the two bookings was asked for.
  */
-export function startTripFromScratch(requestText = "") {
+export function startTripFromScratch(requestText = "", { mode = "" } = {}) {
   cancelFormGuide({ silent: true });
   enterKaiFlow("trip");
   runToken += 1;
   state = idleState();
-  emit({ active: true, transcript: requestText ? [message("user", requestText)] : [] });
+  emit({ active: true, transcript: requestText ? [message("user", requestText)] : [], data: mode ? { mode } : {} });
   primeOrigin();
   askDestination();
 }
 
 function askDestination(prefix = "") {
-  ask("destination", prefix || tripText("askDestination"), {
+  ask("destination", prefix || flowText("askDestination"), {
     options: [...savedPlaceOptions(), pinOption()],
     input: { type: "text", placeholder: tripText("destinationPlaceholder") },
   });
@@ -332,7 +353,7 @@ async function searchDestination(raw) {
     askDestination(tripText("noResultsFor", { place: found.query }));
     return;
   }
-  ask("destination", tripText("pickDestination"), {
+  ask("destination", flowText("pickDestination"), {
     options: [...options, pinOption()],
     input: { type: "text", placeholder: tripText("destinationPlaceholder") },
   });
@@ -350,6 +371,7 @@ export function startTripBooking(place, { keepTranscript = false, request = "" }
   const transcript = keepTranscript ? state.transcript : [];
   // A GPS fix and a "from …" the person already gave carry over.
   const carried = keepTranscript ? { originPoint: state.data.originPoint, pickupHint: state.data.pickupHint } : {};
+  const asked = keepTranscript ? state.data.mode || "" : "";
   const requestText = String(request || (keepTranscript ? state.data.requestText : "") || "");
   const wanted = requestText ? understandTripRequest(requestText, { locale: getLocale() }) : null;
   const from = requestText && !carried.pickupHint ? extractPlaceQuery(requestText, { locale: getLocale() }).from : "";
@@ -367,8 +389,24 @@ export function startTripBooking(place, { keepTranscript = false, request = "" }
     },
   });
   primeOrigin();
-  if (startFromRequest(place, wanted)) return;
-  ask("method", tripText("intro", { place: place?.name || "" }), {
+  // A parcel stays a parcel when the place is typed with a vehicle ("Upgun by bike").
+  const mode = asked === "delivery" && !wanted?.passengers ? "delivery" : wanted?.mode || asked;
+  if (mode) setData({ mode });
+  if (startFromRequest(place, wanted, requestText)) return;
+  if (mode) {
+    askMethod();
+    return;
+  }
+  ask("mode", tripText("askRideOrParcel", { place: place?.name || "" }), {
+    options: [
+      { value: "ride", label: t("urride.dashboard.bookRideTitle"), hint: tripText("rideHint"), primary: true },
+      { value: "delivery", label: t("urride.dashboard.sendDeliveryTitle"), hint: tripText("deliveryHint"), primary: true },
+    ],
+  });
+}
+
+function askMethod() {
+  ask("method", flowText("intro", { place: state.data.dropoffName }), {
     options: [
       { value: "open", label: tripText("methodOpen"), hint: tripText("methodOpenHint") },
       { value: "operator", label: tripText("methodOperator"), hint: tripText("methodOperatorHint") },
@@ -386,22 +424,24 @@ export function startTripBooking(place, { keepTranscript = false, request = "" }
  * vehicle this country offers, a count the vehicle seats, a time not passed.
  * Each answer is used once; changing it later from the summary asks again.
  */
-function startFromRequest(place, wanted) {
+function startFromRequest(place, wanted, requestText) {
   if (!wanted || !(wanted.mode || wanted.vehicle || wanted.passengers || wanted.when)) return false;
-  const mode = wanted.mode || "ride";
+  const mode = state.data.mode || "ride";
   const vehicle = vehicleOptions(mode).find((option) => option.value === wanted.vehicle) || null;
   const seats = maxPassengersForVehicle(vehicle?.value || "");
   const passengers = mode === "ride" && wanted.passengers && (!vehicle || wanted.passengers <= seats) ? wanted.passengers : null;
   const at = wanted.when?.at instanceof Date && wanted.when.at.getTime() > Date.now() + 60_000 ? wanted.when.at : null;
   const when = wanted.when?.kind === "now" ? { kind: "now" } : at ? { kind: "later", at } : wanted.when?.kind === "later" ? { kind: "later" } : null;
-  setData({ kind: "open", request: { mode, vehicle, passengers, when } });
+  const parcelKind = mode === "delivery" ? parcelKindInRequest(requestText, { locale: getLocale() }) : "";
+  setData({ kind: "open", mode, request: { vehicle, passengers, when }, ...(parcelKind ? { parcelKind } : {}) });
   const details = [
     vehicle ? vehicle.label : tripText(mode),
+    parcelKind ? parcelKindText(parcelKind) : "",
     passengers ? `${tripText("rowPassengers")}: ${passengers}` : "",
     when?.kind === "now" ? tripText("now") : at ? formatWhen(at) : "",
   ].filter(Boolean).join(" · ");
-  say(tripText("introNoted", { place: place?.name || "", details }));
-  askMode();
+  say(flowText("introNoted", { place: place?.name || "", details }));
+  askAfterMode();
   return true;
 }
 
@@ -493,6 +533,15 @@ export function submitTripText(raw) {
     setOwnAmount(meaning.amount);
     return;
   }
+  if (meaning.person) {
+    setPerson(question.step, meaning.person);
+    return;
+  }
+  if (meaning.parcel) {
+    setData({ parcelKind: meaning.parcel.kind, packageDescription: meaning.parcel.description.slice(0, 200) });
+    continueDelivery();
+    return;
+  }
   if (meaning.edit !== undefined) {
     if (meaning.edit) startEdit(meaning.edit);
     else reask(question, tripText("whichRow"));
@@ -512,7 +561,7 @@ export function submitTripDateTime(value) {
   }
   answered(formatWhen(when));
   setData({ pickupTime: "schedule", scheduledAt: value });
-  proceed(askContact);
+  proceed(askAfterWhen);
 }
 
 // A time read from a typed answer ("tomorrow at 9"): said back, so a misread
@@ -523,8 +572,8 @@ function scheduleAt(at) {
     return;
   }
   setData({ pickupTime: "schedule", scheduledAt: toLocalDateTimeValue(at) });
-  say(tripText("scheduledFor", { time: formatWhen(at) }));
-  proceed(askContact);
+  say(flowText("scheduledFor", { time: formatWhen(at) }));
+  proceed(askAfterWhen);
 }
 
 function setOwnAmount(raw) {
@@ -566,6 +615,10 @@ export function editTripAnswer(key) {
 
 function startEdit(key) {
   setData({ editing: key });
+  if (key === "sender" || key === "receiver" || key === "parcel") {
+    setData({ ...DELIVERY_PARTS[key], ...(key === "parcel" ? {} : { checkOwn: true }) });
+    return continueDelivery();
+  }
   switch (key) {
     case "dropoff":
       return askDestination();
@@ -575,8 +628,6 @@ function startEdit(key) {
       return askVehicle();
     case "passengers":
       return ask("passengers", tripText("askPassengers"), passengerQuestion());
-    case "package":
-      return ask("package", tripText("askPackage"), { input: { type: "text", placeholder: tripText("packagePlaceholder") } });
     case "billing":
       return askBilling();
     case "when":
@@ -601,6 +652,7 @@ async function changeDropoff(place) {
     dropoff: placeText(point, place?.name) || place?.name || "",
     dropoffPoint: point,
     dropoffName: place?.name || "",
+    frontPictureUrl: "",
     fareStale: state.data.kind === "open",
   });
   if (await showRoute()) proceed(showSummary);
@@ -624,16 +676,19 @@ function handle(step, value, option, { typed = false } = {}) {
       }
       if (value === "pin") return openPicker("dropoff");
       return askDestination();
-    case "method":
-      setData({ kind: value });
-      if (value === "operator") ask("operatorCode", tripText("askCode"), { input: { type: "text", placeholder: tripText("codePlaceholder") } });
-      else askMode();
-      return;
-    case "operatorCode":
-      return lookupOperator(value);
     case "mode":
       setData({ mode: value });
+      return askMethod();
+    case "method":
+      setData({ kind: value });
+      if (value === "operator") return askOperatorCode(tripText("askCode"));
       return askAfterMode();
+    case "operatorCode":
+      if (value === "__open") {
+        setData({ kind: "open" });
+        return askAfterMode();
+      }
+      return lookupOperator(value);
     case "vehicle": {
       setData({ fleetType: value, vehicleLabel: option?.label || value });
       if (state.data.editing) {
@@ -642,7 +697,7 @@ function handle(step, value, option, { typed = false } = {}) {
         if (Number(state.data.passengers || 1) > max) setData({ passengers: String(max) });
         setData({ fareStale: true });
       }
-      return proceed(askPickup);
+      return proceed(askAfterVehicle);
     }
     case "pickup":
       if (value === "__current") return locateCurrentPickup();
@@ -653,7 +708,7 @@ function handle(step, value, option, { typed = false } = {}) {
       if (typed) return searchPickup(value);
       if (value === "yes" && state.data.pendingPickup) return setPickup(state.data.pendingPickup);
       if (value === "pin") return openPicker("pickup");
-      return askPickup(tripText("askPickup"));
+      return askPickup(flowText("askPickup"));
     case "passengers": {
       const count = Math.round(Number(String(value).replace(/[^\d]/g, "")));
       const max = maxPassengers();
@@ -661,9 +716,40 @@ function handle(step, value, option, { typed = false } = {}) {
       setData({ passengers: String(Math.min(count, max)) });
       return proceed(askBillingOrWhen);
     }
+    case "handover":
+    case "receives": {
+      if (value === "__contact") {
+        const contact = savedReceiver();
+        setData({ receives: "other", receiverName: contact.name, receiverPhone: usablePhone(contact.phone), frontPictureUrl: contact.frontPictureUrl || "" });
+        return continueDelivery();
+      }
+      setData({ [step]: value });
+      return continueDelivery();
+    }
+    case "ownName":
+      if (String(value).trim().length >= 2) setData({ ownName: String(value).trim().slice(0, 80) });
+      return continueDelivery();
+    case "giverPhone":
+    case "receiverPhone":
+    case "ownPhone": {
+      const typedPhone = extractPhone(value) || String(value).trim();
+      const check = validateInternationalPhone(typedPhone);
+      if (!check.valid) return askDelivery(step, check.message);
+      setData({ [step]: formatInternationalPhone(typedPhone), ...(step === "ownPhone" ? { checkOwn: false } : {}) });
+      return continueDelivery();
+    }
+    case "parcelKind":
+      setData({ parcelKind: value });
+      return continueDelivery();
     case "package":
       setData({ packageDescription: String(value).slice(0, 200) });
-      return proceed(askBillingOrWhen);
+      return continueDelivery();
+    case "parcelSize":
+      setData({ parcelSize: value });
+      return continueDelivery();
+    case "fragile":
+      setData({ fragile: value === "yes" });
+      return continueDelivery();
     case "billing":
       setData({ bookingMethod: value });
       if (value === "time") {
@@ -682,12 +768,12 @@ function handle(step, value, option, { typed = false } = {}) {
     case "when":
       if (value === "later") return ask("whenAt", tripText("askTime"), { input: { type: "datetime" } });
       setData({ pickupTime: "now", scheduledAt: "" });
-      return proceed(askContact);
+      return proceed(askAfterWhen);
     case "whenAt":
       // "now" typed while the date picker is open.
       if (value === "__now") {
         setData({ pickupTime: "now", scheduledAt: "" });
-        return proceed(askContact);
+        return proceed(askAfterWhen);
       }
       return ask("whenAt", tripText("askTime"), { input: { type: "datetime" } });
     case "contact":
@@ -723,48 +809,172 @@ function handle(step, value, option, { typed = false } = {}) {
   }
 }
 
+function askOperatorCode(text, options = []) {
+  ask("operatorCode", text, { options, input: { type: "text", placeholder: tripText("codePlaceholder") } });
+}
+
 async function lookupOperator(code) {
   const token = runToken;
   emit({ busy: tripText("checkingCode") });
   const fleet = await findBookableFleetByCode(code).catch(() => null);
   if (token !== runToken) return;
   if (!fleet) {
-    ask("operatorCode", tripText("codeNotFound", { code: String(code).trim() }), { input: { type: "text", placeholder: tripText("codePlaceholder") } });
+    askOperatorCode(tripText("codeNotFound", { code: String(code).trim() }));
     return;
   }
-  // An operator who takes passengers and parcels: ask which this one is.
-  const both = fleetServices(fleet).length === 2;
-  const mode = both ? "" : defaultFleetService(fleet);
-  setData({ fleet, mode, fleetType: fleet.fleetType, vehicleLabel: uiText(fleet.displayType || fleet.fleetType || "") });
+  const { mode } = state.data;
+  const name = fleet.operatorName || fleet.fleetName;
+  // A rider who carries people only is never sent a parcel, nor the other way round.
+  if (!fleetOffersService(fleet, mode)) {
+    askOperatorCode(tripText(mode === "delivery" ? "operatorNoParcels" : "operatorNoRides", { name }), [
+      { value: "__open", label: tripText("methodOpen"), hint: tripText("methodOpenHint") },
+    ]);
+    return;
+  }
+  setData({ fleet, fleetType: fleet.fleetType, vehicleLabel: uiText(fleet.displayType || fleet.fleetType || "") });
   const found = tripText("operatorFound", {
-    name: fleet.operatorName || fleet.fleetName,
+    name,
     vehicle: uiText(fleet.displayType || fleet.fleetType || ""),
     plate: fleet.plateNumber || "—",
   });
-  say(fleet.activeStatus === "active" ? found : `${found} ${tripText("operatorOffline")}`, { card: { type: "operator", fleet } });
-  if (both) askMode();
-  else askPickup();
-}
-
-function askMode() {
-  const said = takeRequest("mode");
-  if (said) {
-    setData({ mode: said });
-    askAfterMode();
-    return;
-  }
-  ask("mode", tripText("askMode"), {
-    options: [
-      { value: "ride", label: tripText("ride") },
-      { value: "delivery", label: tripText("delivery") },
-    ],
-  });
+  const items = mode === "delivery" ? fleet.deliveryItems || [] : [];
+  const carries = items.length ? t("urrideDelivery.carries", { items: items.map(parcelKindText).join(", ") }) : "";
+  say(fleet.activeStatus === "active" ? found : `${found} ${tripText("operatorOffline")}`, { card: { type: "operator", fleet, carries } });
+  askAfterVehicle();
 }
 
 // A chosen operator already comes with their vehicle.
 function askAfterMode() {
-  if (state.data.kind === "operator") askPickup();
+  if (state.data.kind === "operator") askAfterVehicle();
   else askVehicle();
+}
+
+function askAfterVehicle() {
+  if (isParcel()) continueDelivery();
+  else askPickup();
+}
+
+// --- Send Delivery's own questions --------------------------------------------------
+
+const validPhone = (value) => validateInternationalPhone(value).valid;
+const usablePhone = (value) => (validPhone(value) ? formatInternationalPhone(value) : "");
+
+function parcelKindText(kind) {
+  return PARCEL_KINDS.includes(kind) ? t(`urrideDelivery.kinds.${kind}`) : kind;
+}
+
+function parcelTexts() {
+  return {
+    kinds: Object.fromEntries(PARCEL_KINDS.map((kind) => [kind, parcelKindText(kind)])),
+    sizes: Object.fromEntries(PARCEL_SIZES.map((size) => [size, `${t(`urrideDelivery.sizes.${size}`)}: ${t(`urrideDelivery.sizes.${size}Hint`)}`])),
+    fragile: t("urrideDelivery.fragile"),
+  };
+}
+
+// The person sending the parcel is their own KunThai account.
+async function loadOwnIdentity() {
+  if (state.data.ownLoaded) return true;
+  const token = runToken;
+  const profile = await getOnboardingProfile().catch(() => null);
+  if (token !== runToken) return false;
+  const { name, phone } = senderIdentity(profile);
+  setData({ ownLoaded: true, ownName: name, ownPhone: usablePhone(phone) });
+  return true;
+}
+
+/** Asks what is still missing for the parcel, or goes on with the booking. */
+async function continueDelivery() {
+  if (!(await loadOwnIdentity())) return;
+  const { editing } = state.data;
+  const step = nextDeliveryStep(state.data, { part: DELIVERY_PARTS[editing] ? editing : "", validPhone });
+  if (step) askDelivery(step);
+  else proceed(askWhen);
+}
+
+/** Who receives parcels at the saved place this one goes to. */
+function savedReceiver() {
+  const to = state.data.dropoffPoint;
+  if (!to) return {};
+  const place = getTransportSavedPlaces().find((item) => {
+    const point = normalizeBookingLocationPoint(item);
+    return point && (distanceMeters(point, to) ?? Infinity) < 15;
+  });
+  // A place's own name ("Home") is not a person.
+  const named = Boolean(place?.fullName || place?.contactName);
+  return named ? getSavedAddressContact(place) : {};
+}
+
+function setPerson(step, person) {
+  const giver = step === "handover" || step === "giverName";
+  const phone = usablePhone(person.phone);
+  setData(giver
+    ? { handover: "other", giverName: person.name, ...(phone ? { giverPhone: phone } : {}) }
+    : { receives: "other", receiverName: person.name, ...(phone ? { receiverPhone: phone } : {}) });
+  continueDelivery();
+}
+
+function whoOptions() {
+  const { ownName, ownPhone } = state.data;
+  return [
+    { value: "me", label: t("urrideDelivery.me"), hint: [ownName, ownPhone].filter(Boolean).join(" · ") },
+    { value: "other", label: t("urrideDelivery.someoneElse") },
+  ];
+}
+
+function askDelivery(step, notice = "") {
+  const { data } = state;
+  const line = (text) => [notice, text].filter(Boolean).join(" ");
+  const phoneInput = { type: "tel", placeholder: getCountryPhoneHint() };
+  const nameInput = { type: "text", placeholder: tripText("typeAnswer") };
+  switch (step) {
+    case "pickup":
+      return askPickup();
+    case "handover":
+      return ask(step, line(t("urrideDelivery.whoHands")), { options: whoOptions(), input: nameInput });
+    case "receives": {
+      const contact = savedReceiver();
+      const [me, other] = whoOptions();
+      return ask(step, line(t("urrideDelivery.people.whoReceives")), {
+        options: [...(contact.name ? [{ value: "__contact", label: contact.name, hint: contact.phone || "" }] : []), other, me],
+        input: nameInput,
+      });
+    }
+    case "giverName":
+    case "receiverName":
+      return ask(step, line(tripText("askTheirName")), { input: nameInput });
+    case "giverPhone":
+      return ask(step, notice || tripText("askTheirPhone", { name: data.giverName }), { input: phoneInput });
+    case "receiverPhone":
+      return ask(step, notice || tripText("askTheirPhone", { name: data.receiverName }), { input: phoneInput });
+    case "ownName":
+      return ask(step, line(tripText("askName")), { input: { type: "text", placeholder: tripText("namePlaceholder") } });
+    case "ownPhone":
+      return ask(step, notice || tripText("askPhone"), {
+        options: data.ownPhone ? [{ value: data.ownPhone, label: data.ownPhone }] : [],
+        input: phoneInput,
+      });
+    case "parcelKind":
+      return ask(step, t("urrideDelivery.what"), {
+        options: PARCEL_KINDS.map((kind) => ({ value: kind, label: parcelKindText(kind) })),
+        input: { type: "text", placeholder: t("urrideDelivery.describePlaceholder") },
+        wrap: true,
+      });
+    case "package":
+      return ask(step, tripText("askDescribe"), { input: { type: "text", placeholder: tripText("packagePlaceholder") } });
+    case "parcelSize":
+      return ask(step, t("urrideDelivery.size"), {
+        options: PARCEL_SIZES.map((size) => ({ value: size, label: t(`urrideDelivery.sizes.${size}`), hint: t(`urrideDelivery.sizes.${size}Hint`) })),
+      });
+    case "fragile":
+      return ask(step, tripText("askFragile"), {
+        options: [
+          { value: "yes", label: tripText("yes") },
+          { value: "no", label: tripText("no") },
+        ],
+      });
+    default:
+      return askWhen();
+  }
 }
 
 function askVehicle() {
@@ -772,7 +982,7 @@ function askVehicle() {
   const said = takeRequest("vehicle");
   if (said && options.some((option) => option.value === said.value)) {
     setData({ fleetType: said.value, vehicleLabel: said.label });
-    proceed(askPickup);
+    proceed(askAfterVehicle);
     return;
   }
   ask("vehicle", tripText("askVehicle"), { options });
@@ -801,7 +1011,7 @@ function askPickup(prefix = "") {
     searchPickup(hint, { fromHint: true });
     return;
   }
-  ask("pickup", prefix || tripText("askPickup"), {
+  ask("pickup", prefix || flowText("askPickup"), {
     options: pickupWays(),
     input: { type: "text", placeholder: tripText("pickupPlaceholder") },
   });
@@ -823,10 +1033,10 @@ function confirmPickup(point) {
     return;
   }
   setData({ pendingPickup: point });
-  ask("pickupConfirm", tripText("confirmPickup"), {
+  ask("pickupConfirm", flowText("confirmPickup"), {
     card: { type: "location", point },
     options: [
-      { value: "yes", label: tripText("confirmPickupYes"), primary: true },
+      { value: "yes", label: flowText("confirmPickupYes"), primary: true },
       { value: "pin", label: tripText("adjustPin") },
       { value: "other", label: tripText("chooseAnother") },
     ],
@@ -840,10 +1050,10 @@ function confirmDropoff(point) {
     return;
   }
   setData({ pendingDropoff: point });
-  ask("dropoffConfirm", tripText("confirmDropoff"), {
+  ask("dropoffConfirm", flowText("confirmDropoff"), {
     card: { type: "location", point },
     options: [
-      { value: "yes", label: tripText("confirmDropoffYes"), primary: true },
+      { value: "yes", label: flowText("confirmDropoffYes"), primary: true },
       { value: "pin", label: tripText("adjustPin") },
       { value: "other", label: tripText("chooseAnother") },
     ],
@@ -873,7 +1083,7 @@ export function cancelTripPicker() {
   if (kind === "dropoff") {
     if (state.question?.step !== "destination") askDestination();
   } else if (state.question?.step !== "pickup") {
-    askPickup(tripText("askPickup"));
+    askPickup(flowText("askPickup"));
   }
 }
 
@@ -922,10 +1132,10 @@ async function searchPickup(raw, { fromHint = false } = {}) {
   if (!found) return;
   const options = placeOptions(found.places, knownOrigin(), { keepPoint: true });
   if (!options.length) {
-    askPickup(fromHint ? tripText("askPickup") : tripText("noResultsFor", { place: found.query }));
+    askPickup(fromHint ? flowText("askPickup") : tripText("noResultsFor", { place: found.query }));
     return;
   }
-  const text = fromHint ? tripText("pickupFromHint", { place: found.query }) : tripText("pickPickup");
+  const text = fromHint ? flowText("pickupFromHint", { place: found.query }) : flowText("pickPickup");
   ask("pickup", text, {
     options: [...options, ...pickupWays().slice(0, 2)],
     input: { type: "text", placeholder: tripText("pickupPlaceholder") },
@@ -945,8 +1155,8 @@ async function setPickup(point) {
     finishEdit();
     return;
   }
-  if (state.data.mode === "delivery") {
-    ask("package", tripText("askPackage"), { input: { type: "text", placeholder: tripText("packagePlaceholder") } });
+  if (isParcel()) {
+    continueDelivery();
     return;
   }
   // A bike seats one: nothing to ask.
@@ -1050,24 +1260,30 @@ function askWhen() {
   const said = takeRequest("when");
   if (said?.kind === "now") {
     setData({ pickupTime: "now", scheduledAt: "" });
-    proceed(askContact);
+    proceed(askAfterWhen);
     return;
   }
   if (said?.at instanceof Date && said.at.getTime() > Date.now() + 60_000) {
     setData({ pickupTime: "schedule", scheduledAt: toLocalDateTimeValue(said.at) });
-    proceed(askContact);
+    proceed(askAfterWhen);
     return;
   }
   if (said?.kind === "later") {
     ask("whenAt", tripText("askTime"), { input: { type: "datetime" } });
     return;
   }
-  ask("when", tripText("askWhen"), {
+  ask("when", flowText("askWhen"), {
     options: [
       { value: "now", label: tripText("now") },
       { value: "later", label: tripText("later") },
     ],
   });
+}
+
+// Whom the rider meets is already known for a parcel, at both ends.
+function askAfterWhen() {
+  if (isParcel()) askNote();
+  else askContact();
 }
 
 async function askContact() {
@@ -1158,16 +1374,24 @@ function operatorEstimate(data) {
 export function tripSummaryRows(data = state.data) {
   const currency = country().currency?.code || "";
   const rows = [];
+  const parcel = data.mode === "delivery" ? deliverySummary(data, parcelTexts()) : null;
   if (data.kind === "operator" && data.fleet) {
     rows.push([tripText("rowOperator"), `${data.fleet.operatorName || data.fleet.fleetName} (${data.fleet.operatorId || ""})`, ""]);
   }
   rows.push([tripText("rowVehicle"), data.vehicleLabel || "", data.kind === "operator" ? "" : "vehicle"]);
-  rows.push([tripText("rowPickup"), data.pickup || "", "pickup"]);
-  rows.push([tripText("rowDropoff"), data.dropoff || data.dropoffName || "", "dropoff"]);
+  if (parcel) {
+    rows.push([tripText("rowHandover"), parcel.sender, "sender"]);
+    rows.push([t("urrideDelivery.op.collectFrom"), data.pickup || "", "pickup"]);
+    rows.push([t("urrideDelivery.parcel"), parcel.parcel, "parcel"]);
+    rows.push([t("urrideDelivery.to"), parcel.receiver, "receiver"]);
+    rows.push([t("urrideDelivery.op.deliverTo"), data.dropoff || data.dropoffName || "", "dropoff"]);
+  } else {
+    rows.push([tripText("rowPickup"), data.pickup || "", "pickup"]);
+    rows.push([tripText("rowDropoff"), data.dropoff || data.dropoffName || "", "dropoff"]);
+  }
   if (data.route?.distanceKm > 0 && !data.route.approximate) rows.push([tripText("rowDistance"), tripText("distanceValue", routeVars(data.route)), ""]);
-  if (data.mode === "delivery") rows.push([tripText("rowPackage"), data.packageDescription || "", "package"]);
-  else rows.push([tripText("rowPassengers"), data.passengers || "1", maxPassengersForVehicle(data.fleetType) > 1 ? "passengers" : ""]);
-  if (data.kind === "operator") {
+  if (!parcel) rows.push([tripText("rowPassengers"), data.passengers || "1", maxPassengersForVehicle(data.fleetType) > 1 ? "passengers" : ""]);
+  if (data.kind === "operator" && !parcel) {
     rows.push([
       tripText("rowBilling"),
       data.bookingMethod === "time" ? `${tripText("byTime")} · ${tripText("hoursValue", { n: data.bookedHours })}` : tripText("byDistance"),
@@ -1179,7 +1403,7 @@ export function tripSummaryRows(data = state.data) {
     data.pickupTime === "schedule" && data.scheduledAt ? formatWhen(new Date(data.scheduledAt)) : tripText("now"),
     "when",
   ]);
-  rows.push([tripText("rowContact"), [data.passengerName, data.phone].filter(Boolean).join(" · "), "contact"]);
+  if (!parcel) rows.push([tripText("rowContact"), [data.passengerName, data.phone].filter(Boolean).join(" · "), "contact"]);
   if (data.note) rows.push([tripText("rowNote"), data.note, "note"]);
   if (data.kind === "open" && data.offerAmount > 0) rows.push([tripText("rowFare"), formatCountryMoney(data.offerAmount, currency), "fare"]);
   const estimate = operatorEstimate(data);
@@ -1199,7 +1423,7 @@ function editableRows() {
 
 function showSummary() {
   ask("summary", `${tripText("summaryHint")} ${tripText("editHint")}`, {
-    card: { type: "summary", rows: tripSummaryRows() },
+    card: { type: "summary", rows: tripSummaryRows(), codes: isParcel() },
     options: [
       { value: "review", label: tripText("review") },
       { value: "restart", label: tripText("startOver") },
@@ -1218,9 +1442,10 @@ export function buildTripBookingDraft(data = state.data) {
     phone: data.phone || "",
     pickupTime: data.pickupTime === "schedule" ? "schedule" : "now",
     scheduledAt: data.pickupTime === "schedule" ? data.scheduledAt || "" : "",
-    passengers: data.mode === "delivery" ? "1" : String(data.passengers || "1"),
-    packageDescription: data.mode === "delivery" ? data.packageDescription || "" : "",
+    passengers: String(data.passengers || "1"),
+    packageDescription: "",
     note: data.note || "",
+    ...(data.mode === "delivery" ? deliveryDraftFields(data) : {}),
   };
   if (data.kind === "operator") {
     return {
@@ -1253,7 +1478,7 @@ export function onTripHandOff(listener) {
 
 function handOff() {
   openKaiTripBooking(buildTripBookingDraft());
-  say(tripText("opened"));
+  say(flowText("opened"));
   emit({ active: false, question: null });
   handOffListener?.();
 }

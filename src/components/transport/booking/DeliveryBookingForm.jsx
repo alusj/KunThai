@@ -156,16 +156,20 @@ export default function DeliveryBookingForm({
             </span>
           </div>
 
-          <WhoPick question={t("urrideDelivery.whoHands")} other={other} onChoose={chooseHandover} />
+          <KaiFilled on={kaiHas("handover")} labelled>
+            <WhoPick question={t("urrideDelivery.whoHands")} other={other} onChoose={chooseHandover} />
+          </KaiFilled>
 
           {other || !sender?.name ? (
-            <FormInput
-              icon={FiUser}
-              label={t(other ? "urrideDelivery.handName" : "urrideDelivery.yourName")}
-              value={form.passengerName}
-              onChange={(value) => onChange({ passengerName: value })}
-              placeholder=""
-            />
+            <KaiFilled on={kaiHas("passengerName")} labelled>
+              <FormInput
+                icon={FiUser}
+                label={t(other ? "urrideDelivery.handName" : "urrideDelivery.yourName")}
+                value={form.passengerName}
+                onChange={(value) => onChange({ passengerName: value })}
+                placeholder=""
+              />
+            </KaiFilled>
           ) : null}
           <KaiFilled on={kaiHas("phone")} labelled>
             <FormInput
@@ -200,22 +204,24 @@ export default function DeliveryBookingForm({
         </Stop>
 
         <Stop icon={FiPackage} title={t("urrideDelivery.parcel")} field="parcel">
-          <div className="grid gap-2" role="radiogroup" aria-label={t("urrideDelivery.what")}>
-            <Label>{t("urrideDelivery.what")}</Label>
-            <div className="flex flex-wrap gap-2">
-              {PARCEL_KINDS.map((kind) => (
-                <Pick key={kind} active={form.parcelKind === kind} onClick={() => onChange({ parcelKind: kind })} className="inline-flex min-h-11 items-center gap-2 px-3">
-                  {createElement(PARCEL_KIND_ICONS[kind], { size: 16, "aria-hidden": true, className: "shrink-0" })}
-                  {parcelKindLabel(kind)}
-                </Pick>
-              ))}
+          <KaiFilled on={kaiHas("parcelKind")} labelled>
+            <div className="grid gap-2" role="radiogroup" aria-label={t("urrideDelivery.what")}>
+              <Label>{t("urrideDelivery.what")}</Label>
+              <div className="flex flex-wrap gap-2">
+                {PARCEL_KINDS.map((kind) => (
+                  <Pick key={kind} active={form.parcelKind === kind} onClick={() => onChange({ parcelKind: kind })} className="inline-flex min-h-11 items-center gap-2 px-3">
+                    {createElement(PARCEL_KIND_ICONS[kind], { size: 16, "aria-hidden": true, className: "shrink-0" })}
+                    {parcelKindLabel(kind)}
+                  </Pick>
+                ))}
+              </div>
+              {carries.length ? (
+                <p className="text-xs font-bold leading-5 text-gray-600">
+                  {t("urrideDelivery.carries", { items: carries.map(parcelKindLabel).join(", ") })}
+                </p>
+              ) : null}
             </div>
-            {carries.length ? (
-              <p className="text-xs font-bold leading-5 text-gray-600">
-                {t("urrideDelivery.carries", { items: carries.map(parcelKindLabel).join(", ") })}
-              </p>
-            ) : null}
-          </div>
+          </KaiFilled>
 
           <KaiFilled on={kaiHas("packageDescription")} labelled>
             <FormInput
@@ -227,34 +233,42 @@ export default function DeliveryBookingForm({
             />
           </KaiFilled>
 
-          <div className="grid gap-2" role="radiogroup" aria-label={t("urrideDelivery.size")}>
-            <Label>{t("urrideDelivery.size")}</Label>
-            <div className="grid grid-cols-3 gap-2">
-              {PARCEL_SIZES.map((size, index) => (
-                <Pick key={size} active={form.parcelSize === size} onClick={() => onChange({ parcelSize: size })} className="flex min-h-[104px] min-w-0 flex-col items-center justify-end gap-1 px-1.5 py-2.5 text-center">
-                  <FiPackage size={18 + index * 9} aria-hidden="true" className="mb-0.5 text-amber-700" />
-                  <span className="block">{t(`urrideDelivery.sizes.${size}`)}</span>
-                  <span className="block text-[11px] font-bold leading-4 text-gray-500">{t(`urrideDelivery.sizes.${size}Hint`)}</span>
-                </Pick>
-              ))}
+          <KaiFilled on={kaiHas("parcelSize")} labelled>
+            <div className="grid gap-2" role="radiogroup" aria-label={t("urrideDelivery.size")}>
+              <Label>{t("urrideDelivery.size")}</Label>
+              <div className="grid grid-cols-3 gap-2">
+                {PARCEL_SIZES.map((size, index) => (
+                  <Pick key={size} active={form.parcelSize === size} onClick={() => onChange({ parcelSize: size })} className="flex min-h-[104px] min-w-0 flex-col items-center justify-end gap-1 px-1.5 py-2.5 text-center">
+                    <FiPackage size={18 + index * 9} aria-hidden="true" className="mb-0.5 text-amber-700" />
+                    <span className="block">{t(`urrideDelivery.sizes.${size}`)}</span>
+                    <span className="block text-[11px] font-bold leading-4 text-gray-500">{t(`urrideDelivery.sizes.${size}Hint`)}</span>
+                  </Pick>
+                ))}
+              </div>
             </div>
-          </div>
+          </KaiFilled>
 
-          <CheckRow checked={form.fragile} onChange={(value) => onChange({ fragile: value })}>{t("urrideDelivery.fragile")}</CheckRow>
+          <KaiFilled on={kaiHas("fragile")} labelled>
+            <CheckRow checked={form.fragile} onChange={(value) => onChange({ fragile: value })}>{t("urrideDelivery.fragile")}</CheckRow>
+          </KaiFilled>
         </Stop>
 
         <Stop icon={FiNavigation} title={t("urrideDelivery.to")} field="receiver">
-          <WhoPick question={t("urrideDelivery.people.whoReceives")} other={toOther} onChoose={chooseReceiver} />
+          <KaiFilled on={kaiHas("receives")} labelled>
+            <WhoPick question={t("urrideDelivery.people.whoReceives")} other={toOther} onChoose={chooseReceiver} />
+          </KaiFilled>
           {toOther || !sender?.name ? (
-            <FormInput
-              icon={FiUser}
-              label={t(toOther ? "urrideDelivery.receiverName" : "urrideDelivery.yourName")}
-              value={form.receiverName}
-              onChange={(value) => onChange({ receiverName: value })}
-              placeholder=""
-            />
+            <KaiFilled on={kaiHas("receiverName")} labelled>
+              <FormInput
+                icon={FiUser}
+                label={t(toOther ? "urrideDelivery.receiverName" : "urrideDelivery.yourName")}
+                value={form.receiverName}
+                onChange={(value) => onChange({ receiverName: value })}
+                placeholder=""
+              />
+            </KaiFilled>
           ) : null}
-          <div>
+          <KaiFilled on={kaiHas("receiverPhone")} labelled>
             <FormInput
               icon={FiPhone}
               label={t(toOther ? "urrideDelivery.receiverPhone" : "urrideDelivery.yourPhone")}
@@ -265,7 +279,7 @@ export default function DeliveryBookingForm({
             />
             <p className="mt-1.5 text-xs font-bold leading-5 text-gray-600">{t("urrideDelivery.receiverHint")}</p>
             {toOther ? <PersonFound phone={form.receiverPhone} ownPhone={sender?.phone} role="receiver" /> : null}
-          </div>
+          </KaiFilled>
           <div data-delivery-field="dropoff">
             <KaiFilled on={kaiHas("dropoff")} labelled>
               <AddressSuggestionInput

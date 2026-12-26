@@ -1,6 +1,7 @@
 import { getLocale, t } from "../../../i18n";
 import { statusCopy } from "../../../i18n/kaiStatusCards.js";
 import { quoteText } from "./quoteFlow";
+import { tripText } from "./tripBookingFlow";
 
 // KAI — what the assistant suggests, per section and role.
 //
@@ -8,13 +9,16 @@ import { quoteText } from "./quoteFlow";
 // say. Progress labels turn tool names into plain language while KunThai
 // fetches real data.
 
+// Book Ride and Send Delivery are two bookings, so each has its own suggestion.
+const sendParcel = () => tripText("promptParcel");
+
 const PROMPTS = {
   "explore:": ["ai.chat.prompts.explore1", "ai.chat.prompts.explore2", "ai.chat.prompts.explore3"],
   "urmall:": ["ai.chat.prompts.buyer1", "ai.chat.prompts.buyer2", "ai.chat.prompts.buyer3", "ai.chat.prompts.buyer4"],
   "urmall:buyer": ["ai.chat.prompts.buyer1", "ai.chat.prompts.buyer2", "ai.chat.prompts.buyer3", "ai.chat.prompts.buyer4"],
   "urmall:seller": ["ai.chat.prompts.seller1", "ai.chat.prompts.seller2", "ai.chat.prompts.seller3", "ai.chat.prompts.seller4"],
-  "urride:": ["ai.chat.prompts.passenger1", "ai.chat.prompts.passenger2", "ai.chat.prompts.passenger3"],
-  "urride:passenger": ["ai.chat.prompts.passenger1", "ai.chat.prompts.passenger2", "ai.chat.prompts.passenger3"],
+  "urride:": ["ai.chat.prompts.passenger1", sendParcel, "ai.chat.prompts.passenger2", "ai.chat.prompts.passenger3"],
+  "urride:passenger": ["ai.chat.prompts.passenger1", sendParcel, "ai.chat.prompts.passenger2", "ai.chat.prompts.passenger3"],
   "urride:operator": ["ai.chat.prompts.operator1", "ai.chat.prompts.operator2", "ai.chat.prompts.operator3"],
   "urride:company": ["ai.chat.prompts.company1", "ai.chat.prompts.company2", "ai.chat.prompts.company3"],
   "admin:admin": ["ai.chat.prompts.admin1", "ai.chat.prompts.admin2", "ai.chat.prompts.admin3"],
@@ -23,7 +27,7 @@ const PROMPTS = {
 
 export function assistantPromptsFor(surface, role = "") {
   const keys = PROMPTS[`${surface}:${role}`] || PROMPTS[`${surface}:`] || PROMPTS["global:"];
-  return keys.map((key) => t(key));
+  return keys.map((key) => (typeof key === "function" ? key() : t(key)));
 }
 
 const PROGRESS = {

@@ -57,7 +57,8 @@ const BY_PROMPT_KEY = {
 /**
  * Prompt text -> icon, for the current language. `screen` holds the
  * suggestions that come from the screen under the chat ({ order, quote, fill,
- * reply, help, post }: their text in this language).
+ * reply, help, post }: their text in this language), and { parcel }, UrRide's
+ * "Help me send a parcel".
  */
 export function promptIconMap(t, screen = {}) {
   const map = new Map(Object.entries(BY_PROMPT_KEY).map(([key, Icon]) => [t(`ai.chat.prompts.${key}`), Icon]));
@@ -68,6 +69,7 @@ export function promptIconMap(t, screen = {}) {
     [screen.reply, MessageSquare],
     [screen.help, CircleHelp],
     [screen.post, PenLine],
+    [screen.parcel, Package],
   ];
   fromScreen.forEach(([text, Icon]) => {
     if (text) map.set(text, Icon);

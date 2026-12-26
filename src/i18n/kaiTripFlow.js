@@ -1,6 +1,9 @@
 // Copy for KAI's guided UrRide booking (the questions KAI asks after "Plan
 // trip"). Kept in one module per language, like cautionFeatures.js. Values in
-// braces are filled in by the flow.
+// braces are filled in by the flow. Send Delivery's own lines are in
+// kaiParcelFlow.js and become part of the same copy.
+
+import { KAI_PARCEL_FLOW_COPY } from "./kaiParcelFlow.js";
 
 const en = {
   askDestination: "Where would you like to go? Type a place, street or landmark.",
@@ -1667,4 +1670,6 @@ const de = {
   "notUnderstood": "Entschuldigung, das habe ich nicht verstanden. Tippen Sie auf eine Option oder sagen Sie es anders.",
 };
 
-export const KAI_TRIP_FLOW_COPY = { en, fr, es, pt, zh, ar, hi, bn, id, ur, ru, de, ja, mr, vi };
+export const KAI_TRIP_FLOW_COPY = Object.fromEntries(
+  Object.entries({ en, fr, es, pt, zh, ar, hi, bn, id, ur, ru, de, ja, mr, vi }).map(([locale, copy]) => [locale, { ...copy, ...KAI_PARCEL_FLOW_COPY[locale] }]),
+);

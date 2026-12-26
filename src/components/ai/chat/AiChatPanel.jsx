@@ -208,6 +208,7 @@ export default function AiChatPanel({ open, request, onClose }) {
   const roleLabel = assistantRoleLabel(role);
   const fillPrompt = t("ai.chat.screen.promptFill");
   const bookRidePrompt = t("ai.chat.prompts.passenger1");
+  const sendParcelPrompt = tripText("promptParcel");
   const formCapable = prompts.includes(fillPrompt);
   const orderPrompt = orderText("promptOrder");
   const orderCapable = prompts.includes(orderPrompt);
@@ -322,11 +323,12 @@ export default function AiChatPanel({ open, request, onClose }) {
       beginFormGuide();
       return;
     }
-    // "Help me book a ride" runs the guided booking from the destination
-    // question, instead of a model reply that may only point at UrRide.
-    if (text === bookRidePrompt) {
+    // "Help me book a ride" and "Help me send a parcel" run the guided booking
+    // from the destination question, instead of a model reply that may only
+    // point at UrRide.
+    if (text === bookRidePrompt || text === sendParcelPrompt) {
       if (formGuide.transcript.length) cancelFormGuide({ silent: true });
-      startTripFromScratch(text);
+      startTripFromScratch(text, { mode: text === sendParcelPrompt ? "delivery" : "ride" });
       setDraft("");
       return;
     }
@@ -592,6 +594,7 @@ export default function AiChatPanel({ open, request, onClose }) {
     reply: t("ai.chat.screen.promptReply"),
     help: t("ai.chat.screen.promptHelp"),
     post: postText("prompt"),
+    parcel: sendParcelPrompt,
   });
 
   // "New chat" starts over completely: the conversation, any guided booking,

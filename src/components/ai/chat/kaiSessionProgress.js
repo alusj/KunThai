@@ -11,17 +11,40 @@ function result(details, ready) {
   return { done, total, ready, fraction: total ? done / total : 0 };
 }
 
-/** UrRide booking: destination, vehicle or operator, pickup, passengers or package, billing, when, contact, note, fare. */
+// Who stands at one end of a parcel's way: known once they can be called.
+const person = (who, own, other) => (who === "me" ? Boolean(own) : Boolean(who && other));
+
+/**
+ * UrRide booking: destination, vehicle or operator, pickup, passengers, billing,
+ * when, contact, note, fare. A parcel has who hands it over, the parcel itself
+ * and who receives it instead of passengers, billing and contact.
+ */
 export function tripProgress(data = {}, question = null) {
   const step = question?.step || "";
   const operator = data.kind === "operator";
+  if (data.mode === "delivery") {
+    return result(
+      [
+        Boolean(data.dropoff || data.dropoffName),
+        operator ? Boolean(data.fleet) : Boolean(data.fleetType),
+        person(data.handover, data.ownPhone, data.giverPhone),
+        Boolean(data.pickup),
+        Boolean(data.parcelKind && data.parcelSize) && typeof data.fragile === "boolean",
+        person(data.receives, data.ownPhone, data.receiverPhone),
+        Boolean(data.pickupTime),
+        data.note !== undefined,
+        ...(operator ? [] : [Number(data.offerAmount) > 0]),
+      ],
+      step === "summary",
+    );
+  }
   const byTime = operator && Number(data.fleet?.pricePerHour || 0) > 0;
   return result(
     [
       Boolean(data.dropoff || data.dropoffName),
       operator ? Boolean(data.fleet) : Boolean(data.fleetType),
       Boolean(data.pickup),
-      data.mode === "delivery" ? Boolean(data.packageDescription) : Boolean(data.passengers),
+      Boolean(data.passengers),
       ...(byTime ? [Boolean(data.bookingMethod)] : []),
       Boolean(data.pickupTime),
       // The saved name and number are filled in before KAI asks to use them.

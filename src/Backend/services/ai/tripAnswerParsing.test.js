@@ -5,6 +5,7 @@ import {
   distanceMeters,
   extractName,
   extractOperatorCode,
+  extractPerson,
   extractPhone,
   extractPlaceQuery,
   formatDistanceShort,
@@ -12,6 +13,8 @@ import {
   matchOption,
   understandTripRequest,
   matchYesNo,
+  parcelKindFromText,
+  parcelKindInRequest,
   parseAmount,
   parseCount,
   parseHours,
@@ -225,4 +228,50 @@ test("one sentence: vehicle, passengers and time are read from a whole request",
   // Only a place: nothing else to fill.
   assert.deepEqual(read("I want to go to Upgun"), { mode: null, vehicle: null, passengers: null, when: null });
   assert.deepEqual(read(""), { mode: null, vehicle: null, passengers: null, when: null });
+});
+
+test("a person's name and number are read from one answer", () => {
+  assert.deepEqual(extractPerson("Musa Kamara 076 123456"), { name: "Musa Kamara", phone: "076 123456" });
+  assert.deepEqual(extractPerson("fatmata, her number is +232 77 000111"), { name: "Fatmata", phone: "+232 77 000111" });
+  assert.deepEqual(extractPerson("Musa"), { name: "Musa", phone: "" });
+  assert.deepEqual(extractPerson("076123456"), { name: "", phone: "076123456" });
+  assert.deepEqual(extractPerson("محمد 076123456"), { name: "محمد", phone: "076123456" });
+});
+
+test("what is sent is sorted into the delivery form's kinds, in the person's own words", () => {
+  assert.equal(parcelKindFromText("2 cooked meals"), "food");
+  assert.equal(parcelKindFromText("my passport and some papers"), "documents");
+  assert.equal(parcelKindFromText("a laptop"), "electronics");
+  assert.equal(parcelKindFromText("car parts"), "");
+  assert.equal(parcelKindFromText("shoes and a phone"), "");
+  assert.equal(parcelKindInRequest("send food to Upgun"), "food");
+  // A place's name is never read as the parcel.
+  assert.equal(parcelKindInRequest("send a parcel to Rice Market"), "");
+  assert.equal(parcelKindInRequest(""), "");
+});
+
+test("each delivery question reads its own kind of answer", () => {
+  const who = [{ value: "me", label: "Me" }, { value: "other", label: "Someone else" }];
+  assert.equal(understandTripAnswer("handover", "me", { options: who }).option.value, "me");
+  assert.equal(understandTripAnswer("handover", "someone else", { options: who }).option.value, "other");
+  assert.deepEqual(understandTripAnswer("receives", "Musa 076 123456", { options: who }), { person: { name: "Musa", phone: "076 123456" } });
+  assert.equal(understandTripAnswer("receiverName", "076123456"), null);
+  assert.deepEqual(understandTripAnswer("receiverPhone", "it is 076 123456"), { value: "076 123456" });
+  const own = [{ value: "+232 76 123456", label: "+232 76 123456" }];
+  assert.equal(understandTripAnswer("ownPhone", "yes", { options: own }).option.value, "+232 76 123456");
+
+  const kinds = [{ value: "food", label: "Food" }, { value: "other", label: "Something else" }];
+  assert.equal(understandTripAnswer("parcelKind", "food", { options: kinds }).option.value, "food");
+  assert.deepEqual(understandTripAnswer("parcelKind", "2 cooked meals", { options: kinds }), { parcel: { kind: "food", description: "2 cooked meals" } });
+  assert.deepEqual(understandTripAnswer("parcelKind", "car parts", { options: kinds }), { parcel: { kind: "other", description: "car parts" } });
+
+  const sizes = [{ value: "small", label: "Small" }, { value: "medium", label: "Medium" }, { value: "large", label: "Large" }];
+  assert.equal(understandTripAnswer("parcelSize", "it is quite big", { options: sizes }).option.value, "large");
+  const breaks = [{ value: "yes", label: "Yes" }, { value: "no", label: "No" }];
+  assert.equal(understandTripAnswer("fragile", "no", { options: breaks }).option.value, "no");
+  assert.equal(understandTripAnswer("fragile", "it's glass", { options: breaks }).option.value, "yes");
+
+  const open = [{ value: "__open", label: "Open booking" }];
+  assert.equal(understandTripAnswer("operatorCode", "open booking", { options: open }).option.value, "__open");
+  assert.deepEqual(understandTripAnswer("operatorCode", "KT-12345", { options: open }), { value: "KT-12345" });
 });

@@ -57,7 +57,7 @@ import { KaiFilled, KaiHandoffNote } from "../../ai/KaiFilled";
 import { deliveryBookingFields, EMPTY_DELIVERY_FIELDS } from "../../services/deliveryBooking";
 import DeliveryBookingForm from "./DeliveryBookingForm";
 import DeliveryCautionBody from "./DeliveryCautionBody";
-import { findDeliveryGap, parcelLabels, showDeliveryField, useDeliverySender } from "./deliveryFormSupport";
+import { findDeliveryGap, kaiDeliveryKeys, parcelLabels, showDeliveryField, useDeliverySender } from "./deliveryFormSupport";
 import StepButton from "../shared/StepButton";
 import { changedKeys, kaiFilledKeys, useKaiFilled } from "../../ai/kaiFilledFields";
 
@@ -179,6 +179,9 @@ export default function OpenBookingSheet({ open, draft = null, onClose, onOpenTr
   const [areaPicker, setAreaPicker] = useState(null);
   const [priceFleets, setPriceFleets] = useState([]);
   const [pricesLoading, setPricesLoading] = useState(false);
+  // The service and vehicle whose prices have been answered ("ride:bike").
+  // Until then "no prices" is not known yet, so a chosen fare stays chosen.
+  const [pricedFor, setPricedFor] = useState("");
   const [offerChoice, setOfferChoice] = useState("average");
   const [customAmount, setCustomAmount] = useState("");
   // The answers KAI filled keep a gold outline and a "KAI" tag until changed.
@@ -228,10 +231,9 @@ export default function OpenBookingSheet({ open, draft = null, onClose, onOpenTr
     setOfferChoice(["economy", "average", "priority", "custom"].includes(draft?.offerChoice) ? draft.offerChoice : "average");
     setCustomAmount(draft?.customAmount || "");
     if (draft?.form) {
-      const answered = draft.mode === "delivery" ? "packageDescription" : "passengers";
       kai.mark([
         ...kaiFilledKeys(draft, ["mode", "fleetType", "offerChoice"]),
-        ...kaiFilledKeys(draft.form, ["pickup", "dropoff", "passengerName", "phone", answered, "pickupTime", "note"]),
+        ...kaiFilledKeys(draft.form, draft.mode === "delivery" ? kaiDeliveryKeys(draft.form) : ["pickup", "dropoff", "passengerName", "phone", "passengers", "pickupTime", "note"]),
       ]);
     } else {
       kai.clear();
@@ -282,6 +284,7 @@ export default function OpenBookingSheet({ open, draft = null, onClose, onOpenTr
 
   // Operators' published prices for this vehicle type feed the fare offers.
   useEffect(() => {
+    setPricedFor("");
     if (!open || !mode || !fleetType) {
       setPriceFleets([]);
       return undefined;
@@ -296,7 +299,9 @@ export default function OpenBookingSheet({ open, draft = null, onClose, onOpenTr
         if (alive) setPriceFleets([]);
       })
       .finally(() => {
-        if (alive) setPricesLoading(false);
+        if (!alive) return;
+        setPricesLoading(false);
+        setPricedFor(`${mode}:${fleetType}`);
       });
     return () => {
       alive = false;
@@ -307,11 +312,11 @@ export default function OpenBookingSheet({ open, draft = null, onClose, onOpenTr
   // fare choice no longer stands, so its mark comes off).
   const dropKai = kai.drop;
   useEffect(() => {
-    if (!pricesLoading && fleetType && !offers && offerChoice !== "custom") {
+    if (pricedFor === `${mode}:${fleetType}` && !offers && offerChoice !== "custom") {
       dropKai("offerChoice");
       setOfferChoice("custom");
     }
-  }, [fleetType, offerChoice, offers, pricesLoading, dropKai]);
+  }, [fleetType, mode, offerChoice, offers, pricedFor, dropKai]);
 
   useEffect(() => {
     if (!open || !hasText(form.pickup) || !hasText(form.dropoff)) return undefined;

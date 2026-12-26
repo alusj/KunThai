@@ -62,7 +62,7 @@ import { bookingServiceFor, defaultFleetService, fleetServices } from "../../ser
 import { deliveryBookingFields, EMPTY_DELIVERY_FIELDS } from "../../services/deliveryBooking";
 import { AddressSuggestionInput, FormInput } from "./bookingInputs";
 import DeliveryBookingForm from "./DeliveryBookingForm";
-import { findDeliveryGap, parcelLabels, showDeliveryField, useDeliverySender } from "./deliveryFormSupport";
+import { findDeliveryGap, kaiDeliveryKeys, parcelLabels, showDeliveryField, useDeliverySender } from "./deliveryFormSupport";
 import DeliveryCautionBody from "./DeliveryCautionBody";
 import StepButton from "../shared/StepButton";
 import { KaiFilled, KaiHandoffNote } from "../../ai/KaiFilled";
@@ -314,8 +314,8 @@ export default function TransportBookingDrawer({ open, target, onClose, onCreate
       frontPictureUrl: draftForm?.frontPictureUrl || "",
     }));
     if (target?.fromKai && draftForm) {
-      markKai(kaiFilledKeys(draftForm, [
-        "pickup", "dropoff", "passengerName", "phone", "pickupTime", "passengers", "packageDescription", "note", "bookingMethod",
+      markKai(kaiFilledKeys(draftForm, nextSelection.mode === "delivery" ? kaiDeliveryKeys(draftForm) : [
+        "pickup", "dropoff", "passengerName", "phone", "pickupTime", "passengers", "note", "bookingMethod",
         ...(draftForm.bookingMethod === "time" ? ["bookedHours"] : []),
       ]));
     } else {

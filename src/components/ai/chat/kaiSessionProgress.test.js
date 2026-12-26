@@ -12,6 +12,13 @@ test("a ride booking counts what the first sentence already said", () => {
   assert.equal(tripProgress({}, { step: "summary" }).fraction, 1);
 });
 
+test("a parcel counts both people and the parcel, never passengers", () => {
+  const start = tripProgress({ mode: "delivery", dropoff: "Upgun", fleetType: "Motorcycle", parcelKind: "food", ownPhone: "+23276000000" }, { step: "handover" });
+  assert.deepEqual([start.done, start.total], [2, 9]);
+  const later = tripProgress({ mode: "delivery", kind: "operator", fleet: { pricePerHour: 50 }, dropoff: "Upgun", handover: "me", ownPhone: "+23276000000", pickup: "Lumley", parcelKind: "food", parcelSize: "small", fragile: false, receives: "other", receiverName: "Musa" }, { step: "receiverPhone" });
+  assert.deepEqual([later.done, later.total], [5, 8]);
+});
+
 test("an operator booking has no fare, and billing only when the operator charges by the hour", () => {
   assert.equal(tripProgress({ kind: "operator", fleet: { pricePerHour: 0 } }).total, 7);
   assert.equal(tripProgress({ kind: "operator", fleet: { pricePerHour: 50 } }).total, 8);

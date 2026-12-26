@@ -10,7 +10,7 @@ import {
   tripText,
   useTripBookingFlow,
 } from "../../../Backend/services/ai/tripBookingFlow";
-import { uiText as translateUi, useI18n as useUiLocale } from "../../../i18n/index.js";
+import { t, uiText as translateUi, useI18n as useUiLocale } from "../../../i18n/index.js";
 import { KaiCheckCard, KaiChoices, KaiThread } from "./KaiSession";
 
 // KAI — the guided UrRide booking, shown inside the chat as a route of stops:
@@ -24,7 +24,7 @@ function localDateTimeValue(date) {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-function OperatorCard({ fleet }) {
+function OperatorCard({ fleet, carries = "" }) {
   useUiLocale();
   const online = fleet.activeStatus === "active";
   return (
@@ -40,6 +40,7 @@ function OperatorCard({ fleet }) {
         <span className="block truncate text-[11px] font-semibold text-slate-500">
           {[fleet.operatorId, translateUi(fleet.displayType || fleet.fleetType || ""), fleet.plateNumber].filter(Boolean).join(" · ")}
         </span>
+        {carries ? <span className="mt-0.5 block text-[11px] font-semibold leading-snug text-slate-500">{carries}</span> : null}
       </span>
       <span className={`flex-none rounded-full px-2 py-0.5 text-[10px] font-black uppercase ${online ? "bg-emerald-100 text-emerald-700" : "bg-slate-200 text-slate-600"}`}>
         {online ? "●" : "○"}
@@ -105,6 +106,25 @@ function RouteCard({ card }) {
   );
 }
 
+// Send Delivery: the pickup code and the drop-off code, before the person sends
+// it. The numbers are the order they happen in.
+function ParcelCodes() {
+  useUiLocale();
+  return (
+    <div className="pb-2 pt-3" style={{ borderTop: "1px solid var(--kai-field)" }}>
+      <p className="kai-ink text-sm font-bold">{t("urrideDelivery.codesTitle")}</p>
+      <ol className="mt-2 grid gap-2">
+        {["code1", "code3"].map((key, index) => (
+          <li key={key} className="kai-ink flex items-start gap-2.5 text-[13px] font-medium leading-snug">
+            <span className="kai-mist grid h-5 w-5 flex-none place-items-center rounded-full text-[11px] font-bold">{index + 1}</span>
+            {t(`urrideDelivery.${key}`)}
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
 function DateTimeQuestion() {
   useUiLocale();
   const [value, setValue] = useState(() => localDateTimeValue(new Date(Date.now() + 60 * 60 * 1000)));
@@ -153,7 +173,7 @@ export default function AiTripBookingFlow() {
         busy={flow.active ? flow.busy : ""}
         renderCard={(entry) => {
           const card = entry.card;
-          if (card?.type === "operator") return <OperatorCard fleet={card.fleet} />;
+          if (card?.type === "operator") return <OperatorCard fleet={card.fleet} carries={card.carries} />;
           if (card?.type === "route") return <RouteCard card={card} />;
           if (card?.type === "location") return <LocationCard point={card.point} />;
           if (card?.type === "summary") {
@@ -164,7 +184,9 @@ export default function AiTripBookingFlow() {
                 editable={entry.id === liveSummaryId}
                 onEdit={editTripAnswer}
                 changeLabel={(row) => `${tripText("change")}: ${row}`}
-              />
+              >
+                {card.codes ? <ParcelCodes /> : null}
+              </KaiCheckCard>
             );
           }
           return null;
@@ -175,6 +197,7 @@ export default function AiTripBookingFlow() {
             <KaiChoices
               options={question.options}
               final={checking}
+              wrap={question.wrap}
               onChoose={chooseTripOption}
               isPrimary={(option) => Boolean(option.primary || ["review", "open", "operator"].includes(option.value))}
               iconFor={optionIcon}

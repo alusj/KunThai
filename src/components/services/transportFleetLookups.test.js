@@ -44,5 +44,9 @@ test("no Book button decides ride or delivery from the old category", () => {
   assert.match(read("components/transport/Body/NearbyOperators.jsx"), /mode: "",/);
   assert.match(read("components/transport/SavedOperatorsScreen.jsx"), /mode: "",/);
   assert.match(read("components/transport/booking/TransportBookingDrawer.jsx"), /import \{[^}]*\bfleetServices\b[^}]*\} from "\.\.\/\.\.\/services\/fleetServiceOffer"/);
-  assert.match(read("Backend/services/ai/tripBookingFlow.js"), /import \{[^}]*\bfleetServices\b[^}]*\} from "[./]+components\/services\/fleetServiceOffer"/);
+  // KAI asks "a ride or a parcel?" first, and turns down an operator whose own
+  // answers do not offer that.
+  const kai = read("Backend/services/ai/tripBookingFlow.js");
+  assert.match(kai, /import \{[^}]*\bfleetOffersService\b[^}]*\} from "[./]+components\/services\/fleetServiceOffer"/);
+  assert.match(kai, /if \(!fleetOffersService\(fleet, mode\)\)/);
 });

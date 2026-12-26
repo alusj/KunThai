@@ -442,6 +442,45 @@ export function understandTripRequest(raw, { now = new Date(), locale = "en" } =
   return { mode, vehicle, passengers: mode === "delivery" ? null : passengers, when: when || null };
 }
 
+// --- parcels (Send Delivery) ---------------------------------------------------
+
+// What people call the things they send, by the delivery form's own kinds.
+const PARCEL_KIND_WORDS = {
+  food: ["food", "meal", "meals", "rice", "lunch", "dinner", "breakfast", "cake", "pizza", "chop", "nourriture", "repas", "comida", "almuerzo", "refeição", "makanan", "essen", "еда", "еду", "食物", "食べ物", "طعام", "खाना", "খাবার", "کھانا", "जेवण", "đồ ăn"],
+  groceries: ["groceries", "grocery", "vegetables", "fruits", "fruit", "provisions", "courses", "légumes", "verduras", "compras", "belanjaan", "lebensmittel", "продукты"],
+  documents: ["document", "documents", "paper", "papers", "letter", "passport", "certificate", "envelope", "papiers", "documentos", "papeles", "dokumen", "dokument", "dokumente", "документ", "документы", "文件", "書類", "وثائق", "दस्तावेज़", "কাগজপত্র", "دستاویزات", "कागदपत्रे", "tài liệu"],
+  clothes: ["clothes", "clothing", "dress", "shirt", "shirts", "shoe", "shoes", "trousers", "jeans", "fabric", "uniform", "vêtements", "ropa", "roupa", "roupas", "pakaian", "kleidung", "одежда", "одежду", "衣服", "服", "ملابس", "कपड़े", "কাপড়", "کپڑے", "कपडे", "quần áo"],
+  electronics: ["phone", "phones", "laptop", "computer", "charger", "tv", "television", "camera", "radio", "electronics", "téléphone", "ordinateur", "teléfono", "computadora", "telefone", "computador", "ponsel", "handy", "телефон", "ноутбук", "手机", "电脑"],
+  medicine: ["medicine", "medicines", "medication", "prescription", "pills", "médicament", "médicaments", "medicina", "medicamento", "medicamentos", "remédio", "obat", "medikamente", "лекарство", "лекарства", "药", "薬", "دواء", "दवा", "ওষুধ", "دوا", "औषध", "thuốc"],
+  household: ["furniture", "chair", "chairs", "table", "pots", "plates", "mattress", "curtains", "household", "meubles", "muebles", "móveis", "perabot", "möbel", "мебель"],
+};
+
+/** The kind of parcel a text names, "" when none or more than one fits. */
+export function parcelKindFromText(raw) {
+  const kinds = Object.keys(PARCEL_KIND_WORDS).filter((kind) => PARCEL_KIND_WORDS[kind].some((word) => hasWords(raw, word)));
+  return kinds.length === 1 ? kinds[0] : "";
+}
+
+/** The parcel a first message names ("send food to Upgun"), without its places. */
+export function parcelKindInRequest(raw, { locale = "en" } = {}) {
+  const original = trimEdges(String(raw || "").normalize("NFC"));
+  if (!original) return "";
+  const { query, from } = extractPlaceQuery(original, { locale });
+  if (query === original) return "";
+  const rest = [query, from].filter(Boolean).reduce((text, place) => text.replace(place, " "), ` ${original} `);
+  return parcelKindFromText(rest);
+}
+
+/** A person in one answer: "my brother Musa, 076 123456" → { name, phone }. */
+export function extractPerson(raw) {
+  const ascii = toAsciiDigits(String(raw || "").normalize("NFC"));
+  const phone = extractPhone(ascii);
+  let rest = phone ? ascii.replace(phone, " ") : ascii;
+  if (phone) rest = rest.replace(/[\s,;:.()–-]+(?:(?:and|his|her|their|the|phone|number|tel|mobile|cell|whatsapp|call|on|at|is)(?:[\s,;:.()–-]+|$))+$/iu, " ");
+  const name = extractName(rest.replace(/[\s,;:()–-]+$/u, "").replace(/\s+/g, " "));
+  return { name: /\p{L}{2}/u.test(name) || JOINED_SCRIPT.test(name) ? name : "", phone };
+}
+
 // Words that belong to a sentence about a trip, not to a place's name.
 const SENTENCE_WORDS = [
   "i", "i'm", "im", "me", "my", "we", "us", "our", "am", "is", "are", "want", "wan", "need", "going", "go", "de", "dey", "please", "can", "you",
@@ -773,6 +812,19 @@ const STEP_WORDS = {
     pin: ["pin", "map", "adjust", "move it"],
     other: ["another", "other", "different", "somewhere else", "elsewhere", "another place"],
   },
+  handover: {
+    me: ["me", "myself", "i will", "i'll", "na me", "moi", "yo", "eu", "ich", "saya", "я", "我"],
+    other: ["someone else", "somebody else", "another person", "other person", "someone", "somebody"],
+  },
+  parcelSize: {
+    small: ["small", "little", "tiny", "light", "bag", "envelope"],
+    medium: ["medium", "box", "normal", "average"],
+    large: ["large", "big", "huge", "heavy", "two hands"],
+  },
+  fragile: {
+    yes: ["fragile", "breakable", "glass", "eggs", "it can", "careful"],
+    no: ["cannot", "can't", "won't", "strong"],
+  },
   note: {
     __none: ["no note", "nothing", "none", "no", "nope", "nah", "no thanks", "nothing else", "n/a"],
   },
@@ -782,6 +834,7 @@ const STEP_WORDS = {
   },
 };
 STEP_WORDS.dropoffConfirm = STEP_WORDS.pickupConfirm;
+STEP_WORDS.receives = STEP_WORDS.handover;
 
 function stepWordMatch(step, text, options) {
   const table = STEP_WORDS[step];
@@ -800,6 +853,8 @@ const CHANGE_WORDS = ["change", "edit", "fix", "correct", "update", "wrong", "mo
  *   { at }       a pickup time (Date)
  *   { amount }   an own fare amount (fare question)
  *   { search }   a place to look up (location questions)
+ *   { person }   who hands over or receives a parcel: { name, phone }
+ *   { parcel }   what is sent, in their own words: { kind, description }
  *   { edit }     a summary row to change; { edit: "" } = which one?
  *   null         not understood: ask again
  */
@@ -868,8 +923,42 @@ export function understandTripAnswer(step, raw, { options = [], rows = [], now =
       return { value: extractName(text) };
     case "phone":
       return { value: extractPhone(text) || text };
-    case "operatorCode":
-      return { value: extractOperatorCode(text) };
+    case "operatorCode": {
+      // Next to a code, only "open booking instead" is ever offered.
+      const option = matchOption(text, list, { ordinal: false });
+      return option ? { option } : { value: extractOperatorCode(text) };
+    }
+    case "handover":
+    case "receives": {
+      const option = matchOption(text, list, { ordinal: false, keywords: false }) || (words(text).length <= 4 ? stepWordMatch(step, text, list) : null);
+      if (option) return { option };
+      const person = extractPerson(text);
+      return person.name ? { person } : null;
+    }
+    case "giverName":
+    case "receiverName": {
+      const person = extractPerson(text);
+      return person.name ? { person } : null;
+    }
+    case "ownName":
+      return { value: extractName(text) };
+    case "giverPhone":
+    case "receiverPhone":
+    case "ownPhone": {
+      const phone = extractPhone(text);
+      if (phone) return { value: phone };
+      const same = yesNo().answer === "yes" ? list[0] : null;
+      return same ? { option: same } : { value: text };
+    }
+    case "parcelKind": {
+      const option = matchOption(text, list, { ordinal: false, keywords: false });
+      return option ? { option } : { parcel: { kind: parcelKindFromText(text) || "other", description: text } };
+    }
+    case "fragile": {
+      const { answer } = yesNo();
+      const option = answer ? list.find((item) => item.value === answer) : stepWordMatch(step, text, list);
+      return option ? { option } : null;
+    }
     case "note": {
       const none = stepWordMatch(step, text, [{ value: "__none" }]) && words(text).length <= 3;
       return none ? { value: "__none" } : { value: text };

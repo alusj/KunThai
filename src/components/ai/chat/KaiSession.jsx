@@ -139,7 +139,7 @@ export function KaiChoiceContent({ icon: Icon = null, label, hint = "", primary 
  * the rest are full rows, the suggested one in forest. On the check step
  * (`final`) the main answer is the gold button and the others are quiet.
  */
-export function KaiChoices({ options = [], onChoose, isPrimary = (option) => Boolean(option.primary), iconFor = () => null, final = false, renderOption }) {
+export function KaiChoices({ options = [], onChoose, isPrimary = (option) => Boolean(option.primary), iconFor = () => null, final = false, wrap = false, renderOption }) {
   if (!options.length) return null;
   if (final) {
     return (
@@ -168,7 +168,8 @@ export function KaiChoices({ options = [], onChoose, isPrimary = (option) => Boo
       </div>
     );
   }
-  const compact = options.every((option) => String(option.label || "").length <= 4 && !option.hint);
+  // `wrap`: short answers of one kind side by side, however long the word.
+  const compact = wrap || options.every((option) => String(option.label || "").length <= 4 && !option.hint);
   if (compact) {
     return (
       <div className="flex flex-wrap gap-2">

@@ -35,6 +35,11 @@ export function parcelLabels() {
   };
 }
 
+/** What KAI can fill in this form. "It can break" is marked only when ticked. */
+export function kaiDeliveryKeys(draftForm) {
+  return ["handover", "passengerName", "phone", "pickup", "parcelKind", "packageDescription", "parcelSize", ...(draftForm?.fragile ? ["fragile"] : []), "receives", "receiverName", "receiverPhone", "dropoff", "pickupTime", "note"];
+}
+
 /** The person sending the parcel: the signed-in KunThai account. */
 export function useDeliverySender(active) {
   const [sender, setSender] = useState(null);
