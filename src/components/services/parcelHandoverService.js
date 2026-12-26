@@ -2,6 +2,9 @@
 // sender's pickup code and closed with the receiver's drop-off code; the
 // sender and the receiver (through a public link) can follow the rider.
 // Server side: supabase/migrations/20261022140000_urride_parcel_handover.sql.
+// Who hands it over and who receives it can be two other people, each with
+// their own KunThai account or none (2026-12-26):
+// supabase/migrations/20270102093700_urride_delivery_giver_and_receiver.sql.
 
 import supabase from "../../Backend/lib/supabaseClient";
 import { friendlyErrorMessage } from "../../Backend/services/friendlyErrorService";
@@ -29,7 +32,18 @@ export function normalizeParcelTracking(row) {
     pickupCode: row.pickup_code || "",
     dropoffCode: row.dropoff_code || "",
     trackingToken: row.tracking_token || "",
+    // The giver's own link, and who already has the parcel in their KunThai.
+    pickupToken: row.pickup_token || "",
+    giverIsMe: row.giver_is_me !== false,
+    receiverIsMe: Boolean(row.receiver_is_me),
+    giverInApp: Boolean(row.giver_in_app),
+    receiverInApp: Boolean(row.receiver_in_app),
+    giverName: row.giver_name || "",
+    giverPhone: row.giver_phone || "",
+    receiverName: row.receiver_name || "",
     receiverPhone: row.receiver_phone || "",
+    // On the public page: whose link this is.
+    role: row.role === "giver" ? "giver" : "receiver",
     collectedAt: row.collected_at || "",
     deliveredAt: row.delivered_at || "",
     riderLat: toNumberOrNull(row.rider_lat),
@@ -61,6 +75,42 @@ export async function fetchPublicParcelTracking(token) {
   const { data, error } = await supabase.rpc("transport_public_parcel_tracking", { p_token: token });
   if (error) throw new Error(friendlyErrorMessage(error, "Unable to load this parcel."));
   return normalizeParcelTracking(data);
+}
+
+export function normalizeMyParcel(row) {
+  return {
+    tripId: row?.trip_id || "",
+    role: row?.role === "giver" ? "giver" : "receiver",
+    status: row?.status || "",
+    parcel: row?.parcel || "",
+    bookerName: row?.booker_name || "",
+    place: row?.place || "",
+    scheduledAt: row?.scheduled_at || "",
+    riderName: row?.rider_name || "",
+    riderPhone: row?.rider_phone || "",
+    fleetType: row?.fleet_type || "",
+    plateNumber: row?.plate_number || "",
+    code: row?.code || "",
+    riderLat: toNumberOrNull(row?.rider_lat),
+    riderLng: toNumberOrNull(row?.rider_lng),
+    riderLocatedAt: row?.rider_located_at || "",
+  };
+}
+
+/** Parcels someone else booked that I hand over or receive. */
+export async function fetchMyParcels() {
+  const { data, error } = await supabase.rpc("transport_my_parcels");
+  if (error) {
+    if (isMissingFunction(error)) return [];
+    throw new Error(friendlyErrorMessage(error, "Unable to load your parcels."));
+  }
+  return (Array.isArray(data) ? data : []).map(normalizeMyParcel).filter((parcel) => parcel.tripId);
+}
+
+/** "This is not for me": it leaves my KunThai and the booker is told. */
+export async function sayParcelNotMine(tripId) {
+  const { error } = await supabase.rpc("transport_parcel_not_mine", { p_trip_id: tripId });
+  if (error) throw new Error(friendlyErrorMessage(error, "Couldn't remove this parcel."));
 }
 
 function announceTripUpdate(tripId) {

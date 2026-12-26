@@ -18,6 +18,7 @@ import {
 } from "../../data/globalTransportCapabilities";
 import { cachedQuery, invalidateCache } from "../../Backend/lib/queryCache";
 import { resolvePublicCode } from "../../Backend/services/publicCodeService";
+import { deliveryItemsOf } from "./deliverySetup";
 import { fleetOffersService } from "./fleetServiceOffer";
 import { passengerVerificationStatus } from "./passengerVerification";
 import { fleetTypesForQuery, isServerSearchable } from "./urrideOperatorSearch";
@@ -315,6 +316,8 @@ function mapLiveFleet(row, companyAffiliation = null, publicStats = null, public
     // then falls back to the registration category).
     acceptsRide: row.accepts_ride === null || row.accepts_ride === undefined ? null : Boolean(row.accepts_ride),
     acceptsDelivery: row.accepts_delivery === null || row.accepts_delivery === undefined ? null : Boolean(row.accepts_delivery),
+    // What the operator said they carry when they set up deliveries.
+    deliveryItems: deliveryItemsOf(row.safety_answers),
     maxDistanceKm: row.max_distance_km || "",
     operatingHours: [row.operating_hours_start, row.operating_hours_end].filter(Boolean).join(" - "),
     updatedAt: row.updated_at || row.created_at || "",

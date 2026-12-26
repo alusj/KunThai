@@ -1,6 +1,5 @@
 import { createElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { formatTripPickupTime } from "./shared/pickupTime";
-import { useLateHourGate } from "./booking/useLateHourGate";
 import {
   FiAlertTriangle,
   FiBell,
@@ -61,10 +60,9 @@ import { useCampaignSurfaceRole } from "../../Backend/services/campaigns/campaig
 import CampaignInboxSection from "../shared/campaigns/CampaignInboxSection";
 import { useCampaignInbox } from "../../Backend/hooks/useCampaignInbox";
 import useBodyScrollLock from "../shared/useBodyScrollLock";
-import { markTransportTripOnTheWay, requestTransportTripStart, updateTransportTripProgress, updateTransportTripStatus } from "../services/bookingService";
-import { isTripWorkingNow, onTheWayState, requestClash, tripPickupTime, upcomingTrips } from "./shared/tripTiming";
+import { updateTransportTripProgress } from "../services/bookingService";
+import { isTripWorkingNow, onTheWayState, upcomingTrips } from "./shared/tripTiming";
 import useNowTick from "./shared/useNowTick";
-import { collectParcel, deliverParcel, sendDropoffCode } from "../services/parcelHandoverService";
 import { showToast } from "../../Backend/services/toastService";
 import { haptics, sounds, stopRinging } from "../../Backend/services/feedbackService";
 import {
@@ -80,6 +78,7 @@ import {
   markOperatorAlertRead,
   invalidateOperatorDashboardCache,
   readOperatorOnlineFleets,
+  saveDeliverySetup,
   saveOperatorPicture,
   subscribeOperatorTrips,
   updateOperatorAvailability,
@@ -87,8 +86,13 @@ import {
 } from "../services/transportOperatorAccountService";
 import { ownOperatorDashboardOptions } from "../services/operatorAlertScope";
 import { updateTransportCompanyOperatorAvailability } from "../services/transportCompanyService";
-import { acceptOpenBookingRequest } from "../services/broadcastBookingService";
-import { acceptReasonKey, formatClock, requestChangeNoteKey, requestSecondsLeft } from "../services/broadcastBookingModels";
+import { saveOperatorTripStep, withTripStep } from "../services/operatorTripActions";
+import { needsDeliverySetup } from "../services/deliverySetup";
+import DeliverySetupSheet from "./operator/DeliverySetupSheet";
+import MiniRow from "./operator/MiniRow";
+import OperatorTripRequestCard from "./operator/OperatorTripRequestCard";
+import StepButton from "./shared/StepButton";
+import { requestChangeNoteKey } from "../services/broadcastBookingModels";
 import {
   requestOperatorBackgroundConsent,
   startOperatorLiveLocation,
@@ -826,53 +830,56 @@ export default function OperatorDashboardScreen({
     }
   }
 
+  // The rider's delivery answers, saved together with the trip controls they
+  // were turning on. Throws, so the question sheet stays open and says why.
+  async function handleDeliverySetupSave({ patch, photo, controls }) {
+    const answers = await saveDeliverySetup({ fleetId: account?.fleetId, operatorId: account?.id, patch, photo });
+    await updateTripControls(account?.fleetId, controls);
+    const cacheKey = operatorDashboardCacheKey(account, readOnly);
+    const withSetup = (current) => (current
+      ? {
+          ...current,
+          fleet: { ...current.fleet, safety_answers: answers, max_load: patch.maxLoad, delivery_body_type: patch.deliveryBodyType },
+          tripControls: { ...current.tripControls, ...controls },
+        }
+      : current);
+    if (OPERATOR_DASHBOARD_MEMORY.has(cacheKey)) OPERATOR_DASHBOARD_MEMORY.set(cacheKey, withSetup(OPERATOR_DASHBOARD_MEMORY.get(cacheKey)));
+    setDashboard(withSetup);
+    if (account?.workMode !== "company") {
+      // The fleet's edit form saves these answers too: give it the new ones.
+      onAccountUpdate?.((current) => (current
+        ? { ...current, answers, form: { ...current.form, maxLoad: patch.maxLoad, deliveryBodyType: patch.deliveryBodyType } }
+        : current));
+    }
+    showToast(t("urrideDelivery.setup.saved"), "success");
+    refreshDashboard();
+  }
+
   async function handleTripStatusUpdate(trip, status, patch = {}) {
     if (dashboardReadOnly) {
       setDashboardError(dashboardReadOnlyReason);
       return;
     }
 
-    try {
-      setDashboardError("");
-      if (status === "accepted" && trip.raw?.open_booking_id) {
-        // Open requests go through the first-accept-wins RPC; losing is not an
-        // error, just one clear note (and one toast).
-        const outcome = await acceptOpenBookingRequest(trip, patch);
-        if (!outcome.ok) {
-          flashBroadcastNote(acceptReasonKey(outcome.reason));
-          if (outcome.reason === "taken" || outcome.reason === "expired") {
-            showToast(outcome.reason === "taken" ? t("urrideBroadcastBooking.toastTaken") : t("urrideBroadcastBooking.toastExpired"), "warning");
-          }
-          invalidateOperatorDashboardCache();
-          await refreshDashboard();
-          return;
-        }
-      } else if (status === "on_the_way") await markTransportTripOnTheWay(trip.id);
-      else if (status === "start_requested") await requestTransportTripStart(trip.id);
-      else if (status === "parcel_collected" || status === "parcel_delivered") {
-        // A wrong hand-over code is answered on the card, not as an error.
-        const outcome = await (status === "parcel_collected" ? collectParcel : deliverParcel)(trip.id, patch.code);
-        if (!outcome.ok) return outcome;
-      } else await updateTransportTripStatus(trip.id, status, status === "cancelled" ? { ...patch, endedBy: "operator" } : patch);
-      showToast(
-        status === "accepted" ? "Trip has been accepted"
-          : status === "on_the_way" ? t("tripReminders.op.onTheWayToast")
-          : status === "arrived" ? "Marked as arrived"
-            : status === "start_requested" ? "Trip start requested"
-              : status === "parcel_collected" ? t("urrideParcel.collectedToast")
-              : status === "parcel_delivered" ? t("urrideParcel.deliveredToast")
-              : status === "completed" ? "Trip marked completed"
-                : status === "cancelled" ? "Trip has been cancelled"
-                  : "Trip has been updated",
-        "success",
-      );
-      await refreshDashboard();
-      return { ok: true };
-    } catch (error) {
-      setDashboardError(inlineErrorMessage(error, t("urride.opDash.tripUpdateError")));
-      showToast(shortErrorToast(error, t("urride.opDash.tripUpdateError")), "danger");
-      return { ok: false, reason: "error" };
+    setDashboardError("");
+    const outcome = await saveOperatorTripStep(trip, status, patch);
+    if (outcome.ok) {
+      // Show the step as saved at once; the full list follows quietly.
+      const saved = outcome.trip;
+      const cacheKey = operatorDashboardCacheKey(account, readOnly);
+      const moveOn = (current) => (current ? { ...current, waitingPassengers: withTripStep(current.waitingPassengers || [], saved) } : current);
+      if (OPERATOR_DASHBOARD_MEMORY.has(cacheKey)) OPERATOR_DASHBOARD_MEMORY.set(cacheKey, moveOn(OPERATOR_DASHBOARD_MEMORY.get(cacheKey)));
+      setDashboard(moveOn);
+      refreshDashboard();
+      return outcome;
     }
+    if (outcome.noteKey) flashBroadcastNote(outcome.noteKey);
+    if (outcome.message) setDashboardError(outcome.message);
+    if (outcome.gone) {
+      invalidateOperatorDashboardCache();
+      await refreshDashboard();
+    }
+    return outcome;
   }
 
   function handleDashboardBack() {
@@ -1283,7 +1290,15 @@ export default function OperatorDashboardScreen({
             controls={tripControls}
             saving={controlsSaving}
             readOnly={dashboardReadOnly}
+            vehicle={{
+              fleetId: account?.fleetId || "",
+              fleetType: dashboard?.fleet?.fleet_type || form.fleetType,
+              category: dashboard?.fleet?.service_category || form.category,
+              answers: dashboard?.fleet?.safety_answers || account?.answers || {},
+              maxLoad: dashboard?.fleet?.max_load || form.maxLoad || "",
+            }}
             onSave={handleTripControlsSave}
+            onSaveDelivery={handleDeliverySetupSave}
           />
           <VerificationCenterContainer
             verification={verification}
@@ -1950,15 +1965,17 @@ function UpcomingTripsContainer({ trips, now, onOpen, onUpdateTrip }) {
                 <span className="block truncate text-xs font-semibold text-gray-600">{trip.route}</span>
               </button>
               {state === "ready" ? (
-                <button
-                  type="button"
-                  onClick={() => leaveNow(trip)}
-                  disabled={busyId === trip.id}
-                  className="flex h-9 shrink-0 items-center gap-1.5 rounded-xl bg-indigo-600 px-3 text-xs font-black text-white disabled:bg-gray-300"
-                >
-                  <FiNavigation size={14} />
-                  {t("tripReminders.op.onTheWay")}
-                </button>
+                <div className="shrink-0">
+                  <StepButton
+                    onClick={() => leaveNow(trip)}
+                    busy={busyId === trip.id}
+                    tone="later"
+                    icon={FiNavigation}
+                    label={t("tripReminders.op.onTheWay")}
+                    busyLabel={t("urrideDelivery.doing.saving")}
+                    className="h-10"
+                  />
+                </div>
               ) : null}
             </li>
           );
@@ -2045,8 +2062,11 @@ function OperationsContainer({
   );
 }
 
-function TripControlsContainer({ controls, saving, readOnly = false, onSave }) {
+function TripControlsContainer({ controls, saving, readOnly = false, vehicle = {}, onSave, onSaveDelivery }) {
   useUiLocale();
+  // "start": turning deliveries on for the first time asks the questions
+  // first; "edit": the answers opened again.
+  const [setup, setSetup] = useState("");
   const [draft, setDraft] = useState(() => ({
     acceptsRide: Boolean(controls.acceptsRide),
     acceptsDelivery: Boolean(controls.acceptsDelivery),
@@ -2081,7 +2101,41 @@ function TripControlsContainer({ controls, saving, readOnly = false, onSave }) {
           </div>
         ) : null}
         <ToggleRow label={t("urride.opDash.acceptRides")} checked={draft.acceptsRide} disabled={readOnly} onChange={() => update("acceptsRide", !draft.acceptsRide)} />
-        <ToggleRow label={t("urride.opDash.acceptDeliveries")} checked={draft.acceptsDelivery} disabled={readOnly} onChange={() => update("acceptsDelivery", !draft.acceptsDelivery)} />
+        <ToggleRow
+          label={t("urride.opDash.acceptDeliveries")}
+          checked={draft.acceptsDelivery}
+          disabled={readOnly}
+          onChange={() => {
+            const asks = !draft.acceptsDelivery && vehicle.fleetId
+              && needsDeliverySetup({ answers: vehicle.answers, category: vehicle.category, wasAccepting: Boolean(controls.acceptsDelivery) });
+            if (asks) setSetup("start");
+            else update("acceptsDelivery", !draft.acceptsDelivery);
+          }}
+        />
+        {draft.acceptsDelivery && vehicle.fleetId && !readOnly ? (
+          <button type="button" onClick={() => setSetup("edit")} data-testid="edit-delivery-details" className="kt-touchable flex min-h-12 w-full items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-2 text-start">
+            <span className="min-w-0">
+              <span className="block text-sm font-black text-gray-950">{t("urrideDelivery.setup.editTitle")}</span>
+              <span className="block text-xs font-semibold leading-5 text-gray-600">{t("urrideDelivery.setup.editHint")}</span>
+            </span>
+            <FiChevronRight size={18} className="shrink-0 text-gray-600 rtl:rotate-180" aria-hidden="true" />
+          </button>
+        ) : null}
+        <DeliverySetupSheet
+          open={Boolean(setup)}
+          editing={setup === "edit"}
+          askJobs={setup === "start" && draft.acceptsRide}
+          fleetType={vehicle.fleetType}
+          answers={vehicle.answers}
+          maxLoad={vehicle.maxLoad}
+          onClose={() => setSetup("")}
+          onSave={async ({ patch, photo, keepRides }) => {
+            const next = { ...draft, acceptsDelivery: true, acceptsRide: keepRides === null ? draft.acceptsRide : keepRides };
+            await onSaveDelivery({ patch, photo, controls: next });
+            setDraft(next);
+            setSetup("");
+          }}
+        />
         <label className="grid gap-1">
           <span className="text-xs font-black uppercase tracking-wide text-gray-400">{t("urride.opDash.maxDistance")}</span>
           <input
@@ -2108,14 +2162,12 @@ function TripControlsContainer({ controls, saving, readOnly = false, onSave }) {
           />
         </label>
         {!readOnly ? (
-          <button
-            type="button"
+          <StepButton
             onClick={() => onSave(draft)}
-            disabled={saving}
-            className="h-11 rounded-2xl bg-green-600 px-4 text-sm font-black text-white disabled:opacity-60"
-          >
-            {saving ? t("urride.opDash.savingControls") : t("urride.opDash.saveControls")}
-          </button>
+            busy={saving}
+            label={t("urride.opDash.saveControls")}
+            busyLabel={t("urride.opDash.savingControls")}
+          />
         ) : null}
       </div>
     </DashboardContainer>
@@ -2406,26 +2458,6 @@ function formatSeconds(value) {
   return `${Math.round(seconds / 60)}m`;
 }
 
-function MiniRow({ label, value, stacked = false }) {
-  useUiLocale();
-  // Stacked rows carry long free text (full pickup/drop-off addresses): the
-  // label sits above the value so a wrapped address never runs over it.
-  if (stacked) {
-    return (
-      <div className="flex min-w-0 flex-col gap-1.5 rounded-2xl border border-gray-100 px-4 py-3">
-        <span className="text-xs font-black uppercase tracking-wide text-gray-400">{translateUi(label)}</span>
-        <span className="break-words text-sm font-black leading-6 text-gray-950">{value}</span>
-      </div>
-    );
-  }
-  return (
-    <div className="flex items-center justify-between gap-3 rounded-2xl border border-gray-100 px-3 py-3">
-      <span className="shrink-0 text-sm font-semibold text-gray-500">{translateUi(label)}</span>
-      <span className="min-w-0 break-words text-right text-sm font-black text-gray-950">{value}</span>
-    </div>
-  );
-}
-
 // The arrow at the end of the Online / Offline bar. A clock beside it says that
 // automatic hours are on.
 function OnlineHoursArrow({ open, automatic, onClick, className = "" }) {
@@ -2580,439 +2612,6 @@ function WaitingPassengersScreen({ passengers, focusTripId = "", onFocusShown, n
         ) : null}
       </div>
     </section>
-  );
-}
-
-export function OperatorTripRequestCard({ passenger, account, isActive, readOnly = false, hideReadOnlyNote = false, ringed = false, now = null, otherTrips = [], onUpdateTrip, onViewRoute }) {
-  useI18n();
-  const clockNow = now ?? Date.now();
-  // Booked for later and the operator hasn't left yet: no Arrived / Collected
-  // steps and no live location until they tap "I'm on my way".
-  const isUpcoming = (passenger.status || "requested") === "accepted" && !isTripWorkingNow(passenger, clockNow);
-  const onTheWay = onTheWayState(passenger, clockNow);
-  const clash = readOnly ? null : requestClash(passenger, otherTrips, clockNow);
-  const clashTime = clash?.trip ? formatTripPickupTime(new Date(tripPickupTime(clash.trip)).toISOString()) : "";
-  const [fareAmount, setFareAmount] = useState("");
-  const [busy, setBusy] = useState(false);
-  // Delivery hand-over: "pickup" (sender's code) or "dropoff" (receiver's code).
-  const [codeStep, setCodeStep] = useState("");
-  const [handoverCode, setHandoverCode] = useState("");
-  const [codeError, setCodeError] = useState("");
-  // Drop-off: the code is sent to the receiver (and the sender) when the
-  // rider taps Delivered; the rider never sees it.
-  const [dropoffSend, setDropoffSend] = useState(null);
-  const [sendingCode, setSendingCode] = useState(false);
-  const [resendAt, setResendAt] = useState(0);
-  const [resendClock, setResendClock] = useState(() => Date.now());
-  const { confirmLateHour, lateHourWarning } = useLateHourGate({ audience: "operator" });
-  const status = passenger.status || "requested";
-  const passengerPhone = passenger.contactPhone || passenger.raw?.contact_phone || "";
-  const isWaiting = ["requested", "waiting_operator", "pending_confirmation"].includes(status);
-  const isAccepted = status === "accepted";
-  const isArrived = status === "arrived";
-  const isStartRequested = status === "start_requested";
-  const isInProgress = status === "in_progress";
-  const isPaused = status === "paused";
-  // A parcel is collected, not boarded: no arrive / start-approval steps.
-  const isDelivery = (passenger.tripType || passenger.raw?.trip_type || passenger.raw?.trip_mode) === "delivery";
-  const receiverPhone = isDelivery ? passenger.raw?.receiver_phone || "" : "";
-  // Open (broadcast) request: first to accept wins, and it expires with its wave.
-  const [clock, setClock] = useState(() => Date.now());
-  const broadcastSecondsLeft = requestSecondsLeft(passenger.raw, clock);
-  const isBroadcast = broadcastSecondsLeft !== null;
-  const broadcastExpired = isBroadcast && broadcastSecondsLeft <= 0;
-  const broadcastLive = isBroadcast && !broadcastExpired;
-  useEffect(() => {
-    if (!broadcastLive) return undefined;
-    const timer = window.setInterval(() => setClock(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, [broadcastLive]);
-  const statusLabel = {
-    requested: t("urride.opDash.reqStatusWaiting"),
-    waiting_operator: t("urride.opDash.reqStatusWaiting"),
-    pending_confirmation: t("urride.opDash.reqStatusWaiting"),
-    accepted: t("urride.opDash.reqStatusAccepted"),
-    arrived: t("urride.opDash.reqStatusArrived"),
-    start_requested: t("urride.opDash.reqStatusStartRequested"),
-    in_progress: isDelivery ? t("urrideParcel.itemCollected") : t("urride.opDash.reqStatusInProgress"),
-    paused: t("urride.opDash.reqStatusPaused"),
-    completed: t("urride.opDash.reqStatusCompleted"),
-    cancelled: t("urride.opDash.reqStatusCancelled"),
-  }[status] || String(status).replaceAll("_", " ");
-
-  async function runAction(nextStatus, patch = {}) {
-    setBusy(true);
-    try {
-      // Accepting a trip in the evening, at night or early morning (local time
-      // where the pickup is) shows the operator's safety card first.
-      if (nextStatus === "accepted") {
-        const proceed = await confirmLateHour({
-          country: passenger.raw?.country_iso || account?.form?.countryCode || account?.form?.country || "",
-          longitude: passenger.raw?.pickup_longitude ?? null,
-        });
-        if (!proceed) return;
-      }
-      await onUpdateTrip(passenger, nextStatus, patch);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  function openCodeStep(step) {
-    setCodeStep(step);
-    setHandoverCode("");
-    setCodeError("");
-    if (step === "dropoff") requestDropoffCode();
-  }
-
-  async function requestDropoffCode() {
-    setSendingCode(true);
-    setCodeError("");
-    try {
-      const outcome = await sendDropoffCode(passenger.id);
-      if (!outcome.ok) {
-        setCodeError(outcome.reason === "send_limit" ? t("urrideDropoffCode.sendLimit") : t("urrideDropoffCode.sendFailed"));
-        return;
-      }
-      setDropoffSend(outcome);
-      setResendAt(Date.now() + Math.max(1, outcome.retryIn || 60) * 1000);
-    } catch {
-      setCodeError(t("urrideDropoffCode.sendFailed"));
-    } finally {
-      setSendingCode(false);
-    }
-  }
-
-  const resendSecondsLeft = Math.max(0, Math.ceil((resendAt - resendClock) / 1000));
-  useEffect(() => {
-    if (codeStep !== "dropoff" || resendAt <= Date.now()) return undefined;
-    const timer = window.setInterval(() => setResendClock(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, [codeStep, resendAt]);
-
-  async function submitHandoverCode() {
-    if (handoverCode.length !== 4) return;
-    setBusy(true);
-    try {
-      const outcome = await onUpdateTrip(passenger, codeStep === "pickup" ? "parcel_collected" : "parcel_delivered", { code: handoverCode });
-      if (outcome?.ok) {
-        setCodeStep("");
-        return;
-      }
-      if (outcome?.reason === "locked") setCodeError(t("urrideParcel.codeLocked"));
-      else if (outcome?.reason === "expired") setCodeError(t("urrideDropoffCode.expired"));
-      else if (outcome?.reason === "wrong_code") setCodeError(t("urrideParcel.wrongCode", { count: outcome.attemptsLeft ?? 0 }));
-      setHandoverCode("");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const codePanel = codeStep ? (
-    <div className="mt-4 rounded-2xl border border-emerald-100 bg-white p-3" data-testid="operator-handover-code">
-      <p className="text-xs font-black uppercase tracking-wide text-emerald-700">
-        {codeStep === "pickup" ? t("urrideParcel.itemCollected") : t("urrideParcel.delivered")}
-      </p>
-      <p className="mt-1 text-xs font-bold leading-5 text-gray-600" data-testid={codeStep === "dropoff" ? "operator-dropoff-code-hint" : undefined}>
-        {codeStep === "pickup"
-          ? t("urrideParcel.enterPickupCode")
-          : sendingCode && !dropoffSend
-            ? t("urrideDropoffCode.sending")
-            : dropoffSend && !dropoffSend.legacy
-              ? (dropoffSend.receiverNotified ? t("urrideDropoffCode.sentToReceiver") : t("urrideDropoffCode.sentToSender"))
-              : t("urrideParcel.enterDropoffCode")}
-      </p>
-      <input
-        type="text"
-        inputMode="numeric"
-        autoComplete="one-time-code"
-        maxLength={4}
-        value={handoverCode}
-        onChange={(event) => setHandoverCode(event.target.value.replace(/\D/g, "").slice(0, 4))}
-        placeholder={t("urrideParcel.codePlaceholder")}
-        className="mt-2 h-12 w-full rounded-2xl border border-gray-200 bg-gray-50 px-3 text-center text-xl font-black tracking-[0.5em] outline-none focus:border-emerald-500"
-      />
-      {codeError ? <p className="mt-2 text-xs font-bold text-red-700">{codeError}</p> : null}
-      {codeStep === "dropoff" && !dropoffSend?.legacy ? (
-        <button
-          type="button"
-          onClick={requestDropoffCode}
-          disabled={busy || sendingCode || resendSecondsLeft > 0}
-          data-testid="operator-resend-dropoff-code"
-          className="mt-2 h-9 w-full rounded-2xl border border-emerald-200 bg-emerald-50 px-4 text-xs font-black text-emerald-800 disabled:border-gray-200 disabled:bg-gray-50 disabled:text-gray-400"
-        >
-          {resendSecondsLeft > 0
-            ? t("urrideDropoffCode.resendIn", { count: resendSecondsLeft })
-            : t("urrideDropoffCode.resend")}
-        </button>
-      ) : null}
-      <div className="mt-2 grid grid-cols-2 gap-2">
-        <button
-          type="button"
-          onClick={submitHandoverCode}
-          disabled={busy || handoverCode.length !== 4}
-          className="h-10 rounded-2xl bg-green-600 px-4 text-sm font-black text-white disabled:bg-gray-300"
-        >
-          {t("urrideParcel.confirm")}
-        </button>
-        <button
-          type="button"
-          onClick={() => setCodeStep("")}
-          disabled={busy}
-          className="h-10 rounded-2xl border border-gray-200 bg-white px-4 text-sm font-black text-gray-700"
-        >
-          {t("urrideParcel.notNow")}
-        </button>
-      </div>
-    </div>
-  ) : null;
-
-  return (
-    <article
-      data-request-trip-id={passenger.id}
-      className={`rounded-2xl border bg-gray-50 px-4 py-4 transition-shadow duration-500 ${
-        ringed ? "border-green-400 shadow-[0_0_0_4px_rgba(16,185,129,0.28)]" : "border-gray-100"
-      }`}
-    >
-      {lateHourWarning}
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h3 className="truncate text-base font-black text-gray-950">{passenger.name}</h3>
-          <p className="mt-1 text-sm font-semibold text-gray-600">{passenger.route}</p>
-          <p className="mt-1 text-xs font-black uppercase tracking-wide text-green-700">{t("urride.opDash.bookByLine", { type: passenger.requestType, method: passenger.bookingMethod })}</p>
-          {passenger.packageDescription ? <p className="mt-1 text-xs font-semibold text-gray-600">{t("urride.opDash.packageLine", { desc: passenger.packageDescription })}</p> : null}
-          <p className="mt-1 text-xs font-semibold text-gray-500">{passenger.note}</p>
-        </div>
-        <div className="flex shrink-0 flex-col items-end gap-1.5">
-          <span className={`rounded-full px-3 py-1 text-xs font-black ${status === "cancelled" ? "bg-red-50 text-red-700" : isWaiting ? "bg-amber-50 text-amber-700" : "bg-emerald-50 text-emerald-700"}`}>
-            {translateUi(statusLabel)}
-          </span>
-          {passenger.time ? <span className="text-[11px] font-bold text-gray-400">{passenger.time}</span> : null}
-        </div>
-      </div>
-
-      {isBroadcast ? (
-        <div className="mt-3 flex flex-wrap items-center gap-2" data-testid="broadcast-request-badge">
-          <span className="rounded-full bg-emerald-50 px-3 py-1 text-[11px] font-black text-emerald-800">{t("urrideBroadcastBooking.opBadge")}</span>
-          <span className={`rounded-full px-3 py-1 text-[11px] font-black ${broadcastExpired ? "bg-gray-100 text-gray-500" : "bg-amber-50 text-amber-800"}`}>
-            {broadcastExpired ? t("urrideBroadcastBooking.opExpired") : t("urrideBroadcastBooking.opExpiresIn", { time: formatClock(broadcastSecondsLeft) })}
-          </span>
-        </div>
-      ) : null}
-
-      {isUpcoming ? (
-        <div className="mt-3 flex flex-wrap items-center gap-2" data-testid="operator-upcoming-badge">
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-3 py-1 text-[11px] font-black text-indigo-800">
-            <FiCalendar size={12} />
-            {t("tripReminders.op.upcomingBadge")}
-          </span>
-          {!readOnly ? <span className="text-[11px] font-bold text-gray-500">{t("tripReminders.op.stillFree")}</span> : null}
-        </div>
-      ) : null}
-
-      {clash ? (
-        <p role="note" data-testid="operator-request-clash" data-clash={clash.kind} className="mt-3 flex items-start gap-2 rounded-2xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-bold leading-5 text-amber-900">
-          <FiAlertTriangle size={14} className="mt-0.5 shrink-0" />
-          <span>
-            {clash.kind === "onTrip"
-              ? t("tripReminders.op.clashOnTrip")
-              : clash.kind === "pickupSoon"
-                ? t("tripReminders.op.clashPickupSoon", { time: clashTime })
-                : t("tripReminders.op.clashNearPickup", { time: clashTime })}
-          </span>
-        </p>
-      ) : null}
-
-      <div className="mt-4 grid gap-2 sm:grid-cols-2">
-        <MiniRow stacked label={t("urride.opDash.pickup")} value={passenger.pickup} />
-        <MiniRow stacked label={t("urride.opDash.dropoff")} value={passenger.destination} />
-        <MiniRow stacked label={t("urride.opDash.fare")} value={passenger.fare} />
-        <MiniRow stacked label={t("urride.booking.pickupTime")} value={formatTripPickupTime(passenger.raw?.scheduled_at)} />
-      </div>
-
-      {/* The passenger's optional front picture (gate / entrance). An open
-          booking keeps one per booking, a direct booking one per trip. */}
-      <FrontPictureView
-        className="mt-3"
-        sources={[
-          { kind: FRONT_PICTURE_KINDS.openBooking, id: passenger.raw?.open_booking_id },
-          { kind: FRONT_PICTURE_KINDS.trip, id: passenger.raw?.id || passenger.id },
-        ]}
-      />
-
-      <div className="mt-4 grid gap-2 sm:grid-cols-2">
-        <button
-          type="button"
-          onClick={onViewRoute}
-          disabled={!passenger.pickup || !passenger.destination}
-          className="flex h-11 w-full items-center justify-center gap-2 rounded-2xl border border-green-200 bg-white px-4 text-sm font-black text-green-700 transition hover:bg-green-50 disabled:border-gray-200 disabled:text-gray-400"
-        >
-          <FiNavigation size={17} />
-          {t("urride.opDash.viewRoute")}
-        </button>
-        <a
-          href={passengerPhone ? `tel:${passengerPhone}` : undefined}
-          aria-disabled={!passengerPhone}
-          className={`flex h-11 w-full items-center justify-center gap-2 rounded-2xl px-4 text-sm font-black transition ${
-            passengerPhone
-              ? "border border-slate-200 bg-slate-950 text-white hover:bg-slate-800"
-              : "pointer-events-none border border-gray-200 bg-gray-100 text-gray-400"
-          }`}
-        >
-          <FiPhone size={17} />
-          {passengerPhone ? t("urride.opDash.callPassenger") : t("urride.opDash.noPassengerPhone")}
-        </a>
-      </div>
-
-      {readOnly && !hideReadOnlyNote && (isWaiting || isAccepted || isArrived) ? (
-        <div className="mt-4 rounded-2xl border border-blue-100 bg-blue-50 px-4 py-3 text-sm font-bold leading-6 text-blue-800">
-          {t("urride.opDash.requestReadOnly")}
-        </div>
-      ) : null}
-
-      {!readOnly && isWaiting && !broadcastExpired ? (
-        <div className="mt-4 grid gap-2 sm:grid-cols-[1fr_auto_auto]">
-          <label className="block">
-            <span className="mb-1 block text-xs font-black uppercase tracking-wide text-gray-400">{t("urride.opDash.confirmedFare")}</span>
-            <input
-              type="number"
-              min="0"
-              value={fareAmount}
-              onChange={(event) => setFareAmount(event.target.value)}
-              placeholder={t("urride.opDash.amountPlaceholder", { currency: getCountryCurrencyCode(account?.form?.countryCode || account?.form?.country) })}
-              className="h-10 w-full rounded-2xl border border-gray-200 bg-white px-3 text-sm font-bold outline-none focus:border-green-500"
-            />
-          </label>
-          <button
-            type="button"
-            onClick={() => runAction("accepted", { fareAmount })}
-            className="h-10 rounded-2xl bg-green-600 px-4 text-sm font-black text-white disabled:bg-gray-300"
-            disabled={!isActive || busy}
-          >
-            {t("urride.opDash.accept")}
-          </button>
-          <button
-            type="button"
-            onClick={() => runAction("cancelled")}
-            className="h-10 rounded-2xl border border-red-100 bg-red-50 px-4 text-sm font-black text-red-700 disabled:opacity-50"
-            disabled={busy}
-          >
-            {t("urride.opDash.decline")}
-          </button>
-        </div>
-      ) : null}
-
-      {!readOnly && isUpcoming ? (
-        <div className="mt-4" data-testid="operator-on-the-way">
-          <div className="grid gap-2 sm:grid-cols-2">
-            <button
-              type="button"
-              onClick={() => runAction("on_the_way")}
-              disabled={busy || onTheWay !== "ready"}
-              className="flex h-10 items-center justify-center gap-2 rounded-2xl bg-indigo-600 px-4 text-sm font-black text-white disabled:bg-gray-300"
-            >
-              <FiNavigation size={16} />
-              {t("tripReminders.op.onTheWay")}
-            </button>
-            <button
-              type="button"
-              onClick={() => runAction("cancelled")}
-              disabled={busy}
-              className="h-10 rounded-2xl border border-red-100 bg-red-50 px-4 text-sm font-black text-red-700"
-            >
-              {t("urride.opDash.cancel")}
-            </button>
-          </div>
-          <p className="mt-2 text-xs font-bold leading-5 text-gray-500">
-            {onTheWay === "ready" ? t("tripReminders.op.onTheWayHint") : t("tripReminders.op.onTheWayFrom")}
-          </p>
-        </div>
-      ) : null}
-
-      {isAccepted && !isUpcoming && onTheWay === "done" ? (
-        <p className="mt-4 flex items-center gap-2 rounded-2xl border border-indigo-100 bg-indigo-50 px-3 py-2 text-xs font-bold text-indigo-800" data-testid="operator-on-the-way-done">
-          <FiNavigation size={14} />
-          {t("tripReminders.op.onTheWayDone")}
-        </p>
-      ) : null}
-
-      {!readOnly && isAccepted && !isUpcoming && isDelivery ? (
-        <p className="mt-4 text-xs font-bold leading-5 text-gray-600">{t("urrideParcel.collectHint")}</p>
-      ) : null}
-
-      {!readOnly && isAccepted && !isUpcoming && codeStep ? codePanel : null}
-
-      {!readOnly && isAccepted && !isUpcoming && !codeStep ? (
-        <div className={`${isDelivery ? "mt-2" : "mt-4"} grid gap-2 sm:grid-cols-2`}>
-          <button
-            type="button"
-            onClick={() => (isDelivery ? openCodeStep("pickup") : runAction("arrived"))}
-            disabled={!isActive || busy}
-            data-testid={isDelivery ? "operator-item-collected" : undefined}
-            className="h-10 rounded-2xl bg-green-600 px-4 text-sm font-black text-white disabled:bg-gray-300"
-          >
-            {isDelivery ? t("urrideParcel.itemCollected") : t("urride.opDash.markArrived")}
-          </button>
-          <button
-            type="button"
-            onClick={() => runAction("cancelled")}
-            disabled={busy}
-            className="h-10 rounded-2xl border border-red-100 bg-red-50 px-4 text-sm font-black text-red-700"
-          >
-            {t("urride.opDash.cancel")}
-          </button>
-        </div>
-      ) : null}
-
-      {!readOnly && isArrived ? (
-        <button
-          type="button"
-          onClick={() => runAction("start_requested")}
-          disabled={!isActive || busy}
-          className="mt-4 h-10 w-full rounded-2xl bg-green-600 px-4 text-sm font-black text-white disabled:bg-gray-300"
-        >
-          {t("urride.opDash.requestStart")}
-        </button>
-      ) : null}
-
-      {isStartRequested ? (
-        <div className="mt-4 rounded-2xl border border-blue-100 bg-blue-50 px-4 py-3 text-sm font-bold text-blue-700">
-          {t("urride.opDash.awaitingApproval")}
-        </div>
-      ) : null}
-
-      {/* Accepted until it ends: share live location with the passenger, and
-          see theirs when they share it. */}
-      {!readOnly && !isUpcoming ? <TripLiveLocationControls trip={{ id: passenger.id, rawStatus: status }} role="operator" className="mt-4" /> : null}
-
-      {isInProgress || isPaused ? (
-        <div className="mt-4 rounded-2xl border border-green-100 bg-green-50 px-4 py-3 text-sm font-bold text-green-700">
-          {isDelivery ? t("urrideParcel.operatorLive") : t("urride.opDash.liveTripActive")}
-        </div>
-      ) : null}
-
-      {!readOnly && isDelivery && (isInProgress || isPaused) ? (
-        codeStep ? codePanel : (
-          <div className="mt-2 grid gap-2 sm:grid-cols-2">
-            <button
-              type="button"
-              onClick={() => openCodeStep("dropoff")}
-              disabled={busy}
-              data-testid="operator-delivered"
-              className="h-10 rounded-2xl bg-green-600 px-4 text-sm font-black text-white disabled:bg-gray-300"
-            >
-              {t("urrideParcel.delivered")}
-            </button>
-            {receiverPhone ? (
-              <a href={`tel:${receiverPhone}`} className="flex h-10 items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 text-sm font-black text-slate-800">
-                <FiPhone size={16} />
-                {t("urrideParcel.callReceiver")}
-              </a>
-            ) : null}
-          </div>
-        )
-      ) : null}
-    </article>
   );
 }
 

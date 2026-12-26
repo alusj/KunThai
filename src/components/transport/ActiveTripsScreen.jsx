@@ -3,6 +3,8 @@ import { useBackToClose } from "../../Backend/hooks/useBrowserBack";
 import { formatTripPickupTime } from "./shared/pickupTime";
 import { passengerPickupWarning, tripOnTheWayAt } from "./shared/tripTiming";
 import useNowTick from "./shared/useNowTick";
+import StepButton from "./shared/StepButton";
+import TripStageLine from "./shared/TripStageLine";
 import {
   FiAlertTriangle,
   FiCheckCircle,
@@ -21,6 +23,7 @@ import {
   FiStar,
   FiTruck,
   FiXCircle,
+  FiUser,
 } from "react-icons/fi";
 
 import {
@@ -39,6 +42,7 @@ import {
   fetchPassengerTrips,
   fetchRecentDeliveredParcels,
   getTripHistory,
+  movedPassengerTrip,
   subscribePassengerTrips,
 } from "../services/passengerTransportService";
 import { showToast } from "../../Backend/services/toastService";
@@ -46,7 +50,7 @@ import AppBackTab from "../shared/AppBackTab";
 import LiveTripMetric from "./live/LiveTripMetric";
 import TripLiveLocationControls from "./live/TripLiveLocationControls";
 import { isParcelPickupPhase, useParcelTracking } from "./live/useParcelTracking";
-import { buildParcelTrackingUrl, buildReceiverSmsUrl } from "../services/parcelHandoverService";
+import ParcelPersonLine from "./live/ParcelPersonLine";
 import VerificationBadge from "./verification/VerificationBadge";
 import { useI18n, t } from "../../i18n";
 import SaveOperatorButton from "./SaveOperatorButton";
@@ -54,30 +58,6 @@ import AiAssistButton from "../ai/AiAssistButton";
 import { tripFactsForAi } from "../../Backend/services/ai/urrideAiModels";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../i18n/index.js";
 import { inlineErrorMessage, shortErrorToast } from "../../Backend/services/friendlyErrorService";
-
-const tripSteps = [
-  { key: "requested", labelKey: "urride.activeTrips.stepRequested" },
-  { key: "accepted", labelKey: "urride.activeTrips.stepAccepted" },
-  { key: "arrived", labelKey: "urride.activeTrips.stepArrived" },
-  { key: "in_progress", labelKey: "urride.activeTrips.stepOnTrip" },
-  { key: "completed", labelKey: "urride.activeTrips.stepDone" },
-];
-
-// A delivery is accepted, then the operator collects the item and the trip
-// goes live (in_progress) until it is delivered.
-const parcelSteps = [
-  { key: "requested", labelKey: "urrideParcel.stepRequested" },
-  { key: "accepted", labelKey: "urrideParcel.stepAccepted" },
-  { key: "in_progress", labelKey: "urrideParcel.stepCollected" },
-  { key: "completed", labelKey: "urrideParcel.stepDelivered" },
-];
-
-function parcelStep(status) {
-  if (status === "completed") return 4;
-  if (["in_progress", "paused"].includes(status)) return 3;
-  if (["accepted", "arrived", "start_requested"].includes(status)) return 2;
-  return status === "cancelled" ? 0 : 1;
-}
 
 function isLiveParcel(trip) {
   return trip?.tripType === "delivery" && ["in_progress", "paused"].includes(trip.rawStatus);
@@ -107,6 +87,8 @@ export default function ActiveTripsScreen({ onBack, onViewFleet, onShowVerificat
   const [actionMessage, setActionMessage] = useState("");
   const [actionScreen, setActionScreen] = useState(null);
   const [completedTrip, setCompletedTrip] = useState(null);
+  // The step being saved from a trip card: { tripId, step }.
+  const [pendingStep, setPendingStep] = useState(null);
   const handledInitialActionRef = useRef("");
   const latestLoadRef = useRef({ active: 0, history: 0 });
   const shownLoadRef = useRef({ active: 0, history: 0 });
@@ -190,10 +172,26 @@ export default function ActiveTripsScreen({ onBack, onViewFleet, onShowVerificat
     });
   }, [initialActionRequest, activeTrips]);
 
+  // The saved step shows at once, from the server's own answer. A list that
+  // was asked for before it is older, so it is no longer waited for.
+  function showSavedStep(row) {
+    if (!row?.id || !row.status) return;
+    shownLoadRef.current.active = latestLoadRef.current.active;
+    setLists((current) => (current.active
+      ? {
+          ...current,
+          active: current.active
+            .map((trip) => (String(trip.id) === String(row.id) ? movedPassengerTrip(trip, row) : trip))
+            .filter((trip) => String(trip.id) !== String(row.id) || trip.group !== "previous"),
+        }
+      : current));
+  }
+
   async function runTripAction(action, successMessage, options = {}) {
     try {
       setActionMessage("");
-      await action();
+      if (options.step) setPendingStep({ tripId: options.tripId, step: options.step });
+      showSavedStep(await action());
       if (successMessage) {
         setActionMessage(successMessage);
         // The toast gets its own short text; the full message stays inline.
@@ -206,11 +204,13 @@ export default function ActiveTripsScreen({ onBack, onViewFleet, onShowVerificat
         options.afterSuccess();
         return;
       }
-      await loadTrips();
+      loadTrips();
     } catch (err) {
       const message = err.message || t("urride.activeTrips.updateError");
       setActionMessage(message);
       showToast(shortErrorToast(err, "Couldn't update trip"), "danger");
+    } finally {
+      setPendingStep(null);
     }
   }
 
@@ -290,6 +290,7 @@ export default function ActiveTripsScreen({ onBack, onViewFleet, onShowVerificat
                 key={trip.id}
                 trip={trip}
                 now={now}
+                pending={pendingStep?.tripId === trip.id ? pendingStep.step : ""}
                 onFindAnother={onFindAnotherOperator ? () => setActionScreen({ type: "rebook", trip }) : undefined}
                 onOpenActions={() => setActionScreen({ type: "hub", trip })}
                 onTrackParcel={() => setActionScreen({ type: "track", trip })}
@@ -297,12 +298,12 @@ export default function ActiveTripsScreen({ onBack, onViewFleet, onShowVerificat
                 onConfirmStart={() => runTripAction(
                   () => confirmTransportTripStart(trip.id),
                   t("urride.activeTrips.tripStarted"),
-                  { toast: "Your trip has started" },
+                  { toast: "Your trip has started", tripId: trip.id, step: "in_progress" },
                 )}
                 onDeclineStart={() => runTripAction(
                   () => declineTransportTripStart(trip.id),
                   t("urride.activeTrips.startCancelled"),
-                  { toast: "Trip start cancelled" },
+                  { toast: "Trip start cancelled", tripId: trip.id, step: "arrived" },
                 )}
                 onViewFleet={() => trip.fleetId && onViewFleet(trip.fleetId)}
                 onShowVerification={() => trip.fleet && onShowVerification(trip.fleet)}
@@ -363,7 +364,7 @@ function TripTabs({ activeTab, onChange }) {
   );
 }
 
-function TripCard({ trip, now, onOpenActions, onTrackParcel, onCancel, onFindAnother, onConfirmStart, onDeclineStart, onViewFleet, onShowVerification, onReport, onReview }) {
+function TripCard({ trip, now, pending = "", onOpenActions, onTrackParcel, onCancel, onFindAnother, onConfirmStart, onDeclineStart, onViewFleet, onShowVerification, onReport, onReview }) {
   useI18n();
   // Booked for later: whether the operator said they're on the way, or, 10
   // minutes before pickup, that they haven't.
@@ -383,9 +384,12 @@ function TripCard({ trip, now, onOpenActions, onTrackParcel, onCancel, onFindAno
     <article className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
-          <p className="text-xs font-bold uppercase tracking-wide text-green-700">{t("urride.activeTrips.bookByLine", { mode: trip.mode, method: trip.bookingMethod })}</p>
+          <p className="text-xs font-bold uppercase tracking-wide text-green-700">{trip.tripType === "delivery" ? t("urride.booking.modeNounDelivery") : t("urride.activeTrips.bookByLine", { mode: trip.mode, method: trip.bookingMethod })}</p>
           <h2 className="mt-1 text-lg font-black text-gray-950">{trip.title}</h2>
-          <p className="mt-1 text-sm font-semibold text-gray-600">{t("urride.activeTrips.statusStage", { status: trip.status, stage: stageLabel })}</p>
+          {/* A delivery's step line right below says the same. */}
+          {trip.tripType === "delivery" ? null : (
+            <p className="mt-1 text-sm font-semibold text-gray-600">{t("urride.activeTrips.statusStage", { status: trip.status, stage: stageLabel })}</p>
+          )}
         </div>
         <div className="flex shrink-0 flex-col items-end gap-2 sm:flex-row-reverse sm:items-center">
           <span className={`order-2 shrink-0 rounded-full px-3 py-1 text-xs font-bold sm:order-none ${statusTone}`}>{stageLabel}</span>
@@ -400,7 +404,7 @@ function TripCard({ trip, now, onOpenActions, onTrackParcel, onCancel, onFindAno
         </div>
       </div>
 
-      <TripProgress trip={trip} />
+      <TripProgress trip={trip} pending={pending} />
 
       {onTheWay ? (
         <p className="mt-4 flex items-center gap-2 rounded-2xl border border-indigo-100 bg-indigo-50 px-4 py-3 text-sm font-black text-indigo-800" data-testid="passenger-operator-on-the-way">
@@ -433,8 +437,8 @@ function TripCard({ trip, now, onOpenActions, onTrackParcel, onCancel, onFindAno
           <h3 className="mt-1 text-base font-black text-slate-950">{t("urride.activeTrips.wantsToStart", { operator: operatorName })}</h3>
           <p className="mt-1 text-xs font-bold leading-5 text-slate-600">{t("urride.activeTrips.startHint")}</p>
           <div className="mt-3 grid grid-cols-2 gap-2">
-            <ActionButton label={t("urride.activeTrips.start")} icon={FiPlay} primary onClick={onConfirmStart} />
-            <ActionButton label={t("urride.activeTrips.cancel")} icon={FiXCircle} danger onClick={onDeclineStart} />
+            <StepButton label={t("urride.activeTrips.start")} busyLabel={t("urrideDelivery.doing.starting")} busy={pending === "in_progress"} disabled={Boolean(pending)} icon={FiPlay} onClick={onConfirmStart} data-testid="passenger-start" />
+            <StepButton label={t("urride.activeTrips.cancel")} busyLabel={t("urrideDelivery.doing.cancelling")} busy={pending === "arrived"} disabled={Boolean(pending)} icon={FiXCircle} tone="danger" onClick={onDeclineStart} />
           </div>
         </section>
       ) : null}
@@ -472,6 +476,7 @@ function TripCard({ trip, now, onOpenActions, onTrackParcel, onCancel, onFindAno
       <div className="mt-4 grid gap-2 text-sm text-gray-600 md:grid-cols-2">
         <InfoLine icon={FiMapPin} label={t("urride.activeTrips.linePickup")} text={trip.pickup} />
         <InfoLine icon={FiNavigation} label={t("urride.activeTrips.lineDropoff")} text={trip.destination} />
+        {trip.receiverName ? <InfoLine icon={FiUser} label={t("urrideDelivery.to")} text={trip.receiverName} /> : null}
         <InfoLine icon={FiTruck} label={t("urride.activeTrips.lineOperator")} text={trip.fleet ? t("urride.activeTrips.fleetLine", { name: trip.fleet.fleetName, code: trip.fleet.operatorId }) : t("urride.activeTrips.fleetUnavailable")} />
         <InfoLine icon={FiClock} label={t("urride.activeTrips.lineFare")} text={trip.fare} />
         <InfoLine icon={FiClock} label={t("urride.booking.pickupTime")} text={formatTripPickupTime(trip.scheduledAt)} />
@@ -718,6 +723,7 @@ function rebookDraft(trip) {
       phone: trip.contactPhone || "",
       note: trip.tripNote || "",
       packageDescription: trip.packageDescription || "",
+      ...(trip.tripType === "delivery" ? { receiverName: trip.receiverName || "", receiverPhone: trip.receiverPhone || "" } : {}),
       pickupTime: "now",
       scheduledAt: "",
     },
@@ -750,9 +756,14 @@ function ConfirmPanel({ icon, title, body, actionLabel, onConfirm, danger = fals
       <span className={`flex h-12 w-12 items-center justify-center rounded-2xl ${danger ? "bg-red-50 text-red-700" : "bg-emerald-50 text-emerald-700"}`}>{createElement(icon, { size: 22 })}</span>
       <h2 className="mt-4 text-xl font-black text-slate-950">{translateUi(title)}</h2>
       <p className="mt-2 text-sm font-semibold leading-6 text-slate-600">{body}</p>
-      <button type="button" disabled={busy} onClick={async () => { setBusy(true); await onConfirm(); setBusy(false); }} className={`mt-5 h-12 w-full rounded-2xl text-sm font-black text-white ${danger ? "bg-red-600" : "bg-emerald-600"} disabled:opacity-50`}>
-        {busy ? t("urride.activeTrips.updating") : actionLabel}
-      </button>
+      <StepButton
+        busy={busy}
+        onClick={async () => { setBusy(true); await onConfirm(); setBusy(false); }}
+        tone={danger ? "stop" : "primary"}
+        label={actionLabel}
+        busyLabel={t("urride.activeTrips.updating")}
+        className="mt-5 h-12"
+      />
     </section>
   );
 }
@@ -825,7 +836,8 @@ function ParcelPickupCard({ trip, onOpen }) {
     <section className="mt-4 rounded-2xl border border-emerald-100 bg-emerald-50 p-4" data-testid="parcel-pickup">
       <p className="flex items-center gap-2 text-xs font-black uppercase tracking-[0.16em] text-emerald-700"><FiTruck size={14} />{t("urrideParcel.riderOnTheWay")}</p>
       <p className="mt-1 text-sm font-semibold text-slate-700">{t("urrideParcel.riderOnTheWayBody", { operator: operatorName })}</p>
-      {tracking?.pickupCode ? <HandoverCode label={t("urrideParcel.yourPickupCode")} code={tracking.pickupCode} hint={t("urrideParcel.pickupCodeHint")} /> : null}
+      {tracking?.pickupCode ? <HandoverCode label={t("urrideParcel.yourPickupCode")} code={tracking.pickupCode} hint={t(tracking.giverIsMe ? "urrideParcel.pickupCodeHint" : "urrideDelivery.people.giveHint")} /> : null}
+      <ParcelPersonLine className="mt-3" trip={trip} tracking={tracking} role="giver" operatorName={operatorName} />
       <button type="button" onClick={onOpen} className="kt-touchable mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-4 text-sm font-black text-white">
         <FiMapPin size={17} />
         {t("urrideParcel.seeRider")}
@@ -858,23 +870,6 @@ function ParcelTrackScreen({ trip, onOpen, onOpenParcelMap }) {
   const pickupPhase = isParcelPickupPhase(trip, clock);
   const delivered = trip.rawStatus === "completed";
   const lastSeen = position ? formatLastSeen(position.at, clock) : "";
-  const trackingUrl = buildParcelTrackingUrl(tracking?.trackingToken);
-  const receiverPhone = tracking?.receiverPhone || "";
-
-  async function sendReceiverLink() {
-    const message = t("urrideParcel.receiverMessage", { link: trackingUrl, code: tracking?.dropoffCode || "" });
-    const smsUrl = buildReceiverSmsUrl(receiverPhone, message);
-    if (smsUrl) {
-      window.location.href = smsUrl;
-      return;
-    }
-    try {
-      if (navigator.share) await navigator.share({ title: t("urrideParcel.publicTitle"), text: message });
-      else await navigator.clipboard?.writeText(message);
-    } catch {
-      // The person closed the share sheet.
-    }
-  }
 
   if (delivered) {
     return (
@@ -909,7 +904,7 @@ function ParcelTrackScreen({ trip, onOpen, onOpenParcelMap }) {
           <FiClock size={14} />
           {lastSeen ? t("urrideParcel.lastSeen", { time: lastSeen }) : t("urrideParcel.noLocationYet")}
         </p>
-        {pickupPhase && tracking?.pickupCode ? <HandoverCode label={t("urrideParcel.yourPickupCode")} code={tracking.pickupCode} hint={t("urrideParcel.pickupCodeHint")} /> : null}
+        {pickupPhase && tracking?.pickupCode ? <HandoverCode label={t("urrideParcel.yourPickupCode")} code={tracking.pickupCode} hint={t(tracking.giverIsMe ? "urrideParcel.pickupCodeHint" : "urrideDelivery.people.giveHint")} /> : null}
         {!pickupPhase && tracking?.dropoffCode ? <HandoverCode label={t("urrideParcel.dropoffCode")} code={tracking.dropoffCode} hint={t("urrideParcel.dropoffCodeHint")} /> : null}
       </section>
       {pickupPhase ? null : <LiveTripMetric trip={trip} />}
@@ -927,16 +922,15 @@ function ParcelTrackScreen({ trip, onOpen, onOpenParcelMap }) {
           <FiPhone size={17} />
           {t("urride.activeTrips.contactOperator")}
         </button>
-        {!pickupPhase && trackingUrl ? (
-          <button type="button" onClick={sendReceiverLink} data-testid="send-receiver-link" className="kt-touchable flex h-12 items-center justify-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 text-sm font-black text-emerald-800 sm:col-span-2">
-            <FiShare2 size={17} />
-            {t("urrideParcel.sendReceiverLink")}
-          </button>
-        ) : null}
+      </div>
+      <div className="grid gap-2">
+        {pickupPhase ? <ParcelPersonLine trip={trip} tracking={tracking} role="giver" operatorName={operatorName} /> : null}
+        <ParcelPersonLine trip={trip} tracking={tracking} role="receiver" operatorName={operatorName} />
       </div>
       <div className="grid gap-2 text-sm text-gray-600 md:grid-cols-2">
         <InfoLine icon={FiMapPin} label={t("urride.activeTrips.linePickup")} text={trip.pickup} />
         <InfoLine icon={FiNavigation} label={t("urride.activeTrips.lineDropoff")} text={trip.destination} />
+        {trip.receiverName ? <InfoLine icon={FiUser} label={t("urrideDelivery.to")} text={trip.receiverName} /> : null}
       </div>
     </div>
   );
@@ -1043,12 +1037,8 @@ function CompletionNotice({ trip, onReport, onReview }) {
   );
 }
 
-function TripProgress({ trip }) {
-  useI18n();
-  const parcel = trip.tripType === "delivery";
-  const steps = parcel ? parcelSteps : tripSteps;
-  const step = parcel ? parcelStep(trip.rawStatus) : trip.step;
-  return <div className={`mt-4 grid gap-2 ${parcel ? "sm:grid-cols-4" : "sm:grid-cols-5"}`}>{steps.map((item, index) => <div key={item.key} className={`rounded-xl px-3 py-2 text-xs font-black ${step >= index + 1 ? "bg-green-50 text-green-700" : "bg-gray-50 text-gray-400"}`}><span className="flex items-center gap-2"><span className={`h-2.5 w-2.5 rounded-full ${step >= index + 1 ? "bg-green-600" : "bg-gray-300"}`} />{t(item.labelKey)}</span></div>)}</div>;
+function TripProgress({ trip, pending = "" }) {
+  return <TripStageLine className="mt-4" status={trip.rawStatus} kind={trip.tripType} pending={pending} />;
 }
 
 function InfoLine({ icon, label, text }) {

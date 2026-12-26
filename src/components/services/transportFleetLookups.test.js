@@ -37,7 +37,12 @@ test("no Book button decides ride or delivery from the old category", () => {
     "Backend/services/ai/tripBookingFlow.js",
   ].forEach((path) => {
     const code = read(path);
-    assert.match(code, /import \{ defaultFleetService \}/, path);
     assert.doesNotMatch(code, /serviceCategory === "Delivery" \? "delivery"/, path);
   });
+  // The buttons say nothing about it; the booking form reads what the fleet
+  // offers, and asks when it does both.
+  assert.match(read("components/transport/Body/NearbyOperators.jsx"), /mode: "",/);
+  assert.match(read("components/transport/SavedOperatorsScreen.jsx"), /mode: "",/);
+  assert.match(read("components/transport/booking/TransportBookingDrawer.jsx"), /import \{[^}]*\bfleetServices\b[^}]*\} from "\.\.\/\.\.\/services\/fleetServiceOffer"/);
+  assert.match(read("Backend/services/ai/tripBookingFlow.js"), /import \{[^}]*\bfleetServices\b[^}]*\} from "[./]+components\/services\/fleetServiceOffer"/);
 });

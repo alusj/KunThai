@@ -84,7 +84,7 @@ import {
   readSeenNotificationIds,
   subscribeNotificationSeen,
 } from "../../Backend/services/notificationSeenStore";
-import { OperatorTripRequestCard } from "./OperatorDashboardScreen";
+import OperatorTripRequestCard from "./operator/OperatorTripRequestCard";
 import LiveLocationViewer from "../shared/liveLocation/LiveLocationViewer";
 import {
   COMPANY_OPERATOR_ROLES,

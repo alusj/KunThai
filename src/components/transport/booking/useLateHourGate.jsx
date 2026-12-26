@@ -4,7 +4,7 @@ import { getTrustedNow } from "../../../Backend/services/serverClock";
 import LateHourBookingWarning from "./LateHourBookingWarning";
 import { lateHourStatus } from "./lateHourBooking";
 
-// Call `confirmLateHour({ country, longitude })` right before a booking is
+// Call `confirmLateHour({ country, longitude, delivery })` right before a booking is
 // sent. Outside the late-hour windows it resolves true at once; inside them it
 // shows the warning and resolves true only when the passenger confirms
 // "I understand and want to book". Render `lateHourWarning` in the screen.
@@ -13,13 +13,13 @@ import { lateHourStatus } from "./lateHourBooking";
 export function useLateHourGate({ audience = "passenger" } = {}) {
   const [request, setRequest] = useState(null);
 
-  const confirmLateHour = useCallback(async ({ country = "", longitude = null } = {}) => {
+  const confirmLateHour = useCallback(async ({ country = "", longitude = null, delivery = false } = {}) => {
     const countryIso = normalizeCountryIso(country) || normalizeCountryIso(getActiveCountryProfile());
     const now = await getTrustedNow();
     const status = lateHourStatus({ date: now, countryIso, longitude });
     if (!status.phase) return true;
     const countryName = getCountryProfile(countryIso)?.name || "";
-    return new Promise((resolve) => setRequest({ ...status, countryName, resolve }));
+    return new Promise((resolve) => setRequest({ ...status, countryName, delivery, resolve }));
   }, []);
 
   const settle = (answer) => {
@@ -33,6 +33,7 @@ export function useLateHourGate({ audience = "passenger" } = {}) {
       localTime={request.localTime}
       countryName={request.countryName}
       audience={audience}
+      delivery={request.delivery}
       onConfirm={() => settle(true)}
       onCancel={() => settle(false)}
     />

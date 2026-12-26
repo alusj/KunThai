@@ -1,3 +1,4 @@
+import { isRequestCardInView } from "../services/requestCardPresence";
 import { useEffect, useRef } from "react";
 import { isHeavyUploadActive } from "../../Backend/services/uploadActivity";
 
@@ -84,6 +85,8 @@ function unseenScopedItems(items = []) {
     && getUnseenNotificationCount(item.activityScope, [item], { unreadOnly: true }) > 0
   ));
 }
+
+const REQUEST_CARD_WAIT_MS = 1200;
 
 function openService(page) {
   window.dispatchEvent(new CustomEvent("kuntai-return-main-page", { detail: { page } }));
@@ -199,22 +202,33 @@ function announceActivity({ body: genericBody, item, page, source, title: generi
           : () => openService(page);
 
   (feedback || (() => defaultActivityFeedback(page)))();
-  showNotificationBanner({
-    title,
-    body,
-    contextKey,
-    openLabel: page === "marketplace" ? i18nText("common.open") : "Open UrRide",
-    onOpen: () => {
-      onOpened?.();
-      onOpen();
-    },
-  });
-  showKunThaiSystemNotification({
-    title,
-    body,
-    tag: `${contextKey}:${itemId(item)}`,
-    target: page === "marketplace" ? `urmall:${source}` : `urride:${source}`,
-  }).catch(() => {});
+  const show = () => {
+    showNotificationBanner({
+      title,
+      body,
+      contextKey,
+      openLabel: page === "marketplace" ? i18nText("common.open") : "Open UrRide",
+      onOpen: () => {
+        onOpened?.();
+        onOpen();
+      },
+    });
+    showKunThaiSystemNotification({
+      title,
+      body,
+      tag: `${contextKey}:${itemId(item)}`,
+      target: page === "marketplace" ? `urmall:${source}` : `urride:${source}`,
+    }).catch(() => {});
+  };
+  // The request card on the UrRide home says the same and has the buttons. It is
+  // drawn a moment after the request arrives, so look for it then.
+  if (page === "transport" && source === "bookings") {
+    window.setTimeout(() => {
+      if (!isRequestCardInView()) show();
+    }, REQUEST_CARD_WAIT_MS);
+    return;
+  }
+  show();
 }
 
 // A recipient of shared Visibility Credits gets a live toast + slide-in banner

@@ -50,6 +50,7 @@ export const READ_ONLY_RPCS = new Set([
   "list_transport_rentals",
   "match_contacts_to_kunthai_accounts",
   "search_public_transport_companies",
+  "transport_my_parcels",
 ]);
 
 const REST_PATH = /\/rest\/v1\/([^?#]*)/;

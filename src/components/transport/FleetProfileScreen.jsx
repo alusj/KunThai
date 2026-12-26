@@ -11,6 +11,7 @@ import {
   FiMapPin,
   FiMaximize2,
   FiNavigation,
+  FiPackage,
   FiPhone,
   FiSend,
   FiShield,
@@ -41,7 +42,8 @@ import { t as i18nText } from "../../i18n/index";
 import SaveOperatorButton from "./SaveOperatorButton";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../i18n/index.js";
 import { inlineErrorMessage } from "../../Backend/services/friendlyErrorService";
-import { defaultFleetService } from "../services/fleetServiceOffer";
+import { bookingServiceFor, fleetServices } from "../services/fleetServiceOffer";
+import { parcelKindLabel } from "./booking/deliveryFormSupport";
 import FleetTypeIcon from "./shared/FleetTypeIcon";
 import { useFleetOpened } from "./shared/useFleetSeen";
 import Photo from "../shared/Photo";
@@ -108,7 +110,7 @@ function getReviewAverage(reviews, fallbackRating) {
   return reviews.reduce((sum, review) => sum + Number(review.rating || 0), 0) / reviews.length;
 }
 
-export default function FleetProfileScreen({ fleetId, onBack, onOpenCompany, onShowVerification, onOpenBooking, onLocateArea }) {
+export default function FleetProfileScreen({ fleetId, service = "", onBack, onOpenCompany, onShowVerification, onOpenBooking, onLocateArea }) {
   useI18n();
   // Counts for the operator's "Get more passengers" (profile opened).
   useFleetOpened(fleetId);
@@ -237,11 +239,16 @@ export default function FleetProfileScreen({ fleetId, onBack, onOpenCompany, onS
   const reviewCount = reviews.length || Number(fleet.reviewCount || 0);
   const contactPhone = getContactPhone(fleet);
 
-  function openBookingRequest() {
+  // One button for what the person came for (Book Ride or Send Delivery).
+  // Opened another way, an operator who does both gets a button for each.
+  const services = service ? [bookingServiceFor(fleet, service)] : fleetServices(fleet);
+  const bookingServices = services.length ? services : [bookingServiceFor(fleet)];
+
+  function openBookingRequest(mode) {
     onOpenBooking?.({
       fleet,
       selection: {
-        mode: defaultFleetService(fleet),
+        mode,
         fleetType: fleet.fleetType,
         label: fleet.displayType,
       },
@@ -276,6 +283,7 @@ export default function FleetProfileScreen({ fleetId, onBack, onOpenCompany, onS
             contactPhone={contactPhone}
             fleet={fleet}
             isActive={isActive}
+            services={bookingServices}
             onBook={openBookingRequest}
             pictures={pictures}
             onOpenReviews={() => setReviewsOpen(true)}
@@ -359,13 +367,9 @@ export default function FleetProfileScreen({ fleetId, onBack, onOpenCompany, onS
           <section className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm">
             <h3 className="text-sm font-black uppercase tracking-[0.18em] text-slate-400">{t("urride.fleetProfile.passengerActions")}</h3>
             <div className="mt-4 grid gap-2">
-              <button
-                type="button"
-                onClick={openBookingRequest}
-                className="kt-touchable h-12 rounded-2xl bg-blue-600 text-sm font-black text-white shadow-sm shadow-blue-700/20 transition hover:bg-blue-700"
-              >
-                {defaultFleetService(fleet) === "delivery" ? t("urride.fleetProfile.requestDelivery") : t("urride.fleetProfile.bookRide")}
-              </button>
+              {bookingServices.map((mode) => (
+                <BookButton key={mode} mode={mode} className="h-12" onClick={() => openBookingRequest(mode)} />
+              ))}
               {contactPhone ? (
                 <a
                   href={`tel:${contactPhone}`}
@@ -446,6 +450,7 @@ function OperatorIdentityCard({
   fleet,
   isActive,
   onBook,
+  services,
   pictures,
   onOpenReviews,
   onShowVerification,
@@ -501,14 +506,13 @@ function OperatorIdentityCard({
           <InfoLine icon={FiShield} text={status.shortText} />
         </div>
         <div className="grid gap-2 sm:min-w-44">
-          <button
-            type="button"
-            onClick={onBook}
-            disabled={!isActive}
-            className="kt-touchable h-11 rounded-2xl bg-blue-600 px-4 text-sm font-black text-white transition hover:bg-blue-700 disabled:bg-slate-200 disabled:text-slate-500"
-          >
-            {isActive ? t("urride.fleetProfile.requestFleetType") : t("urride.fleetProfile.fleetOffline")}
-          </button>
+          {isActive ? services.map((mode) => (
+            <BookButton key={mode} mode={mode} className="h-11" onClick={() => onBook(mode)} />
+          )) : (
+            <button type="button" disabled className="h-11 rounded-2xl bg-slate-200 px-4 text-sm font-black text-slate-500">
+              {t("urride.fleetProfile.fleetOffline")}
+            </button>
+          )}
           <button
             type="button"
             onClick={onOpenReviews}
@@ -520,6 +524,25 @@ function OperatorIdentityCard({
       </div>
       </div>
     </section>
+  );
+}
+
+// A ride and a delivery are booked with different buttons, in the colours of
+// Book Ride and Send Delivery on the UrRide dashboard.
+function BookButton({ mode, onClick, className = "" }) {
+  const delivery = mode === "delivery";
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      data-book-service={mode}
+      className={`kt-touchable flex items-center justify-center gap-2 rounded-2xl px-4 text-sm font-black transition ${
+        delivery ? "bg-amber-500 text-slate-950 hover:bg-amber-400" : "bg-blue-600 text-white hover:bg-blue-700"
+      } ${className}`}
+    >
+      {delivery ? <FiPackage size={17} aria-hidden="true" /> : <FiUser size={17} aria-hidden="true" />}
+      {delivery ? t("urrideDelivery.title") : t("urride.fleetProfile.bookRide")}
+    </button>
   );
 }
 
@@ -611,6 +634,12 @@ function VehicleCard({ fleet }) {
         <MiniDetail label={t("urride.fleetProfile.rideService")} value={fleet.acceptsRide ? t("urride.fleetProfile.available") : t("urride.fleetProfile.notOffered")} />
         <MiniDetail label={t("urride.fleetProfile.delivery")} value={fleet.acceptsDelivery ? t("urride.fleetProfile.available") : t("urride.fleetProfile.notOffered")} />
       </div>
+      {fleet.acceptsDelivery && fleet.deliveryItems?.length ? (
+        <p className="mt-3 flex items-start gap-2 text-sm font-bold leading-6 text-slate-700" data-testid="fleet-carries">
+          <FiPackage size={16} className="mt-1 shrink-0 text-amber-700" aria-hidden="true" />
+          {t("urrideDelivery.carries", { items: fleet.deliveryItems.map(parcelKindLabel).join(", ") })}
+        </p>
+      ) : null}
     </section>
   );
 }

@@ -2869,3 +2869,48 @@ video[data-explore-active]::-webkit-media-controls-start-playback-button {
   from { transform: scaleX(0); }
   to { transform: scaleX(1); }
 }
+
+/* UrRide trip steps (StepButton, TripStageLine). The tap is answered at once:
+   a light passes over the button while the step is saved, and the trip's line
+   fills to the stage being saved. Transform/opacity only. */
+.kt-step-button { position: relative; isolation: isolate; }
+.kt-step-button[data-step-busy]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(100deg, transparent 20%, rgb(255 255 255 / .28) 50%, transparent 80%);
+  animation: kt-step-sweep 1100ms cubic-bezier(.4,0,.2,1) infinite;
+}
+.kt-stage-track { left: calc(-50% + 13px); right: calc(50% + 13px); overflow: hidden; }
+[dir="rtl"] .kt-stage-track { left: calc(50% + 13px); right: calc(-50% + 13px); }
+.kt-stage-fill { transform: scaleX(0); transform-origin: left center; transition: transform 320ms cubic-bezier(.16,1,.3,1); }
+[dir="rtl"] .kt-stage-fill { transform-origin: right center; }
+.kt-stage-fill[data-lit] { transform: scaleX(1); }
+.kt-stage-dot { transition: background-color 200ms ease-out; }
+.kt-stage-dot[data-state="saving"]::before {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: 9999px;
+  border: 2px solid rgb(16 185 129 / .3);
+  border-top-color: rgb(16 185 129);
+  animation: kt-stage-turn 800ms linear infinite;
+}
+[data-kind="delivery"] .kt-stage-dot[data-state="saving"]::before { border-color: rgb(245 158 11 / .3); border-top-color: rgb(245 158 11); }
+.kt-stage-dot[data-state="done"] > svg { animation: kt-address-saved-pop 320ms cubic-bezier(.2,.9,.2,1.2) both; }
+@keyframes kt-step-sweep { from { transform: translate3d(-100%, 0, 0); } to { transform: translate3d(100%, 0, 0); } }
+@keyframes kt-stage-turn { to { transform: rotate(360deg); } }
+
+/* Send Delivery: one line runs from the sender, through the parcel, to the
+   receiver. */
+.kt-parcel-route { position: relative; }
+.kt-parcel-route > li { position: relative; padding-inline-start: 46px; }
+.kt-parcel-route > li:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  top: 40px;
+  bottom: -4px;
+  inset-inline-start: 16px;
+  border-inline-start: 2px dashed rgb(245 158 11 / .65);
+}

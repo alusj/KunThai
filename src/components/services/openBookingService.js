@@ -3,6 +3,7 @@ import { friendlyErrorMessage } from "../../Backend/services/friendlyErrorServic
 import { getActiveCountryProfile } from "../../data/globalCountryProfiles";
 import { fetchTransportFleets } from "./transportFleetService";
 import { buildFareOffers, toDbFleetType } from "./openBookingModels";
+import { isMissingRpcError } from "./liveDiscovery";
 
 export { buildFareOffers, collapseOpenBookingTrips, maxPassengersForVehicle, roundOfferAmount, toDbFleetType } from "./openBookingModels";
 
@@ -29,7 +30,7 @@ function isMissingOpenBookingFunction(error) {
  * nearby and nothing was created.
  */
 export async function createOpenBooking(booking) {
-  const { data, error } = await supabase.rpc("create_transport_open_booking", buildOpenBookingParams(booking));
+  const { data, error } = await requestOpenBooking("open", booking);
 
   if (error) {
     if (isMissingOpenBookingFunction(error)) {
@@ -56,6 +57,26 @@ export function announceOpenBooking(result) {
   if (typeof window === "undefined") return;
   window.dispatchEvent(new CustomEvent("transport-booking-created", { detail: { openBooking: result } }));
   window.dispatchEvent(new CustomEvent(OPEN_BOOKING_CREATED_EVENT, { detail: result }));
+}
+
+// A delivery is saved with its receiver in the same step (2026-12-26); rides,
+// and a database without that function, use the booking functions directly.
+export async function requestOpenBooking(kind, booking) {
+  const params = buildOpenBookingParams(booking);
+  if (booking.mode === "delivery" && booking.receiverName) {
+    const result = await supabase.rpc("create_transport_delivery_booking", {
+      p_kind: kind,
+      p_booking: params,
+      p_people: {
+        receiver_name: booking.receiverName,
+        receiver_phone: booking.receiverPhone,
+        sender_name: booking.senderName || "",
+        sender_confirmed: Boolean(booking.senderConfirmed),
+      },
+    });
+    if (!isMissingRpcError(result.error)) return result;
+  }
+  return supabase.rpc(kind === "broadcast" ? "create_transport_broadcast_booking" : "create_transport_open_booking", params);
 }
 
 // RPC arguments shared by create_transport_open_booking and

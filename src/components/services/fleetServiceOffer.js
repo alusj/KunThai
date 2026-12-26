@@ -29,3 +29,16 @@ export function defaultFleetService(fleet) {
   if (fleetOffersService(fleet, "ride")) return "ride";
   return fleetOffersService(fleet, "delivery") ? "delivery" : "ride";
 }
+
+// Every service the fleet takes right now, rides first.
+export function fleetServices(fleet) {
+  return ["ride", "delivery"].filter((service) => fleetOffersService(fleet, service));
+}
+
+// The service a booking with this fleet is for. What the person came for
+// ("Send Delivery" or "Book Ride") always wins when the fleet offers it: a
+// rider who does both is booked for a parcel when a parcel was asked for.
+export function bookingServiceFor(fleet, wanted = "") {
+  if ((wanted === "ride" || wanted === "delivery") && fleetOffersService(fleet, wanted)) return wanted;
+  return defaultFleetService(fleet);
+}

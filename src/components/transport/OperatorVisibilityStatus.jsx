@@ -143,7 +143,7 @@ export default function OperatorVisibilityStatus({ displayName = "", fleetType =
           <div className="grid min-w-0 flex-1 gap-1">
             <span className="flex min-w-0 items-center gap-2">
               <span className={`h-2 w-2 shrink-0 rounded-full ${locationDot}`} aria-hidden="true" />
-              <span className="font-black">{t("urrideLiveDiscovery.locationLabel")}:</span>
+              <span className="shrink-0 font-black">{t("urrideLiveDiscovery.locationLabel")}:</span>
               <span className="min-w-0">{locationText}</span>
             </span>
             <span className="flex min-w-0 items-center gap-2">
@@ -151,7 +151,7 @@ export default function OperatorVisibilityStatus({ displayName = "", fleetType =
                 className={`h-2 w-2 shrink-0 rounded-full ${view.visible ? "bg-emerald-600" : "bg-amber-500"}`}
                 aria-hidden="true"
               />
-              <span className="font-black">{t("urrideLiveDiscovery.passengersLabel")}:</span>
+              <span className="shrink-0 font-black">{t("urrideLiveDiscovery.passengersLabel")}:</span>
               <span>{view.visible ? t("urrideLiveDiscovery.passengersVisible") : t("urrideLiveDiscovery.passengersHidden")}</span>
             </span>
           </div>

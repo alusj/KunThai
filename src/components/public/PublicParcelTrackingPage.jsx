@@ -5,7 +5,8 @@ import { fetchPublicParcelTracking, mapsUrlFor } from "../services/parcelHandove
 import { useI18n, t } from "../../i18n";
 
 // Public, sign-in-free page for a parcel's receiver: /track/<token> from the
-// link the sender sends. It shows where the rider is while the parcel is on
+// link the sender sends, and for the person who hands it over (their own link,
+// with the pickup code instead). It shows where the rider is while the parcel is on
 // its way and the drop-off code the receiver gives the rider. Server side:
 // transport_public_parcel_tracking (20261022140000_urride_parcel_handover.sql).
 
@@ -18,7 +19,12 @@ function minutesAgo(timestamp) {
   return minutes < 1 ? t("urrideParcel.justNow") : t("urrideParcel.minutesAgo", { count: minutes });
 }
 
-function headline(status) {
+function headline({ role, status, riderName }) {
+  // The giver's link is about the handing over only.
+  if (role === "giver" && status !== "cancelled") {
+    const collected = ["in_progress", "paused", "completed"].includes(status);
+    return t(collected ? "urrideDelivery.people.giveDone" : "urrideDelivery.people.giveTitle", { rider: riderName || t("urrideParcel.rider") });
+  }
   if (status === "completed") return t("urrideParcel.parcelDelivered");
   if (status === "cancelled") return t("urrideParcel.publicCancelled");
   if (["in_progress", "paused"].includes(status)) return t("urrideParcel.publicOnWay");
@@ -46,7 +52,10 @@ export default function PublicParcelTrackingPage({ token }) {
     return () => window.clearInterval(timer);
   }, [load]);
 
-  const done = ["completed", "cancelled"].includes(parcel?.status);
+  const giver = parcel?.role === "giver";
+  // For the giver it ends when the rider has the parcel.
+  const done = ["completed", "cancelled", ...(giver ? ["in_progress", "paused"] : [])].includes(parcel?.status);
+  const code = giver ? parcel?.pickupCode : parcel?.dropoffCode;
   const mapsUrl = done ? "" : mapsUrlFor(parcel?.riderLat, parcel?.riderLng);
   const lastSeen = done ? "" : minutesAgo(parcel?.riderLocatedAt);
 
@@ -68,24 +77,26 @@ export default function PublicParcelTrackingPage({ token }) {
           <>
             <section className="mt-4 rounded-3xl border border-emerald-100 bg-white p-5 shadow-sm">
               <h1 className="flex items-center gap-2 text-xl font-black text-slate-950">
-                {parcel.status === "completed" ? <FiCheckCircle className="text-emerald-600" /> : <FiTruck className="text-emerald-600" />}
-                {headline(parcel.status)}
+                {done && parcel.status !== "cancelled" ? <FiCheckCircle className="shrink-0 text-emerald-600" /> : <FiTruck className="shrink-0 text-emerald-600" />}
+                {headline(parcel)}
               </h1>
               {parcel.title ? <p className="mt-1 text-sm font-semibold text-slate-500">{parcel.title}</p> : null}
               <div className="mt-4 grid gap-2 text-sm">
                 <p className="flex items-start gap-2"><FiMapPin className="mt-0.5 shrink-0 text-slate-400" /><span><span className="font-black">{t("urrideParcel.from")}:</span> {parcel.pickupLabel}</span></p>
-                <p className="flex items-start gap-2"><FiNavigation className="mt-0.5 shrink-0 text-slate-400" /><span><span className="font-black">{t("urrideParcel.to")}:</span> {parcel.destinationLabel}</span></p>
+                {parcel.destinationLabel ? (
+                  <p className="flex items-start gap-2"><FiNavigation className="mt-0.5 shrink-0 text-slate-400" /><span><span className="font-black">{t("urrideParcel.to")}:</span> {parcel.destinationLabel}</span></p>
+                ) : null}
                 {parcel.riderName ? (
                   <p className="flex items-start gap-2"><FiTruck className="mt-0.5 shrink-0 text-slate-400" /><span><span className="font-black">{t("urrideParcel.rider")}:</span> {[parcel.riderName, parcel.fleetType, parcel.plateNumber].filter(Boolean).join(" · ")}</span></p>
                 ) : null}
               </div>
             </section>
 
-            {!done && parcel.dropoffCode ? (
+            {!done && code ? (
               <section className="mt-4 rounded-3xl border border-dashed border-emerald-300 bg-white p-5 text-center">
-                <p className="text-[11px] font-black uppercase tracking-[0.16em] text-emerald-700">{t("urrideParcel.dropoffCode")}</p>
-                <p className="mt-1 text-4xl font-black tracking-[0.4em] text-slate-950">{parcel.dropoffCode}</p>
-                <p className="mt-2 text-xs font-semibold leading-5 text-slate-600">{t("urrideParcel.publicCodeHint")}</p>
+                <p className="text-[11px] font-black uppercase tracking-[0.16em] text-emerald-700">{t(giver ? "urrideParcel.yourPickupCode" : "urrideParcel.dropoffCode")}</p>
+                <p className="mt-1 text-4xl font-black tracking-[0.4em] text-slate-950">{code}</p>
+                <p className="mt-2 text-xs font-semibold leading-5 text-slate-600">{t(giver ? "urrideDelivery.people.giveHint" : "urrideParcel.publicCodeHint")}</p>
               </section>
             ) : null}
 

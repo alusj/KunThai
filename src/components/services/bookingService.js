@@ -172,6 +172,13 @@ export async function createTransportBooking(booking) {
   // sent when given, so a booking never fails on a database without it.
   const receiverPhone = tripType === "delivery" ? String(booking.receiverPhone || "").trim() : "";
   if (receiverPhone) payloads.forEach((payload) => { payload.receiver_phone = receiverPhone; });
+  // Who receives it and who sends it (columns added 2026-12-26).
+  const people = tripType === "delivery" ? {
+    ...(booking.receiverName ? { receiver_name: String(booking.receiverName).trim().slice(0, 120) } : {}),
+    ...(booking.senderName ? { sender_name: String(booking.senderName).trim().slice(0, 120) } : {}),
+    ...(booking.senderConfirmed ? { sender_confirmed_at: now } : {}),
+  } : {};
+  payloads.forEach((payload) => Object.assign(payload, people));
 
   const legacyPayloads = payloads.map((payload) => ({
     passenger_id: passenger.id,
@@ -191,6 +198,11 @@ export async function createTransportBooking(booking) {
     .from("transport_trips")
     .insert(payloads)
     .select();
+
+  if (error && Object.keys(people).length && /receiver_name|sender_name|sender_confirmed_at/i.test(error.message || "")) {
+    payloads.forEach((payload) => Object.keys(people).forEach((key) => { delete payload[key]; }));
+    ({ data, error } = await supabase.from("transport_trips").insert(payloads).select());
+  }
 
   if (error && receiverPhone && /receiver_phone/i.test(error.message || "")) {
     payloads.forEach((payload) => { delete payload.receiver_phone; });

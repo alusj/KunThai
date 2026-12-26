@@ -19,7 +19,7 @@ import { runAiTask } from "./aiService";
 import { hasAiConsent } from "./aiConsent";
 import { openKaiTripBooking } from "./aiEntityNavigation";
 import { cancelFormGuide } from "./formGuideFlow";
-import { defaultFleetService } from "../../../components/services/fleetServiceOffer";
+import { defaultFleetService, fleetServices } from "../../../components/services/fleetServiceOffer";
 import { enterKaiFlow, registerKaiFlow } from "./kaiFlowSwitch";
 import {
   distanceMeters,
@@ -633,7 +633,7 @@ function handle(step, value, option, { typed = false } = {}) {
       return lookupOperator(value);
     case "mode":
       setData({ mode: value });
-      return askVehicle();
+      return askAfterMode();
     case "vehicle": {
       setData({ fleetType: value, vehicleLabel: option?.label || value });
       if (state.data.editing) {
@@ -732,7 +732,9 @@ async function lookupOperator(code) {
     ask("operatorCode", tripText("codeNotFound", { code: String(code).trim() }), { input: { type: "text", placeholder: tripText("codePlaceholder") } });
     return;
   }
-  const mode = defaultFleetService(fleet);
+  // An operator who takes passengers and parcels: ask which this one is.
+  const both = fleetServices(fleet).length === 2;
+  const mode = both ? "" : defaultFleetService(fleet);
   setData({ fleet, mode, fleetType: fleet.fleetType, vehicleLabel: uiText(fleet.displayType || fleet.fleetType || "") });
   const found = tripText("operatorFound", {
     name: fleet.operatorName || fleet.fleetName,
@@ -740,14 +742,15 @@ async function lookupOperator(code) {
     plate: fleet.plateNumber || "—",
   });
   say(fleet.activeStatus === "active" ? found : `${found} ${tripText("operatorOffline")}`, { card: { type: "operator", fleet } });
-  askPickup();
+  if (both) askMode();
+  else askPickup();
 }
 
 function askMode() {
   const said = takeRequest("mode");
   if (said) {
     setData({ mode: said });
-    askVehicle();
+    askAfterMode();
     return;
   }
   ask("mode", tripText("askMode"), {
@@ -756,6 +759,12 @@ function askMode() {
       { value: "delivery", label: tripText("delivery") },
     ],
   });
+}
+
+// A chosen operator already comes with their vehicle.
+function askAfterMode() {
+  if (state.data.kind === "operator") askPickup();
+  else askVehicle();
 }
 
 function askVehicle() {
@@ -1216,6 +1225,7 @@ export function buildTripBookingDraft(data = state.data) {
   if (data.kind === "operator") {
     return {
       kind: "operator",
+      mode: data.mode === "delivery" ? "delivery" : "ride",
       fleet: data.fleet,
       draftForm: { ...form, bookingMethod: data.bookingMethod === "time" ? "time" : "distance", bookedHours: String(data.bookedHours || "1") },
     };

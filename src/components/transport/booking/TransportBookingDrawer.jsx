@@ -1,12 +1,11 @@
-import DialCodeInput from "../../shared/DialCodeInput";
 import { createElement, useEffect, useMemo, useRef, useState } from "react";
 import {
   FiAlertTriangle,
-  FiBox,
   FiClock,
   FiCreditCard,
   FiMapPin,
   FiNavigation,
+  FiPackage,
   FiPhone,
   FiRefreshCw,
   FiSend,
@@ -20,16 +19,8 @@ import AppPortal from"../../shared/AppPortal";
 import useBodyScrollLock from "../../shared/useBodyScrollLock";
 import { useBackSwipeRegistration } from "../../../Backend/hooks/useBackSwipe";
 import { useBrowserBack } from "../../../Backend/hooks/useBrowserBack";
-import {
-  AddressAccuracyCaution,
-  AddressAreaResolutionCard,
-  AddressAreaStatusIcon,
-  normalizeAreaLocation,
-  useAddressAccuracyCaution,
-  useAddressAreaValidation,
-} from "../../shared/AddressAreaValidation";
+import { normalizeAreaLocation } from "../../shared/AddressAreaValidation";
 import NearbyAreaScreen from "../NearbyAreaScreen";
-import { searchLocations } from "../../../Backend/services/locationSearchService";
 import { getOnboardingProfile } from "../../../Backend/services/onboardingService";
 import {
   getCountryPhoneHint,
@@ -44,7 +35,6 @@ import {
   getTransportSavedPlaces,
   TRANSPORT_SAVED_PLACES_EVENT,
 } from "../../services/passengerTransportService";
-import SavedAddressSuggestions from "../../shared/savedAddresses/SavedAddressSuggestions";
 import { getSavedAddressContact } from "../../shared/savedAddresses/savedAddressModel";
 import FrontPictureField from "../../shared/frontPicture/FrontPictureField";
 import { haptics, sounds } from "../../../Backend/services/feedbackService";
@@ -68,11 +58,27 @@ import { requestPreciseLocation } from "../../services/preciseLocationAccess";
 import { useLateHourGate } from "./useLateHourGate";
 import { useTransportPassengerSetting } from "../shared/useTransportPassengerSetting";
 import MultiSeatNotice from "../shared/MultiSeatNotice";
-import { defaultFleetService } from "../../services/fleetServiceOffer";
+import { bookingServiceFor, defaultFleetService, fleetServices } from "../../services/fleetServiceOffer";
+import { deliveryBookingFields, EMPTY_DELIVERY_FIELDS } from "../../services/deliveryBooking";
+import { AddressSuggestionInput, FormInput } from "./bookingInputs";
+import DeliveryBookingForm from "./DeliveryBookingForm";
+import { findDeliveryGap, parcelLabels, showDeliveryField, useDeliverySender } from "./deliveryFormSupport";
+import DeliveryCautionBody from "./DeliveryCautionBody";
+import StepButton from "../shared/StepButton";
 import { KaiFilled, KaiHandoffNote } from "../../ai/KaiFilled";
 import { changedKeys, kaiFilledKeys, useKaiFilled } from "../../ai/kaiFilledFields";
 
 const PASSENGER_CAUTION_KEY = "kunthai-passenger-booking-caution-accepted";
+const DELIVERY_CAUTION_KEY = "kunthai-delivery-booking-caution-accepted";
+
+// The operator does both and the person has not said which they need (booked
+// from the map, a saved operator, a badge): the form asks first.
+function mustChooseService(target) {
+  if (!target) return false;
+  if (typeof target.chooseService === "boolean") return target.chooseService;
+  if (["ride", "delivery"].includes(target.selection?.mode)) return false;
+  return !target.fleet || fleetServices(target.fleet).length === 2;
+}
 
 function modeForFleet(fleet, fallback = "ride") {
   if (fallback === "delivery") return "delivery";
@@ -82,7 +88,8 @@ function modeForFleet(fleet, fallback = "ride") {
 
 function selectionFromTarget(target) {
   if (target?.fleet) {
-    const mode = defaultFleetService(target.fleet);
+    // Send Delivery stays a delivery, even with an operator who also rides.
+    const mode = bookingServiceFor(target.fleet, target.selection?.mode);
     return {
       mode,
       fleetType: target.fleet.fleetType || null,
@@ -153,6 +160,8 @@ export default function TransportBookingDrawer({ open, target, onClose, onCreate
   // Whether `status` is a success (booking sent) message, tracked separately so
   // translated strings never need pattern matching for styling.
   const [statusSuccess, setStatusSuccess] = useState(false);
+  // Why the booking did not go, shown right above the button that was tapped.
+  const [sendError, setSendError] = useState("");
   const [searchCenter, setSearchCenter] = useState(null);
   const [storedSavedPlaces, setSavedPlaces] = useState(getTransportSavedPlaces);
   // Settings → UrRide → Saved place suggestions: off hides them in the form.
@@ -178,7 +187,7 @@ export default function TransportBookingDrawer({ open, target, onClose, onCreate
     scheduledAt: "",
     passengers: "1",
     packageDescription: "",
-    receiverPhone: "",
+    ...EMPTY_DELIVERY_FIELDS,
     note: "",
     frontPictureUrl: "",
     bookingMethod: "distance",
@@ -219,13 +228,20 @@ export default function TransportBookingDrawer({ open, target, onClose, onCreate
   // at least 30 minutes ahead (shared/tripTiming.js).
   const operatorOnTrip = selectedFleet?.liveAvailability === "busy";
   const bookingMode = modeForFleet(bookingFleet, selection.mode);
+  const isDelivery = bookingMode === "delivery";
+  const chooseService = mustChooseService(target);
+  const sender = useDeliverySender(open && isDelivery);
+  const bodyRef = useRef(null);
+  const cautionsReadRef = useRef(new Set());
   const pricingInput = {
-    bookingMethod: form.bookingMethod,
+    // A parcel is priced by its route, never by the hour.
+    bookingMethod: isDelivery ? "distance" : form.bookingMethod,
     distanceKm: routeEstimate?.distanceKm || 0,
     bookedHours: form.bookedHours,
   };
   const fareEstimate = translateUi(describeFleetFare(displayFleet, pricingInput));
-  const requirementMessage = getBookingRequirementMessage(form, bookingMode);
+  const deliveryGapNow = isDelivery ? deliveryNeeds() : null;
+  const requirementMessage = isDelivery ? deliveryGapNow?.message || "" : getBookingRequirementMessage(form, bookingMode);
   const fleetMessage = !isDirectedBooking && loadingFleets
     ? t("urride.booking.checkingOperators")
     : !isDirectedBooking && !bookingTargetFleets.length
@@ -237,11 +253,14 @@ export default function TransportBookingDrawer({ open, target, onClose, onCreate
   useEffect(() => {
     if (!open) return;
 
-    const accepted = localStorage.getItem(PASSENGER_CAUTION_KEY) === "true";
-    if (!accepted) {
-      setShowPassengerCaution(true);
-      setDontShowPassengerCaution(false);
-    }
+    // Rides and deliveries each have their own notice, shown once per opening.
+    const key = isDelivery ? DELIVERY_CAUTION_KEY : PASSENGER_CAUTION_KEY;
+    setShowPassengerCaution(!cautionsReadRef.current.has(key) && localStorage.getItem(key) !== "true");
+    setDontShowPassengerCaution(false);
+  }, [open, isDelivery]);
+
+  useEffect(() => {
+    if (!open) cautionsReadRef.current.clear();
   }, [open]);
 
   useEffect(() => {
@@ -289,7 +308,8 @@ export default function TransportBookingDrawer({ open, target, onClose, onCreate
       ...(draftForm || {}),
       ...preferredLocations,
       packageDescription: draftForm?.packageDescription || "",
-      receiverPhone: draftForm?.receiverPhone || "",
+      ...EMPTY_DELIVERY_FIELDS,
+      ...Object.fromEntries(Object.keys(EMPTY_DELIVERY_FIELDS).filter((key) => draftForm?.[key] !== undefined).map((key) => [key, draftForm[key]])),
       note: draftForm?.note || "",
       frontPictureUrl: draftForm?.frontPictureUrl || "",
     }));
@@ -355,7 +375,7 @@ export default function TransportBookingDrawer({ open, target, onClose, onCreate
   }, [fleetTypes, selection.fleetType]);
 
   useEffect(() => {
-    if (!open || form.bookingMethod !== "distance" || !hasText(form.pickup) || !hasText(form.dropoff)) return undefined;
+    if (!open || (form.bookingMethod !== "distance" && !isDelivery) || !hasText(form.pickup) || !hasText(form.dropoff)) return undefined;
 
     let alive = true;
     const timer = window.setTimeout(async () => {
@@ -389,6 +409,7 @@ export default function TransportBookingDrawer({ open, target, onClose, onCreate
     form.dropoffPoint,
     form.pickup,
     form.pickupPoint,
+    isDelivery,
     open,
     searchCenter,
   ]);
@@ -431,9 +452,20 @@ export default function TransportBookingDrawer({ open, target, onClose, onCreate
 
   if (!open) return null;
 
+  // What the delivery form still needs: { message, field }, or null.
+  function deliveryNeeds() {
+    const gap = findDeliveryGap(form, sender);
+    if (gap) return { field: gap.field, message: t(`urrideDelivery.need.${gap.key}`) };
+    if (form.pickupTime === "schedule" && !form.scheduledAt) return { field: "time", message: t("urride.booking.needScheduledTime") };
+    if (operatorOnTrip && (form.pickupTime !== "schedule" || !isLaterPickup(form.scheduledAt))) return { field: "time", message: t("tripReminders.booking.busyNeedsLater") };
+    if (!form.senderConfirmed) return { field: "confirm", message: t("urrideDelivery.need.confirm") };
+    return null;
+  }
+
   function updateForm(patch) {
     kai.drop(...changedKeys(patch), ...(patch.scheduledAt !== undefined ? ["pickupTime"] : []));
     setForm((current) => ({ ...current, ...patch }));
+    setSendError("");
   }
 
   function updateSelection(patch) {
@@ -441,8 +473,9 @@ export default function TransportBookingDrawer({ open, target, onClose, onCreate
   }
 
   function acceptPassengerCaution() {
+    cautionsReadRef.current.add(isDelivery ? DELIVERY_CAUTION_KEY : PASSENGER_CAUTION_KEY);
     if (dontShowPassengerCaution) {
-      localStorage.setItem(PASSENGER_CAUTION_KEY, "true");
+      localStorage.setItem(isDelivery ? DELIVERY_CAUTION_KEY : PASSENGER_CAUTION_KEY, "true");
     }
     setShowPassengerCaution(false);
   }
@@ -517,6 +550,7 @@ export default function TransportBookingDrawer({ open, target, onClose, onCreate
       bookingTarget: {
         ...target,
         selection,
+        chooseService,
         fleet: selectedFleet,
         draftForm: form,
       },
@@ -525,9 +559,16 @@ export default function TransportBookingDrawer({ open, target, onClose, onCreate
 
   async function sendBooking() {
     setStatus("");
+    setSendError("");
     setStatusSuccess(false);
 
-    const nextRequirementMessage = getBookingRequirementMessage(form, bookingMode, { operatorOnTrip });
+    if (deliveryGapNow) {
+      // Say what is missing and bring it into view.
+      haptics.doubleShake("transport");
+      showDeliveryField(bodyRef.current, deliveryGapNow.field);
+      return;
+    }
+    const nextRequirementMessage = isDelivery ? "" : getBookingRequirementMessage(form, bookingMode, { operatorOnTrip });
     if (nextRequirementMessage) {
       setStatus(nextRequirementMessage);
       return;
@@ -540,13 +581,14 @@ export default function TransportBookingDrawer({ open, target, onClose, onCreate
     const lateHourAccepted = await confirmLateHour({
       country: selectionCountry,
       longitude: form.pickupPoint?.lng ?? form.pickupPoint?.longitude ?? null,
+      delivery: isDelivery,
     }).finally(() => { lateHourCheckingRef.current = false; });
     if (!lateHourAccepted) return;
 
     try {
       setSubmitting(true);
       let resolvedRoute = routeEstimate;
-      if (form.bookingMethod === "distance" && !resolvedRoute) {
+      if ((form.bookingMethod === "distance" || isDelivery) && !resolvedRoute) {
         setRouteLoading(true);
         resolvedRoute = await calculateBookingRoute(form.pickup, form.dropoff, {
           pickupPoint: form.pickupPoint,
@@ -573,6 +615,7 @@ export default function TransportBookingDrawer({ open, target, onClose, onCreate
         dropoff: form.dropoff,
         bookingMethod: form.bookingMethod,
         bookedHours: form.bookingMethod === "time" ? Number(form.bookedHours) : null,
+        ...(isDelivery ? deliveryBookingFields(form, sender, parcelLabels()) : {}),
         distanceKm: resolvedRoute?.distanceKm || null,
         pickupPoint: resolvedRoute?.pickupPoint || form.pickupPoint || null,
         destinationPoint: resolvedRoute?.destinationPoint || form.dropoffPoint || null,
@@ -590,7 +633,8 @@ export default function TransportBookingDrawer({ open, target, onClose, onCreate
 
       onCreated?.(booking);
     } catch (error) {
-      setStatus(inlineErrorMessage(error, t("urride.booking.sendError")));
+      haptics.doubleShake("transport");
+      setSendError(inlineErrorMessage(error, t("urride.booking.sendError")));
       setStatusSuccess(false);
     } finally {
       setSubmitting(false);
@@ -616,14 +660,30 @@ export default function TransportBookingDrawer({ open, target, onClose, onCreate
           className="kt-panel-enter relative flex h-full w-full max-w-2xl flex-col overflow-hidden bg-gray-50 shadow-2xl"
         >
           <header className="kt-header-glass kt-safe-panel-header flex shrink-0 items-center justify-between px-4 sm:px-5">
+            {isDelivery ? (
+              <div className="flex min-w-0 items-center gap-3" data-testid="delivery-booking-header">
+                <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-amber-500 text-slate-950">
+                  <FiPackage size={21} aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <h2 className="truncate text-xl font-black text-gray-950">{t("urrideDelivery.title")}</h2>
+                  {selectedFleet ? (
+                    <p className="truncate text-sm font-bold text-gray-600">
+                      {t("urrideDelivery.with", { operator: selectedFleet.operatorName || selectedFleet.fleetName || t("urride.booking.selectedOperatorFallback") })}
+                    </p>
+                  ) : null}
+                </div>
+              </div>
+            ) : (
             <div className="min-w-0">
               <p className="text-xs font-black uppercase tracking-[0.2em] text-emerald-700">
                 {t("urride.booking.headerEyebrow")}
               </p>
               <h2 className="mt-1 truncate text-xl font-black text-gray-950">
-                {bookingMode === "delivery" ? t("urride.booking.headerDelivery") : t("urride.booking.headerRide")}
+                {t("urride.booking.headerRide")}
               </h2>
             </div>
+            )}
 
             <button
               type="button"
@@ -635,8 +695,11 @@ export default function TransportBookingDrawer({ open, target, onClose, onCreate
             </button>
           </header>
 
-          <div className="kt-panel-scroll min-h-0 flex-1 px-4 py-4 sm:px-5">
-            <KaiHandoffNote show={kai.any} action={t("urride.booking.saveNotify")} className="mb-4" />
+          <div ref={bodyRef} className="kt-panel-scroll min-h-0 flex-1 px-4 pb-24 pt-4 sm:px-5">
+            <KaiHandoffNote show={kai.any} action={isDelivery ? t("urrideDelivery.send") : t("urride.booking.saveNotify")} className="mb-4" />
+            {chooseService ? (
+              <ServiceSwitch value={bookingMode} onChange={(mode) => updateSelection({ mode })} />
+            ) : null}
             {status ? (
               <p
                 className={`mb-4 rounded-xl p-3 text-sm font-bold ${
@@ -647,6 +710,49 @@ export default function TransportBookingDrawer({ open, target, onClose, onCreate
               </p>
             ) : null}
 
+            {isDelivery ? (
+              <DeliveryBookingForm
+                form={form}
+                onChange={updateForm}
+                sender={sender}
+                kai={kai}
+                savedPlaces={savedPlaces}
+                searchCenter={searchCenter}
+                session={locationSession}
+                routeLoading={routeLoading}
+                routeMessage={routeMessage}
+                hasRoute={Boolean(routeEstimate)}
+                carries={selectedFleet?.deliveryItems || []}
+                onPickLocation={openBookingLocationPicker}
+                disabled={submitting}
+                pickupTime={(
+                  <div data-delivery-field="time" className="grid gap-2">
+                    {operatorOnTrip ? (
+                      <p role="note" className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-bold leading-5 text-amber-900">
+                        {t("tripReminders.booking.busyNotice")}
+                      </p>
+                    ) : null}
+                    <PickupTimeFields
+                      pickupTime={form.pickupTime}
+                      scheduledAt={form.scheduledAt}
+                      allowNow={!operatorOnTrip}
+                      minScheduledAt={operatorOnTrip ? earliestLaterPickupInput() : ""}
+                      onChange={updateForm}
+                    />
+                  </div>
+                )}
+                fare={displayFleet ? (
+                  <section className="flex items-center gap-3 rounded-3xl border border-gray-200 bg-white p-4 shadow-sm">
+                    <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-emerald-50 text-emerald-700"><FiCreditCard size={20} aria-hidden="true" /></span>
+                    <span className="min-w-0">
+                      <span className="block text-[13px] font-black text-gray-800">{t("urrideDelivery.fare")}</span>
+                      <span className="block text-base font-black text-gray-950">{fareEstimate}</span>
+                    </span>
+                  </section>
+                ) : null}
+              />
+            ) : (
+              <>
             <section className="rounded-2xl border border-emerald-100 bg-white p-4 shadow-sm">
               <KaiFilled on={kai.has("bookingMethod")} labelled>
               <label className="block space-y-1">
@@ -798,22 +904,12 @@ export default function TransportBookingDrawer({ open, target, onClose, onCreate
                   key={`dropoff-${locationSession}`}
                   icon={FiNavigation}
                   savedPlaces={savedPlaces}
-                  label={bookingMode === "delivery" ? t("urride.booking.deliveryDropoffLabel") : t("urride.booking.dropoffPointLabel")}
+                  label={t("urride.booking.dropoffPointLabel")}
                   value={form.dropoff}
                   selectedPoint={form.dropoffPoint}
                   center={form.pickupPoint || searchCenter}
                   onChange={(value) => updateForm({ dropoff: value, dropoffPoint: null })}
-                  onSelect={(place, { saved = false } = {}) => {
-                    // A parcel's saved drop-off place names who receives it.
-                    const contact = saved && bookingMode === "delivery" ? getSavedAddressContact(place) : {};
-                    updateForm({
-                      dropoff: getBookingLocationInputValue(place),
-                      dropoffPoint: normalizeBookingLocationPoint(place),
-                      ...(contact.phone ? { receiverPhone: contact.phone } : {}),
-                      // A parcel goes to the drop-off: its picture is the useful one.
-                      ...(contact.frontPictureUrl ? { frontPictureUrl: contact.frontPictureUrl } : {}),
-                    });
-                  }}
+                  onSelect={(place) => updateForm({ dropoff: getBookingLocationInputValue(place), dropoffPoint: normalizeBookingLocationPoint(place) })}
                   onLocateMe={() => openBookingLocationPicker("dropoff", "current")}
                   onDropPin={() => openBookingLocationPicker("dropoff", "dropPin")}
                   placeholder={t("urride.booking.dropoffPlaceholder")}
@@ -898,38 +994,13 @@ export default function TransportBookingDrawer({ open, target, onClose, onCreate
               />
               </KaiFilled>
 
-              {bookingMode === "delivery" ? (
-                <>
-                  <KaiFilled on={kai.has("packageDescription")} labelled>
-                  <FormInput
-                    icon={FiBox}
-                    label={t("urride.booking.packageDescription")}
-                    value={form.packageDescription}
-                    onChange={(value) => updateForm({ packageDescription: value })}
-                    placeholder={t("urride.booking.packagePlaceholder")}
-                  />
-                  </KaiFilled>
-                  {/* Optional: the receiver gets the tracking link and drop-off code. */}
-                  <FormInput
-                    icon={FiPhone}
-                    label={t("urrideParcel.receiverPhone")}
-                    value={form.receiverPhone}
-                    dialCountry=""
-                    onChange={(value) => updateForm({ receiverPhone: value })}
-                    placeholder={getCountryPhoneHint()}
-                  />
-                </>
-              ) : (
-                <>
-                  <KaiFilled on={kai.has("passengers")} labelled>
-                  <label className="block space-y-1">
-                    <span className="text-xs font-black uppercase text-gray-500">{t("urride.booking.passengers")}</span>
-                    <PassengerCountSelect value={form.passengers} max={maxPassengers} onChange={(value) => updateForm({ passengers: value })} />
-                  </label>
-                  </KaiFilled>
-                  <MultiSeatNotice variant="booking" seats={maxPassengers} />
-                </>
-              )}
+                <KaiFilled on={kai.has("passengers")} labelled>
+                <label className="block space-y-1">
+                  <span className="text-xs font-black uppercase text-gray-500">{t("urride.booking.passengers")}</span>
+                  <PassengerCountSelect value={form.passengers} max={maxPassengers} onChange={(value) => updateForm({ passengers: value })} />
+                </label>
+                </KaiFilled>
+                <MultiSeatNotice variant="booking" seats={maxPassengers} />
 
               <KaiFilled on={kai.has("note")} labelled>
               <label className="block space-y-1">
@@ -962,29 +1033,36 @@ export default function TransportBookingDrawer({ open, target, onClose, onCreate
                 </div>
               </div>
             </section>
+              </>
+            )}
           </div>
 
           <footer className="kt-safe-panel-footer shrink-0 border-t border-gray-100 bg-white px-4 sm:px-5">
             <div className="grid gap-2 sm:grid-cols-[1fr_auto] sm:items-center">
+              {sendError ? (
+                <p role="alert" data-testid="booking-send-error" className="rounded-xl bg-red-50 px-3 py-2 text-sm font-bold leading-5 text-red-700">{translateUi(sendError)}</p>
+              ) : (
               <p className={`text-xs font-semibold leading-5 ${sendBlockMessage ? "text-gray-500" : "text-emerald-700"}`}>
-                {requirementMessage || fleetMessage || (isDirectedBooking
+                {requirementMessage || fleetMessage || (isDelivery && isDirectedBooking
+                  ? t("urrideDelivery.ready", { operator: selectedFleet?.operatorName || selectedFleet?.fleetName || t("urride.booking.selectedOperatorFallback") })
+                  : isDirectedBooking
                   ? t("urride.booking.readyDirected", { mode: bookingMode === "delivery" ? t("urride.booking.modeNounDelivery") : t("urride.booking.modeNounRide"), operator: selectedFleet?.operatorName || selectedFleet?.fleetName || t("urride.booking.selectedOperatorFallback") })
                   : t("urride.booking.readyOpen", { mode: bookingMode === "delivery" ? t("urride.booking.modeNounDelivery") : t("urride.booking.modeNounRide") }))}
               </p>
+              )}
 
-              <button
-                type="button"
+              <StepButton
                 onClick={sendBooking}
-                disabled={!canSendBooking}
-                className={`kt-touchable inline-flex h-12 items-center justify-center gap-2 rounded-xl px-5 text-sm font-black transition ${
-                  canSendBooking
-                    ? "bg-emerald-600 text-white hover:bg-emerald-700"
-                    : "bg-gray-200 text-gray-500"
-                }`}
-              >
-                {submitting ? <FiClock size={17} /> : <FiSend size={17} />}
-                {submitting ? t("urride.booking.saving") : t("urride.booking.saveNotify")}
-              </button>
+                busy={submitting}
+                // The delivery button always answers: it says and shows what is missing.
+                disabled={isDelivery ? routeLoading || Boolean(fleetMessage) : !canSendBooking}
+                tone={isDelivery ? "parcel" : "primary"}
+                icon={FiSend}
+                label={isDelivery ? t("urrideDelivery.send") : t("urride.booking.saveNotify")}
+                busyLabel={isDelivery ? t("urrideDelivery.sending") : t("urride.booking.saving")}
+                data-testid="booking-send"
+                className="h-12 px-5"
+              />
             </div>
           </footer>
         </aside>
@@ -994,8 +1072,8 @@ export default function TransportBookingDrawer({ open, target, onClose, onCreate
         {showPassengerCaution ? (
           <TransportCautionSheet
             icon={FiAlertTriangle}
-            eyebrow={t("urride.booking.cautionEyebrow")}
-            title={t("urride.booking.cautionTitle")}
+            eyebrow={isDelivery ? "" : t("urride.booking.cautionEyebrow")}
+            title={isDelivery ? t("urrideDelivery.cautionTitle") : t("urride.booking.cautionTitle")}
             titleId="passenger-booking-caution-title"
             dontShowAgain={dontShowPassengerCaution}
             onDontShowAgainChange={setDontShowPassengerCaution}
@@ -1004,7 +1082,7 @@ export default function TransportBookingDrawer({ open, target, onClose, onCreate
             onConfirm={acceptPassengerCaution}
             requireScroll
           >
-            <PassengerBookingCautionBody />
+            {isDelivery ? <DeliveryCautionBody /> : <PassengerBookingCautionBody />}
           </TransportCautionSheet>
         ) : null}
 
@@ -1022,6 +1100,30 @@ export default function TransportBookingDrawer({ open, target, onClose, onCreate
         ) : null}
       </div>
     </AppPortal>
+  );
+}
+
+// Booking an operator who takes both: which of the two is it?
+function ServiceSwitch({ value, onChange }) {
+  return (
+    <div className="mb-4 grid grid-cols-2 gap-2 rounded-2xl border border-gray-200 bg-white p-1.5 shadow-sm" role="radiogroup" aria-label={t("urride.booking.service")} data-testid="booking-service-switch">
+      {[
+        { mode: "ride", icon: FiUser, label: t("urride.booking.headerRide"), on: "bg-emerald-600 text-white" },
+        { mode: "delivery", icon: FiPackage, label: t("urrideDelivery.title"), on: "bg-amber-500 text-slate-950" },
+      ].map((item) => (
+        <button
+          key={item.mode}
+          type="button"
+          role="radio"
+          aria-checked={value === item.mode}
+          onClick={() => onChange(item.mode)}
+          className={`kt-pressable flex min-h-12 min-w-0 items-center justify-center gap-2 rounded-xl px-2 text-sm font-black ${value === item.mode ? item.on : "text-gray-600"}`}
+        >
+          {createElement(item.icon, { size: 17, "aria-hidden": true, className: "shrink-0" })}
+          <span className="min-w-0 leading-5">{item.label}</span>
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -1063,220 +1165,5 @@ function InfoLine({ icon, label, value }) {
         <span className="break-words">{value || t("urride.booking.pending")}</span>
       </span>
     </div>
-  );
-}
-
-// Pickup / drop-off field. Reaching it pops the passenger's saved places
-// (about two at a time, the rest scroll); typing raises the same accuracy
-// caution as every address field, and after "Enter manually" the map search
-// suggestions take over.
-// Shared with the open-booking sheet.
-export function AddressSuggestionInput({ icon, label, value, selectedPoint, center, savedPlaces = [], onChange, onSelect, onLocateMe, onDropPin, placeholder }) {
-  useUiLocale();
-  const [focused, setFocused] = useState(false);
-  const [searching, setSearching] = useState(false);
-  const [suggestions, setSuggestions] = useState([]);
-  const inputRef = useRef(null);
-  const validation = useAddressAreaValidation(value, { center, selectedPoint });
-  const caution = useAddressAccuracyCaution(value, { gate: false, lockOnEdit: true });
-  const locateMe = () => caution.act(onLocateMe);
-  const dropPin = () => caution.act(onDropPin);
-
-  useEffect(() => {
-    if (!focused) return undefined;
-
-    const text = String(value || "").trim();
-    if (text.length < 2) {
-      setSuggestions([]);
-      setSearching(false);
-      return undefined;
-    }
-
-    let alive = true;
-    const timer = window.setTimeout(async () => {
-      try {
-        setSearching(true);
-        const results = await searchLocations(text, center, { limit: 6 });
-        if (alive) setSuggestions(results || []);
-      } catch {
-        if (alive) setSuggestions([]);
-      } finally {
-        if (alive) setSearching(false);
-      }
-    }, 320);
-
-    return () => {
-      alive = false;
-      window.clearTimeout(timer);
-    };
-  }, [center, focused, value]);
-
-  const typed = String(value || "").trim();
-  const showingSavedPlace = savedPlaces.some((place) => getBookingLocationInputValue(place) === typed);
-  const showSuggestions = focused && !caution.open && !showingSavedPlace && (searching || suggestions.length > 0 || typed.length >= 2);
-
-  // A saved place carries its contact, so the caller can fill the name and
-  // phone as well; search results only fill the address.
-  function pickSavedPlace(place) {
-    caution.act(() => onSelect(place, { saved: true }));
-    setFocused(false);
-    setSuggestions([]);
-    inputRef.current?.blur();
-  }
-
-  return (
-    <div className="min-w-0 space-y-1">
-      <div className="relative">
-        <label className="block min-w-0 space-y-1">
-          <span className="inline-flex items-center gap-2 text-xs font-black uppercase text-gray-500">
-            {translateUi(label)}
-            <AddressAreaStatusIcon status={validation.status} />
-          </span>
-          <span className="relative block min-w-0">
-            {createElement(icon, {
-              size: 17,
-              className: "absolute left-3 top-1/2 -translate-y-1/2 text-gray-400",
-            })}
-            <input
-              ref={inputRef}
-              value={value}
-              onChange={caution.guardChange((event) => onChange(event.target.value))}
-              {...caution.inputProps}
-              onFocus={(event) => {
-                caution.inputProps.onFocus(event);
-                setFocused(true);
-              }}
-              onBlur={(event) => {
-                caution.inputProps.onBlur(event);
-                window.setTimeout(() => setFocused(false), 150);
-              }}
-              placeholder={translateUi(placeholder)}
-              autoComplete="street-address"
-              className="kt-address-entry-input h-12 w-full min-w-0 rounded-xl border border-gray-200 bg-gray-50 pl-10 pr-9 text-sm font-semibold outline-none focus:border-emerald-500"
-            />
-            <AddressAreaStatusIcon status={validation.status} className="absolute right-3 top-1/2 -translate-y-1/2" />
-          </span>
-        </label>
-
-        <SavedAddressSuggestions
-          open={focused && !caution.open}
-          addresses={savedPlaces}
-          query={value}
-          icon={icon}
-          onPick={pickSavedPlace}
-          className="absolute inset-x-0 bottom-full z-30 mb-1"
-        />
-
-        <AddressAccuracyCaution
-          cover
-          open={caution.open}
-          onLocateMe={locateMe}
-          onDropPin={dropPin}
-          onContinueWriting={() => {
-            caution.dismiss();
-            window.requestAnimationFrame(() => inputRef.current?.focus());
-          }}
-          title={t("addressBook.cautionTitle")}
-          message={t("addressBook.cautionMessage")}
-          details={t("urmall.biz.reg.accuracyDetails")}
-          locateLabel={t("urride.booking.locateMe")}
-          dropPinLabel={t("urride.booking.dropPin")}
-          continueLabel={t("urmall.biz.reg.accuracyContinueWriting")}
-          readMoreLabel={t("urmall.biz.reg.accuracyReadMore")}
-          readLessLabel={t("urmall.biz.reg.accuracyReadLess")}
-        />
-      </div>
-
-      {selectedPoint?.lat && selectedPoint?.lng ? (
-        <p className="rounded-xl bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-700">
-          {selectedPoint.country ? t("urride.booking.addressMatchedIn", { country: selectedPoint.country }) : t("urride.booking.addressMatched")}
-        </p>
-      ) : null}
-
-      <div className="grid grid-cols-1 gap-2">
-        <button
-          type="button"
-          onClick={locateMe}
-          className="kt-touchable inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-slate-950 px-3 text-xs font-black text-white hover:bg-slate-800"
-        >
-          <FiNavigation size={15} />
-          {t("urride.booking.locateMe")}
-        </button>
-        <button
-          type="button"
-          onClick={dropPin}
-          className="kt-touchable inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg border border-gray-200 bg-white px-3 text-xs font-black text-gray-700 hover:bg-gray-50"
-        >
-          <FiMapPin size={15} />
-          {t("urride.booking.dropPin")}
-        </button>
-      </div>
-
-      <AddressAreaResolutionCard
-        validation={validation}
-        onLocateMe={locateMe}
-        onDropPin={dropPin}
-      />
-
-      {showSuggestions ? (
-        <div className="max-h-56 overflow-y-auto rounded-2xl border border-gray-100 bg-white p-1 shadow-sm">
-          {searching ? (
-            <p className="px-3 py-3 text-xs font-black uppercase tracking-wide text-gray-400">{t("urride.booking.searchingAddresses")}</p>
-          ) : suggestions.length ? (
-            suggestions.map((place) => (
-              <button
-                key={place.id}
-                type="button"
-                onMouseDown={(event) => {
-                  event.preventDefault();
-                  caution.act(() => onSelect(place));
-                  setFocused(false);
-                  setSuggestions([]);
-                }}
-                className="flex w-full min-w-0 gap-3 rounded-xl px-3 py-2 text-left transition hover:bg-emerald-50"
-              >
-                <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-white">
-                  {createElement(icon, { size: 16 })}
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block break-words text-sm font-black text-slate-950">{place.name}</span>
-                  <span className="mt-0.5 block break-words text-xs font-bold leading-5 text-slate-500">
-                    {[place.distance, place.address || place.fullAddress, place.country].filter(Boolean).join(" - ")}
-                  </span>
-                </span>
-              </button>
-            ))
-          ) : (
-            <p className="px-3 py-3 text-xs font-bold leading-5 text-gray-500">
-              {t("urride.booking.noAddressMatch")}
-            </p>
-          )}
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
-export function FormInput({ icon, label, value, onChange, placeholder, dialCountry }) {
-  useUiLocale();
-  // A phone field: the country code is fixed text and only the number is typed.
-  const InputTag = dialCountry !== undefined ? DialCodeInput : "input";
-  return (
-    <label className="space-y-1">
-      <span className="text-xs font-black uppercase text-gray-500">{translateUi(label)}</span>
-      <span className="relative block">
-        {createElement(icon, {
-          size: 17,
-          className: "absolute left-3 top-1/2 -translate-y-1/2 text-gray-400",
-        })}
-        <InputTag
-          {...(dialCountry !== undefined ? { dialCountry } : {})}
-          value={value}
-          onChange={(event) => onChange(event.target.value)}
-          placeholder={translateUi(placeholder)}
-          className="h-12 w-full rounded-xl border border-gray-200 bg-gray-50 pl-10 pr-3 text-sm font-semibold outline-none focus:border-emerald-500"
-        />
-      </span>
-    </label>
   );
 }

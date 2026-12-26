@@ -251,6 +251,12 @@ html.dark .text-zinc-800 {
   color: #f8fafc !important;
 }
 
+/* Amber stays amber in dark mode, so the dark words on it stay dark. */
+html.dark .bg-amber-400.text-slate-950,
+html.dark .bg-amber-500.text-slate-950 {
+  color: #020617 !important;
+}
+
 html.dark .text-slate-700,
 html.dark .text-gray-700,
 html.dark .text-zinc-700 {

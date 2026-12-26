@@ -29,6 +29,8 @@ import { getOperatorDraft } from "../services/transportOperatorAccountService";
 import { getTransportCompanyDraft } from "../services/transportCompanyService";
 import VerificationDetailsModal from "./verification/VerificationDetailsModal";
 import PassengerLiveTripHeaderCard from "./live/PassengerLiveTripHeaderCard";
+import OperatorHomeRequests from "./live/OperatorHomeRequests";
+import MyParcelCards from "./live/MyParcelCards";
 import AppBackTab from "../shared/AppBackTab";
 import { fetchOperatorDashboard, getLegacyOperatorAccount, getOperatorAccount, getOperatorDocumentsOnFile, writeOperatorWorkMode } from "../services/transportOperatorAccountService";
 import { LICENCE_REQUIREMENT_KEY, NO_DOCUMENTS_ON_FILE } from "../services/operatorDocumentsOnFile";
@@ -453,7 +455,7 @@ export default function Transport({
     setNearbyAreaOpen(false);
     if (booking.kind === "operator" && booking.fleet) {
       setOpenBookingOpen(false);
-      setBookingTarget({ fleet: booking.fleet, draftForm: booking.draftForm || null, fromKai: true });
+      setBookingTarget({ fleet: booking.fleet, selection: { mode: booking.mode || "" }, draftForm: booking.draftForm || null, fromKai: true });
     } else if (booking.kind === "open") {
       setBookingTarget(null);
       setOpenBookingDraft(booking.draft || null);
@@ -701,9 +703,13 @@ export default function Transport({
     setBookingTarget(target);
   }
 
+  // "Book Ride" or "Send Delivery", whichever list the person is in; empty when
+  // they came another way.
+  const chosenService = ["ride", "delivery"].includes(fleetSelection?.mode) ? fleetSelection.mode : "";
+
   function handleBookVerificationFleet() {
     if (!verificationFleet) return;
-    openBookingTarget({ fleet: verificationFleet });
+    openBookingTarget({ fleet: verificationFleet, selection: { mode: chosenService } });
   }
 
   async function handleReportVerificationConcern(fleetOrPayload, maybePayload) {
@@ -2027,6 +2033,7 @@ export default function Transport({
       <div className={`${routePanelClass} kt-mobile-viewport`}>
         <FleetProfileScreen
           fleetId={activeFleetId}
+          service={chosenService}
           onBack={() => {
             setRouteDirection("backward");
             setActiveFleetId(null);
@@ -2262,11 +2269,40 @@ export default function Transport({
         }}
         onRegisterFleet={openOwnSurface}
       />
+      {operatorAccount?.fleetId ? (
+        <OperatorHomeRequests
+          account={operatorAccount}
+          readOnly={operatorAccount.workMode === "company" && companyAccount?.access?.serviceStatus === "suspended"}
+          onOpenRequests={(tripId) => {
+            if (tripId) openOperatorTrip(tripId);
+            else openOperatorDashboard("waiting");
+          }}
+        />
+      ) : null}
       <PassengerLiveTripHeaderCard
         onOpenTrips={(request) => {
           setActiveTripsActionRequest(request || null);
           setRouteDirection("forward");
           setActiveTripsOpen(true);
+        }}
+      />
+      <MyParcelCards
+        onSeeRider={(parcel, position) => {
+          openNearbyAreaRoute(
+            {
+              id: `parcel-${parcel.tripId}-${position.at || "live"}`,
+              type: "parcel-tracking",
+              name: t("urrideParcel.rider"),
+              category: "Parcel",
+              address: parcel.place,
+              distance: t("urrideParcel.trackParcel"),
+              status: "verified",
+              description: parcel.riderName,
+              lat: position.lat,
+              lng: position.lng,
+            },
+            { autoRoute: false },
+          );
         }}
       />
       <CompanyOperatorInvitePanel

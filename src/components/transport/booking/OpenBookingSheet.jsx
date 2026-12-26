@@ -1,9 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   FiAlertTriangle,
-  FiBox,
   FiCheckCircle,
-  FiClock,
   FiMapPin,
   FiNavigation,
   FiPackage,
@@ -44,7 +42,7 @@ import { raisedOffer } from "../../services/broadcastBookingModels";
 import { requestPreciseLocation } from "../../services/preciseLocationAccess";
 import FindingOperatorSheet from "./FindingOperatorSheet";
 import GrowLocalShareCard from "../../shared/GrowLocalShareCard";
-import { AddressSuggestionInput, FormInput } from "./TransportBookingDrawer";
+import { AddressSuggestionInput, FormInput } from "./bookingInputs";
 import { getBookingPickerLabels } from "./bookingPickerLabels";
 import { PassengerCountSelect, PickupTimeFields } from "./bookingFields";
 import { getBookingLocationInputValue, normalizeBookingLocationPoint } from "./bookingLocationPreferences";
@@ -56,6 +54,11 @@ import MultiSeatNotice from "../shared/MultiSeatNotice";
 import { getSavedAddressContact } from "../../shared/savedAddresses/savedAddressModel";
 import FrontPictureField from "../../shared/frontPicture/FrontPictureField";
 import { KaiFilled, KaiHandoffNote } from "../../ai/KaiFilled";
+import { deliveryBookingFields, EMPTY_DELIVERY_FIELDS } from "../../services/deliveryBooking";
+import DeliveryBookingForm from "./DeliveryBookingForm";
+import DeliveryCautionBody from "./DeliveryCautionBody";
+import { findDeliveryGap, parcelLabels, showDeliveryField, useDeliverySender } from "./deliveryFormSupport";
+import StepButton from "../shared/StepButton";
 import { changedKeys, kaiFilledKeys, useKaiFilled } from "../../ai/kaiFilledFields";
 
 const OFFER_KEYS = ["economy", "average", "priority"];
@@ -79,13 +82,16 @@ const EMPTY_FORM = {
   frontPictureUrl: "",
   pickupTime: "now",
   scheduledAt: "",
+  ...EMPTY_DELIVERY_FIELDS,
 };
 
 const OPEN_BOOKING_CAUTION_KEY = "kunthai-open-booking-caution-accepted";
+// The same notice as in the delivery form of a chosen operator.
+const DELIVERY_CAUTION_KEY = "kunthai-delivery-booking-caution-accepted";
 
-function readCautionAccepted() {
+function readCautionAccepted(key = OPEN_BOOKING_CAUTION_KEY) {
   try {
-    return localStorage.getItem(OPEN_BOOKING_CAUTION_KEY) === "true";
+    return localStorage.getItem(key) === "true";
   } catch {
     return false;
   }
@@ -102,7 +108,7 @@ function hasCoordinates(point) {
 function StepHeading({ number, title, done }) {
   return (
     <div className="mb-3 flex items-center gap-3">
-      <span className={`grid h-7 w-7 flex-none place-items-center rounded-full text-xs font-black ${done ? "bg-emerald-600 text-white" : "bg-slate-900 text-white"}`}>
+      <span className={`grid h-7 w-7 flex-none place-items-center rounded-full text-xs font-black ${done ? "bg-emerald-600 text-white" : "bg-slate-700 text-white"}`}>
         {done ? <FiCheckCircle size={15} aria-hidden="true" /> : number}
       </span>
       <h3 className="min-w-0 text-base font-black text-slate-950">{translateUi(title)}</h3>
@@ -151,7 +157,8 @@ export default function OpenBookingSheet({ open, draft = null, onClose, onOpenTr
   // Android's Back and a swipe from the left edge close the sheet, which
   // follows the finger (data-swipe-follow).
   // The caution card covers it all, so there a swipe goes back at once.
-  const [showCaution, setShowCaution] = useState(false);
+  // "open": how open booking works; "delivery": what a sender must know.
+  const [showCaution, setShowCaution] = useState("");
   const requestBack = useBrowserBack(open, () => requestCloseRef.current?.(), "open-booking", { transient: true, swipe: showCaution ? "back" : "own" });
   const swipeRef = useBackSwipeRegistration(open, requestBack);
   const country = getActiveCountryProfile();
@@ -188,6 +195,10 @@ export default function OpenBookingSheet({ open, draft = null, onClose, onOpenTr
   // The booking just sent: the live "Finding an operator…" panel replaces the form.
   const [finding, setFinding] = useState(null);
   const findingPhaseRef = useRef("");
+
+  const isDelivery = mode === "delivery";
+  const sender = useDeliverySender(open && isDelivery);
+  const bodyRef = useRef(null);
 
   const vehicleOptions = mode === "delivery" ? capabilities.deliveryOptions : mode === "ride" ? capabilities.rideOptions : [];
   const vehicle = vehicleOptions.find((option) => option.value === fleetType) || null;
@@ -226,7 +237,7 @@ export default function OpenBookingSheet({ open, draft = null, onClose, onOpenTr
       kai.clear();
     }
     setNotice("");
-    setShowCaution(!readCautionAccepted());
+    setShowCaution(!readCautionAccepted() ? "open" : draft?.mode === "delivery" && !readCautionAccepted(DELIVERY_CAUTION_KEY) ? "delivery" : "");
     setDontShowCaution(false);
     setFinding(null);
     findingPhaseRef.current = "";
@@ -354,6 +365,10 @@ export default function OpenBookingSheet({ open, draft = null, onClose, onOpenTr
     setMode(nextMode);
     setFleetType("");
     setNotice("");
+    if (nextMode === "delivery" && !readCautionAccepted(DELIVERY_CAUTION_KEY)) {
+      setDontShowCaution(false);
+      setShowCaution("delivery");
+    }
   }
 
   function chooseVehicle(value) {
@@ -375,9 +390,23 @@ export default function OpenBookingSheet({ open, draft = null, onClose, onOpenTr
     setAreaPicker(null);
   }
 
+  // What a delivery still needs: { message, field }, or null.
+  function deliveryNeeds() {
+    const gap = findDeliveryGap(form, sender);
+    if (gap) return { field: gap.field, message: t(`urrideDelivery.need.${gap.key}`) };
+    if (routeLoading) return { field: "dropoff", message: t("urride.booking.calculatingRoute") };
+    if (!pickupPoint) return { field: "pickup", message: translateUi("Use Locate me or Drop pin for your pickup so nearby operators can be found.") };
+    if (form.pickupTime === "schedule" && !form.scheduledAt) return { field: "time", message: t("urride.booking.needScheduledTime") };
+    if (form.pickupTime === "schedule" && new Date(form.scheduledAt).getTime() < Date.now()) return { field: "time", message: translateUi("Choose a pickup time in the future.") };
+    if (!(offerAmount > 0)) return { field: "fare", message: translateUi("Choose or enter the fare you are offering.") };
+    if (!form.senderConfirmed) return { field: "confirm", message: t("urrideDelivery.need.confirm") };
+    return null;
+  }
+
   function requirementMessage() {
     if (!mode) return translateUi("Choose ride or delivery.");
     if (!vehicle) return translateUi("Choose a vehicle.");
+    if (isDelivery) return deliveryNeeds()?.message || "";
     if (!hasText(form.pickup)) return t("urride.booking.needPickup");
     if (!hasText(form.dropoff)) return t("urride.booking.needDropoff");
     if (routeLoading) return t("urride.booking.calculatingRoute");
@@ -385,7 +414,6 @@ export default function OpenBookingSheet({ open, draft = null, onClose, onOpenTr
     if (!hasText(form.passengerName)) return t("urride.booking.needName");
     const phone = validateInternationalPhone(form.phone);
     if (!phone.valid) return phone.message;
-    if (mode === "delivery" && !hasText(form.packageDescription)) return t("urride.booking.needPackage");
     if (form.pickupTime === "schedule" && !form.scheduledAt) return t("urride.booking.needScheduledTime");
     if (form.pickupTime === "schedule" && new Date(form.scheduledAt).getTime() < Date.now()) return translateUi("Choose a pickup time in the future.");
     if (!(offerAmount > 0)) return translateUi("Choose or enter the fare you are offering.");
@@ -399,6 +427,7 @@ export default function OpenBookingSheet({ open, draft = null, onClose, onOpenTr
     if (message) {
       setNotice(message);
       haptics.doubleShake("transport");
+      if (isDelivery && vehicle) showDeliveryField(bodyRef.current, deliveryNeeds()?.field);
       return;
     }
     // Late evening, night or early morning in the booking country: the
@@ -408,6 +437,7 @@ export default function OpenBookingSheet({ open, draft = null, onClose, onOpenTr
     const lateHourAccepted = await confirmLateHour({
       country: country?.iso2,
       longitude: pickupPoint?.lng ?? pickupPoint?.longitude ?? null,
+      delivery: isDelivery,
     }).finally(() => { lateHourCheckingRef.current = false; });
     if (!lateHourAccepted) return;
     setSending(true);
@@ -416,6 +446,7 @@ export default function OpenBookingSheet({ open, draft = null, onClose, onOpenTr
       haptics.medium("transport");
       const booking = await createBroadcastBooking({
         ...form,
+        ...(isDelivery ? deliveryBookingFields(form, sender, parcelLabels()) : {}),
         mode,
         fleetType,
         pickupPoint,
@@ -475,6 +506,82 @@ export default function OpenBookingSheet({ open, draft = null, onClose, onOpenTr
     send();
   }
 
+  // The fare is offered the same way for a ride and a parcel.
+  const fareSection = vehicle ? (
+    <section data-delivery-field="fare" className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
+      <StepHeading number={4} title="Your fare offer" done={offerAmount > 0} />
+      {pricesLoading ? (
+        <p className="rounded-xl bg-slate-50 px-3 py-3 text-sm font-bold text-slate-500">{translateUi("Checking what operators charge...")}</p>
+      ) : offers ? (
+        <>
+          <KaiFilled on={kai.has("offerChoice") && offerChoice !== "custom"} box>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3" role="radiogroup" aria-label={translateUi("Your fare offer")}>
+            {OFFER_KEYS.map((key) => (
+              <button
+                key={key}
+                type="button"
+                role="radio"
+                aria-checked={offerChoice === key}
+                onClick={() => chooseOffer(key)}
+                className={`kt-pressable flex min-w-0 flex-row items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-left transition sm:flex-col sm:items-start sm:justify-start ${
+                  offerChoice === key ? "border-emerald-500 bg-emerald-50" : "border-slate-200 bg-white hover:border-slate-300"
+                }`}
+              >
+                <span className="min-w-0">
+                  <span className="block text-xs font-black uppercase tracking-wide text-slate-500">{translateUi(OFFER_LABELS[key])}</span>
+                  <span className="mt-0.5 block break-words text-[11px] font-bold leading-4 text-slate-500">{translateUi(OFFER_HINTS[key])}</span>
+                </span>
+                <span className="flex-none text-lg font-black text-slate-950">{formatCountryMoney(offers[key], currency)}</span>
+              </button>
+            ))}
+          </div>
+          </KaiFilled>
+          <p className="mt-2 text-xs font-semibold leading-5 text-slate-500">
+            {route?.distanceKm
+              ? translateUi("Based on what {value0} operators charge for about {value1}.", { value0: offers.sampleSize, value1: formatBookingDistance(route.distanceKm) })
+              : translateUi("Based on what {value0} operators charge. Add both points for a route-based price.", { value0: offers.sampleSize })}
+          </p>
+        </>
+      ) : (
+        <p className="rounded-xl bg-amber-50 px-3 py-3 text-sm font-bold text-amber-800">
+          {translateUi("Operators of this vehicle have not published prices yet. Enter the fare you are offering.")}
+        </p>
+      )}
+
+      <KaiFilled on={kai.has("offerChoice") && offerChoice === "custom"} className="mt-3">
+      <label className={`flex items-center gap-3 rounded-2xl border px-4 py-3 ${offerChoice === "custom" ? "border-emerald-500 bg-emerald-50" : "border-slate-200 bg-white"}`}>
+        <input
+          type="radio"
+          name="open-booking-offer"
+          checked={offerChoice === "custom"}
+          onChange={() => chooseOffer("custom")}
+          className="h-5 w-5 flex-none accent-emerald-600"
+        />
+        <span className="min-w-0 flex-1 text-sm font-black text-slate-800">{translateUi("Own amount")}</span>
+        <span className="flex flex-none items-center gap-2">
+          <span className="text-sm font-black text-slate-500">{currency}</span>
+          <input
+            type="number"
+            inputMode="decimal"
+            min="1"
+            step="1"
+            value={customAmount}
+            onFocus={() => setOfferChoice("custom")}
+            onChange={(event) => {
+              kai.drop("offerChoice");
+              setOfferChoice("custom");
+              setCustomAmount(event.target.value);
+            }}
+            placeholder={translateUi("Amount")}
+            aria-label={translateUi("Own amount")}
+            className="h-10 w-28 rounded-xl border border-slate-200 bg-white px-3 text-right text-sm font-black text-slate-950 outline-none focus:border-emerald-500"
+          />
+        </span>
+      </label>
+      </KaiFilled>
+    </section>
+  ) : null;
+
   return (
     <AppPortal>
       <div className="fixed inset-0 z-[1200] flex justify-end">
@@ -523,7 +630,7 @@ export default function OpenBookingSheet({ open, draft = null, onClose, onOpenTr
             />
           ) : (
             <>
-              <div className="kt-panel-scroll min-h-0 flex-1 space-y-4 px-4 py-4 sm:px-5">
+              <div ref={bodyRef} className="kt-panel-scroll min-h-0 flex-1 space-y-4 px-4 pb-24 pt-4 sm:px-5">
                 <KaiHandoffNote show={kai.any} action={translateUi("Send to nearby operators")} />
                 <p className="rounded-2xl border border-emerald-100 bg-emerald-50 p-3 text-sm font-semibold leading-6 text-emerald-900">
                   {translateUi("No operator to choose: the nearest operators get your request and the first to accept takes the trip.")}
@@ -560,6 +667,31 @@ export default function OpenBookingSheet({ open, draft = null, onClose, onOpenTr
 
                 {vehicle ? (
                   <>
+                    {isDelivery ? (
+                    <div>
+                      <div className="px-1"><StepHeading number={3} title={t("urrideDelivery.title")} done={!findDeliveryGap(form, sender)} /></div>
+                      <DeliveryBookingForm
+                        form={form}
+                        onChange={updateForm}
+                        sender={sender}
+                        kai={kai}
+                        savedPlaces={savedPlaces}
+                        searchCenter={searchCenter}
+                        session={session}
+                        routeLoading={routeLoading}
+                        routeMessage={routeMessage}
+                        hasRoute={Boolean(route)}
+                        onPickLocation={(kind, start) => setAreaPicker({ kind, start })}
+                        disabled={sending}
+                        pickupTime={(
+                          <div data-delivery-field="time">
+                            <PickupTimeFields pickupTime={form.pickupTime} scheduledAt={form.scheduledAt} onChange={(patch) => updateForm(patch)} />
+                          </div>
+                        )}
+                        fare={fareSection}
+                      />
+                    </div>
+                    ) : (
                     <section className="grid gap-3 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
                       <StepHeading number={3} title="Route and details" done={Boolean(pickupPoint && hasText(form.dropoff))} />
                       <div className="grid gap-3 md:grid-cols-2">
@@ -593,7 +725,7 @@ export default function OpenBookingSheet({ open, draft = null, onClose, onOpenTr
                           key={`open-dropoff-${session}`}
                           icon={FiNavigation}
                           savedPlaces={savedPlaces}
-                          label={mode === "delivery" ? t("urride.booking.deliveryDropoffLabel") : t("urride.booking.dropoffPointLabel")}
+                          label={t("urride.booking.dropoffPointLabel")}
                           value={form.dropoff}
                           selectedPoint={form.dropoffPoint}
                           center={form.pickupPoint || searchCenter}
@@ -635,27 +767,13 @@ export default function OpenBookingSheet({ open, draft = null, onClose, onOpenTr
                         </KaiFilled>
                       </div>
 
-                      {mode === "delivery" ? (
-                        <KaiFilled on={kai.has("packageDescription")} labelled>
-                        <FormInput
-                          icon={FiBox}
-                          label={t("urride.booking.packageDescription")}
-                          value={form.packageDescription}
-                          onChange={(value) => updateForm({ packageDescription: value })}
-                          placeholder={t("urride.booking.packagePlaceholder")}
-                        />
-                        </KaiFilled>
-                      ) : (
-                        <>
-                          <KaiFilled on={kai.has("passengers")} labelled>
-                          <label className="block space-y-1">
-                            <span className="text-xs font-black uppercase text-gray-500">{t("urride.booking.passengers")}</span>
-                            <PassengerCountSelect value={form.passengers} max={maxPassengers} onChange={(value) => updateForm({ passengers: value })} />
-                          </label>
-                          </KaiFilled>
-                          <MultiSeatNotice variant="booking" seats={maxPassengers} />
-                        </>
-                      )}
+                      <KaiFilled on={kai.has("passengers")} labelled>
+                      <label className="block space-y-1">
+                        <span className="text-xs font-black uppercase text-gray-500">{t("urride.booking.passengers")}</span>
+                        <PassengerCountSelect value={form.passengers} max={maxPassengers} onChange={(value) => updateForm({ passengers: value })} />
+                      </label>
+                      </KaiFilled>
+                      <MultiSeatNotice variant="booking" seats={maxPassengers} />
 
                       <KaiFilled on={kai.has("pickupTime")} labelled>
                       <PickupTimeFields
@@ -684,80 +802,11 @@ export default function OpenBookingSheet({ open, draft = null, onClose, onOpenTr
                         disabled={sending}
                       />
                     </section>
+                    )}
 
-                    <section className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
-                      <StepHeading number={4} title="Your fare offer" done={offerAmount > 0} />
-                      {pricesLoading ? (
-                        <p className="rounded-xl bg-slate-50 px-3 py-3 text-sm font-bold text-slate-500">{translateUi("Checking what operators charge...")}</p>
-                      ) : offers ? (
-                        <>
-                          <KaiFilled on={kai.has("offerChoice") && offerChoice !== "custom"} box>
-                          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3" role="radiogroup" aria-label={translateUi("Your fare offer")}>
-                            {OFFER_KEYS.map((key) => (
-                              <button
-                                key={key}
-                                type="button"
-                                role="radio"
-                                aria-checked={offerChoice === key}
-                                onClick={() => chooseOffer(key)}
-                                className={`kt-pressable flex min-w-0 flex-row items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-left transition sm:flex-col sm:items-start sm:justify-start ${
-                                  offerChoice === key ? "border-emerald-500 bg-emerald-50" : "border-slate-200 bg-white hover:border-slate-300"
-                                }`}
-                              >
-                                <span className="min-w-0">
-                                  <span className="block text-xs font-black uppercase tracking-wide text-slate-500">{translateUi(OFFER_LABELS[key])}</span>
-                                  <span className="mt-0.5 block break-words text-[11px] font-bold leading-4 text-slate-500">{translateUi(OFFER_HINTS[key])}</span>
-                                </span>
-                                <span className="flex-none text-lg font-black text-slate-950">{formatCountryMoney(offers[key], currency)}</span>
-                              </button>
-                            ))}
-                          </div>
-                          </KaiFilled>
-                          <p className="mt-2 text-xs font-semibold leading-5 text-slate-500">
-                            {route?.distanceKm
-                              ? translateUi("Based on what {value0} operators charge for about {value1}.", { value0: offers.sampleSize, value1: formatBookingDistance(route.distanceKm) })
-                              : translateUi("Based on what {value0} operators charge. Add both points for a route-based price.", { value0: offers.sampleSize })}
-                          </p>
-                        </>
-                      ) : (
-                        <p className="rounded-xl bg-amber-50 px-3 py-3 text-sm font-bold text-amber-800">
-                          {translateUi("Operators of this vehicle have not published prices yet. Enter the fare you are offering.")}
-                        </p>
-                      )}
+                    {isDelivery ? null : fareSection}
 
-                      <KaiFilled on={kai.has("offerChoice") && offerChoice === "custom"} className="mt-3">
-                      <label className={`flex items-center gap-3 rounded-2xl border px-4 py-3 ${offerChoice === "custom" ? "border-emerald-500 bg-emerald-50" : "border-slate-200 bg-white"}`}>
-                        <input
-                          type="radio"
-                          name="open-booking-offer"
-                          checked={offerChoice === "custom"}
-                          onChange={() => chooseOffer("custom")}
-                          className="h-5 w-5 flex-none accent-emerald-600"
-                        />
-                        <span className="min-w-0 flex-1 text-sm font-black text-slate-800">{translateUi("Own amount")}</span>
-                        <span className="flex flex-none items-center gap-2">
-                          <span className="text-sm font-black text-slate-500">{currency}</span>
-                          <input
-                            type="number"
-                            inputMode="decimal"
-                            min="1"
-                            step="1"
-                            value={customAmount}
-                            onFocus={() => setOfferChoice("custom")}
-                            onChange={(event) => {
-                              kai.drop("offerChoice");
-                              setOfferChoice("custom");
-                              setCustomAmount(event.target.value);
-                            }}
-                            placeholder={translateUi("Amount")}
-                            aria-label={translateUi("Own amount")}
-                            className="h-10 w-28 rounded-xl border border-slate-200 bg-white px-3 text-right text-sm font-black text-slate-950 outline-none focus:border-emerald-500"
-                          />
-                        </span>
-                      </label>
-                      </KaiFilled>
-                    </section>
-
+                    {isDelivery ? null : (
                     <section className="rounded-2xl border border-amber-200 bg-amber-50 p-4">
                       <div className="flex items-start gap-3">
                         <FiAlertTriangle className="mt-0.5 shrink-0 text-amber-700" size={20} aria-hidden="true" />
@@ -767,6 +816,7 @@ export default function OpenBookingSheet({ open, draft = null, onClose, onOpenTr
                         </div>
                       </div>
                     </section>
+                    )}
                   </>
                 ) : null}
               </div>
@@ -779,20 +829,22 @@ export default function OpenBookingSheet({ open, draft = null, onClose, onOpenTr
                   <GrowLocalShareCard service="urride" delivery={mode === "delivery"} compact className="mb-2" />
                 ) : null}
                 <div className="grid gap-2 sm:grid-cols-[1fr_auto] sm:items-center">
-                  <p className={`text-xs font-semibold leading-5 ${blocker ? "text-gray-500" : "text-emerald-700"}`}>
-                    {blocker || translateUi("Ready: your {value0} request goes to the nearest {value1} operators.", { value0: modeNoun, value1: translateUi(vehicle?.label || "") })}
-                  </p>
-                  <button
-                    type="button"
+                  {/* "Ready" would contradict "No operators…" right above it. */}
+                  {!blocker && notice && notice === inviteNotice ? null : (
+                    <p className={`text-xs font-semibold leading-5 ${blocker ? "text-gray-500" : "text-emerald-700"}`}>
+                      {blocker || translateUi("Ready: your {value0} request goes to the nearest {value1} operators.", { value0: modeNoun, value1: translateUi(vehicle?.label || "") })}
+                    </p>
+                  )}
+                  <StepButton
                     onClick={send}
-                    disabled={sending}
-                    className={`kt-touchable inline-flex h-12 items-center justify-center gap-2 rounded-xl px-5 text-sm font-black transition ${
-                      blocker ? "bg-gray-200 text-gray-600" : "bg-emerald-600 text-white hover:bg-emerald-700"
-                    }`}
-                  >
-                    {sending ? <FiClock size={17} aria-hidden="true" /> : <FiSend size={17} aria-hidden="true" />}
-                    {sending ? translateUi("Sending...") : translateUi("Send to nearby operators")}
-                  </button>
+                    busy={sending}
+                    tone={isDelivery ? "parcel" : blocker ? "waiting" : "primary"}
+                    icon={FiSend}
+                    label={translateUi("Send to nearby operators")}
+                    busyLabel={isDelivery ? t("urrideDelivery.sending") : translateUi("Sending...")}
+                    data-testid="open-booking-send"
+                    className="h-12 px-5"
+                  />
                 </div>
               </footer>
             </>
@@ -802,8 +854,8 @@ export default function OpenBookingSheet({ open, draft = null, onClose, onOpenTr
         {showCaution ? (
           <TransportCautionSheet
             icon={FiRadio}
-            eyebrow={translateUi("Open booking")}
-            title={t("urride.booking.cautionTitle")}
+            eyebrow={showCaution === "delivery" ? "" : translateUi("Open booking")}
+            title={showCaution === "delivery" ? t("urrideDelivery.cautionTitle") : t("urride.booking.cautionTitle")}
             titleId="open-booking-caution-title"
             requireScroll
             dontShowAgain={dontShowCaution}
@@ -813,14 +865,16 @@ export default function OpenBookingSheet({ open, draft = null, onClose, onOpenTr
             onConfirm={() => {
               if (dontShowCaution) {
                 try {
-                  localStorage.setItem(OPEN_BOOKING_CAUTION_KEY, "true");
+                  localStorage.setItem(showCaution === "delivery" ? DELIVERY_CAUTION_KEY : OPEN_BOOKING_CAUTION_KEY, "true");
                 } catch {
                   // Storage is optional: the card simply shows again next time.
                 }
               }
-              setShowCaution(false);
+              setShowCaution("");
             }}
           >
+            {showCaution === "delivery" ? <DeliveryCautionBody /> : (
+            <>
             {/* Everything the selected-fleet caution says applies here too, so
                 it comes first; the open-booking rules follow. */}
             <p className="mb-2 text-xs font-black uppercase tracking-wide text-emerald-700">{t("urride.booking.cautionEyebrow")}</p>
@@ -832,6 +886,8 @@ export default function OpenBookingSheet({ open, draft = null, onClose, onOpenTr
                 <li>{translateUi("Operators see the fare you offer and decide whether to accept it. Average or Priority usually gets a faster pickup.")}</li>
                 <li>{translateUi("Before you ride or hand over a package, check the operator's name and plate in Trips. Built-in payments are not active yet: agree the fare in person and never share PINs or OTPs.")}</li>
             </ol>
+            </>
+            )}
           </TransportCautionSheet>
         ) : null}
 

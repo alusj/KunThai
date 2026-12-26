@@ -242,7 +242,8 @@ function mapTrip(row, operatorContact = null, fleet = null) {
     id: row.id,
     tripType: tripType === "delivery" ? "delivery" : "ride",
     mode: tripType === "delivery" ? "Delivery" : "Ride",
-    title: row.title || (tripType === "delivery" ? "Delivery booking" : "Ride booking"),
+    // A delivery is known by what is in it, not by "Bike delivery request".
+    title: (tripType === "delivery" ? row.package_description || row.title || "Delivery booking" : row.title || "Ride booking"),
     fleetId: row.fleet_id,
     openBookingId: row.open_booking_id || "",
     status: formatStatusLabel(row.status),
@@ -267,6 +268,8 @@ function mapTrip(row, operatorContact = null, fleet = null) {
       : null,
     contactPhone: row.contact_phone || "",
     packageDescription: row.package_description || "",
+    receiverName: row.receiver_name || "",
+    receiverPhone: row.receiver_phone || "",
     tripNote: row.trip_note || "",
     priority: ["pending_confirmation", "waiting_operator", "requested"].includes(row.status) ? "pending" : "live",
     step: getTripStep(row.status),
@@ -289,6 +292,25 @@ function mapTrip(row, operatorContact = null, fleet = null) {
     operatorPhone,
     operatorName,
     fleet: fleet ? { ...fleet, operatorPhone, operatorName: operatorName || fleet.operatorName } : fleet,
+  };
+}
+
+/**
+ * A trip as it is right after a step was saved, from the row the server sent
+ * back: shown at once, while the full list loads again behind it.
+ */
+export function movedPassengerTrip(trip, row) {
+  if (!row?.status) return trip;
+  return {
+    ...trip,
+    status: formatStatusLabel(row.status),
+    rawStatus: row.status,
+    group: getTripGroup(row.status),
+    stage: formatTripStage(row),
+    step: getTripStep(row.status),
+    startedAt: row.started_at || trip.startedAt,
+    pausedAt: row.paused_at || "",
+    pausedSeconds: Number(row.paused_seconds || 0),
   };
 }
 

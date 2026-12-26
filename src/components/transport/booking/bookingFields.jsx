@@ -28,7 +28,7 @@ export function PickupTimeFields({ pickupTime = "now", scheduledAt = "", allowNo
   useI18n();
   return (
     <div className="grid gap-3 md:grid-cols-3">
-      <label className="space-y-1">
+      <label className="block min-w-0 space-y-1">
         <span className="text-xs font-black uppercase text-gray-500">{t("urride.booking.pickupTime")}</span>
         <select
           value={pickupTime}
@@ -40,17 +40,21 @@ export function PickupTimeFields({ pickupTime = "now", scheduledAt = "", allowNo
         </select>
       </label>
 
-      <label className="space-y-1 md:col-span-2">
-        <span className="text-xs font-black uppercase text-gray-500">{t("urride.booking.scheduledTime")}</span>
-        <input
-          type="datetime-local"
-          value={scheduledAt}
-          min={minScheduledAt || undefined}
-          onChange={(event) => onChange({ scheduledAt: event.target.value })}
-          disabled={pickupTime !== "schedule"}
-          className="h-12 w-full rounded-xl border border-gray-200 bg-gray-50 px-3 text-sm font-semibold text-gray-950 outline-none focus:border-emerald-500 disabled:text-gray-400"
-        />
-      </label>
+      {/* The time is asked only for a later pickup. */}
+      {pickupTime === "schedule" || !allowNow ? (
+        <label className="block min-w-0 space-y-1 md:col-span-2">
+          <span className="text-xs font-black uppercase text-gray-500">{t("urride.booking.scheduledTime")}</span>
+          <input
+            type="datetime-local"
+            value={scheduledAt}
+            min={minScheduledAt || undefined}
+            onChange={(event) => onChange({ scheduledAt: event.target.value })}
+            // iOS keeps this field wider than its box unless its own look is off,
+            // and then writes the date at the top, centred.
+            className="flex h-12 w-full items-center min-w-0 max-w-full appearance-none rounded-xl border border-gray-200 bg-gray-50 px-3 text-start text-sm font-semibold [&::-webkit-date-and-time-value]:text-start text-gray-950 outline-none focus:border-emerald-500"
+          />
+        </label>
+      ) : null}
     </div>
   );
 }

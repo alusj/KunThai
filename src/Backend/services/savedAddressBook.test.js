@@ -11,6 +11,10 @@ const urmallMenuSource = read("components/Marketplace/MarketplaceHeader/Menu/Men
 const urrideMenuSource = read("components/transport/header/TransportMenuDrawer.jsx");
 const orderSource = read("components/Marketplace/Browse/ProductDetailDrawer.jsx");
 const bookingSource = read("components/transport/booking/TransportBookingDrawer.jsx");
+const openBookingSource = read("components/transport/booking/OpenBookingSheet.jsx");
+const deliverySource = read("components/transport/booking/DeliveryBookingForm.jsx");
+// The address input that Book a Ride, Send Delivery and the open booking share.
+const bookingInputSource = read("components/transport/booking/bookingInputs.jsx");
 const addressFieldSource = read("components/shared/AddressLocationField.jsx");
 const registrationSource = read("components/Marketplace/MarketplaceHeader/Business/BusinessRegistration/LocationContactStep.jsx");
 const transportServiceSource = read("components/services/passengerTransportService.js");
@@ -36,10 +40,14 @@ test("the caution card has a clear amber border and stacks Locate me, Drop a pin
 });
 
 test("every address field waits for the first character, then covers itself with the caution", () => {
-  for (const source of [bookSource, orderSource, bookingSource, addressFieldSource, registrationSource]) {
+  for (const source of [bookSource, orderSource, bookingInputSource, addressFieldSource, registrationSource]) {
     assert.match(source, /useAddressAccuracyCaution\([^)]*\{ gate: false, lockOnEdit: true \}\)/);
     assert.match(source, /<AddressAccuracyCaution\s*\n\s*cover\n/);
     assert.match(source, /guardChange\(/);
+  }
+  for (const source of [bookingSource, openBookingSource, deliverySource]) {
+    assert.match(source, /import \{[^}]*\bAddressSuggestionInput\b[^}]*\} from "\.\/bookingInputs"/);
+    assert.match(source, /<AddressSuggestionInput\b/);
   }
 });
 
@@ -67,8 +75,14 @@ test("reaching an order or booking address field pops the saved locations", () =
   assert.match(suggestionsSource, /max-h-\[7\.6rem\] overflow-y-auto/);
   assert.match(orderSource, /<SavedAddressSuggestions[\s\S]*?addresses=\{savedAddresses\}/);
   // Pickup and drop-off both receive the passenger's saved places.
-  assert.equal((bookingSource.match(/savedPlaces=\{savedPlaces\}/g) || []).length, 2);
-  assert.match(bookingSource, /<SavedAddressSuggestions[\s\S]*?addresses=\{savedPlaces\}/);
+  for (const source of [bookingSource, openBookingSource, deliverySource]) {
+    const fields = source.match(/<AddressSuggestionInput\b[\s\S]*?\/>/g) || [];
+    assert.ok(fields.length >= 2);
+    for (const field of fields) assert.match(field, /savedPlaces=\{savedPlaces\}/);
+  }
+  // Send Delivery inside the booking drawer gets them too.
+  assert.match(bookingSource, /<DeliveryBookingForm\b[\s\S]*?savedPlaces=\{savedPlaces\}/);
+  assert.match(bookingInputSource, /<SavedAddressSuggestions[\s\S]*?addresses=\{savedPlaces\}/);
 });
 
 test("every language has the same saved-location copy", () => {

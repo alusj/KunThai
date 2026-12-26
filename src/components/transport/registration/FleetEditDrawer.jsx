@@ -38,6 +38,8 @@ import { t as i18nText } from "../../../i18n/index";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../../i18n/index.js";
 import { inlineErrorMessage } from "../../../Backend/services/friendlyErrorService";
 import usePhoneInUse from "../../../Backend/hooks/usePhoneInUse";
+import { needsDeliverySetup } from "../../services/deliverySetup";
+import DeliverySetupSheet from "../operator/DeliverySetupSheet";
 import { useAiScreen } from "../../../Backend/services/ai/aiScreenContext";
 import { buildFleetRegistrationAiContext } from "./fleetRegistrationAi";
 import NeedsAttentionTag from "../../shared/NeedsAttentionTag";
@@ -110,6 +112,8 @@ export default function FleetEditDrawer({ account, onBack, onSaved }) {
   const [savedIndex, setSavedIndex] = useState(-1);
   const [savingIndex, setSavingIndex] = useState(-1);
   const [error, setError] = useState("");
+  // The service being switched to while its delivery questions are open.
+  const [setupCategory, setSetupCategory] = useState("");
 
   const formCountry = form.currency || form.countryCode || form.country;
 
@@ -142,7 +146,7 @@ export default function FleetEditDrawer({ account, onBack, onSaved }) {
       fieldErrors: {},
       stepError: error,
       update,
-      updateCategory: (value) => update("category", value),
+      updateCategory: chooseCategory,
       updateAnswer,
     });
     return {
@@ -158,17 +162,36 @@ export default function FleetEditDrawer({ account, onBack, onSaved }) {
     };
   });
 
-  function normalizedAnswers() {
+  function normalizedAnswers(given = answers) {
     return questions.reduce(
       (next, question) => ({
         ...next,
-        [question.key]: question.type === "select" ? answers[question.key] || "Yes" : answers[question.key] || "",
+        [question.key]: question.type === "select" ? given[question.key] || "Yes" : given[question.key] || "",
       }),
-      answers,
+      given,
     );
   }
 
-  async function handleSave(index) {
+  // Adding deliveries to a riding fleet asks about the box, the items and the
+  // load first (once); going back to rides asks nothing.
+  function chooseCategory(value) {
+    if (/deliver|both/i.test(value) && needsDeliverySetup({ answers, category: form.category })) setSetupCategory(value);
+    else update("category", value);
+  }
+
+  // The answers are saved with the new service, as one change.
+  async function saveDeliveryAnswers({ patch, photo }) {
+    const nextForm = { ...form, category: setupCategory, maxLoad: patch.maxLoad, deliveryBodyType: patch.deliveryBodyType };
+    const nextUploads = photo ? { ...uploads, "doc-delivery_storage_photo": photo } : uploads;
+    setForm(nextForm);
+    setAnswers(patch.answers);
+    setUploads(nextUploads);
+    await handleSave(sections.findIndex((section) => section.key === "service"), { form: nextForm, answers: patch.answers, uploads: nextUploads });
+    setSetupCategory("");
+  }
+
+  // `next`: values just answered, not on the form's state yet.
+  async function handleSave(index, next = {}) {
     setError("");
     const phoneValidation = validateInternationalPhone(form.phone, form.countryCode || form.country);
     if (!String(form.phone || "").trim() || !phoneValidation.valid) {
@@ -194,9 +217,9 @@ export default function FleetEditDrawer({ account, onBack, onSaved }) {
         displayCode: account.displayCode,
         step: 5,
         maxStepReached: 5,
-        form,
-        answers: normalizedAnswers(),
-        uploads,
+        form: next.form || form,
+        answers: normalizedAnswers(next.answers),
+        uploads: next.uploads || uploads,
         documentsSkipped: account.documentsSkipped,
         workMode: account.workMode,
         verificationStatus: account.verificationStatus,
@@ -208,6 +231,8 @@ export default function FleetEditDrawer({ account, onBack, onSaved }) {
       setSavedIndex(index);
       window.setTimeout(() => setSavedIndex((current) => (current === index ? -1 : current)), 2600);
     } catch (saveError) {
+      // Saved from the delivery questions: they stay open and say why.
+      if (next.form) throw saveError;
       setError(inlineErrorMessage(saveError, t("urride.fleetEdit.saveError")));
     } finally {
       setSavingIndex(-1);
@@ -246,7 +271,7 @@ export default function FleetEditDrawer({ account, onBack, onSaved }) {
       summary: joinParts([form.category, form.fleetType]) || t("urride.fleetEdit.notSetYet"),
       body: (
         <div className="grid gap-4 md:grid-cols-2">
-          <SelectField label={t("urride.fleetEdit.categoryLabel")} options={categoryOptions} value={form.category} onChange={(value) => update("category", value)} helper={t("urride.fleetEdit.categoryHelper")} />
+          <SelectField label={t("urride.fleetEdit.categoryLabel")} options={categoryOptions} value={form.category} onChange={chooseCategory} helper={t("urride.fleetEdit.categoryHelper")} />
           <LockedField label={t("urride.fleetEdit.fleetTypeLabel")} value={translateUi(form.fleetType)} helper={t("urrideDocsOnFile.fleetTypeLocked")} />
         </div>
       ),
@@ -509,6 +534,14 @@ export default function FleetEditDrawer({ account, onBack, onSaved }) {
           );
         })}
       </main>
+      <DeliverySetupSheet
+        open={Boolean(setupCategory)}
+        fleetType={form.fleetType}
+        answers={answers}
+        maxLoad={form.maxLoad}
+        onClose={() => setSetupCategory("")}
+        onSave={saveDeliveryAnswers}
+      />
     </ScreenSlideTransition>
   );
 }

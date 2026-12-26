@@ -1,7 +1,7 @@
 import supabase from "../../Backend/lib/supabaseClient";
 import { friendlyErrorMessage } from "../../Backend/services/friendlyErrorService";
 import { cancelTransportTrip, updateTransportTripStatus } from "./bookingService";
-import { announceOpenBooking, buildOpenBookingParams, createOpenBooking } from "./openBookingService";
+import { announceOpenBooking, createOpenBooking, requestOpenBooking } from "./openBookingService";
 import {
   acceptReasonFromError,
   chooseCreateMode,
@@ -46,7 +46,7 @@ async function createBroadcastBookingRows(booking) {
     return withMode(await createOpenBooking(booking), "legacy");
   }
 
-  const { data, error } = await supabase.rpc("create_transport_broadcast_booking", buildOpenBookingParams(booking));
+  const { data, error } = await requestOpenBooking("broadcast", booking);
   if (shouldFallBackToLegacy({ error, data })) {
     markMissing(error);
     return withMode(await createOpenBooking(booking), "legacy");

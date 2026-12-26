@@ -28,6 +28,7 @@ import {
 
 import { NO_DOCUMENTS_ON_FILE, summarizeDocumentsOnFile } from "./operatorDocumentsOnFile";
 import { operatorAlertQuery } from "./operatorAlertScope";
+import { tripPatchForStep, withSavedSteps } from "../transport/shared/tripStages.js";
 
 const DRAFT_KEY = "kuntai.transport.operatorDraft";
 const DRAFT_KEY_PREFIX = `${DRAFT_KEY}.`;
@@ -524,7 +525,8 @@ function mapTrip(row) {
     id: row.id,
     fleetId: row.fleet_id || "",
     passengerId: row.passenger_id,
-    name: row.passenger_name || "Passenger",
+    // A parcel's sender: the KunThai account, not whoever hands it over.
+    name: (tripType === "delivery" && row.sender_name) || row.passenger_name || "Passenger",
     title: row.title || `${tripType === "delivery" ? "Package delivery" : "Passenger ride"} request`,
     mode: tripType === "delivery" ? "Delivery" : "Ride",
     pickup: row.pickup_label || "Pickup pending",
@@ -558,6 +560,41 @@ function mapTrip(row) {
       ? { lat: destinationLat, lng: destinationLng }
       : null,
     raw: row,
+  };
+}
+
+// Steps just saved from this phone, by trip id. A list read from the server a
+// moment before can still arrive after the step: it never undoes it on screen.
+const SAVED_TRIP_STEPS = new Map();
+
+/** Keeps a saved step and returns the trip as it is now. `row`: the server's copy, when it sent one. */
+export function rememberOperatorTripStep(trip, step, row = null) {
+  const raw = trip.raw || {};
+  const next = { ...raw, ...tripPatchForStep(step), ...(row?.id && String(row.id) === String(trip.id) ? row : {}) };
+  SAVED_TRIP_STEPS.set(String(trip.id), { row: next, at: Date.now() });
+  invalidateCache("operator-dashboard");
+  return mapTrip(next);
+}
+
+// The operator's requests and trips in hand, without the rest of the
+// dashboard: for the request card on the UrRide home. `active`: the vehicle is
+// online (null when that could not be read).
+export async function fetchOperatorLiveTrips(fleetId) {
+  if (!fleetId) return { trips: [], active: false };
+  const [{ data, error }, fleet] = await Promise.all([
+    supabase
+      .from("transport_trips")
+      .select("*")
+      .eq("fleet_id", fleetId)
+      .in("status", ["pending_confirmation", "waiting_operator", "requested", "accepted", "arrived", "start_requested", "in_progress", "paused"])
+      .order("created_at", { ascending: false })
+      .limit(30),
+    supabase.from("transport_fleets").select("active_status").eq("id", fleetId).maybeSingle(),
+  ]);
+  if (error) throw new Error(error.message);
+  return {
+    trips: withSavedSteps(data || [], SAVED_TRIP_STEPS).map(mapTrip),
+    active: fleet.data ? fleet.data.active_status === "active" : null,
   };
 }
 
@@ -1063,7 +1100,7 @@ async function loadOperatorDashboard(operatorId = null, preferredFleetId = null,
   return {
     operator,
     fleet,
-    waitingPassengers: (waitingTrips || []).map(mapTrip),
+    waitingPassengers: withSavedSteps(waitingTrips || [], SAVED_TRIP_STEPS).map(mapTrip),
     tripHistory: (historyTrips || []).map(mapTrip),
     today: {
       trips: completedToday.length,
@@ -1475,6 +1512,35 @@ export async function updateTripControls(fleetId, controls) {
   invalidateCache("operator-dashboard");
 }
 
+/**
+ * Saves a rider's delivery answers (deliverySetup.js) for one vehicle, with the
+ * photo of their box or parcel space, which only KunThai's reviewers see.
+ * `patch` comes from deliverySetupPatch(). Returns the vehicle's new answers.
+ */
+export async function saveDeliverySetup({ fleetId, operatorId, patch, photo = null }) {
+  if (!fleetId || !operatorId) throw new Error("Fleet profile is missing.");
+  if (photo) {
+    const userId = await getCurrentUserId();
+    const upload = await uploadTransportVerificationDocument({ file: photo, ownerUserId: userId, scope: "delivery-setup", label: "delivery_storage_photo" });
+    await saveOperatorDocumentRows(operatorId, { "doc-delivery_storage_photo": upload });
+  }
+  // The newest answers, so nothing saved elsewhere meanwhile is lost.
+  const { data: current } = await supabase.from("transport_fleets").select("safety_answers").eq("id", fleetId).maybeSingle();
+  const answers = { ...(current?.safety_answers || {}), ...patch.answers };
+  const { error } = await supabase
+    .from("transport_fleets")
+    .update({
+      safety_answers: answers,
+      delivery_body_type: patch.deliveryBodyType,
+      max_load: patch.maxLoad,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", fleetId);
+  if (error) throw new Error(error.message);
+  invalidateCache("operator-dashboard");
+  return answers;
+}
+
 export async function markOperatorAlertRead(alertId) {
   if (!alertId) return;
   const { error } = await supabase
@@ -1541,7 +1607,8 @@ export function subscribeOperatorTrips(fleetId, onChange) {
   if (!fleetId || typeof onChange !== "function") return () => {};
 
   const channel = supabase
-    .channel(`transport-operator-trips-${fleetId}`)
+    // Its own name each time: the home card and the dashboard can both listen.
+    .channel(`transport-operator-trips-${fleetId}-${Math.random().toString(36).slice(2)}`)
     .on(
       "postgres_changes",
       { event: "*", schema: "public", table: "transport_trips", filter: `fleet_id=eq.${fleetId}` },
