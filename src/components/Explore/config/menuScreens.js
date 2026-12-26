@@ -35,6 +35,10 @@ export const MENU_SCREENS = {
     title: "Connections",
     subtitle: "Manage people and Spaces you connect with.",
   },
+  Contacts: {
+    title: "Your contacts on KunThai",
+    subtitle: "People saved in your phone who have a KunThai account.",
+  },
   CreateSpace: {
     title: "Create Space",
     subtitle: "Create a managed identity for a brand, organization, community, or team.",

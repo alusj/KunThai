@@ -85,6 +85,7 @@ import { REGIONS } from "./regions";
 import { ADDRESS_BOOK } from "./addressBook";
 import { EXPLORE_VERIFICATION } from "./exploreVerification";
 import { NAME_CHANGE } from "./nameChange";
+import { CONTACTS_IMPORT } from "./contactsImport";
 import { BADGE_REMOVAL } from "./badgeRemoval";
 import { PROFILE_PICTURES } from "./profilePictures";
 import { SPACE_VOICE } from "./spaceVoice";
@@ -547,18 +548,6 @@ export const TRANSLATIONS = {
       working: "Sorry — we are still working on KunThai's payment method.",
       earnInstead: "In the meantime, you can earn credits by inviting more people: each successful account creation through your invite link gives you 5 credits.",
       shareInstead: "Share my invite link",
-    },
-    importContacts: {
-      button: "Import contacts",
-      title: "Find people from your contacts",
-      subtitle: "See which of your saved contacts already have a KunThai account.",
-      pasteLabel: "Paste phone numbers below, one per line.",
-      search: "Find matches",
-      searching: "Checking your contacts...",
-      matchesTitle: "Already on KunThai",
-      noMatches: "None of these numbers belong to a KunThai account yet.",
-      openProfile: "View profile",
-      privacy: "Numbers are checked once to find matches and are never stored.",
     },
     nav: {
       mainNavigation: "Main navigation",
@@ -4500,18 +4489,6 @@ export const TRANSLATIONS = {
       working: "Désolé — nous travaillons encore sur le moyen de paiement KunThai.",
       earnInstead: "En attendant, vous pouvez gagner des crédits en invitant plus de personnes : chaque création de compte réussie via votre lien d'invitation vous donne 5 crédits.",
       shareInstead: "Partager mon lien d'invitation",
-    },
-    importContacts: {
-      button: "Importer les contacts",
-      title: "Retrouver des personnes de vos contacts",
-      subtitle: "Découvrez lesquels de vos contacts enregistrés ont déjà un compte KunThai.",
-      pasteLabel: "Collez des numéros de téléphone ci-dessous, un par ligne.",
-      search: "Trouver des correspondances",
-      searching: "Vérification de vos contacts...",
-      matchesTitle: "Déjà sur KunThai",
-      noMatches: "Aucun de ces numéros n'appartient encore à un compte KunThai.",
-      openProfile: "Voir le profil",
-      privacy: "Les numéros sont vérifiés une seule fois et ne sont jamais conservés.",
     },
     nav: {
       mainNavigation: "Navigation principale",
@@ -8456,18 +8433,6 @@ export const TRANSLATIONS = {
       working: "Lo sentimos — seguimos trabajando en el método de pago de KunThai.",
       earnInstead: "Mientras tanto, puedes ganar créditos invitando a más personas: cada cuenta creada con éxito a través de tu enlace te da 5 créditos.",
       shareInstead: "Compartir mi enlace de invitación"
-    },
-    importContacts: {
-      button: "Importar contactos",
-      title: "Encontrar personas de tus contactos",
-      subtitle: "Descubre cuáles de tus contactos guardados ya tienen una cuenta de KunThai.",
-      pasteLabel: "Pega números de teléfono abajo, uno por línea.",
-      search: "Buscar coincidencias",
-      searching: "Revisando tus contactos...",
-      matchesTitle: "Ya están en KunThai",
-      noMatches: "Ninguno de estos números pertenece todavía a una cuenta de KunThai.",
-      openProfile: "Ver perfil",
-      privacy: "Los números se comprueban una sola vez y nunca se guardan."
     },
     nav: {
       mainNavigation: "Navegación principal",
@@ -12445,18 +12410,6 @@ export const TRANSLATIONS = {
       earnInstead: "同时，您可以通过邀请更多人来赚取积分：每次通过邀请链接成功创建帐户都会为您带来 5 个积分。",
       shareInstead: "分享我的邀请链接"
     },
-    importContacts: {
-      button: "导入联系人",
-      title: "从您的联系人中查找人员",
-      subtitle: "查看您保存的哪些联系人已经拥有 KunThai 帐户。",
-      pasteLabel: "在下面粘贴电话号码，每行一个。",
-      search: "查找匹配项",
-      searching: "正在检查您的联系人...",
-      matchesTitle: "已经在 KunThai 上",
-      noMatches: "这些号码都不属于 KunThai 帐户。",
-      openProfile: "查看个人资料",
-      privacy: "号码会检查一次以找到匹配项，并且永远不会存储。"
-    },
     nav: {
       mainNavigation: "主导航",
       backToExplore: "返回Explore",
@@ -16433,18 +16386,6 @@ export const TRANSLATIONS = {
       working: "عذرًا — ما زلنا نعمل على وسيلة الدفع في KunThai.",
       earnInstead: "في هذه الأثناء يمكنك كسب الرصيد بدعوة مزيد من الأشخاص: كل حساب يُنشأ بنجاح عبر رابط دعوتك يمنحك 5 أرصدة.",
       shareInstead: "مشاركة رابط دعوتي",
-    },
-    importContacts: {
-      button: "استيراد جهات الاتصال",
-      title: "العثور على أشخاص من جهات اتصالك",
-      subtitle: "اعرف من من جهات اتصالك المحفوظة يملك حساب KunThai بالفعل.",
-      pasteLabel: "الصق أرقام الهواتف أدناه، رقمًا في كل سطر.",
-      search: "البحث عن تطابقات",
-      searching: "جارٍ فحص جهات اتصالك...",
-      matchesTitle: "موجودون على KunThai",
-      noMatches: "لا ينتمي أي من هذه الأرقام إلى حساب KunThai بعد.",
-      openProfile: "عرض الملف الشخصي",
-      privacy: "تُفحص الأرقام مرة واحدة فقط ولا تُخزَّن أبدًا.",
     },
     nav: {
       mainNavigation: "التنقل الرئيسي",
@@ -20470,18 +20411,6 @@ export const TRANSLATIONS = {
       "earnInstead": "Enquanto isso, você pode ganhar créditos convidando mais pessoas: cada criação de conta bem-sucedida por meio do link de convite lhe dá 5 créditos.",
       "shareInstead": "Compartilhar meu link de convite"
     },
-    "importContacts": {
-      "button": "Importar contatos",
-      "title": "Encontre pessoas de seus contatos",
-      "subtitle": "Veja quais dos seus contatos salvos já possuem uma conta KunThai.",
-      "pasteLabel": "Cole os números de telefone abaixo, um por linha.",
-      "search": "Encontre correspondências",
-      "searching": "Verificando seus contatos...",
-      "matchesTitle": "Já em KunThai",
-      "noMatches": "Nenhum desses números pertence a uma conta KunThai ainda.",
-      "openProfile": "Ver perfil",
-      "privacy": "Os números são verificados uma vez para encontrar correspondências e nunca são armazenados."
-    },
     "nav": {
       "mainNavigation": "Navegação principal",
       "backToExplore": "Voltar para Explore",
@@ -24453,18 +24382,6 @@ export const TRANSLATIONS = {
       "working": "क्षमा करें - हम अभी भी KunThai की भुगतान विधि पर काम कर रहे हैं।",
       "earnInstead": "इस बीच, आप अधिक लोगों को आमंत्रित करके क्रेडिट अर्जित कर सकते हैं: आपके आमंत्रण लिंक के माध्यम से प्रत्येक सफल खाता निर्माण आपको 5 क्रेडिट देता है।",
       "shareInstead": "मेरा आमंत्रण लिंक साझा करें"
-    },
-    "importContacts": {
-      "button": "संपर्क आयात करें",
-      "title": "अपने संपर्कों से लोगों को ढूंढें",
-      "subtitle": "देखें कि आपके कौन से सहेजे गए संपर्कों के पास पहले से ही KunThai खाता है।",
-      "pasteLabel": "फ़ोन नंबर नीचे चिपकाएँ, प्रति पंक्ति एक।",
-      "search": "मिलान खोजें",
-      "searching": "आपके संपर्कों की जाँच की जा रही है...",
-      "matchesTitle": "पहले से ही KunThai पर",
-      "noMatches": "इनमें से कोई भी नंबर अभी तक KunThai खाते से संबंधित नहीं है।",
-      "openProfile": "प्रोफ़ाइल देखें",
-      "privacy": "मिलान ढूंढने के लिए संख्याओं की एक बार जांच की जाती है और उन्हें कभी संग्रहीत नहीं किया जाता है।"
     },
     "nav": {
       "mainNavigation": "मुख्य नेविगेशन",
@@ -28438,18 +28355,6 @@ export const TRANSLATIONS = {
       "earnInstead": "ইতিমধ্যে, আপনি আরও লোককে আমন্ত্রণ জানিয়ে ক্রেডিট উপার্জন করতে পারেন: আপনার আমন্ত্রণ লিঙ্কের মাধ্যমে প্রতিটি সফল অ্যাকাউন্ট তৈরি আপনাকে 5টি ক্রেডিট দেয়৷",
       "shareInstead": "আমার আমন্ত্রণ লিঙ্ক শেয়ার করুন"
     },
-    "importContacts": {
-      "button": "পরিচিতি আমদানি করুন",
-      "title": "আপনার পরিচিতি থেকে মানুষ খুঁজুন",
-      "subtitle": "আপনার সংরক্ষিত পরিচিতিগুলির মধ্যে কোনটির ইতিমধ্যেই একটি KunThai অ্যাকাউন্ট আছে দেখুন৷",
-      "pasteLabel": "নিচে ফোন নম্বর পেস্ট করুন, প্রতি লাইনে একটি।",
-      "search": "মিল খুঁজুন",
-      "searching": "আপনার পরিচিতি পরীক্ষা করা হচ্ছে...",
-      "matchesTitle": "ইতিমধ্যেই KunThai এ",
-      "noMatches": "এই নম্বরগুলির কোনোটিই এখনও KunThai অ্যাকাউন্টের অন্তর্গত নয়।",
-      "openProfile": "প্রোফাইল দেখুন",
-      "privacy": "সংখ্যাগুলি মিল খুঁজে পেতে একবার চেক করা হয় এবং কখনও সংরক্ষণ করা হয় না।"
-    },
     "nav": {
       "mainNavigation": "প্রধান নেভিগেশন",
       "backToExplore": "Explore এ ফিরে যান",
@@ -32421,18 +32326,6 @@ export const TRANSLATIONS = {
       "working": "Maaf — kami masih mengerjakan metode pembayaran KunThai.",
       "earnInstead": "Sementara itu, Anda bisa mendapatkan kredit dengan mengundang lebih banyak orang: setiap pembuatan akun yang berhasil melalui tautan undangan memberi Anda 5 kredit.",
       "shareInstead": "Bagikan tautan undangan saya"
-    },
-    "importContacts": {
-      "button": "Impor kontak",
-      "title": "Temukan orang-orang dari kontak Anda",
-      "subtitle": "Lihat kontak tersimpan mana yang sudah memiliki akun KunThai.",
-      "pasteLabel": "Tempelkan nomor telepon di bawah, satu nomor per baris.",
-      "search": "Temukan kecocokan",
-      "searching": "Memeriksa kontak Anda...",
-      "matchesTitle": "Sudah di KunThai",
-      "noMatches": "Belum ada satu pun dari nomor ini yang dimiliki oleh akun KunThai.",
-      "openProfile": "Lihat profil",
-      "privacy": "Nomor diperiksa sekali untuk menemukan kecocokan dan tidak pernah disimpan."
     },
     "nav": {
       "mainNavigation": "Navigasi utama",
@@ -36406,18 +36299,6 @@ export const TRANSLATIONS = {
       "earnInstead": "اس دوران، آپ مزید لوگوں کو مدعو کر کے کریڈٹ حاصل کر سکتے ہیں: آپ کے مدعو لنک کے ذریعے ہر کامیاب اکاؤنٹ بنانے پر آپ کو 5 کریڈٹ ملتے ہیں۔",
       "shareInstead": "میری دعوت کا لنک شیئر کریں۔"
     },
-    "importContacts": {
-      "button": "رابطے درآمد کریں۔",
-      "title": "اپنے رابطوں سے لوگوں کو تلاش کریں۔",
-      "subtitle": "دیکھیں کہ آپ کے محفوظ کردہ رابطوں میں سے کن کے پاس پہلے سے ہی KunThai اکاؤنٹ ہے۔",
-      "pasteLabel": "نیچے فون نمبر چسپاں کریں، فی لائن ایک۔",
-      "search": "مماثلتیں تلاش کریں۔",
-      "searching": "آپ کے رابطوں کی جانچ ہو رہی ہے...",
-      "matchesTitle": "پہلے سے ہی KunThai پر",
-      "noMatches": "ان نمبروں میں سے کوئی بھی ابھی تک KunThai اکاؤنٹ سے تعلق نہیں رکھتا۔",
-      "openProfile": "پروفائل دیکھیں",
-      "privacy": "نمبرز کو میچز تلاش کرنے کے لیے ایک بار چیک کیا جاتا ہے اور اسے کبھی اسٹور نہیں کیا جاتا ہے۔"
-    },
     "nav": {
       "mainNavigation": "مین نیویگیشن",
       "backToExplore": "Explore پر واپس",
@@ -40389,18 +40270,6 @@ export const TRANSLATIONS = {
       "working": "Извините, мы все еще работаем над способом оплаты KunThai.",
       "earnInstead": "А пока вы можете зарабатывать кредиты, приглашая больше людей: каждое успешное создание учетной записи по вашей ссылке-приглашению дает вам 5 кредитов.",
       "shareInstead": "Поделитесь моей ссылкой для приглашения"
-    },
-    "importContacts": {
-      "button": "Импортировать контакты",
-      "title": "Найдите людей из своих контактов",
-      "subtitle": "Посмотрите, у кого из ваших сохраненных контактов уже есть учетная запись KunThai.",
-      "pasteLabel": "Вставьте номера телефонов ниже, по одному в строке.",
-      "search": "Найти совпадения",
-      "searching": "Проверяю контакты...",
-      "matchesTitle": "Уже на KunThai",
-      "noMatches": "Ни один из этих номеров пока не принадлежит учетной записи KunThai.",
-      "openProfile": "Посмотреть профиль",
-      "privacy": "Числа проверяются один раз для поиска совпадений и никогда не сохраняются."
     },
     "nav": {
       "mainNavigation": "Основная навигация",
@@ -44375,18 +44244,6 @@ export const TRANSLATIONS = {
       "earnInstead": "それまでの間、より多くの人を招待することでクレジットを獲得できます。招待リンクによるアカウント作成が成功するたびに 5 クレジットが付与されます。",
       "shareInstead": "招待リンクを共有する"
     },
-    "importContacts": {
-      "button": "連絡先をインポートする",
-      "title": "連絡先から人を探す",
-      "subtitle": "保存されている連絡先のうち、すでに KunThai アカウントを持っている連絡先を確認します。",
-      "pasteLabel": "以下に電話番号を 1 行に 1 つずつ貼り付けます。",
-      "search": "一致するものを見つける",
-      "searching": "連絡先を確認しています...",
-      "matchesTitle": "すでに KunThai 上にあります",
-      "noMatches": "これらの番号はまだ KunThai アカウントに属していません。",
-      "openProfile": "プロフィールを見る",
-      "privacy": "数値は一致するものを見つけるために一度チェックされ、保存されることはありません。"
-    },
     "nav": {
       "mainNavigation": "メインナビゲーション",
       "backToExplore": "Explore に戻る",
@@ -48358,18 +48215,6 @@ export const TRANSLATIONS = {
       "working": "क्षमस्व — आम्ही अजूनही KunThai च्या पेमेंट पद्धतीवर काम करत आहोत.",
       "earnInstead": "यादरम्यान, तुम्ही अधिक लोकांना आमंत्रित करून क्रेडिट्स मिळवू शकता: तुमच्या आमंत्रण लिंकद्वारे प्रत्येक यशस्वी खाते तयार केल्यावर तुम्हाला 5 क्रेडिट्स मिळतात.",
       "shareInstead": "माझी आमंत्रण लिंक शेअर करा"
-    },
-    "importContacts": {
-      "button": "संपर्क आयात करा",
-      "title": "तुमच्या संपर्कांमधील लोकांना शोधा",
-      "subtitle": "तुमच्या जतन केलेल्या संपर्कांपैकी कोणते KunThai खाते आधीपासून आहे ते पहा.",
-      "pasteLabel": "खाली फोन नंबर पेस्ट करा, प्रत्येक ओळीत एक.",
-      "search": "जुळण्या शोधा",
-      "searching": "तुमचे संपर्क तपासत आहे...",
-      "matchesTitle": "आधीच KunThai वर",
-      "noMatches": "यापैकी कोणताही नंबर अद्याप KunThai खात्याचा नाही.",
-      "openProfile": "प्रोफाइल पहा",
-      "privacy": "जुळण्या शोधण्यासाठी क्रमांक एकदा तपासले जातात आणि कधीही संग्रहित केले जात नाहीत."
     },
     "nav": {
       "mainNavigation": "मुख्य नेव्हिगेशन",
@@ -52343,18 +52188,6 @@ export const TRANSLATIONS = {
       "earnInstead": "Trong thời gian chờ đợi, bạn có thể kiếm tín dụng bằng cách mời thêm người: mỗi lần tạo tài khoản thành công thông qua liên kết mời sẽ mang lại cho bạn 5 tín dụng.",
       "shareInstead": "Chia sẻ liên kết lời mời của tôi"
     },
-    "importContacts": {
-      "button": "Nhập danh bạ",
-      "title": "Tìm người từ danh bạ của bạn",
-      "subtitle": "Xem liên hệ đã lưu nào của bạn đã có tài khoản KunThai.",
-      "pasteLabel": "Dán số điện thoại bên dưới, mỗi số một dòng.",
-      "search": "Tìm trận đấu",
-      "searching": "Đang kiểm tra danh bạ của bạn...",
-      "matchesTitle": "Đã có trên KunThai",
-      "noMatches": "Chưa có số nào trong số này thuộc về tài khoản KunThai.",
-      "openProfile": "Xem hồ sơ",
-      "privacy": "Các số được kiểm tra một lần để tìm kết quả khớp và không bao giờ được lưu trữ."
-    },
     "nav": {
       "mainNavigation": "Điều hướng chính",
       "backToExplore": "Quay lại Explore",
@@ -56326,18 +56159,6 @@ export const TRANSLATIONS = {
       "working": "Entschuldigung – wir arbeiten noch an der Zahlungsmethode von KunThai.",
       "earnInstead": "In der Zwischenzeit können Sie Credits verdienen, indem Sie weitere Personen einladen: Für jede erfolgreiche Kontoerstellung über Ihren Einladungslink erhalten Sie 5 Credits.",
       "shareInstead": "Teilen Sie meinen Einladungslink"
-    },
-    "importContacts": {
-      "button": "Kontakte importieren",
-      "title": "Finden Sie Personen aus Ihren Kontakten",
-      "subtitle": "Sehen Sie, welche Ihrer gespeicherten Kontakte bereits über ein KunThai-Konto verfügen.",
-      "pasteLabel": "Fügen Sie unten Telefonnummern ein, eine pro Zeile.",
-      "search": "Finden Sie Übereinstimmungen",
-      "searching": "Überprüfe deine Kontakte...",
-      "matchesTitle": "Bereits auf KunThai",
-      "noMatches": "Noch gehört keine dieser Nummern zu einem KunThai-Konto.",
-      "openProfile": "Profil ansehen",
-      "privacy": "Nummern werden einmal auf Übereinstimmungen überprüft und nie gespeichert."
     },
     "nav": {
       "mainNavigation": "Hauptnavigation",
@@ -60333,6 +60154,17 @@ for (const [locale, section] of Object.entries(EXPLORE_VERIFICATION)) {
 for (const [locale, section] of Object.entries(NAME_CHANGE)) {
   if (TRANSLATIONS[locale]) {
     TRANSLATIONS[locale].nameChange = section;
+  }
+}
+
+for (const [locale, section] of Object.entries(CONTACTS_IMPORT)) {
+  if (TRANSLATIONS[locale]) {
+    TRANSLATIONS[locale].importContacts = section;
+    TRANSLATIONS[locale].screens = {
+      ...TRANSLATIONS[locale].screens,
+      ContactsTitle: section.screenTitle,
+      ContactsSubtitle: section.screenSubtitle,
+    };
   }
 }
 

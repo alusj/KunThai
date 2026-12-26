@@ -1,7 +1,9 @@
 // Real permission status for Settings > Permissions.
 // Statuses: "granted" | "denied" | "prompt" | "unsupported" | "unknown".
 // The app ships no Capacitor camera/geolocation/push plugins, so everything
-// goes through the WebView's web APIs, which the OS permission backs.
+// goes through the WebView's web APIs, which the OS permission backs. Contacts
+// are read by KunThai's own plugin, so the Permissions screen asks that
+// (explore/contactsService.js).
 
 export const PERMISSION_IDS = ["camera", "microphone", "location", "notifications"];
 

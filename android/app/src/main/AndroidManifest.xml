@@ -118,6 +118,9 @@
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <!-- getUserMedia({ video }) in the WebView: photos and videos taken in the app. -->
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- "Import contacts" in Explore > Connections (KunThaiContactsPlugin): asked for
+         only when the person taps it, to show which contacts have a KunThai account. -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
     <!-- navigator.geolocation in the WebView: UrRide pickups, maps, nearby places, region. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />

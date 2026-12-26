@@ -14,6 +14,7 @@ import SocialScreenHeader from "../shared/SocialScreenHeader";
 import { isNativePlatform } from "../../../../Backend/services/nativeOAuthService";
 import { readPermissionStatus, requestPermission } from "../../../../Backend/services/permissionStatusService";
 import supabase from "../../../../Backend/lib/supabaseClient";
+import { contactsSource, readContactsAccess } from "../../../../Backend/services/explore/contactsService";
 import { enablePushNotifications, getPushProblemMessage, getPushStatus } from "../../../../Backend/services/pushService";
 import { saveUnifiedNotificationPreferences } from "../../../../Backend/services/unifiedNotificationService";
 import { t as i18nText, uiText } from "../../../../i18n/index";
@@ -54,7 +55,6 @@ const permissions = [
     id: "contacts",
     title: "Contacts",
     icon: HiOutlineUserGroup,
-    static: true,
     summaryKey: "exploreSettingsFix.permContactsSummary",
     detailKey: "exploreSettingsFix.permContactsDetail",
   },
@@ -97,6 +97,20 @@ async function enableNativeNotifications() {
   return "granted";
 }
 
+// In the app the phone answers; a web browser has the person pick each time.
+// Contacts are asked for by Import contacts, never from this screen.
+async function readContactsStatus() {
+  if (contactsSource() !== "phone") return "picker";
+  const access = await readContactsAccess();
+  return access === "limited" ? "granted" : access;
+}
+
+function readStatus(id, native) {
+  if (id === "notifications") return readNotificationStatus(native);
+  if (id === "contacts") return readContactsStatus();
+  return readPermissionStatus(id, { native });
+}
+
 export default function PermissionsScreen({ hideHeader = false, onOpenPrivacy }) {
   useUiLocale();
   const native = isNativePlatform();
@@ -107,10 +121,7 @@ export default function PermissionsScreen({ hideHeader = false, onOpenPrivacy })
 
   const refresh = useCallback(async () => {
     const entries = await Promise.all(
-      permissions.filter((item) => !item.static).map(async (item) => [
-        item.id,
-        item.id === "notifications" ? await readNotificationStatus(native) : await readPermissionStatus(item.id, { native }),
-      ]),
+      permissions.map(async (item) => [item.id, await readStatus(item.id, native)]),
     );
     setStatuses(Object.fromEntries(entries));
   }, [native]);
@@ -147,11 +158,6 @@ export default function PermissionsScreen({ hideHeader = false, onOpenPrivacy })
     }
   }
 
-  function statusFor(permission) {
-    if (permission.static) return "picker";
-    return statuses[permission.id] || "unknown";
-  }
-
   return (
     <div>
       {!hideHeader ? <SocialScreenHeader title={i18nText("ui.literals.kd06d55570938")} subtitle={i18nText("ui.literals.k572df0b39dde")} /> : null}
@@ -175,8 +181,8 @@ export default function PermissionsScreen({ hideHeader = false, onOpenPrivacy })
           {permissions.map((permission) => {
             const Icon = permission.icon;
             const expanded = expandedId === permission.id;
-            const status = statusFor(permission);
-            const canAsk = ["prompt", "unknown", "off"].includes(status);
+            const status = statuses[permission.id] || "unknown";
+            const canAsk = permission.id !== "contacts" && ["prompt", "unknown", "off"].includes(status);
             const summaryKey = permission.id === "notifications" && native ? "exploreSettingsFix.permNotificationsSummaryApp" : permission.summaryKey;
             return (
               <article key={permission.id} className="rounded-[24px] border border-slate-200 bg-white p-4 shadow-sm">

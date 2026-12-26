@@ -12,11 +12,11 @@ import { useI18n } from "../../../../../i18n";
 import ErrorState from "../../../shared/ErrorState";
 import DiscoverList from "./DiscoverList";
 import ShowMoreButton from "../components/ShowMoreButton";
-import ImportContactsPanel from "./ImportContactsPanel";
+import ImportContactsCard from "../contacts/ImportContactsCard";
 import { t as i18nText } from "../../../../../i18n/index";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../../../../i18n/index.js";
 
-export default function Discover({ connectionState, onViewProfile }) {
+export default function Discover({ connectionState, currentUserId, onOpenContacts, onViewProfile }) {
   useUiLocale();
   const { t } = useI18n();
   const { items = [], loading = false, error = "", blockUser, followUser, removeUser, reload } = connectionState || {};
@@ -48,7 +48,7 @@ export default function Discover({ connectionState, onViewProfile }) {
   if (!items.length) {
     return (
       <>
-        <ImportContactsPanel onFollow={followUser} onViewProfile={onViewProfile} />
+        <ImportContactsCard currentUserId={currentUserId} onOpenContacts={onOpenContacts} />
         <EmptyState title={i18nText("ui.literals.k274b8df4761d")} message={i18nText("ui.literals.k523bcdc17445")} />
       </>
     );
@@ -56,7 +56,7 @@ export default function Discover({ connectionState, onViewProfile }) {
 
   return (
     <>
-      <ImportContactsPanel onFollow={followUser} onViewProfile={onViewProfile} />
+      <ImportContactsCard currentUserId={currentUserId} onOpenContacts={onOpenContacts} />
       <div className="mb-3 flex justify-end">
         <SuggestionFilterMenu value={filter} onChange={changeFilter} />
       </div>

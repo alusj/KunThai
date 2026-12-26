@@ -28,6 +28,7 @@ export const READ_ONLY_RPCS = new Set([
   "admin_search_users",
   "admin_search_users_v2",
   "admin_search_users_v3",
+  "find_contacts_on_kunthai",
   "get_explore_ad_analytics",
   "get_explore_post_analytics",
   "get_explore_profile_directory",

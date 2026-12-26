@@ -1,29 +1,9 @@
 import supabase from "../lib/supabaseClient";
 import { readStoredCountryIso } from "../../data/globalCountryProfiles";
 
-// Contact import: numbers are sent once to the match RPC and never stored.
-// The database side rejects guests and caps each request at 100 numbers.
-
-export function isContactPickerSupported() {
-  return typeof navigator !== "undefined" && "contacts" in navigator && typeof navigator.contacts?.select === "function";
-}
-
-export async function pickDeviceContactNumbers() {
-  if (!isContactPickerSupported()) return [];
-  const picked = await navigator.contacts.select(["tel"], { multiple: true });
-  return (picked || [])
-    .flatMap((contact) => contact.tel || [])
-    .map((value) => String(value).trim())
-    .filter(Boolean);
-}
-
-export function parsePastedNumbers(text = "") {
-  return String(text)
-    .split(/[\n,;]+/)
-    .map((value) => value.replace(/[^\d+ ]/g, "").trim())
-    .filter((value) => value.replace(/\D/g, "").length >= 6)
-    .slice(0, 100);
-}
+// Whose number is this? UrRide's Send Delivery looks up the one being typed.
+// Import contacts has its own lookup (explore/contactsService.js).
+// The number is matched once and never stored.
 
 // `countryIso`: the country local numbers (no "+") belong to. Defaults to the
 // person's stored country.

@@ -53,6 +53,8 @@
 	<true/>
 	<key>NSCameraUsageDescription</key>
 	<string>KunThai uses the camera only when you choose to take a photo or video for a post, message, listing or profile.</string>
+	<key>NSContactsUsageDescription</key>
+	<string>KunThai checks the phone numbers and email addresses in your contacts to show you which of them already have a KunThai account. The names stay on your phone, and KunThai does not keep the numbers or emails.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>KunThai uses Face ID to unlock the app when you turn on Biometric unlock in Security.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>

@@ -31,7 +31,7 @@ export const legalConfig = {
   minimumAge: 13,
   policyVersion: "2.1",
   effectiveDate: "August 7, 2026",
-  lastUpdated: "October 27, 2026",
+  lastUpdated: "December 26, 2026",
   deletionProcessingTimeframe: "within 30 days after identity verification, unless a longer period is required or permitted by applicable law",
 };
 

@@ -249,7 +249,7 @@ export const policyDocuments = [
         bullets: [
           "If you sign in with Google, Apple, Facebook, or another provider, we receive the account details and tokens that provider authorizes, such as your provider identifier, name, email, or profile image.",
           "With your permission, KunThai may access location, camera, microphone, photos, files, contacts, and notification capabilities for the feature you request.",
-          "For contact discovery, selected phone numbers may be normalized and checked for matching accounts. KunThai does not use your address book or precise location for advertising.",
+          "For contact discovery, when you ask and allow access to your contacts, the phone numbers and email addresses in them are checked for matching accounts and are not stored. Contact names stay on your device. KunThai does not use your address book or precise location for advertising.",
           "You can withdraw device permissions in system settings, although the related feature may stop working.",
         ],
       }),

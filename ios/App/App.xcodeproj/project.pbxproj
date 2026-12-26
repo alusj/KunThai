@@ -24,6 +24,7 @@
 		A1B2C3D40000000000000031 /* StoreKitCreditsPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40000000000000030 /* StoreKitCreditsPlugin.swift */; };
 		A1B2C3D40000000000000051 /* VideoCompressionPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40000000000000050 /* VideoCompressionPlugin.swift */; };
 		A1B2C3D40000000000000071 /* LocationAccuracyPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40000000000000070 /* LocationAccuracyPlugin.swift */; };
+		A1B2C3D400000000000000C1 /* ContactsPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D400000000000000C0 /* ContactsPlugin.swift */; };
 		A1B2C3D40000000000000091 /* KunThaiPushActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40000000000000090 /* KunThaiPushActions.swift */; };
 		A1B2C3D40000000000000081 /* FacebookLoginPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40000000000000080 /* FacebookLoginPlugin.swift */; };
 		A1B2C3D40000000000000083 /* FacebookLogin in Frameworks */ = {isa = PBXBuildFile; productRef = A1B2C3D40000000000000082 /* FacebookLogin */; };
@@ -51,6 +52,7 @@
 		A1B2C3D40000000000000030 /* StoreKitCreditsPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoreKitCreditsPlugin.swift; sourceTree = "<group>"; };
 		A1B2C3D40000000000000050 /* VideoCompressionPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoCompressionPlugin.swift; sourceTree = "<group>"; };
 		A1B2C3D40000000000000070 /* LocationAccuracyPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationAccuracyPlugin.swift; sourceTree = "<group>"; };
+		A1B2C3D400000000000000C0 /* ContactsPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContactsPlugin.swift; sourceTree = "<group>"; };
 		A1B2C3D40000000000000090 /* KunThaiPushActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KunThaiPushActions.swift; sourceTree = "<group>"; };
 		A1B2C3D40000000000000080 /* FacebookLoginPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FacebookLoginPlugin.swift; sourceTree = "<group>"; };
 		A1B2C3D40000000000000003 /* KunThaiBridgeViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KunThaiBridgeViewController.swift; sourceTree = "<group>"; };
@@ -100,6 +102,7 @@
 				A1B2C3D40000000000000030 /* StoreKitCreditsPlugin.swift */,
 				A1B2C3D40000000000000050 /* VideoCompressionPlugin.swift */,
 				A1B2C3D40000000000000070 /* LocationAccuracyPlugin.swift */,
+				A1B2C3D400000000000000C0 /* ContactsPlugin.swift */,
 				A1B2C3D40000000000000090 /* KunThaiPushActions.swift */,
 				A1B2C3D40000000000000080 /* FacebookLoginPlugin.swift */,
 				A1B2C3D40000000000000005 /* App.entitlements */,
@@ -214,6 +217,7 @@
 				A1B2C3D40000000000000031 /* StoreKitCreditsPlugin.swift in Sources */,
 				A1B2C3D40000000000000051 /* VideoCompressionPlugin.swift in Sources */,
 				A1B2C3D40000000000000071 /* LocationAccuracyPlugin.swift in Sources */,
+				A1B2C3D400000000000000C1 /* ContactsPlugin.swift in Sources */,
 				A1B2C3D40000000000000091 /* KunThaiPushActions.swift in Sources */,
 				A1B2C3D40000000000000081 /* FacebookLoginPlugin.swift in Sources */,
 			);

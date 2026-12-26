@@ -106,6 +106,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(KunThaiLocationAccuracyPlugin.class);
         registerPlugin(KunThaiFacebookLoginPlugin.class);
         registerPlugin(KunThaiPhotosPlugin.class);
+        registerPlugin(KunThaiContactsPlugin.class);
         registerPlugin(KunThaiPushPlugin.class);
         super.onCreate(savedInstanceState);
         // Same picker, but picked videos can be compressed in place.

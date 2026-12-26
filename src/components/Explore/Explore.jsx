@@ -49,6 +49,7 @@ import { useI18n } from "../../i18n";
 import UrFeed from "./ExploreTabs/urfeed/UrFeed";
 import Swip from "./ExploreTabs/swip/Swip";
 import Connections from "./ExploreTabs/connections/Connections"
+import ContactsScreen from "./ExploreTabs/connections/contacts/ContactsScreen";
 
 import Notifications from "./ExploreTabs/notification/Notifications";
 import ActivityScreen from "./SocialMenu/activity/ActivityScreen";
@@ -990,6 +991,7 @@ export default function Explore({ active = true, mainSlide = null, onNavigateMai
   const openViewedProfileRef = useRef(null);
   openViewedProfileRef.current = openViewedProfile;
   const viewProfileFromTab = useCallback((authorProfile) => openViewedProfileRef.current?.(authorProfile), []);
+  const openContactsFromTab = useCallback(() => openMenuScreenRef.current?.("Contacts"), []);
   const returnFromRepostedSwipRef = useRef(null);
   returnFromRepostedSwipRef.current = returnFromRepostedSwip;
   const returnToRepostFromSwip = useCallback(() => returnFromRepostedSwipRef.current?.(), []);
@@ -2110,7 +2112,11 @@ export default function Explore({ active = true, mainSlide = null, onNavigateMai
     }
 
     if (screenKey === "Connections") {
-      return <Connections currentUserId={currentUserId} onViewProfile={openViewedProfile} />;
+      return <Connections currentUserId={currentUserId} onOpenContacts={() => openMenuScreen("Contacts")} onViewProfile={openViewedProfile} />;
+    }
+
+    if (screenKey === "Contacts") {
+      return <ContactsScreen currentUserId={currentUserId} onViewProfile={openViewedProfile} />;
     }
 
     if (screenKey === "Privacy") {
@@ -2405,6 +2411,7 @@ export default function Explore({ active = true, mainSlide = null, onNavigateMai
       {exploreTabBuilt("Connections") ? <MemoConnections
         placeRef={connectionsPlaceRef}
         currentUserId={profile.userId}
+        onOpenContacts={openContactsFromTab}
         onViewProfile={viewProfileFromTab}
       /> : null}
     </section>

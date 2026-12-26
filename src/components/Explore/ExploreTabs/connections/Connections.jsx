@@ -8,7 +8,7 @@ import MyCircle from "./myCircle/MyCircle";
 import { useLifecycleAudit } from "../../../../Backend/services/lifecycleAudit";
 const CONNECTION_TAB_ORDER = ["mycircle", "followers", "discover"];
 
-export default function Connections({ currentUserId = "", onViewProfile, placeRef }) {
+export default function Connections({ currentUserId = "", onOpenContacts, onViewProfile, placeRef }) {
   useLifecycleAudit("section", "Connections");
   // Opens on Suggested: new accounts have no connections yet, and discovery
   // is where most visits start.
@@ -64,7 +64,7 @@ export default function Connections({ currentUserId = "", onViewProfile, placeRe
         <MyCircle connectionState={followers} kind="followers" onViewProfile={onViewProfile} />
       </div>
       <div className={getChildTabClass("discover")} aria-hidden={tab !== "discover"}>
-        <Discover connectionState={discover} onViewProfile={onViewProfile} />
+        <Discover connectionState={discover} currentUserId={currentUserId} onOpenContacts={onOpenContacts} onViewProfile={onViewProfile} />
       </div>
     </div>
   );
