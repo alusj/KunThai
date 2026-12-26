@@ -15,7 +15,7 @@ globalThis.window = {
 };
 
 const { markNotificationsSeen } = await import("./notificationSeenStore.js");
-const { lastOperationCount, nextOperationCountOrder, rememberOperationCount } = await import("./urrideOperationCount.js");
+const { lastOperationBookings, lastOperationCount, nextOperationCountOrder, rememberOperationCount } = await import("./urrideOperationCount.js");
 
 const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
 const notice = (id, scope) => ({ id, activityScope: scope, unread: true });
@@ -52,8 +52,26 @@ test("an answer that was asked for earlier never replaces a newer one", () => {
   const early = nextOperationCountOrder();
   const late = nextOperationCountOrder();
   rememberOperationCount(operator, null, late, stateOf(0, []));
-  rememberOperationCount(operator, null, early, stateOf(2, []));
+  const visible = rememberOperationCount(operator, null, early, stateOf(2, []));
+  assert.equal(visible.totalCount, 0);
   assert.equal(lastOperationCount(operator, null).totalCount, 0);
+});
+
+test("a queue fallback is confined to the same viewer, permissions, fleet and source", () => {
+  const operator = { id: "op-5", fleetId: "fleet-A" };
+  const company = { id: "co-5", access: { userId: "me", canViewAllBookings: true } };
+  const pickup = { id: "ride", activitySource: "operator" };
+  const delivery = { id: "parcel", activitySource: "company" };
+  rememberOperationCount(operator, company, nextOperationCountOrder(), {
+    ...stateOf(2, []), bookingItems: [pickup, delivery],
+  });
+  assert.deepEqual(lastOperationBookings(operator, company, "company"), [delivery]);
+  assert.deepEqual(lastOperationBookings(operator, company, "operator"), [pickup]);
+  assert.equal(lastOperationBookings({ ...operator, fleetId: "B" }, company, "operator"), undefined);
+  assert.equal(lastOperationBookings(operator, { ...company, access: { userId: "me" } }, "company"), undefined);
+  assert.equal(lastOperationBookings(operator, { ...company, access: { ...company.access, userId: "other" } }, "company"), undefined);
+  rememberOperationCount(operator, company, nextOperationCountOrder(), stateOf(0, []));
+  assert.deepEqual(lastOperationBookings(operator, company, "company"), []);
 });
 
 test("the header starts from the last count, and every count is kept", () => {

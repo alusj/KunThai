@@ -159,6 +159,11 @@ export function openSharedMarketplaceSeller(seller) {
   dispatchUntilHandled("marketplace-open-shared-seller", { seller }, "urmall");
 }
 
+export function openSharedMarketplaceListing(type, id) {
+  if (!id || !["restaurant", "property"].includes(type)) return;
+  dispatchUntilHandled("marketplace-open-vertical", { type, id }, "urmall");
+}
+
 export function openMarketplaceVertical(type, item) {
   if (!type || !item?.id) return;
   // Meals, rooms and properties live in a view that is not always mounted; if

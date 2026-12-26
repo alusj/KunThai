@@ -62,6 +62,7 @@ import { isMapFleetTypeVisible } from "../../data/globalTransportCapabilities";
 import { haptics, sounds } from "../../Backend/services/feedbackService";
 import { showToast } from "../../Backend/services/toastService";
 import { fetchLiveOperatorProfile } from "../services/transportFleetService";
+import { getTransportSavedPlaces, saveTransportSavedPlace } from "../services/passengerTransportService";
 import { useScreenWakeLock } from "../../Backend/hooks/useScreenWakeLock";
 import { getNetworkStatus } from "../../Backend/services/networkService";
 import { cacheAreaViewData, readAreaViewCache } from "../../Backend/services/areaViewCacheService";
@@ -2186,6 +2187,34 @@ function NearbyAreaScreenContent({
     setRecenterSignal((value) => value + 1);
   }, []);
 
+  function saveCurrentArea() {
+    // Save the spot on screen, which may be far from the passenger's GPS.
+    const point = toMapPoint(mapInstance?.getCenter?.() ?? mapCenterRef.current);
+    if (!point) {
+      showToast(t("ui.literals.k4e4acb0a9ec4"), "warning");
+      return;
+    }
+    const place = [locationPanelOpen && activeLocation, selectedSearchLocation]
+      .find((item) => item && isSameSpot(item, point));
+    try {
+      // Repeated taps must not replace an existing address, photo or contact.
+      if (!getTransportSavedPlaces().some((item) => isSameSpot(toMapPoint(item?.coordinates), point))) {
+        saveTransportSavedPlace({
+          category: "Other",
+          customCategory: place?.name || t("urride.menu.places.pickerDroppedName"),
+          detectedAddress: place?.address || formatCoordinatesLabel(point),
+          coordinates: { latitude: point.lat, longitude: point.lng },
+          street: "", fullName: "", contactName: "", phone: "", note: "", frontPictureUrl: "",
+        }, { bookmarkOnly: true });
+      }
+    } catch {
+      showToast(t("addressBook.toastSaveFailed"), "danger");
+      return;
+    }
+    haptics.success();
+    showToast(t("addressBook.toastSavedLocal"), "success");
+  }
+
   const openEmergencyMode = useCallback(async () => {
     haptics.heavy("transport");
     sounds.emergency("transport");
@@ -2713,6 +2742,7 @@ function NearbyAreaScreenContent({
 
             <button
               type="button"
+              onClick={saveCurrentArea}
               className="kt-pressable flex h-12 w-12 items-center justify-center rounded-full bg-white text-slate-900 shadow-xl"
               aria-label={t("urride.areaView.saveArea")}
             >

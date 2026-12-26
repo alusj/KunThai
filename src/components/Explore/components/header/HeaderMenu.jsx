@@ -145,6 +145,7 @@ export function SocialMenuContent({ compact = false, currentProfile = null, onCl
             <div className="space-y-2">
               {spaces.map((space) => {
                 const active = currentProfile?.spaceId && currentProfile.spaceId === space.spaceId;
+                const invited = space.membershipStatus === "pending";
                 // No badge on the Space being acted as: its activity is on screen.
                 const activity = active ? null : spaceActivity[space.spaceId];
                 return (
@@ -154,10 +155,15 @@ export function SocialMenuContent({ compact = false, currentProfile = null, onCl
                     detail={<SpaceActivitySummary activity={activity} className="mt-0.5" />}
                     icon={HiOutlineBuildingOffice2}
                     label={space.displayName || t("explore.spaceFallback")}
-                    description={i18nText("ui.literals.k46d33b4835b6", { value0: active ? t("explore.spaceActivePrefix") : "", value1: space.categoryLabel || t("explore.spaceDefault"), value2: space.memberRole || t("explore.spaceMember") })}
+                    description={invited
+                      ? `${t("profile.accept")} / ${t("profile.decline")}`
+                      : i18nText("ui.literals.k46d33b4835b6", { value0: active ? t("explore.spaceActivePrefix") : "", value1: space.categoryLabel || t("explore.spaceDefault"), value2: space.memberRole || t("explore.spaceMember") })}
                     tone={active ? "strong" : "default"}
                     onClick={() => {
-                      if (space.membershipStatus === "pending") return;
+                      if (invited) {
+                        onNavigate?.("Profile", { fromMenu: true, inviteSpaceId: space.spaceId });
+                        return;
+                      }
                       onClose?.();
                       onSelectIdentity?.(space, { openProfile: true });
                     }}

@@ -41,7 +41,8 @@ import {
   detectDeviceCountryIso,
   readStoredCountryIso,
   storeCountryContext,
-  stripNationalTrunkZero,
+  normalizeCountryPhoneDigits,
+  validateCountryPhone,
 } from "./data/globalCountryProfiles";
 import {
   clearOAuthFlow,
@@ -74,20 +75,12 @@ import { OAUTH_RETURNING_EVENT } from "./Backend/services/oauthProgress";
 const isInvalidCredentialsError = (error) =>
   error?.code === "invalid_credentials" || /invalid login credentials/i.test(String(error?.message || ""));
 
-const normalizePhoneDigits = (value, country) => {
+const normalizePhoneDigits = (value, country, existingAccount = false) => {
   if (!country) return "";
-  const digits = value.replace(/\D/g, "");
-
-  if (digits.length > country.maxLength && digits.startsWith("0")) {
-    return digits.slice(1);
-  }
-
-  // Countries without a curated number plan: the local leading "0" is dropped
-  // after the country code, or the sign-in code cannot be delivered.
-  return stripNationalTrunkZero(digits, country);
+  return normalizeCountryPhoneDigits(value, country, { existingAccount });
 };
 
-const buildPhoneForAuth = (value, country) => {
+const buildPhoneForAuth = (value, country, existingAccount = false) => {
   if (!country) return "";
   const trimmed = value.trim();
 
@@ -95,7 +88,7 @@ const buildPhoneForAuth = (value, country) => {
     return `+${trimmed.replace(/\D/g, "")}`;
   }
 
-  return `${country.dialCode}${normalizePhoneDigits(trimmed, country)}`;
+  return `${country.dialCode}${normalizePhoneDigits(trimmed, country, existingAccount)}`;
 };
 
 // The screens scroll inside the sign-in frame (AuthDoor.css), not the page.
@@ -217,7 +210,7 @@ const DoorPasswordField = forwardRef(function DoorPasswordField({ id, label, ...
 // One field: the country (flag and dialling code) opens the country sheet,
 // the number is typed beside it. Without a country, tapping the number opens
 // the sheet first.
-function PhoneField({ id, label, country, value, onValueChange, onOpenCountries }) {
+function PhoneField({ id, label, country, value, onValueChange, onOpenCountries, existingAccount = false }) {
   const { t } = useI18n();
   return (
     <div className="kt-field">
@@ -243,7 +236,7 @@ function PhoneField({ id, label, country, value, onValueChange, onOpenCountries 
           inputMode="tel"
           value={value}
           onChange={(event) => {
-            if (country) onValueChange(constrainCountryPhoneInput(event.target.value, country));
+            if (country) onValueChange(constrainCountryPhoneInput(event.target.value, country, { existingAccount }));
           }}
           onFocus={() => {
             if (!country) onOpenCountries();
@@ -595,13 +588,13 @@ export default function Login({ finishingSignIn = false, covered = false }) {
     }
   }
 
-  function validatePhoneDigits(digits, country) {
+  function validatePhoneDigits(digits, country, existingAccount = false) {
     if (!country) {
       setError(t("auth.errChooseCountryPhone"));
       return false;
     }
 
-    if (digits.length < country.minLength || digits.length > country.maxLength) {
+    if (!validateCountryPhone(digits, country, { existingAccount }).valid) {
       const expected =
         country.minLength === country.maxLength
           ? t("auth.expectedDigits", { n: country.minLength })
@@ -622,13 +615,13 @@ export default function Login({ finishingSignIn = false, covered = false }) {
     event.preventDefault();
 
     const account = signInAccount.trim();
-    const authPhone = buildPhoneForAuth(account, selectedCountry);
+    const authPhone = buildPhoneForAuth(account, selectedCountry, true);
 
     try {
       resetMessages();
       setLoading(true);
 
-      if (!validatePhoneDigits(normalizePhoneDigits(account, selectedCountry), selectedCountry)) {
+      if (!validatePhoneDigits(account, selectedCountry, true)) {
         return;
       }
       const response = await signInWithPhone(authPhone, password);
@@ -666,8 +659,8 @@ export default function Login({ finishingSignIn = false, covered = false }) {
     resetMessages();
     setForgotHint("");
     const account = signInAccount.trim();
-    const digits = normalizePhoneDigits(account, selectedCountry);
-    if (!validatePhoneDigits(digits, selectedCountry)) {
+    const digits = normalizePhoneDigits(account, selectedCountry, true);
+    if (!validatePhoneDigits(account, selectedCountry, true)) {
       // validatePhoneDigits set the form error; repeat it beside the link and
       // put the cursor in the number field so the next step is obvious.
       setForgotHint(
@@ -689,7 +682,7 @@ export default function Login({ finishingSignIn = false, covered = false }) {
     setForgotChecking(true);
     // The signup preflight is the existence check (phone_exists = registered).
     const registered = await checkKunThaiIdentityAvailability({
-      phone: buildPhoneForAuth(account, selectedCountry),
+      phone: buildPhoneForAuth(account, selectedCountry, true),
       country: selectedCountry,
     })
       .then(() => false)
@@ -709,7 +702,7 @@ export default function Login({ finishingSignIn = false, covered = false }) {
       setError(t("auth.errChooseCountryRecover"));
       return;
     }
-    const authPhone = buildPhoneForAuth(signInAccount.trim(), selectedCountry);
+    const authPhone = buildPhoneForAuth(signInAccount.trim(), selectedCountry, true);
     const blockState = getOtpBlockState(authPhone);
     if (blockState.blocked) {
       setError(t("auth.errOtpLimit", { time: formatOtpWaitTime(blockState.blockedUntil) }));
@@ -945,6 +938,7 @@ export default function Login({ finishingSignIn = false, covered = false }) {
           <form onSubmit={handleSignInWithPhone} className="kt-door__form">
             <PhoneField
               id="kt-signin-phone"
+              existingAccount
               label={t("authScreen.phoneLabel")}
               country={selectedCountry}
               value={signInAccount}

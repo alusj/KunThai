@@ -6,10 +6,12 @@ import { defineConfig, globalIgnores } from 'eslint/config'
 
 export default defineConfig([
   globalIgnores([
+    '.claude/worktrees/**',
     'dist',
     'android/**/build/**',
     'android/app/src/main/assets/**',
     'android/capacitor-cordova-android-plugins/**',
+    'ios/App/build/**',
     'ios/App/App/public/**',
   ]),
   {

@@ -7,6 +7,8 @@ const COUNTRY_STORAGE_KEY = "kunthai.activeCountryIso";
 export const DEFAULT_COUNTRY_ISO = "US";
 
 import { getEmergencyContacts } from "./emergencyContacts.js";
+import { Metadata } from "libphonenumber-js/core";
+import phoneMetadata from "libphonenumber-js/min/metadata";
 import { INTERNATIONAL_COUNTRY_DIALING_PROFILES } from "./internationalCountryDialingProfiles.js";
 import { TIMEZONE_COUNTRIES } from "./timezoneCountries.js";
 import { hasCountryChoice, pickTravelCountry, readDetectedCountry, rememberDetectedCountry } from "./countryChoice.js";
@@ -607,6 +609,7 @@ const CURATED_GLOBAL_COUNTRY_PROFILES = [
 const CURATED_COUNTRY_ISOS = new Set(CURATED_GLOBAL_COUNTRY_PROFILES.map((profile) => profile.iso2));
 
 function buildGenericPhonePlaceholder(maxLength) {
+  if (maxLength < 7 || maxLength > 12) return "0".repeat(maxLength).replace(/(000)(?=0)/g, "$1 ");
   if (maxLength <= 7) return "000 0000";
   if (maxLength <= 8) return "00 000 000";
   if (maxLength <= 9) return "000 000 000";
@@ -645,7 +648,27 @@ const PHONE_PLANS = {
   VN: { placeholder: "00 000 0000", minLength: 9, maxLength: 10, trunk: "0" },
 };
 
+// Use the numbering plan's possible lengths, including non-contiguous ones.
+// Do not reject newly allocated carrier prefixes or replace curated formats.
+function internationalPhonePlan(country) {
+  if (PHONE_PLANS[country.iso2] || !phoneMetadata.countries[country.iso2]) return null;
+  const metadata = new Metadata(phoneMetadata);
+  metadata.selectNumberingPlan(country.iso2);
+  const plan = metadata.numberingPlan;
+  if (`+${plan.callingCode()}` !== country.dialCode) return null;
+  const lengths = plan.possibleLengths().filter(length => length + plan.callingCode().length <= 15);
+  if (!lengths.length) return null;
+  return {
+    phoneLengths: lengths,
+    minLength: lengths[0],
+    maxLength: lengths[lengths.length - 1],
+    phoneTrunk: country.iso2 === "GA" ? "" : plan.nationalPrefix() || "",
+    genericPhoneRules: false,
+  };
+}
+
 function buildGenericCountryProfile(country) {
+  const plan = internationalPhonePlan(country);
   const dialDigits = String(country.dialCode || "").replace(/\D/g, "");
   const maxLength = country.dialCode === "+1"
     ? 10
@@ -656,12 +679,13 @@ function buildGenericCountryProfile(country) {
     iso2: country.iso2,
     aliases: [],
     dialCode: country.dialCode,
-    placeholder: buildGenericPhonePlaceholder(maxLength),
+    placeholder: buildGenericPhonePlaceholder(plan?.maxLength || maxLength),
     minLength: Math.min(4, maxLength),
     maxLength,
     // No curated number plan: lengths are loose, so the trunk "0" cannot be
     // recognised by length (see stripNationalTrunkZero).
     genericPhoneRules: true,
+    ...(plan && { ...plan, legacyMaxLength: maxLength }),
     ...(PHONE_PLANS[country.iso2]
       ? {
         placeholder: PHONE_PLANS[country.iso2].placeholder,
@@ -733,10 +757,11 @@ export function applyCountryConfigOverrides(config) {
       profile.features = { ...entry.features };
     }
 
-    const rideFleetTypes = Array.isArray(entry.rideFleetTypes) ? entry.rideFleetTypes : [];
-    const deliveryFleetTypes = Array.isArray(entry.deliveryFleetTypes) ? entry.deliveryFleetTypes : [];
-    if (rideFleetTypes.length || deliveryFleetTypes.length) {
-      profile.transport = { rideFleetTypes, deliveryFleetTypes };
+    if (Array.isArray(entry.rideFleetTypes) || Array.isArray(entry.deliveryFleetTypes)) {
+      profile.transport = {
+        rideFleetTypes: entry.rideFleetTypes,
+        deliveryFleetTypes: entry.deliveryFleetTypes,
+      };
     }
 
     applied += 1;
@@ -975,7 +1000,10 @@ export function stripNationalTrunkZero(digits = "", country = "") {
     // "0" never starts a national number in these countries, so it is always
     // the trunk prefix. Any other prefix (Russia's "8") can also be a real
     // first digit, so it is dropped only from a number one digit too long.
-    if (profile.phoneTrunk === "0" || value.length === profile.maxLength + 1) return value.slice(1);
+    const national = value.slice(profile.phoneTrunk.length);
+    if (profile.phoneTrunk.startsWith("0") || (profile.phoneLengths
+      ? !profile.phoneLengths.includes(value.length) && profile.phoneLengths.includes(national.length)
+      : value.length === profile.maxLength + 1)) return national;
     return value;
   }
   if (!value.startsWith("0")) return value;
@@ -986,26 +1014,37 @@ export function stripNationalTrunkZero(digits = "", country = "") {
   return value;
 }
 
-export function normalizeCountryPhoneDigits(phone = "", country = "") {
+// Sign-in and recovery must continue to accept identifiers created before
+// a generic plan was replaced. Registration always uses the current plan.
+export function normalizeCountryPhoneDigits(phone = "", country = "", { existingAccount = false } = {}) {
   const profile = getActiveCountryProfile(country);
   const dialDigits = profile.dialCode.replace(/\D/g, "");
+  const limit = existingAccount && profile.legacyMaxLength || profile.maxLength;
   const raw = String(phone || "").trim();
   let digits = raw.replace(/\D/g, "");
 
-  if ((raw.startsWith("+") || raw.startsWith("00")) && digits.startsWith(dialDigits)) {
+  if (raw.startsWith("00") && digits.startsWith("00" + dialDigits)) {
+    digits = digits.slice(dialDigits.length + 2);
+  } else if (raw.startsWith("+") && digits.startsWith(dialDigits)) {
     digits = digits.slice(dialDigits.length);
-  } else if (digits.startsWith(dialDigits) && digits.length > profile.maxLength) {
+  } else if (digits.startsWith(dialDigits) && digits.length > limit) {
     digits = digits.slice(dialDigits.length);
   }
 
   return stripNationalTrunkZero(digits, profile);
 }
 
-export function validateCountryPhone(phone = "", country = "", { required = true } = {}) {
+export function validateCountryPhone(phone = "", country = "", { required = true, existingAccount = false } = {}) {
   const profile = getActiveCountryProfile(country);
-  const digits = normalizeCountryPhoneDigits(phone, profile);
+  const digits = normalizeCountryPhoneDigits(phone, profile, { existingAccount });
   const empty = digits.length === 0;
-  const valid = empty ? !required : digits.length >= profile.minLength && digits.length <= profile.maxLength;
+  const text = String(phone || "").trim();
+  const matchingCode = !text.startsWith("+") || text.replace(/\D/g, "").startsWith(profile.dialCode.slice(1));
+  const legacyLength = existingAccount && profile.legacyMaxLength && digits.length >= 4 && digits.length <= profile.legacyMaxLength;
+  const possibleLength = profile.phoneLengths
+    ? profile.phoneLengths.includes(digits.length)
+    : digits.length >= profile.minLength && digits.length <= profile.maxLength;
+  const valid = empty ? !required : matchingCode && (legacyLength || possibleLength);
   const expected = profile.minLength === profile.maxLength
     ? `${profile.maxLength}`
     : `${profile.minLength}-${profile.maxLength}`;
@@ -1073,10 +1112,12 @@ export function formatCountryPhoneDigits(digits = "", country = "") {
 
 // Format-as-you-type: strips the dial code if pasted, caps the input at the
 // country's national digit count, and applies the country's digit grouping.
-export function constrainCountryPhoneInput(phone = "", country = "", { international = false } = {}) {
+export function constrainCountryPhoneInput(phone = "", country = "", { international = false, existingAccount = false } = {}) {
   const profile = getActiveCountryProfile(country);
-  const nationalDigits = normalizeCountryPhoneDigits(phone, profile);
-  const formattedNational = formatCountryPhoneDigits(nationalDigits, profile);
+  const nationalDigits = normalizeCountryPhoneDigits(phone, profile, { existingAccount });
+  const formattedNational = existingAccount && profile.legacyMaxLength && nationalDigits.length > profile.maxLength
+    ? nationalDigits
+    : formatCountryPhoneDigits(nationalDigits, profile);
 
   if (!international) {
     return formattedNational;

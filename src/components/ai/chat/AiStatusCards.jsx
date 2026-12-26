@@ -5,6 +5,7 @@ import { cancelBuyerOrder, sendBuyerMarketplaceMessage } from "../../../Backend/
 import { requestMarketplaceScreen } from "../../../Backend/services/notificationBannerService";
 import { inlineErrorMessage } from "../../../Backend/services/friendlyErrorService";
 import { formatCurrency } from "../../../Backend/utils/formatCurrency";
+import { formatOrderTotal } from "../../../Backend/services/marketplace/cartCheckout";
 import { statusCopy } from "../../../i18n/kaiStatusCards.js";
 import { getLocale, t } from "../../../i18n";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../../i18n/index.js";
@@ -67,7 +68,7 @@ function OrderStatusCard({ order, onOpened }) {
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState("");
   const [notice, setNotice] = useState("");
-  const total = order.totalAmount > 0 ? formatCurrency(order.totalAmount, order.product?.currency || undefined) : "";
+  const total = order.totalAmount > 0 ? formatOrderTotal(order) : "";
   const progress = orderStages(status);
   const sellerName = order.sellerName || "";
 

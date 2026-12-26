@@ -8,7 +8,14 @@ const counts = new Map();
 let lastOrder = 0;
 
 function keyOf(operatorAccount, companyAccount) {
-  return `${operatorAccount?.id || ""}|${companyAccount?.id || ""}`;
+  // The same company can be opened by different users or with narrower
+  // permissions. Only reuse a count from the same dashboard and access scope.
+  const access = companyAccount?.access;
+  return JSON.stringify([
+    operatorAccount?.id, operatorAccount?.fleetId, operatorAccount?.companyFleetId,
+    companyAccount?.id, access?.userId || companyAccount?.userId, access?.operatorId,
+    Boolean(access?.isOwner), Boolean(access?.canViewAllBookings), Boolean(access?.canViewCompanyActivity),
+  ]);
 }
 
 /** Call before asking for a count; an older answer never replaces a newer one. */
@@ -19,8 +26,16 @@ export function nextOperationCountOrder() {
 
 export function rememberOperationCount(operatorAccount, companyAccount, order, state) {
   const key = keyOf(operatorAccount, companyAccount);
-  if ((counts.get(key)?.order || 0) > order) return;
+  if ((counts.get(key)?.order || 0) > order) return lastOperationCount(operatorAccount, companyAccount);
   counts.set(key, { order, state });
+  return state;
+}
+
+// A failed read leaves that queue alone. An empty response, by contrast,
+// means its bookings have actually cleared.
+export function lastOperationBookings(operatorAccount, companyAccount, source) {
+  const items = counts.get(keyOf(operatorAccount, companyAccount))?.state?.bookingItems;
+  return items?.filter((item) => item.activitySource === source);
 }
 
 /**

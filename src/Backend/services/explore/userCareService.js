@@ -1,3 +1,4 @@
+import { requireCountryFeature } from "../../../data/globalFeatureAvailability.js";
 import supabase from "../../lib/supabaseClient";
 import { isMissingTable } from "./errors";
 import { prepareMedia } from "../media/prepareMedia";
@@ -114,6 +115,9 @@ export async function fetchUserCareFeedback() {
 
 export async function createUserCareFeedback(input = {}) {
   const user = await currentUser();
+  requireCountryFeature("your_say");
+  if (input.voiceNote) requireCountryFeature("voice_notes");
+  if (input.screenshot || input.voiceNote) requireCountryFeature("media_uploads");
   const title = String(input.title || "").trim().slice(0, 120);
   const message = String(input.message || "").trim().slice(0, 2000);
   // Resized and without its location before it is checked and sent.

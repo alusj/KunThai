@@ -59,7 +59,6 @@ export default function CartItem({ item, onUpdateQty, onRemoveItem, onViewProduc
     }
 
     await copyProduct();
-    showToast("Product link copied", "info");
   }
 
   function runAction(event, action) {
@@ -74,6 +73,7 @@ export default function CartItem({ item, onUpdateQty, onRemoveItem, onViewProduc
       tabIndex={0}
       onClick={() => onViewProduct?.(item)}
       onKeyDown={(event) => {
+        if (event.target !== event.currentTarget) return;
         if (event.key === "Enter" || event.key === " ") {
           event.preventDefault();
           onViewProduct?.(item);
@@ -105,7 +105,7 @@ export default function CartItem({ item, onUpdateQty, onRemoveItem, onViewProduc
               event.stopPropagation();
               setMenuOpen((current) => !current);
             }}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 hover:text-gray-900"
+            className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 hover:text-gray-900"
             aria-label={t("urmall.seller.openActions", { name: item.name })}
           >
             <MoreHorizontal size={17} />
@@ -156,7 +156,7 @@ export default function CartItem({ item, onUpdateQty, onRemoveItem, onViewProduc
               onUpdateQty?.(item, item.qty - 1);
             }}
             disabled={item.qty <= minimumQuantity}
-            className="inline-flex h-8 w-8 items-center justify-center text-gray-700 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-40"
+            className="inline-flex h-11 w-11 items-center justify-center text-gray-700 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-40"
             aria-label={t("urmall.cart.decreaseQty", { name: item.name })}
           >
             <Minus size={14} />
@@ -166,11 +166,11 @@ export default function CartItem({ item, onUpdateQty, onRemoveItem, onViewProduc
             type="button"
             onClick={(event) => {
               event.stopPropagation();
-              if (stock && item.qty >= stock) return;
+              if (item.qty >= stock) return;
               onUpdateQty?.(item, item.qty + 1);
             }}
-            disabled={Boolean(stock && item.qty >= stock)}
-            className="inline-flex h-8 w-8 items-center justify-center text-gray-700 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-40"
+            disabled={item.qty >= stock}
+            className="inline-flex h-11 w-11 items-center justify-center text-gray-700 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-40"
             aria-label={t("urmall.cart.increaseQty", { name: item.name })}
           >
             <Plus size={14} />

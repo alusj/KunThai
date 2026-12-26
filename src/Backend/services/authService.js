@@ -1,6 +1,7 @@
 // backend/services/authService.js
 // Handles authentication using Phone + Password + OTP
 
+import { requireCountryFeature } from "../../data/globalFeatureAvailability.js";
 import supabase from "../lib/supabaseClient";
 import {
   checkKunThaiIdentityAvailability,
@@ -31,6 +32,7 @@ const getEmailAccountMessage = (error) => {
 // STEP 1: Register user (Supabase sends OTP automatically)
 export const signUpWithPhone = async (phone, password, country = "") => {
   try {
+    requireCountryFeature("phone_authentication", country);
     const identity = await checkKunThaiIdentityAvailability({ phone, country });
     const { data, error } = await supabase.auth.signUp({
       phone: identity.normalizedPhone,

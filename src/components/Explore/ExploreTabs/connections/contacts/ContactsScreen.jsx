@@ -23,7 +23,7 @@ export default function ContactsScreen({ currentUserId, onViewProfile }) {
   const { t } = useI18n();
   const { access, failed, people, refreshing, status, total } = useContactsOnKunThai(currentUserId);
   const { followedUsers, toggleFollow } = useExploreFollows(currentUserId);
-  const [connecting, setConnecting] = useState("");
+  const [connecting, setConnecting] = useState(() => new Set());
 
   // Contacts switched on in the phone's Settings: carry on without another tap.
   useEffect(() => {
@@ -46,12 +46,16 @@ export default function ContactsScreen({ currentUserId, onViewProfile }) {
   }
 
   async function connect(person) {
-    if (connecting) return;
-    setConnecting(person.userId);
+    if (connecting.has(person.userId)) return;
+    setConnecting((current) => new Set(current).add(person.userId));
     try {
       if (await toggleFollow({ identityType: "profile", identityId: person.userId })) showToast("You're now connected", "success");
     } finally {
-      setConnecting("");
+      setConnecting((current) => {
+        const next = new Set(current);
+        next.delete(person.userId);
+        return next;
+      });
     }
   }
 
@@ -108,7 +112,7 @@ export default function ContactsScreen({ currentUserId, onViewProfile }) {
                 {group.people.map((person) => (
                   <ContactRow
                     key={person.userId}
-                    busy={connecting === person.userId}
+                    busy={connecting.has(person.userId)}
                     connected={isIdentityFollowed(followedUsers, { identityType: "profile", identityId: person.userId })}
                     onConnect={() => connect(person)}
                     onOpen={() => onViewProfile?.({ userId: person.userId, displayName: person.displayName, username: person.username, avatarUrl: person.avatarUrl })}

@@ -394,9 +394,7 @@ export function monimeCustomPriceMinor(credits) {
   return Math.round(value) * MONIME_PRICE_PER_CREDIT_MINOR;
 }
 
-// The mobile-money wallets Monime can actually collect from today. Probing the
-// API shows it accepts only these two provider codes; the others are listed in
-// the UI as "coming soon" because Monime genuinely rejects them.
+// Only show wallets supported by the payment provider.
 export const MONIME_WALLETS = [
   { id: "orange", name: "Orange Money" },
   { id: "afrimoney", name: "Afrimoney" },

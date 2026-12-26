@@ -1,3 +1,4 @@
+import { requireCountryFeature } from "../../data/globalFeatureAvailability.js";
 import supabase from "../../Backend/lib/supabaseClient";
 import { friendlyErrorMessage } from "../../Backend/services/friendlyErrorService";
 import { getActiveCountryProfile } from "../../data/globalCountryProfiles";
@@ -63,6 +64,7 @@ export function announceOpenBooking(result) {
 // A delivery is saved with its receiver in the same step (2026-12-26); rides,
 // and a database without that function, use the booking functions directly.
 export async function requestOpenBooking(kind, booking) {
+  requireCountryFeature("transport_booking", booking);
   const params = buildOpenBookingParams(booking);
   if (booking.mode === "delivery" && booking.receiverName) {
     const result = await supabase.rpc("create_transport_delivery_booking", {

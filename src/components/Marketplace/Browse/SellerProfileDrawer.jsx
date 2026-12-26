@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { decorateShareUrl } from "../../../Backend/services/visibilityCreditService";
+import { buildDecoratedProfileShareUrl } from "../../../Backend/services/profileShareService";
+import { getSellerVertical, sellerNeedsLookup } from "../../../Backend/services/marketplace/linkedSeller";
 import { createPortal } from "react-dom";
 import {
   BadgeCheck,
@@ -43,6 +45,7 @@ import { formatCurrency } from "../../../Backend/utils/formatCurrency";
 import { resizedImageUrl } from "../../../Backend/lib/imageProxy";
 import {
   fetchBuyerReviews,
+  fetchLinkedSeller,
   fetchMarketplaceReviewEligibility,
   fetchSellerCatalog,
   fetchSellerLocations,
@@ -100,11 +103,6 @@ function StarRatingInput({ value, onChange }) {
 function productLink(product) {
   const base = `${window.location.origin}${window.location.pathname}`;
   return `${base}#marketplace-product-${encodeURIComponent(product?.id || "unknown")}`;
-}
-
-function sellerLink(seller) {
-  const base = `${window.location.origin}${window.location.pathname}`;
-  return `${base}#marketplace-seller-${encodeURIComponent(seller?.id || "unknown")}`;
 }
 
 function asObject(value) {
@@ -541,24 +539,6 @@ function MenuAction({ icon, label, onClick }) {
   );
 }
 
-const VERTICAL_BY_BUSINESS_KIND = {
-  restaurant: "restaurant",
-  hotel: "hotel",
-  property: "property",
-  property_agent: "property",
-};
-
-// A seller's profile lists what that seller actually sells: retail sellers have
-// catalog products, restaurants have a menu that changes by weekday, property
-// agents have listings, and hotels have bookable rooms.
-function getSellerVertical(seller) {
-  const safeSeller = asObject(seller);
-  const explicit = VERTICAL_BY_BUSINESS_KIND[String(safeSeller.verticalType || "").toLowerCase()];
-  if (explicit) return explicit;
-  const kind = String(safeSeller.businessKind || safeSeller.business_kind || "retail").toLowerCase();
-  return VERTICAL_BY_BUSINESS_KIND[kind] || "retail";
-}
-
 const MEAL_PERIOD_ORDER = ["all_day", "breakfast", "lunch", "dinner", "drinks"];
 const MEAL_PERIOD_KEYS = { all_day: "allDay", breakfast: "breakfast", lunch: "lunch", dinner: "dinner", drinks: "drinks" };
 const WEEKDAYS = [0, 1, 2, 3, 4, 5, 6];
@@ -943,7 +923,14 @@ function SellerProfileDrawerContent({
   useBackToClose(open && messagePanelOpen, () => setMessagePanelOpen(false), "urmall-seller-message");
   useBackToClose(Boolean(open && openActionProductId), () => setOpenActionProductId(null), "urmall-seller-product-menu");
   const onNoticeRef = useRef(onNotice);
-  const safeSeller = useMemo(() => asObject(seller), [seller]);
+  const onCloseRef = useRef(onClose);
+  const [linkedSeller, setLinkedSeller] = useState(null);
+  const linkId = open && sellerNeedsLookup(seller) ? String(seller.id).toLowerCase() : "";
+  const resolving = Boolean(linkId && linkedSeller?.id !== linkId);
+  const safeSeller = useMemo(
+    () => linkId && !resolving ? linkedSeller : asObject(seller),
+    [linkId, resolving, linkedSeller, seller],
+  );
   // The person's own shop, seen as a buyer sees it: they can change its
   // pictures here too. The database has the last word.
   const ownShop = safeSeller.id ? (rememberedSellerBusinesses() || []).find((business) => business.id === safeSeller.id) : null;
@@ -968,7 +955,10 @@ function SellerProfileDrawerContent({
   const safeCatalog = useMemo(() => asArray(catalog).filter((item) => item && typeof item === "object"), [catalog]);
   const sellerVertical = useMemo(() => getSellerVertical(safeSeller), [safeSeller]);
   const sellerCountryIso = safeSeller.countryIso || safeSeller.country_iso || safeSeller.countryCode || "";
-  const businessToday = useMemo(() => getMarketplaceBusinessDay(sellerCountryIso), [sellerCountryIso]);
+  const businessToday = getMarketplaceBusinessDay(sellerCountryIso, {
+    latitude: safeSeller.latitude ?? safeSeller.lat,
+    longitude: safeSeller.longitude ?? safeSeller.lng,
+  });
   const safeReviews = useMemo(
     () => ({
       rating: toSafeNumber(reviews?.rating, 0),
@@ -980,13 +970,29 @@ function SellerProfileDrawerContent({
 
   useEffect(() => {
     onNoticeRef.current = onNotice;
-  }, [onNotice]);
+    onCloseRef.current = onClose;
+  }, [onNotice, onClose]);
+
+  useEffect(() => {
+    setLinkedSeller(null);
+    if (!linkId) return;
+    let alive = true;
+    fetchLinkedSeller(linkId).catch(() => null).then((profile) => {
+      if (!alive) return;
+      if (profile) setLinkedSeller(profile);
+      else {
+        onNoticeRef.current?.(t("urmall.seller.loadProfileFailed"), "danger");
+        onCloseRef.current?.();
+      }
+    });
+    return () => { alive = false; };
+  }, [linkId]);
 
   useEffect(() => {
     let alive = true;
 
     async function loadSeller() {
-      if (!open || !safeSeller.id) return;
+      if (!open || !safeSeller.id || resolving) return;
       setLoadingProfile(true);
       setLocationWarning("");
       setOpenActionProductId(null);
@@ -1040,7 +1046,7 @@ function SellerProfileDrawerContent({
     return () => {
       alive = false;
     };
-  }, [businessToday, open, safeSeller.id, sellerVertical]);
+  }, [businessToday, open, resolving, safeSeller.id, sellerVertical]);
 
   useBodyScrollLock(open);
 
@@ -1353,7 +1359,7 @@ function SellerProfileDrawerContent({
   }
 
   async function shareSeller() {
-    const link = await decorateShareUrl(sellerLink(safeSeller));
+    const link = await buildDecoratedProfileShareUrl("seller", safeSeller.id);
     const payload = {
       title: sellerName,
       text: t("urmall.seller.shareSellerText", { name: sellerName }),
@@ -1451,7 +1457,8 @@ function SellerProfileDrawerContent({
           </div>
         </header>
 
-        <div className="kt-safe-scroll-bottom min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 pt-4 sm:px-5 lg:px-8">
+        {resolving ? <div role="status" aria-busy="true" className="m-4 h-48 animate-pulse rounded-lg bg-gray-200" /> : null}
+        <div hidden={resolving} className="kt-safe-scroll-bottom min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 pt-4 sm:px-5 lg:px-8">
           <div className="mx-auto w-full max-w-5xl space-y-4 overflow-x-hidden">
             <section className="w-full max-w-full overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm">
               <button

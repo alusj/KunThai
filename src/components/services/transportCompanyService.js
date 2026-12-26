@@ -1,3 +1,4 @@
+import { requireCountryFeature } from "../../data/globalFeatureAvailability.js";
 import supabase from "../../Backend/lib/supabaseClient";
 import { invalidateCache } from "../../Backend/lib/queryCache";
 import { t } from "../../i18n";
@@ -1569,6 +1570,7 @@ export async function saveTransportCompanyAccount(account, { onProgress } = {}) 
   // or the plan check: that made every first company registration fail.
   const savedCompanyId = UUID_PATTERN.test(String(normalized.id || "")) ? normalized.id : "";
 
+  if (!savedCompanyId) requireCountryFeature("company_registration", normalized.country);
   // Plates are written exactly like solo fleets, and one vehicle can only be
   // registered once: across this form, other companies and solo fleets.
   normalized = {

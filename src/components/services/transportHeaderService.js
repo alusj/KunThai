@@ -3,7 +3,7 @@ import { getUnseenNotificationCount } from "../../Backend/services/notificationS
 import { fetchCompanyPlatformNotifications } from "../../Backend/services/surfaceNotificationService";
 import { fetchCompanyNotificationPreferences, readCompanyNotificationPreferences } from "../../Backend/services/transportCompanyNotificationPreferences";
 import { buildCompanyNotices, buildOperatorNotices, urrideNoticeScope } from "../../Backend/services/urrideNotices";
-import { nextOperationCountOrder, rememberOperationCount } from "../../Backend/services/urrideOperationCount";
+import { lastOperationBookings, nextOperationCountOrder, rememberOperationCount } from "../../Backend/services/urrideOperationCount";
 import { fetchCampaignInbox } from "../../Backend/services/campaigns/campaignDeliveryService";
 import { fetchActiveTrips } from "./passengerTransportService";
 import { getTransportCompanyBookingQueue } from "./transportCompanyService";
@@ -222,14 +222,16 @@ export async function fetchTransportOperationBadgeState(operatorAccount, company
         // working for a company), so the tab counts only alerts they can open
         // and clear there.
         fetchOperatorDashboard(operatorAccount.id, operatorAccount.fleetId || null, ownOperatorDashboardOptions(operatorAccount))
-          .catch(() => operatorAccount?.dashboard || {}),
+          .catch(() => undefined),
         fetchCampaignInbox("urride.operator").catch(() => []),
       ])
-        .then(([dashboard, inboxRows]) => {
+        .then(([result, inboxRows]) => {
+          const dashboard = result === undefined ? operatorAccount.dashboard : result;
+          const previous = result === undefined ? lastOperationBookings(operatorAccount, companyAccount, "operator") : null;
           const scope = urrideNoticeScope(operatorAccount.id);
           const operatorFleetId = operatorAccount.fleetId || dashboard?.fleetId || null;
           const operatorFleetName = operatorAccount.fleetName || dashboard?.fleetName || "My fleet";
-          const bookingItems = (dashboard?.waitingPassengers || []).map((passenger) => ({
+          const bookingItems = previous ?? (dashboard?.waitingPassengers || []).map((passenger) => ({
             ...passenger,
             id: `operator-waiting-${passenger.id}`,
             activityScope: scope,
@@ -251,22 +253,24 @@ export async function fetchTransportOperationBadgeState(operatorAccount, company
       : Promise.resolve({ bookingCount: 0, notificationCount: 0, bookingItems: [], notificationItems: [] }),
     companyAccount?.id && (canViewCompanyBookings || canViewCompanyNotifications)
       ? Promise.all([
-        getTransportCompanyBookingQueue(companyAccount).catch(() => []),
+        canViewCompanyBookings ? getTransportCompanyBookingQueue(companyAccount).catch(() => null) : [],
         canViewCompanyNotifications ? fetchCompanyPlatformNotifications(companyAccount.id).catch(() => []) : [],
         canViewCompanyNotifications ? fetchCampaignInbox("urride.company").catch(() => []) : [],
         canViewCompanyNotifications ? companyPreferences(companyAccount) : null,
       ])
         .then(([bookings, platformRows, inboxRows, preferences]) => {
           const scope = urrideNoticeScope(companyAccount.id);
-          const bookingItems = (canViewCompanyBookings ? bookings : []).map((booking) => ({
-            ...booking,
-            id: `company-booking-${booking.id}`,
-            activityScope: scope,
-            activitySource: "company",
-            fleetId: booking.fleetId || null,
-            fleetName: booking.fleetName || "Company fleet",
-            unread: true,
-          }));
+          const bookingItems = bookings === null
+            ? lastOperationBookings(operatorAccount, companyAccount, "company") || []
+            : bookings.map((booking) => ({
+              ...booking,
+              id: `company-booking-${booking.id}`,
+              activityScope: scope,
+              activitySource: "company",
+              fleetId: booking.fleetId || null,
+              fleetName: booking.fleetName || "Company fleet",
+              unread: true,
+            }));
           // The list behind Fleet HQ's bell; opening it clears these.
           const notificationItems = canViewCompanyNotifications
             ? buildCompanyNotices({ activities: companyAccount.activities, platform: platformRows, campaigns: inboxRows, preferences })
@@ -291,6 +295,5 @@ export async function fetchTransportOperationBadgeState(operatorAccount, company
     bookingItems: [...operatorState.bookingItems, ...companyState.bookingItems],
     notificationItems: [...operatorState.notificationItems, ...companyState.notificationItems],
   };
-  rememberOperationCount(operatorAccount, companyAccount, order, state);
-  return state;
+  return rememberOperationCount(operatorAccount, companyAccount, order, state);
 }

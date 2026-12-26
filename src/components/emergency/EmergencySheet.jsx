@@ -90,6 +90,7 @@ function CallButton({ icon, label, numbers }) {
   const safeNumbers = Array.isArray(numbers) ? numbers.filter(Boolean) : [];
   const primaryNumber = safeNumbers[0] || "";
   const telHref = safeTelHref(primaryNumber);
+  if (!telHref) return null;
 
   return (
     <article className="rounded-2xl border border-slate-100 bg-white p-4 shadow-[0_14px_34px_rgba(15,23,42,0.08)]">
@@ -237,7 +238,7 @@ export default function EmergencySheet({
             </div>
           ) : null}
 
-          {hasVerifiedNumbers ? (
+          {detectingCountry || showBorderConfirm ? null : hasVerifiedNumbers ? (
             <div className="mt-4 grid gap-3">
               {emergency.national?.length ? <CallButton icon={<Siren size={22} />} label={i18nText("ui.literals.kb5185d8e4eb9")} numbers={emergency.national} /> : null}
               <CallButton icon={<ShieldAlert size={22} />} label={i18nText("ui.literals.ka5dfc157da97")} numbers={emergency.police} />
@@ -255,7 +256,7 @@ export default function EmergencySheet({
 
           <p className="mt-4 rounded-2xl border border-amber-100 bg-amber-50 px-4 py-3 text-xs font-bold leading-5 text-amber-900">
             {i18nText("ui.literals.k5821cfbdbbf0")}
-            {emergency.notes ? i18nText("ui.literals.k677fe3d59813", { value0: emergency.notes }) : ""}
+            {hasVerifiedNumbers && emergency.notes ? i18nText("ui.literals.k677fe3d59813", { value0: emergency.notes }) : ""}
           </p>
 
           <div className="mt-4">

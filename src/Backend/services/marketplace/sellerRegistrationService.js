@@ -1,3 +1,4 @@
+import { requireCountryFeature } from "../../../data/globalFeatureAvailability.js";
 import supabase from "../../lib/supabaseClient";
 import { photoPreviewCode, uploadSmallCopy } from "../../lib/smallImageCopy";
 import { withPreviewCode } from "../../lib/photoPreviewModel";
@@ -653,6 +654,7 @@ export async function submitSellerRegistration(registration, { onProgress } = {}
     }
   };
   report({ stage: "checking" });
+  requireCountryFeature("seller_registration", registration.location);
   invalidateRegisteredBusinessesCache();
   const userId = await getCurrentUserId();
   await assertCanCreateBusinessType(registration.identity.businessKind || "retail");

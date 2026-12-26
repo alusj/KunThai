@@ -82,7 +82,7 @@ function writeSavedPlacesLocal(places) {
   );
 }
 
-export function saveTransportSavedPlace(place) {
+export function saveTransportSavedPlace(place, { bookmarkOnly = false } = {}) {
   const id = place.id || `local-place-${Date.now()}`;
   const savedPlace = {
     ...place,
@@ -91,13 +91,20 @@ export function saveTransportSavedPlace(place) {
   };
   const places = getTransportSavedPlaces();
   const nextPlaces = [savedPlace, ...places.filter((item) => item.id !== id)];
-  if (!writeSavedPlacesLocal(nextPlaces)) {
+  // A map bookmark is just a new pin. Never discard existing photos to fit
+  // one, or make it the passenger's active pickup or drop-off.
+  const saved = bookmarkOnly
+    ? writeLocalJson(TRANSPORT_SAVED_PLACES_KEY, nextPlaces)
+    : writeSavedPlacesLocal(nextPlaces);
+  if (!saved) {
     throw new Error("This device could not save the place.");
   }
   const storedPlace = getTransportSavedPlaces().find((item) => item.id === id) || savedPlace;
-  writeLocalJson(TRANSPORT_ACTIVE_PLACE_KEY, storedPlace);
-  if (getNextTransportPlace("pickup")?.id === id) writeLocalJson(TRANSPORT_NEXT_PICKUP_KEY, storedPlace);
-  if (getNextTransportPlace("dropoff")?.id === id) writeLocalJson(TRANSPORT_NEXT_DROPOFF_KEY, storedPlace);
+  if (!bookmarkOnly) {
+    writeLocalJson(TRANSPORT_ACTIVE_PLACE_KEY, storedPlace);
+    if (getNextTransportPlace("pickup")?.id === id) writeLocalJson(TRANSPORT_NEXT_PICKUP_KEY, storedPlace);
+    if (getNextTransportPlace("dropoff")?.id === id) writeLocalJson(TRANSPORT_NEXT_DROPOFF_KEY, storedPlace);
+  }
   notifySavedPlacesChanged(getTransportSavedPlaces());
   return storedPlace;
 }

@@ -1,3 +1,4 @@
+import { requireCountryFeature } from "../../../data/globalFeatureAvailability.js";
 import supabase from "../../lib/supabaseClient";
 import { assertNotOwnBusiness, SELF_MESSAGE_CODE, toSelfActionError } from "../selfActionGuard";
 import { cachedQuery, invalidateCache } from "../../lib/queryCache";
@@ -17,6 +18,8 @@ import {
   normalizeCountryIso,
 } from "../../../data/globalCountryProfiles";
 import { getTierUnitPrice, normalizeTierPricing } from "./tierPricingUtils";
+import { PUBLIC_SELLER_COLUMNS, readLinkedBusiness } from "./linkedSeller";
+import { buildCartOrders, cartMatches, commitCartOrders, insertWithOrderContext, orderCurrency } from "./cartCheckout";
 import { t } from "../../../i18n";
 import {
   getProductMinimumOrderQuantity,
@@ -159,11 +162,7 @@ const PRODUCT_SELECT = `
   product_attributes,tier_pricing,
   main_image_url,image_urls,video_url,stock,views,sales,created_at,delivery_available,pickup_available,
   delivery_time,allow_negotiation,country,country_iso,currency,
-  marketplace_businesses (
-    id,business_name,business_kind,description,address,city,country,phone,whatsapp_enabled,whatsapp,email,website_url,
-    latitude,longitude,business_type,delivery_enabled,pickup_enabled,open_time,close_time,country_iso,currency,
-    logo_url,banner_url,verification_status,readiness_score,created_at,public_business_id
-  )
+  marketplace_businesses (${PUBLIC_SELLER_COLUMNS})
 `;
 
 // ai_assisted (the KAI label) is only asked for here; where the column is not
@@ -173,11 +172,7 @@ const PRODUCT_DETAIL_SELECT = `
   product_attributes,tier_pricing,ai_assisted,
   main_image_url,image_urls,video_url,stock,views,sales,created_at,delivery_available,pickup_available,
   delivery_time,allow_negotiation,country,country_iso,currency,
-  marketplace_businesses (
-    id,business_name,business_kind,description,address,city,country,phone,whatsapp_enabled,whatsapp,email,website_url,
-    latitude,longitude,business_type,delivery_enabled,pickup_enabled,open_time,close_time,country_iso,currency,
-    logo_url,banner_url,verification_status,readiness_score,created_at,public_business_id
-  )
+  marketplace_businesses (${PUBLIC_SELLER_COLUMNS})
 `;
 
 const BASE_PRODUCT_SELECT = `
@@ -452,38 +447,11 @@ function buildDeliveryAddressPayload(address, buyerId) {
 }
 
 async function insertMarketplaceOrder(payload) {
-  let { data, error } = await supabase
-    .from("marketplace_orders")
-    .insert(payload)
-    .select()
-    .maybeSingle();
-
-  const missingCountryContextColumn = (() => {
-    const message = String(error?.message || error?.details || error?.hint || "").toLowerCase();
-    return ["country", "country_iso", "currency", "delivery_latitude", "delivery_longitude"].some((column) =>
-      message.includes(`'${column}'`) ||
-      message.includes(`"${column}"`) ||
-      message.includes(`${column} column`),
-    );
-  })();
-
-  if (error && missingCountryContextColumn) {
-    const {
-      country: _country,
-      country_iso: _countryIso,
-      currency: _currency,
-      delivery_latitude: _deliveryLatitude,
-      delivery_longitude: _deliveryLongitude,
-      ...fallbackPayload
-    } = payload;
-    const fallback = await supabase
-      .from("marketplace_orders")
-      .insert(fallbackPayload)
-      .select()
-      .maybeSingle();
-    data = fallback.data;
-    error = fallback.error;
+  function insert(rows) {
+    const query = supabase.from("marketplace_orders").insert(rows).select();
+    return Array.isArray(rows) ? query : query.maybeSingle();
   }
+  let { data, error } = await insertWithOrderContext(payload, insert);
 
   // The database recomputes the total from the product rows and refuses a
   // total that no longer matches (a price, discount or tier changed).
@@ -1034,6 +1002,7 @@ function mapCartItem(item) {
 
   return {
     id: item.id,
+    createdAt: item.created_at,
     productId: item.product_id,
     businessId: item.business_id,
     qty,
@@ -1061,7 +1030,7 @@ export async function fetchBuyerCart() {
     (selectClause) =>
       supabase
         .from("marketplace_cart_items")
-        .select(`id,product_id,business_id,quantity,marketplace_products (${selectClause})`)
+        .select(`id,created_at,product_id,business_id,quantity,marketplace_products (${selectClause})`)
         .eq("buyer_id", buyerId)
         .order("created_at", { ascending: false }),
     "Unable to load cart.",
@@ -1071,6 +1040,7 @@ export async function fetchBuyerCart() {
 }
 
 export async function addBuyerCartItem(product, quantity = 1) {
+  requireCountryFeature("urmall");
   recordBuyerSignal("cart", { item: product });
   const buyerId = await getCurrentUserId("Sign in to add products to your cart.");
   if (!product?.id || !product?.businessId) throw new Error("Choose a valid product.");
@@ -1236,9 +1206,17 @@ export async function fetchSavedBuyerProducts() {
 }
 
 export async function checkoutBuyerCart(deliveryLocation = "", options = {}) {
+  requireCountryFeature("urmall");
   const buyerId = await getCurrentUserId("Sign in to checkout.");
   const items = await fetchBuyerCart();
-  if (!items.length) throw new Error("Your cart is empty.");
+  if (!items.length) throw new Error(t("urmall.cart.cartEmpty"));
+  if (items.some(line => line.qty > line.product?.stock)) {
+    throw new Error(t("urmall.biz.cat.productUnavailable"));
+  }
+  if ((options.reviewed && !cartMatches(options.reviewed, items)) ||
+      items.some((line) => !line.product?.id || line.product.businessId !== line.businessId)) {
+    throw new Error(t("urmall.cart.changed"));
+  }
 
   const belowMinimum = items.find((item) => {
     const minimumQuantity = getProductMinimumOrderQuantity(item.product);
@@ -1253,42 +1231,43 @@ export async function checkoutBuyerCart(deliveryLocation = "", options = {}) {
   const deliveryLatitude = toOptionalNumber(checkoutCoordinates?.latitude ?? checkoutCoordinates?.lat);
   const deliveryLongitude = toOptionalNumber(checkoutCoordinates?.longitude ?? checkoutCoordinates?.lng);
 
-  const grouped = items.reduce((acc, item) => {
-    const key = item.businessId;
-    if (!acc[key]) acc[key] = [];
-    acc[key].push(item);
-    return acc;
-  }, {});
-
-  const orders = [];
-  for (const [businessId, groupItems] of Object.entries(grouped)) {
-    const total = groupItems.reduce((sum, item) => sum + item.price * item.qty, 0);
-    const orderContext = orderCountryContext(groupItems[0]?.product);
-    const { data, error } = await insertMarketplaceOrder({
-        buyer_id: buyerId,
-        business_id: businessId,
-        product_id: groupItems.length === 1 ? groupItems[0].productId : null,
-        status: "pending",
-        total_amount: total,
-        item_count: groupItems.reduce((sum, item) => sum + item.qty, 0),
-        preview: groupItems.map((item) => `${item.name} x${item.qty}`).join(", "),
-        delivery_location: deliveryLocation.trim(),
-        delivery_latitude: deliveryLatitude,
-        delivery_longitude: deliveryLongitude,
-        ...orderContext,
-      });
-
-    if (error) throw new Error(error.message);
-    orders.push(data);
+  const orders = buildCartOrders(items, {
+    buyer_id: buyerId,
+    delivery_location: deliveryLocation.trim(),
+    delivery_latitude: deliveryLatitude,
+    delivery_longitude: deliveryLongitude,
+  });
+  try {
+    return await commitCartOrders(orders, {
+      insert: insertMarketplaceOrder,
+      read: async (ids) => {
+        const { data, error } = await supabase.from("marketplace_orders").select("*")
+          .eq("buyer_id", buyerId).in("id", ids);
+        if (error) throw new Error(error.message);
+        return data;
+      },
+      clear: async () => {
+        // Another tab might add an item or change its quantity during checkout.
+        // Delete only the specific, unchanged lines just ordered.
+        const lines = items.map((item) => `and(id.eq.${item.id},quantity.eq.${item.qty})`);
+        const { error } = await supabase.from("marketplace_cart_items").delete()
+          .eq("buyer_id", buyerId).or(lines.join(","));
+        if (error) throw error;
+        window.dispatchEvent(new CustomEvent("marketplace-cart-updated"));
+      },
+    });
+  } catch (error) {
+    if (error.code === "CART_ORDER_CONFLICT") throw new Error(t("urmall.cart.checkOrders"));
+    if (error.code === "CART_CLEANUP_FAILED") throw new Error(t("urmall.cart.cleanupFailed"));
+    throw error;
+  } finally {
+    invalidateCache("buyer-orders");
+    window.dispatchEvent(new CustomEvent("marketplace-orders-updated"));
   }
-
-  await clearBuyerCart();
-  invalidateCache("buyer-orders");
-  window.dispatchEvent(new CustomEvent("marketplace-orders-updated"));
-  return orders;
 }
 
 export async function createBuyerProductOrder(product, orderInput = {}) {
+  requireCountryFeature("urmall");
   const buyer = await getCurrentBuyer("Sign in to order this product.");
   if (!product?.id || !product?.businessId) throw new Error("Choose a valid product.");
   // A business owner never orders from their own business.
@@ -1370,14 +1349,16 @@ async function loadBuyerOrders(buyerId) {
 
   const hiddenIds = new Set((hiddenResult.data || []).map((item) => item.order_id));
 
+  // Keep reading orders on databases that predate country and currency columns.
   const data = await runRecoverableSelects(
-    PRODUCT_LIST_SELECTS,
-    (selectClause) =>
+    ["currency,country_iso,country,", ""].flatMap((columns) =>
+      PRODUCT_LIST_SELECTS.map((selectClause) => ({ columns, selectClause }))),
+    ({ columns, selectClause }) =>
       supabase
         .from("marketplace_orders")
         .select(
           `
-        id,business_id,product_id,status,total_amount,item_count,preview,delivery_location,created_at,
+        id,business_id,product_id,status,total_amount,item_count,preview,delivery_location,created_at,${columns}
         marketplace_products (${selectClause}),
         marketplace_businesses (id,business_name,city,country,logo_url,verification_status)
       `,
@@ -1400,6 +1381,7 @@ async function loadBuyerOrders(buyerId) {
       sellerLogoUrl: business.logo_url || "",
       status: order.status,
       totalAmount: Number(order.total_amount || 0),
+      currency: orderCurrency(order),
       itemCount: Number(order.item_count || 0),
       preview: order.preview || "",
       deliveryLocation: order.delivery_location || "",
@@ -1734,6 +1716,11 @@ export async function subscribeBuyerMarketplaceMessages(onMessage, options = {})
   return () => {
     supabase.removeChannel(channel);
   };
+}
+
+export async function fetchLinkedSeller(businessId) {
+  const business = await readLinkedBusiness(supabase, businessId);
+  return business ? mapBuyerProduct({ marketplace_businesses: business }).seller : null;
 }
 
 export async function fetchSellerCatalog(businessId) {

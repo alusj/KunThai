@@ -15,7 +15,7 @@ function orderFacts(order) {
     seller: order.sellerName,
     status: order.status,
     total: order.totalAmount,
-    currency: order.product?.currency || undefined,
+    currency: (order.currency ?? order.product?.currency) || undefined,
     items: order.itemCount || undefined,
     placed: order.createdAt ? String(order.createdAt).slice(0, 16) : undefined,
     personCanCancel: order.status === "pending",

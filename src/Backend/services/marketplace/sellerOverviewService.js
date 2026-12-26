@@ -106,7 +106,7 @@ export async function fetchSellerOverview() {
   const verified = ["recommended", "verified"].includes(verificationStatus);
   const todayStart = startOfDay(new Date());
   const businessKind = registeredBusiness.businessKind || "retail";
-  const verticalDay = getMarketplaceBusinessDay(registeredBusiness.location.countryIso);
+  const verticalDay = getMarketplaceBusinessDay(registeredBusiness.location.countryIso, registeredBusiness.location.coordinates);
   const verticalWorkspacePromise = (businessKind === "restaurant"
     ? fetchRestaurantMenu(registeredBusiness.id, verticalDay)
     : businessKind === "hotel"
@@ -201,6 +201,7 @@ export async function fetchSellerOverview() {
       bannerUrl: registeredBusiness.identity.bannerUrl,
       currency: registeredBusiness.location.currency || "",
       countryIso: registeredBusiness.location.countryIso || "",
+      coordinates: registeredBusiness.location.coordinates || null,
       verified,
       verificationStatus,
       verificationLabel: getVerificationLabel(verificationStatus),

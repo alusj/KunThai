@@ -4,7 +4,8 @@ import { withPreviewCode } from "../../lib/photoPreviewModel";
 import { isMissingTable } from "../explore/errors";
 import { assertNotOwnBusiness, toSelfActionError } from "../selfActionGuard";
 import { optimizeImageFile } from "./imageOptimization";
-import { COUNTRY_PRIMARY_TIMEZONES } from "../../../data/timezoneCountries";
+import { getMarketplaceBusinessDay } from "./marketplaceBusinessDay";
+import { availableListings, readSharedListing } from "./verticalListings";
 import { assertPromotionTargeting, normalizeCountrySelection, promotionReachesCountry } from "../regions/promotionTargeting";
 import { getActiveCountryProfile } from "../../../data/globalCountryProfiles";
 import { uiText } from "../../../i18n/index.js";
@@ -24,16 +25,7 @@ import {
 } from "../visibilityCreditService";
 
 const BUSINESS_SELECT = "id,business_name,business_kind,description,city,country,country_iso,currency,address,phone,whatsapp_enabled,whatsapp,email,website_url,logo_url,banner_url,vertical_video_url,latitude,longitude,verification_status,open_time,close_time,delivery_enabled,pickup_enabled";
-const WEEKDAY_INDEX = { Sunday: 0, Monday: 1, Tuesday: 2, Wednesday: 3, Thursday: 4, Friday: 5, Saturday: 6 };
-
-export function getMarketplaceBusinessDay(countryIso = "") {
-  try {
-    const weekday = new Intl.DateTimeFormat("en-US", { weekday: "long", timeZone: COUNTRY_PRIMARY_TIMEZONES[String(countryIso).toUpperCase()] || "UTC" }).format(new Date());
-    return WEEKDAY_INDEX[weekday] ?? new Date().getUTCDay();
-  } catch {
-    return new Date().getUTCDay();
-  }
-}
+export { getMarketplaceBusinessDay };
 
 function nestedBusiness(row = {}) {
   const business = Array.isArray(row.marketplace_businesses) ? row.marketplace_businesses[0] : row.marketplace_businesses;
@@ -692,16 +684,29 @@ export function subscribeVerticalBusinessActivity(businessId, onChange) {
   return () => supabase.removeChannel(channel);
 }
 
+const LISTING_COLUMNS = `*, marketplace_businesses (${BUSINESS_SELECT})`;
+
+function mealServedToday(row) {
+  const business = nestedBusiness(row);
+  return menuItemServedOnDay(row, getMarketplaceBusinessDay(business.country_iso, business));
+}
+
+export async function fetchSharedMarketplaceListing(type, id) {
+  const row = await readSharedListing(supabase, type, id, LISTING_COLUMNS);
+  if (!row || !nestedBusiness(row).id || (type === "restaurant" && !mealServedToday(row))) return null;
+  return normalizeBusinessRow(row);
+}
+
 export async function fetchMarketplaceVerticalDiscovery({ limit = 30 } = {}) {
   const [menusResult, hotelImagesResult, roomsResult, propertiesResult] = await Promise.all([
-    supabase.from("marketplace_restaurant_menu_items").select(`*, marketplace_businesses (${BUSINESS_SELECT})`).eq("available", true).order("updated_at", { ascending: false }).limit(limit * 7),
+    availableListings(supabase, "restaurant", LISTING_COLUMNS).order("updated_at", { ascending: false }).limit(limit * 7),
     supabase.from("marketplace_hotel_images").select(`*, marketplace_businesses (${BUSINESS_SELECT})`).order("is_cover", { ascending: false }).order("sort_order").limit(limit * 2),
     supabase.from("marketplace_hotel_rooms").select(`*, marketplace_businesses (${BUSINESS_SELECT})`).eq("active", true).gt("rooms_available", 0).order("nightly_rate").limit(limit * 2),
-    supabase.from("marketplace_property_listings").select(`*, marketplace_businesses (${BUSINESS_SELECT})`).eq("published", true).eq("availability_status", "available").gt("expires_at", new Date().toISOString()).order("created_at", { ascending: false }).limit(limit),
+    availableListings(supabase, "property", LISTING_COLUMNS).order("created_at", { ascending: false }).limit(limit),
   ]);
 
   const menus = (throwOrEmpty(menusResult.error, "Unable to load today's menus.") || menusResult.data || [])
-    .filter((row) => menuItemServedOnDay(row, getMarketplaceBusinessDay(nestedBusiness(row).country_iso)));
+    .filter(mealServedToday);
   const hotelImages = throwOrEmpty(hotelImagesResult.error, "Unable to load hotels.") || hotelImagesResult.data || [];
   const rooms = throwOrEmpty(roomsResult.error, "Unable to load hotel rooms.") || roomsResult.data || [];
   const properties = throwOrEmpty(propertiesResult.error, "Unable to load properties.") || propertiesResult.data || [];
@@ -819,17 +824,16 @@ export async function fetchPromotedVerticalListings(limit = 12) {
   }
   if (!mealIds.length && !propertyIds.length) return [];
 
-  const select = `*, marketplace_businesses (${BUSINESS_SELECT})`;
   const [mealsResult, propertiesResult] = await Promise.all([
     mealIds.length
-      ? supabase.from("marketplace_restaurant_menu_items").select(select).in("id", mealIds).eq("available", true)
+      ? availableListings(supabase, "restaurant", LISTING_COLUMNS).in("id", mealIds)
       : Promise.resolve({ data: [] }),
     propertyIds.length
-      ? supabase.from("marketplace_property_listings").select(select).in("id", propertyIds).eq("published", true)
+      ? availableListings(supabase, "property", LISTING_COLUMNS).in("id", propertyIds)
       : Promise.resolve({ data: [] }),
   ]);
 
-  const mealById = new Map((mealsResult.data || []).map((row) => [row.id, normalizeBusinessRow(row)]));
+  const mealById = new Map((mealsResult.data || []).filter(mealServedToday).map((row) => [row.id, normalizeBusinessRow(row)]));
   const propertyById = new Map((propertiesResult.data || []).map((row) => [row.id, normalizeBusinessRow(row)]));
 
   const ads = [];

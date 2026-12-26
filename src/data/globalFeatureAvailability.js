@@ -1,4 +1,4 @@
-import { getActiveCountryProfile } from "./globalCountryProfiles";
+import { getActiveCountryProfile } from "./globalCountryProfiles.js";
 
 export const GLOBAL_FEATURE_KEYS = Object.freeze([
   "explore",
@@ -42,10 +42,11 @@ const GLOBAL_FEATURE_DEFAULTS = Object.freeze({
 
 function profileForContext(context = {}) {
   return getActiveCountryProfile(
-    context.countryCode ||
-      context.countryIso ||
-      context.country_iso ||
-      context.country ||
+    context?.countryCode ||
+      context?.country_code ||
+      context?.countryIso ||
+      context?.country_iso ||
+      context?.country ||
       context,
   );
 }
@@ -64,23 +65,45 @@ export function getCountryFeatureAvailability(context = {}) {
 
 export function isFeatureAvailable(featureKey, context = {}) {
   const { features } = getCountryFeatureAvailability(context);
-  return Boolean(features?.[featureKey]);
+  const parent = FEATURE_PARENT[featureKey];
+  return Boolean(features[featureKey] && (!parent || features[parent]));
 }
 
+// Apply country settings to new requests. Existing orders, trips, account
+// recovery and emergency contacts must remain accessible.
+const FEATURE_PARENT = {
+  urfeed: "explore", swip: "explore", direct_messages: "explore",
+  seller_registration: "urmall",
+};
+
+const unavailable = {
+  en: "This action is unavailable in {country}.",
+  fr: "Cette action est indisponible en {country}.",
+  ar: "هذا الإجراء غير متاح في {country}.",
+  es: "Esta acción no está disponible en {country}.",
+  zh: "此操作在{country}不可用。",
+  hi: "{country} में यह कार्रवाई उपलब्ध नहीं है।",
+  bn: "{country}-এ এই কাজটি উপলব্ধ নেই।",
+  pt: "Esta ação não está disponível em {country}.",
+  id: "Tindakan ini tidak tersedia di {country}.",
+  ur: "یہ کارروائی {country} میں دستیاب نہیں ہے۔",
+  ru: "Это действие недоступно в стране {country}.",
+  de: "Diese Aktion ist in {country} nicht verfügbar.",
+  ja: "{country}ではこの操作を利用できません。",
+  mr: "{country} मध्ये ही क्रिया उपलब्ध नाही.",
+  vi: "Thao tác này không khả dụng tại {country}.",
+};
+
 export function getUnavailableFeatureMessage(featureKey, context = {}) {
-  const { country } = getCountryFeatureAvailability(context);
-  const countryName = country?.name || "your country";
+  const locale = globalThis.document?.documentElement?.lang || "en";
+  const country = profileForContext(context);
+  return (unavailable[locale] || unavailable.en).replace("{country}", country.name);
+}
 
-  const messages = {
-    urmall: `UrMall is available globally, but local compliance settings for ${countryName} may still need review.`,
-    seller_registration: `Seller registration is available globally, but local compliance settings for ${countryName} may still need review.`,
-    transport_booking: `UrRide is available globally, but fleet types can vary by country.`,
-    driver_registration: `UrRide driver registration is available globally, but accepted fleet types can vary by country.`,
-    company_registration: `UrRide company registration is available globally, but accepted fleet types can vary by country.`,
-    adverts: `Advertising is available globally, subject to local rules in ${countryName}.`,
-    phone_authentication: `Phone verification is available for supported carriers in ${countryName}.`,
-    emergency_assistance: `Emergency assistance is available globally. Confirm local numbers before dispatching help in ${countryName}.`,
-  };
-
-  return messages[featureKey] || `This feature is coming soon in ${countryName}.`;
+export function requireCountryFeature(featureKey, context = {}) {
+  if (isFeatureAvailable(featureKey, context)) return;
+  throw Object.assign(new Error(getUnavailableFeatureMessage(featureKey, context)), {
+    code: "COUNTRY_FEATURE_UNAVAILABLE",
+    featureKey,
+  });
 }

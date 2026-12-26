@@ -116,7 +116,7 @@ function rememberRecentProduct(product) {
   }
 }
 
-export default function Browse({ activeTab = "new", onProductModeChange, onCloseSearch, searchOpen = false, supplementalContent = null, priorityCategory = null, onClearPriority }) {
+export default function Browse({ activeTab = "new", onProductModeChange, onCloseSearch, searchOpen = false, supplementalContent = null, priorityCategory = null, onClearPriority, request, onRequestHandled }) {
   const { t } = useI18n();
   const initialQueryFilters = cloneFilters(BROWSE_MEMORY.queryFilters);
   const initialCatalogKey = buildCatalogKey(initialQueryFilters);
@@ -231,9 +231,7 @@ export default function Browse({ activeTab = "new", onProductModeChange, onClose
     }
   }, [showNotice, t]);
 
-  // Sponsored slider taps: retail products open the product drawer; promoted
-  // meals / properties open their vertical detail via the shared event that the
-  // mounted VerticalMarketplace listens for.
+  // UrMall hosts the listing detail even on Shop, where there is no meal grid.
   const openPromotedAd = useCallback((ad) => {
     if (ad?.listingType === "meal" || ad?.listingType === "property") {
       const type = ad.listingType === "meal" ? "restaurant" : "property";
@@ -370,19 +368,21 @@ export default function Browse({ activeTab = "new", onProductModeChange, onClose
   }, []);
 
   useEffect(() => {
-    function handleExternalProductOpen(event) {
-      const product = event.detail?.product;
-      if (!product) return;
-      // Lets a sender that switched to UrMall first (e.g. KAI) know the
-      // open landed, so it can stop re-sending.
-      if (event.detail) event.detail.handled = true;
+    if (!request) return;
+    onRequestHandled();
+    if (request.product) {
       setSellerOpen(false);
-      openProduct(product);
+      openProduct(request.product);
+    } else if (request.seller) {
+      setDetailOpen(false);
+      setSelectedSeller(request.seller);
+      setSellerOpen(true);
+    } else if (request.filters) {
+      setDetailOpen(false);
+      setSellerOpen(false);
+      setFilters({ ...DEFAULT_FILTERS, search: request.filters.search || "", category: request.filters.category || "all" });
     }
-
-    window.addEventListener("marketplace-open-product", handleExternalProductOpen);
-    return () => window.removeEventListener("marketplace-open-product", handleExternalProductOpen);
-  }, [openProduct]);
+  }, [request, onRequestHandled, openProduct]);
 
   // KAI's guided order: the product opens, then its order form opens filled
   // in with the buyer's answers (see ProductDetailDrawer). Nothing is sent.
@@ -399,34 +399,6 @@ export default function Browse({ activeTab = "new", onProductModeChange, onClose
     window.addEventListener(KAI_ORDER_EVENT, handleKaiOrder);
     return () => window.removeEventListener(KAI_ORDER_EVENT, handleKaiOrder);
   }, [openProduct]);
-
-  useEffect(() => {
-    function handleExternalSellerOpen(event) {
-      const seller = event.detail?.seller;
-      if (!seller?.id) return;
-      if (event.detail) event.detail.handled = true;
-      setDetailOpen(false);
-      setSelectedSeller(seller);
-      setSellerOpen(true);
-    }
-
-    window.addEventListener("marketplace-open-seller", handleExternalSellerOpen);
-    return () => window.removeEventListener("marketplace-open-seller", handleExternalSellerOpen);
-  }, []);
-
-  // The header search overlay dispatches a chosen text/category query here; the
-  // grid then shows the filtered, relevance-ranked results.
-  useEffect(() => {
-    function handleApplySearch(event) {
-      const detail = event.detail || {};
-      setDetailOpen(false);
-      setSellerOpen(false);
-      setFilters({ ...DEFAULT_FILTERS, search: detail.search || "", category: detail.category || "all" });
-    }
-
-    window.addEventListener("marketplace-apply-search", handleApplySearch);
-    return () => window.removeEventListener("marketplace-apply-search", handleApplySearch);
-  }, []);
 
   useEffect(() => {
     let alive = true;

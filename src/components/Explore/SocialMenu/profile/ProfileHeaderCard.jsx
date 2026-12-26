@@ -36,6 +36,7 @@ import {
   startMonimeMobileMoneyPurchase,
   getMonimePaymentInstructions,
   monimeWalletName,
+  MONIME_WALLETS,
   pollMonimePaymentStatus,
   MONIME_MIN_CREDITS,
   monimeCustomPriceMinor,
@@ -1243,32 +1244,25 @@ export default function ProfileHeaderCard({
               </div>
 
               <div className="mt-5 grid grid-cols-2 gap-2.5">
-                {[
-                  { id: "orange", name: "Orange Money", tone: "bg-orange-500", status: "instant" },
-                  { id: "afrimoney", name: "Afrimoney", tone: "bg-rose-600", status: "instant" },
-                  { id: "qmoney", name: "QMoney", tone: "bg-emerald-600", status: "soon" },
-                  { id: "sieratel", name: "Sieratel Money", tone: "bg-blue-600", status: "soon" },
-                ].map((wallet) => {
+                {MONIME_WALLETS.map((wallet) => {
                   const active = momoProvider === wallet.id;
-                  const disabled = wallet.status !== "instant";
                   return (
                     <button
                       key={wallet.id}
                       type="button"
-                      disabled={disabled}
+                      aria-pressed={active}
+                      disabled={momoBusy}
                       onClick={() => setMomoProvider(wallet.id)}
                       className={`relative flex flex-col items-start gap-2 rounded-2xl border p-3 text-left transition ${
                         active ? "border-sky-500 bg-sky-50 shadow-sm" : "border-slate-200 bg-white"
-                      } ${disabled ? "cursor-not-allowed opacity-60" : "hover:border-sky-300"}`}
+                      } hover:border-sky-300 disabled:opacity-60`}
                     >
-                      <span className={`grid h-9 w-9 place-items-center rounded-xl ${wallet.tone} text-sm font-black text-white`}>
+                      <span className={`grid h-9 w-9 place-items-center rounded-xl ${wallet.id === "orange" ? "bg-orange-500" : "bg-rose-600"} text-sm font-black text-white`}>
                         {wallet.name.charAt(0)}
                       </span>
                       <span className="block text-sm font-black text-slate-950">{wallet.name}</span>
-                      <span className={`rounded-full px-2 py-0.5 text-[10px] font-black uppercase tracking-wide ${
-                        disabled ? "bg-slate-100 text-slate-500" : "bg-emerald-100 text-emerald-700"
-                      }`}>
-                        {disabled ? i18nText("ui.literals.ke4115be258db") : i18nText("ui.literals.ke5dd7083ff5f")}
+                      <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-black uppercase tracking-wide text-emerald-700">
+                        {i18nText("ui.literals.ke5dd7083ff5f")}
                       </span>
                     </button>
                   );

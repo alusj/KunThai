@@ -7,7 +7,8 @@ import Messages from "./Messages";
 import Orders from "./Orders";
 import ParentTabs from "./ParentTabs";
 import MarketplaceParentNav from "./MarketplaceParentNav";
-import VerticalMarketplace from "./VerticalMarketplace";
+import VerticalMarketplace, { VerticalListingDetail } from "./VerticalMarketplace";
+import { listenForMarketplaceOpens } from "./marketplaceNavigation";
 import PeopleHub from "./people/PeopleHub";
 import ProductRequestHub from "./requests/ProductRequestHub";
 import { openProductRequest } from "./requests/productRequestEvents";
@@ -91,7 +92,9 @@ export default function Marketplace({ active = true, nav, setNav, onActivityChan
   const [activeParent, setActiveParent] = useState("all");
   const [dashboardPriority, setDashboardPriority] = useState(null);
   const [searchOpen, setSearchOpen] = useState(false);
-  const [verticalDetailOpen, setVerticalDetailOpen] = useState(false);
+  const [verticalDetail, setVerticalDetail] = useState(null);
+  const verticalDetailOpen = Boolean(verticalDetail);
+  const [browseRequest, setBrowseRequest] = useState(null);
   const [tabSlideDirection, setTabSlideDirection] = useState("forward");
   const [activeUtility, setActiveUtility] = useState(null);
   const [messageConversationId, setMessageConversationId] = useState("");
@@ -254,22 +257,24 @@ export default function Marketplace({ active = true, nav, setNav, onActivityChan
     onNotificationCountChange?.(totalNotificationCount);
   }, [onNotificationCountChange, totalNotificationCount]);
 
-  // A shared seller link or QR code (profileShareService): leave any seller
-  // workspace or utility, show the shop where Browse lives, then open the
-  // seller there.
-  useEffect(() => {
-    function handleSharedSeller(event) {
-      const seller = event.detail?.seller;
-      if (!seller?.id) return;
-      if (event.detail) event.detail.handled = true;
-      setActiveUtility(null);
-      setNav({ root: "marketplace", sub: null });
-      setActiveParent("all");
-      window.setTimeout(() => window.dispatchEvent(new CustomEvent("marketplace-open-seller", { detail: { seller } })), 120);
-    }
-    window.addEventListener("marketplace-open-shared-seller", handleSharedSeller);
-    return () => window.removeEventListener("marketplace-open-shared-seller", handleSharedSeller);
+  // The cart and orders are visible even when the current tab has no retail
+  // grid. Hand the selection to Browse as a prop so a slow mount cannot lose it.
+  const openBrowse = useCallback((request, showAll = false) => {
+    setActiveUtility(null);
+    setVerticalDetail(null);
+    setNav((current) => current.sub === "business" ? { root: "marketplace", sub: null } : current);
+    setActiveParent((current) => !showAll && current === "shop" ? "shop" : "all");
+    setBrowseRequest(request);
   }, [setNav]);
+  const clearBrowseRequest = useCallback(() => setBrowseRequest(null), []);
+
+  const openListing = useCallback((listing) => {
+    setActiveUtility(null);
+    setBrowseRequest(null);
+    setNav((current) => current.sub === "business" ? { root: "marketplace", sub: null } : current);
+    setVerticalDetail(listing);
+  }, [setNav]);
+  useEffect(() => listenForMarketplaceOpens(window, openBrowse, openListing), [openBrowse, openListing]);
 
   // KAI's filled order opens on the product screen, which Browse shows (a
   // restaurant meal: the meals view). When nothing took it (another tab, a
@@ -296,10 +301,7 @@ export default function Marketplace({ active = true, nav, setNav, onActivityChan
   }, [setNav]);
 
   function openProductFromUtility(product) {
-    setActiveUtility(null);
-    window.setTimeout(() => {
-      window.dispatchEvent(new CustomEvent("marketplace-open-product", { detail: { product } }));
-    }, 0);
+    if (product?.id) openBrowse({ product });
   }
 
   function switchMarketplaceTab(tab) {
@@ -310,28 +312,20 @@ export default function Marketplace({ active = true, nav, setNav, onActivityChan
     setActiveTab(tab);
   }
 
-  // Search-overlay selections always resolve on the retail "all" surface (where
-  // Browse is mounted and listens for these events). A short delay lets Browse
-  // mount first when the shopper searched from a vertical parent.
-  function dispatchToBrowse(name, detail) {
-    setActiveParent("all");
-    window.setTimeout(() => window.dispatchEvent(new CustomEvent(name, { detail })), 60);
-  }
-
   function handleSearchOpenProduct(product) {
-    dispatchToBrowse("marketplace-open-product", { product });
+    openBrowse({ product }, true);
   }
 
   function handleSearchOpenSeller(seller) {
-    dispatchToBrowse("marketplace-open-seller", { seller });
+    openBrowse({ seller }, true);
   }
 
   function handleSearchOpenVertical(type, item) {
-    dispatchToBrowse("marketplace-open-vertical", { type, item });
+    openListing({ type, item });
   }
 
   function handleSearchApply(payload) {
-    dispatchToBrowse("marketplace-apply-search", payload);
+    openBrowse({ filters: payload }, true);
   }
 
   // Choosing a category in the search overlay reorders the "all" dashboard so
@@ -482,7 +476,7 @@ export default function Marketplace({ active = true, nav, setNav, onActivityChan
               onChange={(parent) => {
                 setActiveParent(parent);
                 setActiveUtility(null);
-                setVerticalDetailOpen(false);
+                setVerticalDetail(null);
               }}
             />
           ) : null}
@@ -518,26 +512,30 @@ export default function Marketplace({ active = true, nav, setNav, onActivityChan
         {activeParent === "all" ? (
           <Browse
             activeTab={activeTab}
+            request={browseRequest}
+            onRequestHandled={clearBrowseRequest}
             searchOpen={false}
             onProductModeChange={setMarketplaceScreenMode}
             priorityCategory={dashboardPriority}
             onClearPriority={() => setDashboardPriority(null)}
             supplementalContent={(
               <>
-                <VerticalMarketplace mode="mixed" priorityType={dashboardPriority} onDetailChange={setVerticalDetailOpen} />
+                <VerticalMarketplace mode="mixed" priorityType={dashboardPriority} onSelect={setVerticalDetail} />
                 {servicesTabShown ? null : <ServicesMarketplace mode="row" />}
                 <PeopleMarketplace mode="mixed" />
               </>
             )}
           />
         ) : null}
-        {activeParent === "shop" ? <Browse activeTab={activeTab} searchOpen={false} onProductModeChange={setMarketplaceScreenMode} /> : null}
-        {activeParent === "food" ? <VerticalMarketplace mode="food" onDetailChange={setVerticalDetailOpen} /> : null}
-        {activeParent === "hotels" ? <VerticalMarketplace mode="hotels" onDetailChange={setVerticalDetailOpen} /> : null}
-        {activeParent === "property" ? <VerticalMarketplace mode="property" onDetailChange={setVerticalDetailOpen} /> : null}
+        {activeParent === "shop" ? <Browse activeTab={activeTab} request={browseRequest} onRequestHandled={clearBrowseRequest} searchOpen={false} onProductModeChange={setMarketplaceScreenMode} /> : null}
+        {activeParent === "food" ? <VerticalMarketplace mode="food" onSelect={setVerticalDetail} /> : null}
+        {activeParent === "hotels" ? <VerticalMarketplace mode="hotels" onSelect={setVerticalDetail} /> : null}
+        {activeParent === "property" ? <VerticalMarketplace mode="property" onSelect={setVerticalDetail} /> : null}
         {activeParent === "people" ? <PeopleMarketplace mode="people" /> : null}
         {activeParent === "services" ? <ServicesMarketplace mode="tab" /> : null}
       </div>
+
+      {verticalDetail ? <VerticalListingDetail selected={verticalDetail} setSelected={setVerticalDetail} /> : null}
 
       <UtilityScreen
         open={activeUtility === "messages"}

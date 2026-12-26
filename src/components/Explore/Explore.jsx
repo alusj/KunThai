@@ -190,6 +190,7 @@ export default function Explore({ active = true, mainSlide = null, onNavigateMai
   // A UrMall / Services folder open in Messages: one swipe back returns to the inbox.
   const [messageFolderOpen, setMessageFolderOpen] = useState(false);
   const [yourVoiceDraft, setYourVoiceDraft] = useState(null);
+  const [inviteSpaceId, setInviteSpaceId] = useState("");
   const [postingNotice, setPostingNotice] = useState(() => readPostingNotice());
   // Header + tabs height, and the tabs row alone (all Swip keeps on screen).
   const [topChrome, setTopChrome] = useState({ full: 0, tabs: 0 });
@@ -1361,6 +1362,10 @@ export default function Explore({ active = true, mainSlide = null, onNavigateMai
       setYourVoiceDraft(options.prefill || null);
     }
 
+    if (screen === "Profile") {
+      setInviteSpaceId(options.inviteSpaceId || "");
+    }
+
     if (screen === "Messages") {
       setMessageRecipient(null);
       setMessageRecipientOwnerId("");
@@ -1974,6 +1979,7 @@ export default function Explore({ active = true, mainSlide = null, onNavigateMai
     if (screenKey === "Profile") {
       return (
         <ProfileScreen
+          inviteSpaceId={inviteSpaceId}
           profile={profile}
           authProfile={authProfile}
           currentUserId={currentUserId}

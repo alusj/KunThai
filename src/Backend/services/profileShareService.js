@@ -18,7 +18,7 @@ import { encode } from "uqr";
 
 import { publicAppOrigin } from "./nativeShare";
 import { captureVisibilityInviteFromUrl, decorateShareUrl } from "./visibilityCreditService";
-import { openSharedExplorePost, openSharedExploreProfile, openSharedMarketplaceSeller } from "./ai/aiEntityNavigation";
+import { openSharedExplorePost, openSharedExploreProfile, openSharedMarketplaceListing, openSharedMarketplaceSeller } from "./ai/aiEntityNavigation";
 import { buildPostShareHash, parsePostLinkHash } from "./explore/postShareLink";
 import { captureVerificationInviteFromUrl } from "./explore/verificationInviteLink";
 
@@ -26,11 +26,13 @@ const LINK_PREFIX = {
   person: "kunthai-profile",
   space: "kunthai-space",
   seller: "urmall-seller",
+  meal: "urmall-meal",
+  property: "urmall-property",
   operator: "urride-fleet",
   company: "urride-company",
 };
 const KIND_FOR_PREFIX = Object.fromEntries(Object.entries(LINK_PREFIX).map(([kind, prefix]) => [prefix, kind]));
-const LINK_PATTERN = /^#(kunthai-profile|kunthai-space|urmall-seller|urride-fleet|urride-company)-([0-9a-z-]{6,80})(?:[?&].*)?$/i;
+const LINK_PATTERN = /^#(kunthai-profile|kunthai-space|urmall-seller|marketplace-seller|urmall-meal|urmall-property|urride-fleet|urride-company)-([0-9a-z-]{6,80})(?:[?&].*)?$/i;
 const PENDING_KEY = "kunthai-pending-profile-link";
 
 export function buildProfileShareUrl(kind, id) {
@@ -97,7 +99,8 @@ export function parseProfileLinkHash(hash = "") {
   if (post) return post;
   const match = String(hash || "").match(LINK_PATTERN);
   if (!match) return null;
-  const kind = KIND_FOR_PREFIX[match[1].toLowerCase()];
+  const prefix = match[1].toLowerCase();
+  const kind = prefix === "marketplace-seller" ? "seller" : KIND_FOR_PREFIX[prefix];
   return kind ? { kind, id: decodeURIComponent(match[2]) } : null;
 }
 
@@ -189,6 +192,10 @@ export function openSharedProfile(link) {
   }
   if (link.kind === "seller") {
     openSharedMarketplaceSeller({ id: link.id });
+    return;
+  }
+  if (link.kind === "meal" || link.kind === "property") {
+    openSharedMarketplaceListing(link.kind === "meal" ? "restaurant" : "property", link.id);
     return;
   }
   if (link.kind === "post") {

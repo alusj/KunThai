@@ -9,7 +9,7 @@ import {
   hideBuyerOrder,
   sendBuyerMarketplaceMessage,
 } from "../../Backend/services/marketplace/buyerMarketplaceService";
-import { formatCurrency } from "../../Backend/utils/formatCurrency";
+import { formatOrderTotal } from "../../Backend/services/marketplace/cartCheckout";
 import { resizedImageUrl } from "../../Backend/lib/imageProxy";
 import { useI18n, t } from "../../i18n";
 import { parseOrderDeliveryDetails, formatOrderFulfillment } from "../../Backend/utils/orderDeliveryDetails";
@@ -54,7 +54,7 @@ function orderShareText(order) {
     t("urmall.orders.shareOrderLabel", { value: order.preview || t("urmall.orders.orderTitle") }),
     t("urmall.orders.shareSellerLabel", { value: order.sellerName }),
     t("urmall.orders.shareStatusLabel", { value: order.status }),
-    t("urmall.orders.shareTotalLabel", { value: formatCurrency(order.totalAmount) }),
+    t("urmall.orders.shareTotalLabel", { value: formatOrderTotal(order) }),
     order.deliveryLocation ? t("urmall.orders.shareDeliveryLabel", { value: order.deliveryLocation }) : "",
   ].filter(Boolean).join("\n");
 }
@@ -270,7 +270,7 @@ export default function Orders({ active = true, compact = false, onBack, onProdu
                 <p className="text-xs font-bold text-gray-500">
                   {t(order.itemCount === 1 ? "urmall.orders.itemsDateOne" : "urmall.orders.itemsDateOther", { count: order.itemCount, date: formatDate(order.createdAt) })}
                 </p>
-                <p className="text-lg font-black text-gray-950">{formatCurrency(order.totalAmount)}</p>
+                <p className="text-lg font-black text-gray-950">{formatOrderTotal(order)}</p>
               </div>
             </button>
 

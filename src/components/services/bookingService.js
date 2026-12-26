@@ -1,3 +1,4 @@
+import { requireCountryFeature } from "../../data/globalFeatureAvailability.js";
 import supabase from "../../Backend/lib/supabaseClient";
 import { supportTicketPriority } from "./transportSupportPriority";
 import { friendlyErrorMessage } from "../../Backend/services/friendlyErrorService";
@@ -76,6 +77,7 @@ export async function createTransportBooking(booking) {
     throw new Error("Add a drop-off point before sending the booking.");
   }
 
+  requireCountryFeature("transport_booking", booking.countryCode || booking.country || booking.fleet || {});
   const passenger = await getCurrentPassenger();
   const fleet = booking.fleet || {};
   const targetFleets = normalizeBookingFleets(booking, fleet);

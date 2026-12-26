@@ -3,6 +3,7 @@ import { Bath, BedDouble, Clock3, MapPin, PackageSearch } from "lucide-react";
 
 import {
   fetchMarketplaceVerticalDiscovery,
+  fetchSharedMarketplaceListing,
   subscribeMarketplaceVerticalDiscovery,
 } from "../../Backend/services/marketplace/marketplaceVerticalService";
 import { resizedImageUrl } from "../../Backend/lib/imageProxy";
@@ -91,21 +92,31 @@ function money(value, currency = "") {
 }
 
 
-export default function VerticalMarketplace({ mode = "all", onDetailChange, priorityType = null }) {
+// The detail lives above the grids. Shop and Services have no vertical grid,
+// and a new set of retail results can move or remount the mixed grid.
+export function VerticalListingDetail({ selected, setSelected }) {
   useI18n();
   const buyerLocation = useBuyerLocation();
-  const [catalog, setCatalog] = useState(() => VERTICAL_CATALOG_MEMORY.catalog);
-  const [loading, setLoading] = useState(() => !VERTICAL_CATALOG_MEMORY.loaded);
-  const [error, setError] = useState("");
-  const [selected, setSelected] = useState(null);
+  const catalog = VERTICAL_CATALOG_MEMORY.catalog;
   const [profileSeller, setProfileSeller] = useState(null);
-  const [kaiOrder, setKaiOrder] = useState(null);
-  useBodyScrollLock(Boolean(selected));
+  useBodyScrollLock(Boolean(selected.item));
   useEffect(() => {
-    ensureBuyerLocation();
-  }, []);
+    if (selected.item) return undefined;
+    let active = true;
+    // A shared link may predate every listing in the current catalog. Resolve
+    // it by id with the same availability rules used by the live feed.
+    fetchSharedMarketplaceListing(selected.type, selected.id)
+      .catch(() => null)
+      .then((item) => {
+        if (!active) return;
+        if (!item) showToast(t("urmall.biz.cat.productUnavailable"), "danger");
+        setSelected((current) => current === selected ? (item ? { type: selected.type, item } : null) : current);
+      });
+    return () => { active = false; };
+  }, [selected, setSelected]);
 
-  const selectedProduct = selected ? mapVerticalProduct(selected) : null;
+  if (!selected.item) return null;
+  const selectedProduct = mapVerticalProduct(selected);
   // Opening a hotel lists its own bookable rooms underneath, and opening one of
   // those rooms lists the hotel's other rooms, so a shopper can reach the exact
   // room they want instead of only ever seeing the hotel as a whole.
@@ -120,9 +131,7 @@ export default function VerticalMarketplace({ mode = "all", onDetailChange, prio
     : selected?.type === "property"
       ? catalog.properties
       : [];
-  const relatedProducts = !selectedProduct
-    ? []
-    : relatedSource.length
+  const relatedProducts = relatedSource.length
       ? rankSimilarVerticalListings(
           selectedProduct,
           relatedSource.map((item) => mapVerticalProduct({ type: selected.type, item })),
@@ -153,6 +162,34 @@ export default function VerticalMarketplace({ mode = "all", onDetailChange, prio
     if (item) setSelected({ type, item });
   }
 
+
+  return (
+    <>
+      <VerticalBuyerDetail
+        product={selectedProduct}
+        relatedProducts={relatedProducts}
+        onRelatedProductSelect={openRelatedProduct}
+        type={selected.type}
+        onClose={() => setSelected(null)}
+        onMessage={messageVerticalSeller}
+        onOpenSeller={setProfileSeller}
+        onOrder={selected.type === "restaurant" ? orderVerticalMeal : bookVerticalListing}
+        kaiOrder={selected.kaiOrder}
+        onKaiOrderUsed={() => setSelected({ ...selected, kaiOrder: null })}
+      />
+      <VerticalSellerProfile seller={profileSeller} onClose={() => setProfileSeller(null)} />
+    </>
+  );
+}
+
+export default function VerticalMarketplace({ mode = "all", onSelect, priorityType = null }) {
+  useI18n();
+  const [catalog, setCatalog] = useState(() => VERTICAL_CATALOG_MEMORY.catalog);
+  const [loading, setLoading] = useState(() => !VERTICAL_CATALOG_MEMORY.loaded);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    ensureBuyerLocation();
+  }, []);
 
   const loadCatalog = useCallback(async () => {
     const hasCachedCatalog = VERTICAL_CATALOG_MEMORY.loaded;
@@ -193,35 +230,6 @@ export default function VerticalMarketplace({ mode = "all", onDetailChange, prio
     };
   }, [loadCatalog]);
 
-  useEffect(() => {
-    if (loading || typeof window === "undefined") return;
-    const match = String(window.location.hash || "").match(/^#urmall-(meal|property)-([0-9a-f-]+)$/i);
-    if (!match) return;
-    const type = match[1].toLowerCase() === "meal" ? "restaurant" : "property";
-    const source = type === "restaurant" ? catalog.restaurants : catalog.properties;
-    const item = source.find((entry) => entry.id === match[2]);
-    if (item) setSelected({ type, item });
-  }, [catalog.properties, catalog.restaurants, loading]);
-
-  useEffect(() => {
-    onDetailChange?.(Boolean(selected));
-    return () => onDetailChange?.(false);
-  }, [onDetailChange, selected]);
-
-  // The header search overlay opens a chosen restaurant/hotel/property listing
-  // here (the item shape matches this catalog's rows).
-  useEffect(() => {
-    function handleOpenVertical(event) {
-      const { type, item } = event.detail || {};
-      if (!type || !item) return;
-      if (event.detail) event.detail.handled = true;
-      setSelected({ type, item });
-    }
-
-    window.addEventListener("marketplace-open-vertical", handleOpenVertical);
-    return () => window.removeEventListener("marketplace-open-vertical", handleOpenVertical);
-  }, []);
-
   // KAI's guided order for a restaurant meal: the meal opens with its order
   // form filled in (see ProductDetailDrawer). The buyer sends it from there.
   useEffect(() => {
@@ -233,14 +241,12 @@ export default function VerticalMarketplace({ mode = "all", onDetailChange, prio
         : catalog.restaurants.find((entry) => String(entry.id) === String(product.id));
       if (!item) return;
       event.detail.handled = true;
-      setProfileSeller(null);
-      setKaiOrder({ key: `${product.id}-${Date.now()}`, productId: product.id, order });
-      setSelected({ type: "restaurant", item });
+      onSelect({ type: "restaurant", item, kaiOrder: { key: `${product.id}-${Date.now()}`, productId: product.id, order } });
     }
 
     window.addEventListener(KAI_ORDER_EVENT, handleKaiOrder);
     return () => window.removeEventListener(KAI_ORDER_EVENT, handleKaiOrder);
-  }, [catalog.restaurants]);
+  }, [catalog.restaurants, onSelect]);
 
   const sections = useMemo(() => {
     if (mode === "food") return ["restaurants"];
@@ -266,12 +272,10 @@ export default function VerticalMarketplace({ mode = "all", onDetailChange, prio
       <>
         {error ? <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs font-bold text-amber-800">{translateUi(error)}</div> : null}
         {mixedItems.map(({ type, item }) => type === "restaurant"
-          ? <RestaurantCard key={`restaurant-${item.id}`} item={item} onClick={() => setSelected({ type, item })} />
+          ? <RestaurantCard key={`restaurant-${item.id}`} item={item} onClick={() => onSelect({ type, item })} />
           : type === "hotel"
-            ? <HotelCard key={`hotel-${item.id}`} item={item} onClick={() => setSelected({ type, item })} />
-            : <PropertyCard key={`property-${item.id}`} item={item} onClick={() => setSelected({ type, item })} />)}
-        {selectedProduct ? <VerticalBuyerDetail product={selectedProduct} relatedProducts={relatedProducts} onRelatedProductSelect={openRelatedProduct} type={selected.type} onClose={() => setSelected(null)} onMessage={messageVerticalSeller} onOpenSeller={setProfileSeller} onOrder={selected.type === "restaurant" ? orderVerticalMeal : bookVerticalListing} kaiOrder={kaiOrder} onKaiOrderUsed={() => setKaiOrder(null)} /> : null}
-        <VerticalSellerProfile seller={profileSeller} onClose={() => setProfileSeller(null)} />
+            ? <HotelCard key={`hotel-${item.id}`} item={item} onClick={() => onSelect({ type, item })} />
+            : <PropertyCard key={`property-${item.id}`} item={item} onClick={() => onSelect({ type, item })} />)}
       </>
     );
   }
@@ -282,27 +286,25 @@ export default function VerticalMarketplace({ mode = "all", onDetailChange, prio
       {sections.includes("restaurants") ? (
         <VerticalSection eyebrow={t("urmall.vertical.foodEyebrow")} title={t("urmall.vertical.foodTitle")} subtitle={t("urmall.vertical.foodSubtitle")}>
           <CardLayout compact={mode === "all"} empty={t("urmall.vertical.foodEmpty")}>
-            {catalog.restaurants.map((item) => <RestaurantCard key={item.id} item={item} onClick={() => setSelected({ type: "restaurant", item })} />)}
+            {catalog.restaurants.map((item) => <RestaurantCard key={item.id} item={item} onClick={() => onSelect({ type: "restaurant", item })} />)}
           </CardLayout>
         </VerticalSection>
       ) : null}
       {sections.includes("hotels") ? (
         <VerticalSection eyebrow={t("urmall.vertical.hotelsEyebrow")} title={t("urmall.vertical.hotelsTitle")} subtitle={t("urmall.vertical.hotelsSubtitle")}>
           <CardLayout compact={mode === "all"} empty={t("urmall.vertical.hotelsEmpty")}>
-            {catalog.hotels.map((item) => <HotelCard key={item.id} item={item} onClick={() => setSelected({ type: "hotel", item })} />)}
+            {catalog.hotels.map((item) => <HotelCard key={item.id} item={item} onClick={() => onSelect({ type: "hotel", item })} />)}
           </CardLayout>
         </VerticalSection>
       ) : null}
       {sections.includes("properties") ? (
         <VerticalSection eyebrow={t("urmall.vertical.propertyEyebrow")} title={t("urmall.vertical.propertyTitle")} subtitle={t("urmall.vertical.propertySubtitle")}>
           <CardLayout compact={mode === "all"} empty={t("urmall.vertical.propertyEmpty")}>
-            {catalog.properties.map((item) => <PropertyCard key={item.id} item={item} onClick={() => setSelected({ type: "property", item })} />)}
+            {catalog.properties.map((item) => <PropertyCard key={item.id} item={item} onClick={() => onSelect({ type: "property", item })} />)}
           </CardLayout>
         </VerticalSection>
       ) : null}
 
-      {selectedProduct ? <VerticalBuyerDetail product={selectedProduct} relatedProducts={relatedProducts} onRelatedProductSelect={openRelatedProduct} type={selected.type} onClose={() => setSelected(null)} onMessage={messageVerticalSeller} onOpenSeller={setProfileSeller} onOrder={selected.type === "restaurant" ? orderVerticalMeal : bookVerticalListing} kaiOrder={kaiOrder} onKaiOrderUsed={() => setKaiOrder(null)} /> : null}
-      <VerticalSellerProfile seller={profileSeller} onClose={() => setProfileSeller(null)} />
     </div>
   );
 }

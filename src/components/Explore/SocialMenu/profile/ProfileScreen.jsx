@@ -53,6 +53,7 @@ export default function ProfileScreen({
   editable = false,
   authProfile = null,
   coverAction = null,
+  inviteSpaceId = "",
   loading = false,
   loadError = "",
   managedSpace = null,
@@ -90,7 +91,11 @@ export default function ProfileScreen({
   const { confirmName, dialog: nameDialog } = useNameChangeGate(profile?.displayName);
   // spaceId -> "accept" | "decline" while an invitation answer is saving.
   const [respondingSpaces, setRespondingSpaces] = useState({});
+  // Show the invitation chosen in the menu first, without activating its Space.
   const spaceInvites = spaces.filter((space) => space.membershipStatus === "pending");
+  if (inviteSpaceId) {
+    spaceInvites.sort((a, b) => Number(b.spaceId === inviteSpaceId) - Number(a.spaceId === inviteSpaceId));
+  }
   const displayedValues = useProfilePhotoPreview(values);
   const shareTarget = profileShareTarget(displayedValues);
   const followStats = useExploreFollowStats(profileIdentity);
@@ -483,7 +488,7 @@ export default function ProfileScreen({
         {/* Invitations stay visible while acting as a Space, so Accept / Decline
             is never hidden behind the identity that happens to be active. */}
         {editable && spaceInvites.length ? (
-          <section className="flex items-center gap-2 overflow-x-auto kuntai-scrollbar-none">
+          <section key={inviteSpaceId} className="flex items-center gap-2 overflow-x-auto kuntai-scrollbar-none">
             {spaceInvites.map((space) => (
               <div key={space.spaceId} className="flex flex-none items-center gap-1.5 rounded-full border border-slate-200 bg-white py-1 pl-1 pr-2 shadow-sm">
                 <Avatar name={space.displayName} src={space.avatarUrl} size="xs" />

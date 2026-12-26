@@ -53,7 +53,7 @@ function TabButton({ id, label, icon, active, badge, onSelect }) {
 }
 
 export default function BottomTabs({ badges = {}, forceHidden = false, page, setPage }) {
-  const { t } = useI18n();
+  const { t, isRtl } = useI18n();
   const [scrollHidden, setScrollHidden] = useState(false);
   // A full-screen view (Swip, a sub-screen) hides the bar by sliding it away;
   // it stays mounted so it slides back instead of popping in.
@@ -62,7 +62,9 @@ export default function BottomTabs({ badges = {}, forceHidden = false, page, set
   const scrollStateRef = useRef(new WeakMap());
   const lastToggleAtRef = useRef(0);
   const frameRef = useRef(null);
-  const activeIndex = Math.max(0, tabs.findIndex((tab) => tab.id === page));
+  // The grid follows document direction. The highlight moves from the left.
+  const tabIndex = Math.max(0, tabs.findIndex((tab) => tab.id === page));
+  const activeIndex = isRtl ? tabs.length - 1 - tabIndex : tabIndex;
   const dropRef = useRef(null);
   const dropIndexRef = useRef(activeIndex);
 

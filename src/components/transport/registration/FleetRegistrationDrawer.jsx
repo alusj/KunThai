@@ -45,6 +45,7 @@ import {
   getPersonalFleetTypeOptions,
   getPersonalServiceCategoryOptions,
 } from "../../../data/globalTransportCapabilities";
+import { getUnavailableFeatureMessage } from "../../../data/globalFeatureAvailability";
 import { useI18n, t } from "../../../i18n";
 import { fleetExampleKey } from "./fleetExamples";
 import { useAiScreen } from "../../../Backend/services/ai/aiScreenContext";
@@ -307,14 +308,8 @@ export default function FleetRegistrationDrawer({ onClose, onCancelRegistration,
     countryCode: form.countryCode,
     category: form.category,
   }), [form.category, form.country, form.countryCode]);
-  const categoryOptions = useMemo(
-    () => getPersonalServiceCategoryOptions(form),
-    [form.country, form.countryCode],
-  );
-  const fleetTypeOptions = useMemo(
-    () => getPersonalFleetTypeOptions(form, form.category),
-    [form.category, form.country, form.countryCode],
-  );
+  const categoryOptions = getPersonalServiceCategoryOptions(form);
+  const fleetTypeOptions = getPersonalFleetTypeOptions(form, form.category);
 
   const documents = useMemo(() => getUrRideDocumentRequirements({
     country: form.country,
@@ -329,14 +324,16 @@ export default function FleetRegistrationDrawer({ onClose, onCancelRegistration,
   useEffect(() => {
     setForm((current) => {
       const nextCategories = getPersonalServiceCategoryOptions(current);
+      // Preserve a saved draft when no service is currently offered.
+      if (!nextCategories.length) return current;
       const fallbackCategory = current.fleetType === "Motorcycle" ? "Delivery" : "Transport";
       const category = nextCategories.includes(current.category)
         ? current.category
         : nextCategories.includes(fallbackCategory)
           ? fallbackCategory
-          : nextCategories[0] || "Transport";
+          : nextCategories[0];
       const nextFleetTypes = getPersonalFleetTypeOptions(current, category);
-      const fleetType = nextFleetTypes.includes(current.fleetType) ? current.fleetType : nextFleetTypes[0] || "Car";
+      const fleetType = nextFleetTypes.includes(current.fleetType) ? current.fleetType : nextFleetTypes[0] || "";
       if (category === current.category && fleetType === current.fleetType) return current;
       return { ...current, category, fleetType };
     });
@@ -351,7 +348,7 @@ export default function FleetRegistrationDrawer({ onClose, onCancelRegistration,
   const updateCategory = (value) => {
     setForm((current) => {
       const nextFleetTypes = getPersonalFleetTypeOptions(current, value);
-      const fleetType = nextFleetTypes.includes(current.fleetType) ? current.fleetType : nextFleetTypes[0] || "Car";
+      const fleetType = nextFleetTypes.includes(current.fleetType) ? current.fleetType : nextFleetTypes[0] || "";
       return { ...current, category: value, fleetType };
     });
     setFieldErrors((current) => clearFieldError(current, "category"));
@@ -464,6 +461,12 @@ export default function FleetRegistrationDrawer({ onClose, onCancelRegistration,
   };
 
   const requireCurrentStep = () => {
+    // Recheck current country settings even for drafts opened at review.
+    if (!getPersonalServiceCategoryOptions(form).includes(form.category) ||
+        !getPersonalFleetTypeOptions(form, form.category).includes(form.fleetType)) {
+      setStepError(getUnavailableFeatureMessage("driver_registration", form));
+      return false;
+    }
     const nextErrors = getStepErrors();
     const messages = Object.values(nextErrors);
     if (!messages.length) {

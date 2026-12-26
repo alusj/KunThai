@@ -1,13 +1,13 @@
 // CartDrawer.jsx
 // Slide-in drawer showing cart items
 
-import { useEffect, useState } from "react";
-import { CheckCircle2, MapPin, PackageCheck, Truck } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { CheckCircle2, LoaderCircle, MapPin, PackageCheck, Truck } from "lucide-react";
 import AppPortal from "../../../shared/AppPortal";
 import AppBackTab from "../../../shared/AppBackTab";
 import useBodyScrollLock from "../../../shared/useBodyScrollLock";
 import { useBackToClose } from "../../../../Backend/hooks/useBrowserBack";
-import { formatCurrency } from "../../../../Backend/utils/formatCurrency";
+import { cartTotals, formatOrderTotal } from "../../../../Backend/services/marketplace/cartCheckout";
 import { fetchBuyerDeliveryAddresses } from "../../../../Backend/services/marketplace/buyerMarketplaceService";
 import { useI18n, t } from "../../../../i18n";
 import {
@@ -62,6 +62,9 @@ export default function CartDrawer({
   useBackToClose(open, onClose, "urmall-cart");
   const [deliveryLocation, setDeliveryLocation] = useState("");
   const [checkoutStatus, setCheckoutStatus] = useState("");
+  const [checkoutError, setCheckoutError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
   const [deliveryMode, setDeliveryMode] = useState("delivery");
   const [savedAddresses, setSavedAddresses] = useState(readSavedAddresses);
   const [selectedAddressId, setSelectedAddressId] = useState("");
@@ -69,8 +72,13 @@ export default function CartDrawer({
   // The order caution card for each kind of business in the cart (a shop, a
   // supplier) comes before checkout creates any order.
   const { requestCaution, cautionElement } = useOrderCautionGate();
-  const total = items.reduce((sum, item) => sum + item.price * item.qty, 0);
-  const moneyScope = items[0]?.product?.currency || items[0]?.product?.countryCode || items[0]?.product?.country;
+  const totals = cartTotals(items);
+  const amounts = totals.map(({ currency, amount }) => (
+    <span key={currency} dir="auto" className="block break-words">
+      {totals.length > 1 && currency ? `${currency} · ` : ""}
+      {formatOrderTotal({ currency, totalAmount: amount })}
+    </span>
+  ));
   const itemCount = items.reduce((sum, item) => sum + item.qty, 0);
   const selectedAddress = savedAddresses.find((address) => String(address.id) === String(selectedAddressId));
   const checkoutReady = deliveryMode === "pickup" || Boolean(getAddressText(selectedAddress) || deliveryLocation.trim());
@@ -128,15 +136,20 @@ export default function CartDrawer({
   }, [onClose, open]);
 
   function handleCheckout() {
+    if (submittingRef.current) return;
     setCheckoutStatus("");
+    setCheckoutError("");
     if (!checkoutReady) {
-      setCheckoutStatus(t("urmall.cart.chooseAddress"));
+      setCheckoutError(t("urmall.cart.chooseAddress"));
       return;
     }
     requestCaution(orderCautionKindsForCart(items), runCheckout);
   }
 
   async function runCheckout() {
+    if (submittingRef.current) return;
+    submittingRef.current = true;
+    setSubmitting(true);
     try {
       const addressText = getAddressText(selectedAddress);
       const checkoutNote = [
@@ -147,11 +160,14 @@ export default function CartDrawer({
         paymentPreference ? `Payment preference: ${paymentPreference}` : "",
       ].filter(Boolean).join(" | ");
       const checkoutCoordinates = deliveryMode === "delivery" ? selectedAddress?.coordinates || null : null;
-      const orders = await onCheckout?.(checkoutNote, { coordinates: checkoutCoordinates });
+      const orders = await onCheckout(checkoutNote, { coordinates: checkoutCoordinates, reviewed: items });
       setCheckoutStatus(t(orders.length === 1 ? "urmall.cart.ordersCreatedOne" : "urmall.cart.ordersCreatedOther", { count: orders.length }));
       setDeliveryLocation("");
     } catch (err) {
-      setCheckoutStatus(inlineErrorMessage(err, t("urmall.cart.checkoutFailed")));
+      setCheckoutError(inlineErrorMessage(err, t("urmall.cart.checkoutFailed")));
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
     }
   }
 
@@ -177,7 +193,7 @@ export default function CartDrawer({
           </div>
         </div>
 
-        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4" inert={submitting ? "true" : undefined}>
           <div className="grid grid-cols-2 gap-2 rounded-lg bg-gray-100 p-1">
             <button
               type="button"
@@ -246,9 +262,10 @@ export default function CartDrawer({
           {error && <p className="rounded-lg bg-red-50 p-3 text-sm font-bold text-red-700">{translateUi(error)}</p>}
         </div>
 
-        <div className="shrink-0 space-y-3 border-t p-4">
+        <div className="max-h-[55%] shrink-0 space-y-3 overflow-y-auto border-t p-4">
           <input
             value={deliveryLocation}
+            disabled={submitting}
             onChange={(event) => setDeliveryLocation(event.target.value)}
             placeholder={deliveryMode === "pickup" ? t("urmall.cart.pickupNotePlaceholder") : t("urmall.cart.deliveryNotePlaceholder")}
             className="h-11 w-full rounded-lg border border-gray-200 px-3 text-sm font-semibold outline-none focus:border-emerald-500"
@@ -262,24 +279,29 @@ export default function CartDrawer({
               <span className="font-bold text-gray-500">{t("urmall.cart.paymentLabel")}</span>
               <span className="max-w-[11rem] truncate font-black text-gray-950">{paymentPreference || t("urmall.cart.confirmWithSeller")}</span>
             </div>
-            <div className="mt-2 flex items-center justify-between text-sm">
+            {totals.length === 1 && <div className="mt-2 flex items-center justify-between gap-3 text-sm">
               <span className="font-bold text-gray-500">{t("urmall.cart.subtotal")}</span>
-              <span className="text-xl font-black text-gray-950">{formatCurrency(total, moneyScope)}</span>
-            </div>
+              <span className="min-w-0 text-end text-xl font-black text-gray-950">{amounts}</span>
+            </div>}
           </div>
-          <div className="flex items-center justify-between text-sm">
+          <div className="flex items-center justify-between gap-3 text-sm">
             <span className="font-bold text-gray-500">{t("urmall.cart.total")}</span>
-            <span className="text-xl font-black text-gray-950">{formatCurrency(total, moneyScope)}</span>
+            <span className="min-w-0 text-end text-xl font-black text-gray-950">{amounts.length ? amounts : "0"}</span>
           </div>
+          {checkoutError && (
+            <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm font-bold text-red-700">{checkoutError}</p>
+          )}
           {checkoutStatus && (
-            <p className="rounded-lg bg-emerald-50 p-3 text-sm font-bold text-emerald-700">{checkoutStatus}</p>
+            <p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm font-bold text-emerald-700">{checkoutStatus}</p>
           )}
           <button
             type="button"
             onClick={handleCheckout}
-            disabled={!items.length || loading || !checkoutReady}
+            disabled={!items.length || loading || submitting || !checkoutReady}
+            aria-busy={submitting}
             className="kt-touchable w-full rounded-xl bg-emerald-600 py-3 text-sm font-black text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
+            {submitting && <LoaderCircle size={16} className="me-2 inline-block animate-spin" />}
             {t("urmall.cart.reviewCreateOrder")}
           </button>
         </div>

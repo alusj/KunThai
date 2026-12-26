@@ -1,4 +1,5 @@
 import { INTERNATIONAL_COUNTRY_DIALING_PROFILES } from "./internationalCountryDialingProfiles.js";
+import { ADDITIONAL_EMERGENCY_CONTACTS } from "./emergencySources.js";
 
 const emergencyRecords = [
   { country: "Benin", countryCode: "BJ", police: "117", ambulance: "112", fire: "118", national: "112" },
@@ -132,6 +133,7 @@ const EUROPE_112_COUNTRIES = new Set([
 
 function defaultNumbersForCountry(countryCode) {
   if (EMERGENCY_OVERRIDES[countryCode]) return EMERGENCY_OVERRIDES[countryCode];
+  if (ADDITIONAL_EMERGENCY_CONTACTS[countryCode]) return ADDITIONAL_EMERGENCY_CONTACTS[countryCode];
   if (EUROPE_112_COUNTRIES.has(countryCode)) {
     return { police: "112", ambulance: "112", fire: "112", national: "112" };
   }
@@ -157,6 +159,7 @@ function normalizeRecord(record) {
     ambulance: toNumbers(record.ambulance),
     fire: toNumbers(record.fire),
     national: toNumbers(record.national),
+    source: record.source || "",
     notes: record.notes || "",
   });
 }

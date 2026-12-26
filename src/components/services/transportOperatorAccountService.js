@@ -1,3 +1,4 @@
+import { requireCountryFeature } from "../../data/globalFeatureAvailability.js";
 import supabase from "../../Backend/lib/supabaseClient";
 import { friendlyErrorMessage } from "../../Backend/services/friendlyErrorService";
 import { cachedQuery, invalidateCache } from "../../Backend/lib/queryCache";
@@ -1170,14 +1171,6 @@ export async function saveOperatorAccount(account, { onProgress } = {}) {
   if (missingFleetImages.length) {
     throw new Error("Upload the required front, back, left-side, and right-side fleet images before saving.");
   }
-  const uploadTotal = Object.values(account.uploads || {}).filter((value) => getTransportUploadFile(value)).length;
-  let uploadsDone = 0;
-  if (uploadTotal) report({ stage: "uploading", done: 0, total: uploadTotal });
-  const publicMedia = await prepareOperatorPublicMedia(userId, account.uploads || {}, () => {
-    report({ stage: "uploading", done: ++uploadsDone, total: uploadTotal });
-  });
-  report({ stage: "creating", total: uploadTotal });
-
   const { data: existingOperator, error: existingOperatorError } = await supabase
     .from("transport_operators")
     .select("*")
@@ -1185,6 +1178,15 @@ export async function saveOperatorAccount(account, { onProgress } = {}) {
     .maybeSingle();
 
   if (existingOperatorError) throw new Error(existingOperatorError.message);
+
+  if (!existingOperator?.id) requireCountryFeature("driver_registration", form);
+  const uploadTotal = Object.values(account.uploads || {}).filter((value) => getTransportUploadFile(value)).length;
+  let uploadsDone = 0;
+  if (uploadTotal) report({ stage: "uploading", done: 0, total: uploadTotal });
+  const publicMedia = await prepareOperatorPublicMedia(userId, account.uploads || {}, () => {
+    report({ stage: "uploading", done: ++uploadsDone, total: uploadTotal });
+  });
+  report({ stage: "creating", total: uploadTotal });
 
   // Checked before the operator profile is written, so a plate already in use
   // never leaves a profile without a fleet behind. The database check also

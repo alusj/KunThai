@@ -28,6 +28,7 @@ import { showToast } from "../../../../Backend/services/toastService";
 import { resizedImageUrl } from "../../../../Backend/lib/imageProxy";
 import Photo from "../../../shared/Photo";
 import { urMallShareToastOptions } from "../../../../Backend/services/shareCtaService";
+import { buildProfileShareUrl as buildShareUrl } from "../../../../Backend/services/profileShareService";
 import { haptics, sounds } from "../../../../Backend/services/feedbackService";
 import { createEmptyVerticalMedia } from "../../../../Backend/services/marketplace/verticalMediaValidation";
 import { consumePendingVerticalEditor, subscribeVerticalEditor } from "../../../../Backend/services/marketplace/verticalEditorBus";
@@ -197,7 +198,7 @@ function WorkspaceShell({ children, icon: Icon, eyebrow, title, subtitle, stats 
 
 function RestaurantDashboard({ business, canManage = true, initialWorkspace = null }) {
   useUiLocale();
-  const today = getMarketplaceBusinessDay(business.countryIso);
+  const today = getMarketplaceBusinessDay(business.countryIso, business.coordinates);
   const [day, setDay] = useState(today);
   const menuCacheKey = `restaurant:${business.id}:${day}`;
   const overviewMenu = initialWorkspace?.businessId === business.id && initialWorkspace.kind === "restaurant" && initialWorkspace.day === day
@@ -849,7 +850,7 @@ function VerticalEditorSheet({ accentClass, actionLabel, children, error = "", f
   return createPortal(
     <div className="fixed inset-0 z-[1200] flex items-end" role="presentation">
       <button type="button" aria-label={t("urmall.biz.vert.closeSheet", { title })} disabled={processing} onClick={onClose} className="absolute inset-0 bg-slate-950/55 backdrop-blur-[2px] disabled:cursor-wait" />
-      <section role="dialog" aria-modal="true" aria-labelledby={`${formId}-title`} className="relative z-10 flex h-[68dvh] min-h-[420px] w-full flex-col overflow-clip rounded-t-[30px] bg-white shadow-2xl">
+      <section role="dialog" aria-modal="true" aria-labelledby={`${formId}-title`} className="relative z-10 flex h-[max(68dvh,420px)] max-h-[calc(100%_-_var(--kt-safe-area-top,0px))] w-full flex-col overflow-clip rounded-t-[30px] bg-white shadow-2xl">
         <header className="flex shrink-0 items-center gap-3 border-b border-gray-200 bg-white px-4 py-3 sm:px-6">
           <button type="button" onClick={onClose} disabled={processing} className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-gray-100 text-gray-700 disabled:opacity-40" aria-label={t("urmall.biz.vert.closeSheet", { title })}><X size={19} /></button>
           <div className="min-w-0 flex-1"><p className="truncate text-xs font-black uppercase tracking-wide text-emerald-700">{translateUi(subtitle)}</p><h2 id={`${formId}-title`} className="truncate text-lg font-black text-gray-950">{translateUi(title)}</h2></div>
@@ -931,8 +932,6 @@ function MediaImage({ alt, className, icon: Icon, src }) {
   if (!src || failed) return <span role="img" aria-label={t("urmall.biz.vert.imageUnavailable", { alt: alt || t("urmall.biz.vert.listing") })} className={`grid place-items-center bg-slate-100 text-slate-400 ${className}`}><Icon size={28} /></span>;
   return <Photo src={resizedImageUrl(src, { width: 720, quality: 72 })} alt={alt} className={className} onError={() => setFailed(true)} />;
 }
-
-function buildShareUrl(type, id) { if (typeof window === "undefined") return ""; return `${window.location.origin}${window.location.pathname}#urmall-${type}-${id}`; }
 
 function SellerItemActions({ label, canManage = true, onDelete, onEdit, onInsights, onPromote, shareUrl }) {
   useUiLocale();

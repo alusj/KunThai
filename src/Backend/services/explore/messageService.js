@@ -1,3 +1,4 @@
+import { requireCountryFeature } from "../../../data/globalFeatureAvailability.js";
 import supabase from "../../lib/supabaseClient";
 import { createSharedLiveLines } from "../../lib/sharedLiveLines";
 import { photoPreviewCode } from "../../lib/smallImageCopy";
@@ -1345,6 +1346,9 @@ export async function sendExploreMessage(conversationId, senderProfile, body, op
   const draft = normalizeMessageInput(body);
   if (!conversationId || (!draft.body && !draft.mediaUrl)) return null;
 
+  requireCountryFeature("direct_messages");
+  if (draft.mediaUrl) requireCountryFeature("media_uploads");
+  if (draft.type === "audio") requireCountryFeature("voice_notes");
   const profileUserId = senderProfile?.userId || senderProfile?.id || "";
   const senderId = await getAuthenticatedUserId(profileUserId);
   const actorMetadata = await getMessageActorMetadata(senderProfile, senderId);

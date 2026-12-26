@@ -1,3 +1,4 @@
+import { requireCountryFeature } from "../../../data/globalFeatureAvailability.js";
 import { feedPage } from "./feedPagination.js";
 import supabase from "../../lib/supabaseClient";
 import { CONTENT_MODERATION_ENABLED } from "../../../config/contentModeration";
@@ -139,6 +140,7 @@ async function getCurrentUserId() {
 export { MAX_EXPLORE_VIDEO_BYTES };
 
 export async function uploadExploreVideoForReview(file, onProgress, onResume) {
+  requireCountryFeature("media_uploads");
   const userId = await getCurrentUserId();
 
   if (!userId) {
@@ -561,6 +563,10 @@ export async function createExplorePost(input, scope = "feed") {
   const advertTitle = String(mediaMeta.advert?.title || payload.advert?.title || "").trim();
   const postTitle = String(mediaMeta.title || "").trim().slice(0, 30);
   const classification = buildPostClassification(payload, scope);
+  requireCountryFeature(classification.feedScope === "swip" ? "swip" : "urfeed");
+  if (hasAdvert) requireCountryFeature("adverts");
+  if (payload.audio_url) requireCountryFeature("voice_notes");
+  if (!hasRepost && (payload.audio_url || payload.image_url || hasVideoPayload(payload))) requireCountryFeature("media_uploads");
   const videoTrimWindow = buildVideoTrimWindow(payload);
   const moderationStatus = getModerationStatus(payload);
 

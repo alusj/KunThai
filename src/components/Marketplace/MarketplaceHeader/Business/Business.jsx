@@ -915,6 +915,7 @@ export default function Business({ initialScreen = "", initialChat = null, initi
     name: sellerOverview.business?.name || activeRegisteredBusiness?.identity?.businessName || t("urmall.biz.dash.urmallBusiness"),
     currency: sellerOverview.business?.currency || activeRegisteredBusiness?.location?.currency || "",
     countryIso: sellerOverview.business?.countryIso || activeRegisteredBusiness?.location?.countryIso || "",
+    coordinates: sellerOverview.business?.coordinates || activeRegisteredBusiness?.location?.coordinates || null,
     location: sellerOverview.business?.location || activeRegisteredBusiness?.location?.city || "",
   };
   const openVerticalPlans = () => openSellerScreen("plans");

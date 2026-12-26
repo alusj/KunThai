@@ -77,8 +77,12 @@ export default function Cart({ onOpenChange }) {
   }
 
   async function checkout(deliveryLocation, options = {}) {
-    const orders = await checkoutBuyerCart(deliveryLocation, options);
-    await loadCart();
+    // Success sends marketplace-cart-updated. A refusal can mean that another
+    // device edited the cart, so also refresh before offering another attempt.
+    const orders = await checkoutBuyerCart(deliveryLocation, options).catch(async (error) => {
+      await loadCart();
+      throw error;
+    });
     haptics.medium("marketplace");
     sounds.success("marketplace");
     showToast("Checkout created", "success", urMallShareToastOptions());

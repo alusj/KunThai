@@ -27,7 +27,11 @@ function readStoredFollows() {
 }
 
 function writeStoredFollows(value) {
-  localStorage.setItem(FOLLOW_STORAGE_KEY, JSON.stringify(Array.from(value)));
+  try {
+    localStorage.setItem(FOLLOW_STORAGE_KEY, JSON.stringify(Array.from(value)));
+  } catch {
+    // A full or disabled local cache must not prevent syncing the connection.
+  }
 }
 
 export function useExploreFollows(currentUserId) {

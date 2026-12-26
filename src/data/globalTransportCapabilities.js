@@ -29,9 +29,7 @@ const TAXI_ONLY_DELIVERY_OPTIONS = Object.freeze([
 ]);
 
 const FULL_PERSONAL_SERVICE_CATEGORIES = Object.freeze(["Transport", "Delivery", "Both"]);
-const TAXI_ONLY_PERSONAL_SERVICE_CATEGORIES = Object.freeze(["Transport", "Delivery"]);
 const FULL_COMPANY_SERVICE_CATEGORIES = Object.freeze(["Ride only", "Delivery only", "Ride and delivery"]);
-const TAXI_ONLY_COMPANY_SERVICE_CATEGORIES = Object.freeze(["Ride only", "Delivery only"]);
 
 // Database fleet-type keys (kunthai_countries.ride_fleet_types /
 // delivery_fleet_types) mapped onto the UI option shapes.
@@ -85,30 +83,18 @@ export function getTransportCapabilities(context = {}) {
 
   // Database capability arrays (hydrated by countryConfigService) win; the
   // static taxi-only country set is only the offline/first-paint fallback.
-  const dbRideTypes = Array.isArray(country?.transport?.rideFleetTypes) ? country.transport.rideFleetTypes : [];
-  const dbDeliveryTypes = Array.isArray(country?.transport?.deliveryFleetTypes) ? country.transport.deliveryFleetTypes : [];
-
-  if (dbRideTypes.length || dbDeliveryTypes.length) {
-    const rideOptions = optionsFromDbTypes(dbRideTypes, RIDE_OPTION_BY_DB_TYPE);
-    const deliveryOptions = optionsFromDbTypes(dbDeliveryTypes, DELIVERY_OPTION_BY_DB_TYPE);
-
-    return {
-      country,
-      iso2,
-      taxiOnlyRide: rideOptions.length > 0 && rideOptions.every((option) => option.value === "Car"),
-      rideOptions: rideOptions.length ? rideOptions : cloneOptions(FULL_RIDE_OPTIONS),
-      deliveryOptions: deliveryOptions.length ? deliveryOptions : cloneOptions(FULL_DELIVERY_OPTIONS),
-    };
-  }
-
-  const taxiOnlyRide = TAXI_ONLY_RIDE_COUNTRIES.has(iso2);
-
+  const taxiOnly = TAXI_ONLY_RIDE_COUNTRIES.has(iso2);
+  const { rideFleetTypes, deliveryFleetTypes } = country.transport || {};
+  // An empty array disables a mode. Only missing data uses the local defaults.
+  const rideOptions = Array.isArray(rideFleetTypes)
+    ? optionsFromDbTypes(rideFleetTypes, RIDE_OPTION_BY_DB_TYPE)
+    : cloneOptions(taxiOnly ? TAXI_ONLY_RIDE_OPTIONS : FULL_RIDE_OPTIONS);
+  const deliveryOptions = Array.isArray(deliveryFleetTypes)
+    ? optionsFromDbTypes(deliveryFleetTypes, DELIVERY_OPTION_BY_DB_TYPE)
+    : cloneOptions(taxiOnly ? TAXI_ONLY_DELIVERY_OPTIONS : FULL_DELIVERY_OPTIONS);
   return {
-    country,
-    iso2,
-    taxiOnlyRide,
-    rideOptions: cloneOptions(taxiOnlyRide ? TAXI_ONLY_RIDE_OPTIONS : FULL_RIDE_OPTIONS),
-    deliveryOptions: cloneOptions(taxiOnlyRide ? TAXI_ONLY_DELIVERY_OPTIONS : FULL_DELIVERY_OPTIONS),
+    country, iso2, rideOptions, deliveryOptions,
+    taxiOnlyRide: rideOptions.length > 0 && rideOptions.every(option => option.value === "Car"),
   };
 }
 
@@ -147,13 +133,20 @@ export function getPassengerFleetFilterOptions(context = {}, mode = "topRated", 
   });
 
   const options = Array.from(byValue.values());
-  return includeAny ? [{ value: "", label: key === "delivery" ? "Any delivery fleet" : key === "ride" ? "Any ride fleet" : "Any active fleet" }, ...options] : options;
+  return includeAny && options.length ? [{ value: "", label: key === "delivery" ? "Any delivery fleet" : key === "ride" ? "Any ride fleet" : "Any active fleet" }, ...options] : options;
+}
+
+function availableServiceCategories(context, [ride, delivery, both]) {
+  const { rideOptions, deliveryOptions, taxiOnlyRide } = getTransportCapabilities(context);
+  const categories = [];
+  if (rideOptions.length) categories.push(ride);
+  if (deliveryOptions.length) categories.push(delivery);
+  if (rideOptions.length && deliveryOptions.length && !taxiOnlyRide) categories.push(both);
+  return categories;
 }
 
 export function getPersonalServiceCategoryOptions(context = {}) {
-  return getTransportCapabilities(context).taxiOnlyRide
-    ? [...TAXI_ONLY_PERSONAL_SERVICE_CATEGORIES]
-    : [...FULL_PERSONAL_SERVICE_CATEGORIES];
+  return availableServiceCategories(context, FULL_PERSONAL_SERVICE_CATEGORIES);
 }
 
 const PERSONAL_FLEET_ORDER = ["Car", "Motorcycle", "Tricycle"];
@@ -172,9 +165,9 @@ export function getPersonalFleetTypeOptions(context = {}, category = "Transport"
 }
 
 export function getCompanyServiceCategoryOptions(context = {}) {
-  return getTransportCapabilities(context).taxiOnlyRide
-    ? [...TAXI_ONLY_COMPANY_SERVICE_CATEGORIES, "Rental"]
-    : [...FULL_COMPANY_SERVICE_CATEGORIES, "Rental"];
+  const categories = availableServiceCategories(context, FULL_COMPANY_SERVICE_CATEGORIES);
+  if (categories.length) categories.push("Rental");
+  return categories;
 }
 
 const COMPANY_FLEET_ORDER = ["Motorbike", "Tricycle", "Taxi", "Van", "Vehicle / Car"];

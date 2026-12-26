@@ -32,6 +32,7 @@ import { showToast } from "../../../../Backend/services/toastService";
 import { useI18n, t } from "../../../../i18n";
 import { resizedImageUrl } from "../../../../Backend/lib/imageProxy";
 import { formatCurrency } from "../../../../Backend/utils/formatCurrency";
+import { formatOrderTotal } from "../../../../Backend/services/marketplace/cartCheckout";
 import { getOnboardingProfile } from "../../../../Backend/services/onboardingService";
 import {
   deleteBuyerDeliveryAddress,
@@ -164,7 +165,7 @@ function ProductMiniList({ products, emptyText, onProductSelect }) {
             )}
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-black text-gray-950">{product.name}</p>
-              <p className="text-xs font-bold text-gray-500">{formatCurrency(price || 0)}</p>
+              <p className="text-xs font-bold text-gray-500">{formatCurrency(price || 0, product.currency || product.countryCode)}</p>
             </div>
           </button>
         );
@@ -206,7 +207,7 @@ function OrderedItemsList({ orders, loading }) {
             <p className="text-xs font-bold text-gray-500">
               {t(order.itemCount === 1 ? "urmall.orders.itemsDateOne" : "urmall.orders.itemsDateOther", { count: order.itemCount, date: formatDate(order.createdAt) })}
             </p>
-            <p className="text-base font-black text-gray-950">{formatCurrency(order.totalAmount)}</p>
+            <p className="text-base font-black text-gray-950">{formatOrderTotal(order)}</p>
           </div>
           {order.deliveryLocation ? <p className="mt-2 text-xs font-bold text-gray-500">{order.deliveryLocation}</p> : null}
         </article>
