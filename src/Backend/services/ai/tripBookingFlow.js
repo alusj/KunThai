@@ -19,6 +19,7 @@ import { runAiTask } from "./aiService";
 import { hasAiConsent } from "./aiConsent";
 import { openKaiTripBooking } from "./aiEntityNavigation";
 import { cancelFormGuide } from "./formGuideFlow";
+import { defaultFleetService } from "../../../components/services/fleetServiceOffer";
 import { enterKaiFlow, registerKaiFlow } from "./kaiFlowSwitch";
 import {
   distanceMeters,
@@ -731,7 +732,7 @@ async function lookupOperator(code) {
     ask("operatorCode", tripText("codeNotFound", { code: String(code).trim() }), { input: { type: "text", placeholder: tripText("codePlaceholder") } });
     return;
   }
-  const mode = fleet.serviceCategory === "Delivery" ? "delivery" : "ride";
+  const mode = defaultFleetService(fleet);
   setData({ fleet, mode, fleetType: fleet.fleetType, vehicleLabel: uiText(fleet.displayType || fleet.fleetType || "") });
   const found = tripText("operatorFound", {
     name: fleet.operatorName || fleet.fleetName,

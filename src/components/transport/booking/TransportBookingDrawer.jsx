@@ -68,6 +68,7 @@ import { requestPreciseLocation } from "../../services/preciseLocationAccess";
 import { useLateHourGate } from "./useLateHourGate";
 import { useTransportPassengerSetting } from "../shared/useTransportPassengerSetting";
 import MultiSeatNotice from "../shared/MultiSeatNotice";
+import { defaultFleetService } from "../../services/fleetServiceOffer";
 import { KaiFilled, KaiHandoffNote } from "../../ai/KaiFilled";
 import { changedKeys, kaiFilledKeys, useKaiFilled } from "../../ai/kaiFilledFields";
 
@@ -76,13 +77,12 @@ const PASSENGER_CAUTION_KEY = "kunthai-passenger-booking-caution-accepted";
 function modeForFleet(fleet, fallback = "ride") {
   if (fallback === "delivery") return "delivery";
   if (fallback === "ride") return "ride";
-  if (fleet?.serviceCategory === "Delivery") return "delivery";
-  return "ride";
+  return defaultFleetService(fleet);
 }
 
 function selectionFromTarget(target) {
   if (target?.fleet) {
-    const mode = target.fleet.serviceCategory === "Delivery" ? "delivery" : "ride";
+    const mode = defaultFleetService(target.fleet);
     return {
       mode,
       fleetType: target.fleet.fleetType || null,

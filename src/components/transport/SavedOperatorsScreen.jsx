@@ -8,6 +8,7 @@ import { useI18n, t } from "../../i18n";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../i18n/index.js";
 import { inlineErrorMessage, shortErrorToast } from "../../Backend/services/friendlyErrorService";
 import FleetTypeIcon from "./shared/FleetTypeIcon";
+import { defaultFleetService } from "../services/fleetServiceOffer";
 
 export default function SavedOperatorsScreen({ onBack, onViewFleet, onShowVerification, onOpenBooking }) {
   useI18n();
@@ -150,7 +151,7 @@ export default function SavedOperatorsScreen({ onBack, onViewFleet, onShowVerifi
                   onClick={() => onOpenBooking?.({
                     fleet: saved.fleet,
                     selection: {
-                      mode: saved.fleet?.serviceCategory === "Delivery" ? "delivery" : "ride",
+                      mode: defaultFleetService(saved.fleet),
                       fleetType: saved.fleet?.fleetType,
                       label: saved.fleet?.displayType,
                     },

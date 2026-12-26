@@ -55,6 +55,20 @@ const TECHNICAL_NOISE_PATTERNS = [
   "xmlhttprequest",
   // Safari's wording for a SyntaxError (bad JSON, base64 or URL).
   "did not match the expected pattern",
+  // The database's own wording: table, column and rule names.
+  "could not embed",
+  "more than one relationship",
+  "schema cache",
+  "row-level security",
+  "violates foreign key",
+  "violates check constraint",
+  "violates not-null",
+  "violates unique constraint",
+  "duplicate key value",
+  "permission denied for",
+  "invalid input syntax",
+  "statement timeout",
+  "pgrst",
 ];
 
 function errorText(error) {

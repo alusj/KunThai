@@ -38,6 +38,7 @@ import LocationAccuracyNote from "../shared/LocationAccuracyNote";
 import FleetTypeIcon from "../shared/FleetTypeIcon";
 import { liveDistanceLine, liveDistanceText } from "../shared/liveDistanceText";
 import { useFleetSeen } from "../shared/useFleetSeen";
+import { defaultFleetService } from "../../services/fleetServiceOffer";
 
 function matchesQuery(operator, query) {
   const term = String(query || "").trim().toLowerCase();
@@ -443,7 +444,7 @@ export default function NearbyOperators({
             pickup,
             destination,
             selection: {
-              mode: activeOperator.serviceCategory === "Delivery" ? "delivery" : "ride",
+              mode: defaultFleetService(activeOperator),
               fleetType: activeOperator.fleetType,
               label: activeOperator.displayType,
             },
@@ -594,7 +595,7 @@ function OperatorCard({ operator, pickup, destination, onViewFleet, onViewCompan
             pickup,
             destination,
             selection: {
-              mode: operator.serviceCategory === "Delivery" ? "delivery" : "ride",
+              mode: defaultFleetService(operator),
               fleetType: operator.fleetType,
               label: operator.displayType,
             },

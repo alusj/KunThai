@@ -24,6 +24,12 @@ import { fleetTypesForQuery, isServerSearchable } from "./urrideOperatorSearch";
 
 const TRANSPORT_FLEET_MEMORY = new Map();
 
+// A fleet with its operator. The link is named: once another table points at
+// both fleets and operators (the online hours do), the database refuses to
+// guess which one is meant, and every fleet list and profile stops loading.
+export const FLEET_WITH_OPERATOR =
+  "*, transport_operators!transport_fleets_operator_id_fkey(id, full_name, phone, city, operator_code, display_code, verification_status)";
+
 function fleetSelectionKey(selection = {}) {
   const selectionCountry =
     selection.countryIso || selection.country_iso || selection.country || selection.countryCode || "";
@@ -396,7 +402,7 @@ export function getTransportFleetById(id) {
 async function runFleetListQuery(countryIsos = null) {
   let query = supabase
     .from("transport_fleets")
-    .select("*, transport_operators(id, full_name, phone, city, operator_code, display_code, verification_status)")
+    .select(FLEET_WITH_OPERATOR)
     .order("updated_at", { ascending: false })
     .limit(100);
 
@@ -444,12 +450,8 @@ async function fetchCrossBorderFleets(route, selection) {
   const isos = Array.from(new Set([route.originIso, route.destinationIso].filter(Boolean)));
   if (isos.length < 2) return [];
 
-  let rows = [];
-  try {
-    rows = await runFleetListQuery(isos);
-  } catch {
-    rows = [];
-  }
+  // A list that could not load is an error, never "no operators".
+  const rows = await runFleetListQuery(isos);
   const liveFleets = await hydrateLiveFleets(rows);
   const eligible = filterCrossBorderRoute(liveFleets, route);
 
@@ -486,14 +488,11 @@ async function fetchTransportFleetsUncached(selection = { mode: "topRated", flee
   const currentIso = normalizeCountryIso(selectionCountry) || getActiveCountryProfile(selectionCountry).iso2;
   if (!currentIso) return [];
 
-  let rows = [];
-  try {
-    // Filter by country in the query itself — nearby and unscoped fallbacks are
-    // intentionally gone. No same-country operators => empty result.
-    rows = await runFleetListQuery([currentIso]);
-  } catch {
-    rows = [];
-  }
+  // Filter by country in the query itself — nearby and unscoped fallbacks are
+  // intentionally gone. No same-country operators => empty result. A list that
+  // could not load is an error (the screens keep what they show and say so);
+  // it used to look like "no operators", and emptied the saved list.
+  const rows = await runFleetListQuery([currentIso]);
 
   const liveFleets = await hydrateLiveFleets(rows);
 
@@ -547,7 +546,7 @@ export async function searchTransportOperators(query, { scope = "all", limit = 3
   const order = new Map(matches.map((match, index) => [match.fleet_id, { ...match, index }]));
   const { data: rows, error: rowsError } = await supabase
     .from("transport_fleets")
-    .select("*, transport_operators(id, full_name, phone, city, operator_code, display_code, verification_status)")
+    .select(FLEET_WITH_OPERATOR)
     .in("id", Array.from(order.keys()));
   if (rowsError) throw rowsError;
 
@@ -595,7 +594,7 @@ export async function fetchTopRatedNearby({ latitude, longitude, accuracy = null
 
   const { data: rows, error: rowsError } = await supabase
     .from("transport_fleets")
-    .select("*, transport_operators(id, full_name, phone, city, operator_code, display_code, verification_status)")
+    .select(FLEET_WITH_OPERATOR)
     .in("id", ids);
   if (rowsError) throw rowsError;
 
@@ -636,7 +635,7 @@ async function hydrateFleetsById(ids, forceRefresh = false) {
   if (missing.length) {
     const { data: rows, error } = await supabase
       .from("transport_fleets")
-      .select("*, transport_operators(id, full_name, phone, city, operator_code, display_code, verification_status)")
+      .select(FLEET_WITH_OPERATOR)
       .in("id", missing);
     if (error) throw error;
     const hydrated = await hydrateLiveFleets(rows || []);
@@ -758,7 +757,7 @@ export async function attachFleetDistances(fleets = [], position = null) {
 export async function fetchTransportFleetById(id) {
   const { data, error } = await supabase
     .from("transport_fleets")
-    .select("*, transport_operators(id, full_name, phone, city, operator_code, display_code, verification_status)")
+    .select(FLEET_WITH_OPERATOR)
     .eq("id", id)
     .maybeSingle();
 

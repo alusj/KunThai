@@ -257,3 +257,22 @@ test("a caller's own abort during a timed read still ends with the caller's Abor
   controller.abort();
   await assert.rejects(pending, { name: "AbortError" });
 });
+
+test("the database's own wording never reaches a person", () => {
+  const source = read("./friendlyErrorService.js");
+  const list = runInNewContext(source.slice(source.indexOf("[", source.indexOf("TECHNICAL_NOISE_PATTERNS =")), source.indexOf("];", source.indexOf("TECHNICAL_NOISE_PATTERNS =")) + 1));
+  [
+    "Could not embed because more than one relationship was found for 'transport_fleets' and 'transport_operators'",
+    "Could not find the 'route' column of 'transport_fleets' in the schema cache",
+    'new row violates row-level security policy for table "marketplace_products"',
+    'duplicate key value violates unique constraint "explore_posts_pkey"',
+    "permission denied for table transport_operators",
+    "canceling statement due to statement timeout",
+  ].forEach((message) => {
+    assert.ok(list.some((pattern) => message.toLowerCase().includes(pattern)), message);
+  });
+  // Plain messages stay as they were written.
+  ["This video cannot be published because it violates KunThai safety rules.", "This listing cannot accept bookings yet.", "Pick at least one day"].forEach((message) => {
+    assert.ok(!list.some((pattern) => message.toLowerCase().includes(pattern)), message);
+  });
+});
