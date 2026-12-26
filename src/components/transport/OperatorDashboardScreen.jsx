@@ -122,6 +122,7 @@ import FrontPictureView from "../shared/frontPicture/FrontPictureView";
 import { FRONT_PICTURE_KINDS } from "../../Backend/services/frontPictureService";
 import ShareProfileSheet from "../shared/share/ShareProfileSheet";
 import OperatorGrowthTips from "./OperatorGrowthTips";
+import OperatorAlertsOffCard from "./OperatorAlertsOffCard";
 import { fleetPhotoCount } from "../../Backend/services/growth/growthFigures";
 import EnforcementNoticeBanner from "../shared/EnforcementNoticeBanner";
 import VerificationRequestNotice from "../shared/VerificationRequestNotice";
@@ -1082,6 +1083,8 @@ export default function OperatorDashboardScreen({
             {dashboardReadOnlyReason}
           </div>
         ) : null}
+
+        {!dashboardReadOnly && activeView === "dashboard" ? <OperatorAlertsOffCard className="mb-4" /> : null}
 
         {isActive && !dashboardReadOnly ? (
           <OperatorVisibilityStatus

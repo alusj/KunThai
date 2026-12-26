@@ -3,7 +3,8 @@ import { FiClock, FiCopy } from "react-icons/fi";
 
 import { t, useI18n } from "../../i18n";
 import { shortErrorToast } from "../../Backend/services/friendlyErrorService";
-import { enablePushNotifications, getPushStatus } from "../../Backend/services/pushService";
+import { turnOnPhoneAlerts } from "../../Backend/services/phoneAlertsService";
+import { getPushStatus } from "../../Backend/services/pushService";
 import { showToast } from "../../Backend/services/toastService";
 import {
   keptOnlineHours,
@@ -150,7 +151,7 @@ export default function OnlineHoursCard({ id, vehicle, online = false, onBeforeS
       onSaved?.(hoursForVehicle(list, vehicle));
       // The notice of each change needs notifications: ask while it is clear why.
       if (nextDraft.enabled && (await getPushStatus().catch(() => "")) === "disabled") {
-        enablePushNotifications().catch(() => {});
+        turnOnPhoneAlerts().catch(() => {});
       }
     } catch (error) {
       // Switching off did not save, so the switch goes back; changed times stay.

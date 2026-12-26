@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 
 import { operatorGrowthReasons, sumReach } from "../../Backend/services/growth/growthReasons";
 import { loadFleetMarket, loadFleetReach } from "../../Backend/services/growth/growthDataService";
-import { enablePushNotifications, getPushStatus } from "../../Backend/services/pushService";
+import { turnOnPhoneAlerts } from "../../Backend/services/phoneAlertsService";
+import { getPushStatus } from "../../Backend/services/pushService";
 import { shortErrorToast } from "../../Backend/services/friendlyErrorService";
 import { showToast } from "../../Backend/services/toastService";
 import { t } from "../../i18n";
@@ -102,7 +103,7 @@ export default function OperatorGrowthTips({ kind = "operator", fleetIds = [], f
     }
     setBusyAction("requestAlerts");
     try {
-      await enablePushNotifications();
+      await turnOnPhoneAlerts();
       const next = { ...(figures || {}), pushEnabled: true };
       cache.set(cacheKey, { at: Date.now(), figures: next });
       setFigures(next);

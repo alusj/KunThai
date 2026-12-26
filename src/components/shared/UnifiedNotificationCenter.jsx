@@ -286,7 +286,7 @@ export default function UnifiedNotificationCenter({ onCountChange, onOpenChange,
         if (nextValue) await enablePushNotifications();
         else await disablePushNotifications();
       }
-      const next = await saveUnifiedNotificationPreferences(userId, { ...preferences, [key]: nextValue });
+      const next = await saveUnifiedNotificationPreferences(userId, { [key]: nextValue });
       setPreferences(next);
     } catch (nextError) {
       setError(inlineErrorMessage(nextError, "Unable to update notification preferences."));
