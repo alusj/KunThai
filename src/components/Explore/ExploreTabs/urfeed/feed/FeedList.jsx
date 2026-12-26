@@ -1,4 +1,4 @@
-import { Fragment, startTransition, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Fragment, startTransition, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Share2, UserRoundPlus } from "lucide-react";
 
 import { useExploreFollows } from "../../../../../Backend/hooks/useExploreFollows";
@@ -56,6 +56,8 @@ export default function FeedList({
   loadingMore = false,
   progressive = false,
   onRetry = null,
+  // Told as a post comes near the screen or leaves it (steadyOrder.js).
+  onPostNear = null,
 }) {
   const { t } = useI18n();
   const { followedUsers, toggleFollow } = useExploreFollows(currentUserId);
@@ -137,7 +139,7 @@ export default function FeedList({
       <div className="w-full max-w-full space-y-4 overflow-x-clip">
         {(shownPosts || []).map((post, postIndex) => (
           <Fragment key={post.id}>
-          <ObservedFeedPost post={post}>
+          <ObservedFeedPost post={post} onNear={onPostNear}>
             <FeedPost
             post={post}
             profile={profile}
@@ -266,6 +268,9 @@ const SUGGESTIONS_CACHE_MS = 120_000;
 // Every suggestions card in the feed shares one request (per account, for
 // two minutes) instead of each card fetching the same list.
 let suggestionsCache = { userId: "", at: 0, promise: null };
+// The people last shown, so the cards are there at once when Explore opens
+// again and the posts below them do not move.
+let lastSuggestions = { userId: "", profiles: [] };
 
 function loadSuggestions(currentUserId) {
   const fresh = suggestionsCache.promise
@@ -284,7 +289,12 @@ const SUGGESTIONS_AUTO_SLIDE_MS = 6000;
 
 function SuggestedAccountsCard({ slot = 0, currentUserId, followedUsers, onToggleFollow, onViewProfile }) {
   const { t } = useI18n();
-  const [profiles, setProfiles] = useState([]);
+  const [profiles, setProfiles] = useState(() => (lastSuggestions.userId === currentUserId ? lastSuggestions.profiles : []));
+  // The card may take its place: always when it was there from the start,
+  // otherwise only while its place is still below the screen. (It used to
+  // push in between the posts being read when its people arrived late.)
+  const [placed, setPlaced] = useState(() => profiles.length > 0);
+  const placeRef = useRef(null);
   const [pendingIds, setPendingIds] = useState(() => new Set());
   const [pageIndex, setPageIndex] = useState(0);
   const [filter, setFilter] = useState(readSuggestionFilter);
@@ -302,9 +312,7 @@ function SuggestedAccountsCard({ slot = 0, currentUserId, followedUsers, onToggl
 
     loadSuggestions(currentUserId)
       .then((items) => {
-        if (!alive) return;
-        setProfiles(
-          (items || [])
+        const people = (items || [])
             .filter((item) => item.identity_type !== "space" && item.user_id)
             .map((item) => ({
               user_id: item.user_id,
@@ -319,8 +327,9 @@ function SuggestedAccountsCard({ slot = 0, currentUserId, followedUsers, onToggl
               nearby: Boolean(item.nearby),
               isNew: Boolean(item.isNew),
               follower_count: Number(item.follower_count) || 0,
-            })),
-        );
+            }));
+        lastSuggestions = { userId: currentUserId, profiles: people };
+        if (alive) setProfiles(people);
       })
       .catch(() => {});
 
@@ -364,7 +373,24 @@ function SuggestedAccountsCard({ slot = 0, currentUserId, followedUsers, onToggl
   // Hide the card only when there is nobody to suggest at all; an empty
   // filter result keeps the card so the filter can be changed back.
   // Nobody to suggest, or a later card with nobody new left: no card.
-  if (!unfollowed.length || (slot > 0 && !suggestionsForSlot(unfollowed, slot).length)) return null;
+  const empty = !unfollowed.length || (slot > 0 && !suggestionsForSlot(unfollowed, slot).length);
+  useLayoutEffect(() => {
+    const place = placeRef.current;
+    if (empty || placed || !place) return undefined;
+    const belowScreen = (box) => !box.width || box.top >= window.innerHeight;
+    if (belowScreen(place.getBoundingClientRect()) || typeof IntersectionObserver === "undefined") {
+      setPlaced(true);
+      return undefined;
+    }
+    const observer = new IntersectionObserver((reports) => {
+      if (belowScreen(reports[reports.length - 1].boundingClientRect)) setPlaced(true);
+    });
+    observer.observe(place);
+    return () => observer.disconnect();
+  }, [empty, placed]);
+
+  if (empty) return null;
+  if (!placed) return <div ref={placeRef} aria-hidden="true" style={{ height: 0, margin: 0 }} />;
 
   function changeFilter(next) {
     setFilter(next);
@@ -538,9 +564,22 @@ function SuggestedAccountsCard({ slot = 0, currentUserId, followedUsers, onToggl
 const IMPRESSION_SESSION = new Set();
 const VIEW_SESSION = new Set();
 
-function ObservedFeedPost({ children, post }) {
+function ObservedFeedPost({ children, post, onNear }) {
   useUiLocale();
   const containerRef = useRef(null);
+
+  const postId = post?.id;
+  useEffect(() => {
+    const node = containerRef.current;
+    if (!node || !postId || !onNear || typeof IntersectionObserver === "undefined") return undefined;
+    // Three quarters of a screen ahead: a quick scroll has not got there yet.
+    const observer = new IntersectionObserver(
+      (reports) => onNear(postId, reports[reports.length - 1].isIntersecting),
+      { rootMargin: "0px 0px 75% 0px" },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [postId, onNear]);
 
   useEffect(() => {
     const node = containerRef.current;

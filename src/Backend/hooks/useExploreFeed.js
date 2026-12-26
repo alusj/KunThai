@@ -4,6 +4,8 @@ import { announceConnectionTrouble } from "../services/networkService";
 
 import supabase from "../lib/supabaseClient";
 import { refreshPostsInPlace } from "../services/explore/refreshPostsInPlace.js";
+import { withHeldPosts } from "../services/explore/steadyOrder.js";
+import { markOwnArrival } from "../services/explore/ownPostArrival.js";
 import {
   EXPLORE_CACHE_EVENT,
   getPostsStorageKey,
@@ -503,7 +505,12 @@ export function prefetchExploreFeed(scope = "feed") {
 // translated anything, and read as a translator. Posts keep their order;
 // a single post is translated through KAI.
 
-export function useExploreFeed(scope = "feed") {
+// heldIds: the posts the screen is showing (steadyOrder.js). They stay in the
+// list when a fresh one arrives, so nothing disappears from under the reader.
+export function useExploreFeed(scope = "feed", { heldIds } = {}) {
+  const heldIdsRef = useRef(heldIds);
+  heldIdsRef.current = heldIds;
+  const withHeld = (freshPosts, current) => withHeldPosts(freshPosts, current, heldIdsRef.current?.());
   const guestGateTarget = scope === "swip" ? "video" : "post";
   const memory = readFeedMemory(scope);
   const [posts, setPosts] = useState(() => (memory?.posts || readStoredPosts(scope))
@@ -576,19 +583,27 @@ export function useExploreFeed(scope = "feed") {
 
       if (detail.type !== "published" || !detail.serverPost) return;
       const clientId = detail.record?.id;
+      // Theirs, and just published: first in the feed it belongs to (a video
+      // is Swip's; it used to turn up among UrFeed's posts too).
+      const published = {
+        ...detail.serverPost,
+        client_post_id: detail.serverPost.client_post_id || clientId,
+        outbox_pending: false,
+        client_pinned_at: new Date().toISOString(),
+      };
+      const belongs = postBelongsInScope(published, scope) && isLocallyVisiblePost(published);
       setPosts((current) => {
-        const withoutServerDup = current.filter((post) => post.id !== detail.serverPost.id);
-        const index = withoutServerDup.findIndex((post) => post.client_post_id && post.client_post_id === clientId);
-        if (index === -1) return mergePosts([detail.serverPost], withoutServerDup);
-        const next = [...withoutServerDup];
-        next[index] = { ...next[index], ...detail.serverPost, outbox_pending: false };
-        return next;
+        const isThisPost = (post) => post.id === published.id || Boolean(clientId && post.client_post_id === clientId);
+        const waiting = current.find(isThisPost);
+        if (!waiting && !belongs) return current;
+        const others = current.filter((post) => !isThisPost(post));
+        return belongs ? mergePosts([{ ...waiting, ...published }], others) : others;
       });
     }
 
     window.addEventListener(POST_OUTBOX_EVENT, handleOutboxEvent);
     return () => window.removeEventListener(POST_OUTBOX_EVENT, handleOutboxEvent);
-  }, []);
+  }, [scope]);
 
   useEffect(() => {
     likedPostsRef.current = likedPosts;
@@ -636,11 +651,11 @@ export function useExploreFeed(scope = "feed") {
       if (loadId !== loadIdRef.current) return;
       const memory = readFeedMemory(scope);
       if (prefetched.length && memory?.posts?.length) {
-        postsRef.current = memory.posts;
+        postsRef.current = withHeld(memory.posts, postsRef.current);
         likedPostsRef.current = memory.likedPosts || likedPostsRef.current;
         savedPostsRef.current = memory.savedPosts || savedPostsRef.current;
         saveNextPage(memory.nextPage);
-        setPosts(memory.posts);
+        setPosts((current) => withHeld(memory.posts, current));
         setLikedPosts(likedPostsRef.current);
         setSavedPosts(savedPostsRef.current);
         setCurrentUserId(memory.currentUserId || "");
@@ -753,7 +768,7 @@ export function useExploreFeed(scope = "feed") {
           .map((post) => applyCurrentProfileToPost(post, currentProfile));
         const mergedPosts = mergePosts(nextPosts, localPosts);
         writeStoredPosts(scope, mergedPosts);
-        return mergedPosts;
+        return withHeld(mergedPosts, current);
       });
       FEED_LOADED.add(feedMemoryKey(scope));
       emptyRetryCountRef.current = 0;
@@ -769,14 +784,20 @@ export function useExploreFeed(scope = "feed") {
       // A quiet refresh that failed leaves the posts on show exactly as they
       // are (the saved copy holds fewer posts than a scrolled feed).
       if (background && postsRef.current.length) return;
-      const cachedPosts = readStoredPosts(scope).map((post) => applyCurrentProfileToPost(post, currentProfile));
-      const visibleFallbackPosts = (cachedPosts.length ? cachedPosts : postsRef.current)
+      // So does any other: only the reason is told.
+      const postsOnShow = postsRef.current.length > 0;
+      const cachedPosts = postsOnShow ? [] : readStoredPosts(scope).map((post) => applyCurrentProfileToPost(post, currentProfile));
+      const visibleFallbackPosts = cachedPosts
         .filter((post) => postBelongsInScope(post, scope))
         .filter(isExplorePostVisibleInFeed);
       if (connectionLost) {
         announceConnectionTrouble();
       } else {
-        showFeedRefreshToast(visibleFallbackPosts.length > 0);
+        showFeedRefreshToast(postsOnShow || visibleFallbackPosts.length > 0);
+      }
+      if (postsOnShow) {
+        setError("");
+        return;
       }
       if (visibleFallbackPosts.length) {
         setPosts(visibleFallbackPosts);
@@ -986,8 +1007,10 @@ export function useExploreFeed(scope = "feed") {
   if (!nextPost?.id || current.some((post) => post.id === nextPost.id)) {
     return current;
   }
+  const own = markOwnArrival(nextPost, current, feedMemoryUserId);
+  if (own.sending) return current;
 
-  const nextPosts = mergePosts([nextPost], current);
+  const nextPosts = mergePosts([own.post], current);
   writeStoredPosts(scope, nextPosts);
   return nextPosts;
 });
@@ -1106,10 +1129,24 @@ export function useExploreFeed(scope = "feed") {
   }, [posts, scope]);
 
   useEffect(() => {
+    // The list on this phone changed elsewhere: the posts shown take its
+    // details, and the post it was about joins them if it is new. (The saved
+    // list is cut to 50 posts; putting it in place of the one on screen threw
+    // the reader back.)
+    function mergeStoredPosts(postId = "") {
+      const stored = readStoredPosts(scope).filter((post) => postBelongsInScope(post, scope)).filter(isLocallyVisiblePost);
+      setPosts((current) => {
+        if (!current.length) return stored;
+        const refreshed = refreshPostsInPlace(current, stored, hasPendingReactionSync);
+        const added = postId && !current.some((post) => post.id === postId) ? stored.find((post) => post.id === postId) : null;
+        return added ? mergePosts([added], refreshed) : refreshed;
+      });
+    }
+
     function handleStorage(event) {
-      if (event.key === getPostsStorageKey(scope)) {
-        setPosts(readStoredPosts(scope).filter((post) => postBelongsInScope(post, scope)).filter(isLocallyVisiblePost));
-      }
+      // Another browser tab saved its list: only the details of the posts
+      // here follow, never which posts there are.
+      if (event.key === getPostsStorageKey(scope)) mergeStoredPosts();
       if (event.key === HIDE_STORAGE_KEY) setHiddenPosts(readStoredSet(HIDE_STORAGE_KEY));
     }
 
@@ -1122,6 +1159,11 @@ export function useExploreFeed(scope = "feed") {
         setPosts((current) => merge(current));
         const memory = readFeedMemory(scope);
         if (memory?.posts?.some((post) => post?.id === detail.postId)) writeFeedMemory(scope, { posts: merge(memory.posts) });
+        return;
+      }
+      // Deleted from a profile: gone here too, also when it is on the screen.
+      if (detail.type === "delete-post" && detail.postId) {
+        setPosts((current) => (current.some((post) => post.id === detail.postId) ? current.filter((post) => post.id !== detail.postId) : current));
         return;
       }
       // A like, save or comment count changed: take only that post's counts.
@@ -1143,7 +1185,7 @@ export function useExploreFeed(scope = "feed") {
         return;
       }
       if (detail.key === getPostsStorageKey(scope) || detail.scope === scope) {
-        setPosts(readStoredPosts(scope).filter((post) => postBelongsInScope(post, scope)).filter(isLocallyVisiblePost));
+        mergeStoredPosts(detail.postId);
       }
     }
 

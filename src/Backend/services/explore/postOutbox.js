@@ -28,6 +28,8 @@ import {
   putOutboxRecord,
 } from "./postOutboxStore";
 
+import { showFinishedOwnPost } from "./ownPostArrival";
+import { publishPostingNotice } from "./postingProgressService";
 import { loadRecordFiles, removeOrphanFiles, removeRecordFiles, storeRecordFiles } from "./postOutboxFiles";
 
 export const POST_OUTBOX_EVENT = "kunthai-post-outbox";
@@ -46,6 +48,12 @@ function noteOutbox(name, note) {
   import("../lifecycleAudit")
     .then(({ recordLifecycle }) => recordLifecycle("post-outbox", name, String(note || "").slice(0, 300)))
     .catch(() => {});
+}
+
+// A scheduled post is saved now and goes live later: nothing to show yet.
+function isScheduled(post) {
+  const at = Date.parse(post?.publish_at || "");
+  return Number.isFinite(at) && at > Date.now();
 }
 
 function describeRecord(record) {
@@ -283,6 +291,7 @@ export async function drainOutbox() {
         const done = markDone(sending, serverPost, Date.now());
         await putOutboxRecord(done);
         emit("published", { record: done, serverPost });
+        if (!isScheduled(serverPost)) showFinishedOwnPost(done, serverPost, { notify: publishPostingNotice });
         await removeRecord(done.id);
         clearKeptFlag(done.id);
         noteOutbox("published", describeRecord(done));

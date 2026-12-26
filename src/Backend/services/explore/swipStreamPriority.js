@@ -15,9 +15,12 @@ export const STALL_QUIET_MS = 8000;
 // --- Pure rule (unit tested) --------------------------------------------------
 
 // state: null (nothing is streaming) or
-//   { needsNetwork, bufferedAhead, remaining, lastStallAt }
+//   { started, needsNetwork, bufferedAhead, remaining, lastStallAt }
 export function isStreamCalm(state, now = Date.now()) {
-  if (!state || !state.needsNetwork) return true;
+  if (!state) return true;
+  // The clip on screen has no picture yet: nothing else comes before it.
+  if (state.started === false) return false;
+  if (!state.needsNetwork) return true;
   const remaining = Number(state.remaining);
   const ahead = Number(state.bufferedAhead) || 0;
   // Buffered to its end: the clip needs nothing more.
@@ -50,6 +53,7 @@ export function readBufferState(video) {
 let owner = null; // the clip on screen
 let current = null;
 let calm = true;
+let stage = ""; // "started:<clip>" or "calm:<clip>" for the clip on screen
 let recheckTimer = null;
 const listeners = new Set();
 
@@ -64,17 +68,20 @@ function publish() {
     const wait = STALL_QUIET_MS - (Date.now() - current.lastStallAt);
     if (wait > 0) recheckTimer = setTimeout(publish, wait + 50);
   }
-  if (next === calm) return;
+  const nextStage = !owner || current?.started === false ? "" : `${next ? "calm" : "started"}:${owner}`;
+  if (next === calm && nextStage === stage) return;
   calm = next;
+  stage = nextStage;
   listeners.forEach((listener) => listener());
 }
 
 // The clip on screen says how its stream is doing. `needsNetwork` is false for
 // a clip that plays from a file on the phone.
-export function reportSwipStream(id, { needsNetwork = true, bufferedAhead = 0, remaining = NaN, stalled = false } = {}) {
+export function reportSwipStream(id, { started = true, needsNetwork = true, bufferedAhead = 0, remaining = NaN, stalled = false } = {}) {
   const sameClip = owner === id;
   owner = id;
   current = {
+    started,
     needsNetwork,
     bufferedAhead,
     remaining,
@@ -91,8 +98,22 @@ export function endSwipStream(id) {
   publish();
 }
 
-export function swipStreamIsCalm() {
-  return calm;
+// How far the clip on screen is: "" (no picture yet), "started:<id>" or
+// "calm:<id>". As Swip opens, and at each slide, nobody has reported yet, and
+// "nothing is streaming" let the next clip start loading together with the one
+// being opened: on a slow connection the second clip was ready while the first
+// still showed its spinner.
+export function swipStreamStage() {
+  return stage;
+}
+
+// What the next clip may load: nothing before the clip on screen has its
+// first picture, its first bytes after that, and all of it once that clip
+// needs the connection no more.
+export function nextClipPreload(postId, now = stage) {
+  if (!postId) return "none";
+  if (now.startsWith(`calm:${postId}:`)) return "auto";
+  return now.startsWith(`started:${postId}:`) ? "metadata" : "none";
 }
 
 export function subscribeSwipStreamCalm(listener) {

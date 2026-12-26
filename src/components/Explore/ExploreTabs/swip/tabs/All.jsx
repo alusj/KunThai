@@ -13,9 +13,11 @@ import { stopAllExploreMedia } from "../../../shared/singleMediaPlayback";
 import { readExploreSettings } from "../../../../../Backend/services/explore/preferencesService";
 import VideoCard from "../videos/VideoCard";
 import { getSwipContext, getVideoCategoryLabel, getSwipVideos, isRenderableSwipPost } from "../videos/swipUtils";
+import { SWIP_GLIDE_EASING, placeOfClip, swipGlideMs, swipeMovesOn, swipeReleaseSpeed } from "./swipSlide";
 import { uiText as translateUi } from "../../../../../i18n/index.js";
 import { isOnline } from "../../../../../Backend/services/networkService";
-import { subscribeSwipStreamCalm, swipStreamIsCalm, whenSwipStreamCalm } from "../../../../../Backend/services/explore/swipStreamPriority";
+import { nextClipPreload, subscribeSwipStreamCalm, swipStreamStage, whenSwipStreamCalm } from "../../../../../Backend/services/explore/swipStreamPriority";
+import { swipOrder } from "../../../../../Backend/services/explore/steadyOrder";
 import { SAVED_CLIPS_AHEAD, isSavedSwipClipWatched, keepSwipClips, savedSwipClipsReady, savedSwipPosts } from "../../../../../Backend/services/explore/swipSavedClips";
 
 const WHEEL_THRESHOLD_PX = 70;
@@ -23,14 +25,14 @@ const WHEEL_LOCK_MS = 720;
 
 export default function All({ active = true, standby = false, placeRef, currentUserId = "", focusPostId = "", focusPost = null, focusRequest = null, onlyUserId = "", onReturnToRepost, onViewProfile, profile }) {
   const { t } = useI18n();
-  const feed = useExploreFeed("swip");
+  const feed = useExploreFeed("swip", { heldIds: swipOrder.heldIds });
   // Clips removed here (deleted, or their video is gone) leave Swip at once
   // and stay out. The feed drops them too, but a clip that was opened
   // directly (just posted, a notification, a repost) is also held by that
   // request, which kept a deleted clip on screen and playing.
-  // True once the clip being watched has enough loaded ahead (or plays from
-  // the phone); the next clip waits for it before it starts loading.
-  const streamCalm = useSyncExternalStore(subscribeSwipStreamCalm, swipStreamIsCalm, swipStreamIsCalm);
+  // How far the clip being watched is (swipStreamPriority.js); the next clip
+  // waits for it before it starts loading.
+  const streamStage = useSyncExternalStore(subscribeSwipStreamCalm, swipStreamStage, swipStreamStage);
   const [removedIds, setRemovedIds] = useState(() => new Set());
   // Hidden or reported clips stay out too: the feed drops them from its own
   // list, but the copies below (clips saved on the phone, an opened clip)
@@ -65,10 +67,13 @@ export default function All({ active = true, standby = false, placeRef, currentU
     if (!latest || latest === post) return post;
     return { ...post, likes_count: latest.likes_count, comments_count: latest.comments_count, saves_count: latest.saves_count };
   };
-  const feedVideos = getSwipVideos(
+  // The clip on screen and those before it keep their places; clips that
+  // arrive or are ranked again come after the next one (steadyOrder.js).
+  const feedVideos = swipOrder.apply(getSwipVideos(
     savedFirst.length ? [...savedFirst.map(withLatestCounts), ...feed.posts.filter((post) => !savedIds.has(String(post.id)))] : feed.posts,
     onlyUserId,
-  ).filter(isRenderableSwipPost).filter(stillListed);
+  ).filter(isRenderableSwipPost).filter(stillListed));
+  useLayoutEffect(() => swipOrder.commit(feedVideos));
   const focusedVideos = getSwipVideos(focusPost ? [withLatestCounts(focusPost)] : [], onlyUserId).filter(isRenderableSwipPost).filter(stillListed);
   // A clip that is only one of those copies joins the feed before it is
   // liked, saved or commented on, so its count changes, is synced and is
@@ -127,7 +132,27 @@ export default function All({ active = true, standby = false, placeRef, currentU
   // iOS releases inactive panels to free decoders. Restore the clip by ID
   // before painting the incoming panel without keeping its player alive.
   const restorePlaceRef = useRef(placeRef?.current?.userId === currentUserId ? placeRef.current : null);
-  const [activeIndex, setActiveIndex] = useState(() => Math.max(0, videos.findIndex((post) => post.id === restorePlaceRef.current?.postId)));
+  // The clip on screen is known by its id, not only by its place: when a clip
+  // before it leaves the list it moves up, and the place it had belonged to
+  // another clip, which then started in the middle of this one.
+  const [current, setCurrent] = useState(() => {
+    const index = Math.max(0, videos.findIndex((post) => post.id === restorePlaceRef.current?.postId));
+    return { index, id: videos[index]?.id || "" };
+  });
+  const videosRef = useRef(videos);
+  videosRef.current = videos;
+  // Until Swip has been opened its first clip is simply the first in the list.
+  const enteredRef = useRef(false);
+  if (active) enteredRef.current = true;
+  const activeIndex = placeOfClip(videos, current, enteredRef.current);
+  const setActiveIndex = useCallback((next) => {
+    setCurrent((was) => {
+      const list = videosRef.current;
+      const index = typeof next === "function" ? next(placeOfClip(list, was, enteredRef.current)) : next;
+      const id = list[index]?.id || "";
+      return was.index === index && was.id === id ? was : { index, id };
+    });
+  }, []);
   const [fullscreen, setFullscreen] = useState(false);
   const scrollerRef = useRef(null);
   const itemRefs = useRef([]);
@@ -141,6 +166,8 @@ export default function All({ active = true, standby = false, placeRef, currentU
   // True while Swip itself moves a clip into place: the clip it goes to is
   // already chosen.
   const glidingRef = useRef(false);
+  const glideClipRef = useRef("");
+  const flickRef = useRef(null);
   // The cards kept built follow the clip on screen a moment later, once the
   // slide has landed: building the next player during the slide made it
   // hitch (50-66 ms without a frame on a Galaxy A06). The card slid to is
@@ -162,6 +189,34 @@ export default function All({ active = true, standby = false, placeRef, currentU
 
   useBrowserBack(fullscreen, () => setFullscreen(false), "swip-fullscreen");
 
+  // The clip on screen has another place in the list now: Swip is scrolled
+  // along with it before the screen is drawn, so nothing is seen to move.
+  const visiblePostId = videos[activeIndex]?.id;
+  const placedRef = useRef({ id: "", index: 0 });
+  useLayoutEffect(() => {
+    const was = placedRef.current;
+    placedRef.current = { id: visiblePostId, index: activeIndex };
+    const scroller = scrollerRef.current;
+    if (!scroller || !visiblePostId || was.id !== visiblePostId || was.index === activeIndex) return;
+    const landing = glidingRef.current ? videos.findIndex((post) => post.id === glideClipRef.current) : activeIndex;
+    const node = itemRefs.current[landing < 0 ? activeIndex : landing];
+    if (!node) return;
+    const drag = flickRef.current;
+    if (drag) {
+      drag.index += activeIndex - was.index;
+      if (drag.dragging) drag.scrollTop += (activeIndex - was.index) * node.offsetHeight;
+    }
+    scroller.style.scrollBehavior = "auto";
+    scroller.scrollTop = drag?.dragging ? drag.scrollTop - drag.dy : node.offsetTop;
+    if (!drag?.dragging && !glidingRef.current) scroller.style.scrollBehavior = "";
+  }, [visiblePostId, activeIndex, videos]);
+
+  // What is on screen, and the clip a slide brings in, stay put.
+  const nextPostId = videos[activeIndex + 1]?.id;
+  useLayoutEffect(() => {
+    if (active) swipOrder.setNear([visiblePostId, nextPostId]);
+  }, [active, visiblePostId, nextPostId]);
+
   // Before the screen is drawn (and before Swip slides in), back to the top,
   // where the opened post now is: no smooth scroll, nothing passed on the way.
   useLayoutEffect(() => {
@@ -174,11 +229,11 @@ export default function All({ active = true, standby = false, placeRef, currentU
     }
     stopAllExploreMedia(null, { muteVideos: false });
     setActiveIndex(0);
-  }, [pinnedKey]);
+  }, [pinnedKey, setActiveIndex]);
 
   useEffect(() => {
-    setActiveIndex((current) => Math.min(Math.max(current, 0), Math.max(videos.length - 1, 0)));
-  }, [videos.length]);
+    setActiveIndex(activeIndex);
+  }, [activeIndex, visiblePostId, setActiveIndex]);
 
   const restorePostId = restorePlaceRef.current?.postId;
   const restoreIndex = restorePostId ? videos.findIndex((post) => post.id === restorePostId) : -1;
@@ -191,8 +246,7 @@ export default function All({ active = true, standby = false, placeRef, currentU
       setActiveIndex(restoreIndex);
       restorePlaceRef.current = null;
     }
-  }, [active, pinnedKey, focusPostId, restoreIndex]);
-  const visiblePostId = videos[activeIndex]?.id;
+  }, [active, pinnedKey, focusPostId, restoreIndex, setActiveIndex]);
   useEffect(() => {
     if (placeRef && active && visiblePostId) placeRef.current = { userId: currentUserId, postId: visiblePostId };
   }, [placeRef, active, currentUserId, visiblePostId]);
@@ -295,6 +349,7 @@ export default function All({ active = true, standby = false, placeRef, currentU
     }, delay);
   }, [dispatchSwipActivePlay]);
 
+  const clipsKey = videos.map((post) => post.id).join("|");
   useEffect(() => {
     const scroller = scrollerRef.current;
     if (!scroller) {
@@ -343,7 +398,9 @@ export default function All({ active = true, standby = false, placeRef, currentU
     });
 
     return () => observer.disconnect();
-  }, [videos.length]);
+    // The clips themselves, not how many there are: after a new list of the
+    // same length its cards were not watched, and a clip slid to never began.
+  }, [clipsKey, setActiveIndex]);
 
   function lockWheel() {
     wheelLockedRef.current = true;
@@ -374,7 +431,9 @@ export default function All({ active = true, standby = false, placeRef, currentU
     const timer = window.setTimeout(() => {
       const node = itemRefs.current[focusedVideoIndex];
       if (!node) return;
-      stopAllExploreMedia(null, { muteVideos: false });
+      // Everything but the clip being opened: it may have begun already, and
+      // a stop here made a post just published start, halt and start again.
+      stopAllExploreMedia(node.querySelector("video"), { muteVideos: false });
       setActiveIndex(focusedVideoIndex);
       // An opened post is already first and on screen (pinnedKey).
       if (!requestKey) node.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -396,7 +455,7 @@ export default function All({ active = true, standby = false, placeRef, currentU
       requestSwipActivePlay(160, true);
     }, requestKey ? 0 : 80);
     return () => window.clearTimeout(timer);
-  }, [active, focusPostId, focusRequest, focusedVideoIndex, requestSwipActivePlay]);
+  }, [active, focusPostId, focusRequest, focusedVideoIndex, requestSwipActivePlay, setActiveIndex]);
 
  function handleWheel(event) {
   if (event.cancelable) {
@@ -424,7 +483,6 @@ export default function All({ active = true, standby = false, placeRef, currentU
   // off during the drag, because its fling kept going underneath and could
   // carry a hard swipe past a clip, and its snapping went back on swipes
   // that ended short of half the screen.
-  const flickRef = useRef(null);
   const touchMoveRef = useRef(null);
 
   // A touch inside an expanded caption scrolls the caption, as before.
@@ -446,7 +504,7 @@ export default function All({ active = true, standby = false, placeRef, currentU
     // the drag brings it into view.
     markSwipMoving();
     const touch = event.touches[0];
-    flickRef.current = { x: touch.clientX, y: touch.clientY, at: performance.now(), index: cardOnScreen(), dragging: false, dy: 0, dx: 0 };
+    flickRef.current = { x: touch.clientX, y: touch.clientY, index: cardOnScreen(), dragging: false, dy: 0, dx: 0, trail: [{ y: touch.clientY, at: performance.now() }] };
   }
 
   touchMoveRef.current = (event) => {
@@ -461,6 +519,8 @@ export default function All({ active = true, standby = false, placeRef, currentU
     }
     start.dy = touch.clientY - start.y;
     start.dx = touch.clientX - start.x;
+    start.trail.push({ y: touch.clientY, at: performance.now() });
+    if (start.trail.length > 12) start.trail.shift();
     if (!start.dragging) {
       if (Math.abs(start.dy) < SWIP_DRAG_SLOP_PX || Math.abs(start.dy) <= Math.abs(start.dx)) {
         if (Math.abs(start.dx) >= SWIP_DRAG_SLOP_PX) flickRef.current = null;
@@ -519,11 +579,9 @@ export default function All({ active = true, standby = false, placeRef, currentU
     if (!start?.dragging || !scroller) return;
     const lift = event.changedTouches?.[0];
     const dy = lift && event.type === "touchend" ? lift.clientY - start.y : start.dy;
-    const speed = Math.abs(dy) / Math.max(1, performance.now() - start.at);
     const height = scroller.clientHeight || 1;
-    const onward = Math.abs(dy) >= height / 2
-      || (Math.abs(dy) >= SWIP_FLICK_MIN_PX && (Math.abs(dy) >= height * SWIP_FLICK_DISTANCE || speed >= SWIP_FLICK_SPEED));
-    const target = onward
+    const speed = event.type === "touchend" ? swipeReleaseSpeed(start.trail, performance.now()) : 0;
+    const target = swipeMovesOn({ dy, speed, height })
       ? Math.min(Math.max(start.index + (dy < 0 ? 1 : -1), 0), videos.length - 1)
       : start.index;
     glideToIndex(target);
@@ -561,6 +619,8 @@ export default function All({ active = true, standby = false, placeRef, currentU
     if (!scroller || !track || !node) return;
     catchGlide();
     glidingRef.current = true;
+    const clipId = videos[index]?.id;
+    glideClipRef.current = clipId;
     markSwipMoving();
     scroller.style.scrollSnapType = "none";
     scroller.style.scrollBehavior = "auto";
@@ -572,7 +632,8 @@ export default function All({ active = true, standby = false, placeRef, currentU
       if (index === activeIndex) return;
       window.clearTimeout(scrollPlayTimerRef.current);
       stopAllExploreMedia(null, { muteVideos: false, rewind: false });
-      setActiveIndex(index);
+      const place = videosRef.current.findIndex((post) => post.id === clipId);
+      setActiveIndex(place >= 0 ? place : index);
     };
     const land = () => {
       glideRef.current = null;
@@ -587,7 +648,7 @@ export default function All({ active = true, standby = false, placeRef, currentU
     }
     const glide = track.animate(
       [{ transform: `translate3d(0, ${distance}px, 0)` }, { transform: "translate3d(0, 0, 0)" }],
-      { duration: SWIP_GLIDE_MS, easing: "cubic-bezier(0.215, 0.61, 0.355, 1)" },
+      { duration: swipGlideMs(distance, scroller.clientHeight), easing: SWIP_GLIDE_EASING },
     );
     glideRef.current = glide;
     // The clip is chosen (and starts) once the glide is under way, so that
@@ -739,9 +800,12 @@ export default function All({ active = true, standby = false, placeRef, currentU
   // The next clip starts loading only once the one being watched has enough
   // ahead of it (swipStreamPriority.js); until then the whole connection is
   // the playing clip's, so it does not stop to load.
-  const nextMayLoad = offset === 0 || streamCalm;
-  const preloadMode = onScreen || (offset >= 0 && offset <= swipBufferAhead() && nextMayLoad) ? "auto" : "metadata";
-  const prime = swipBufferAhead() >= 1 && (standby ? onScreen : active && offset === 1 && !onScreen && streamCalm);
+  // Before that one has its first picture the next clip loads nothing at all.
+  const aheadPreload = nextClipPreload(visiblePostId, streamStage);
+  const isAhead = index > activeIndex;
+  const mayBuffer = aheadPreload === "auto" && offset <= swipBufferAhead();
+  const preloadMode = onScreen || (isAhead && mayBuffer) ? "auto" : active && isAhead && aheadPreload === "none" ? "none" : "metadata";
+  const prime = swipBufferAhead() >= 1 && (standby ? onScreen : active && isAhead && index === activeIndex + 1 && mayBuffer);
 
   return (
     <section
@@ -830,15 +894,9 @@ const OWN_SWIPE = Capacitor.getPlatform() === "android";
 const SAVES_CLIPS = Capacitor.getPlatform() === "ios";
 const SWIP_WARM_AHEAD = 3;
 const SWIP_WARM_DELAY_MS = 1200;
-// A swipe moves one clip once it travels this far and is either this share
-// of the screen or this fast (px per ms).
-const SWIP_FLICK_MIN_PX = 40;
-const SWIP_FLICK_DISTANCE = 0.18;
-const SWIP_FLICK_SPEED = 0.35;
-const SWIP_GLIDE_MS = 240;
 // The next player is built this long after a clip was slid to (past the
 // glide, or the iPhone's own snap).
-const SWIP_SETTLED_MS = 340;
+const SWIP_SETTLED_MS = OWN_SWIPE ? 260 : 340;
 // Quiet time after the last movement before the other clips are hidden.
 const SWIP_STILL_MS = 300;
 // Movement before a touch counts as a drag (below it, a tap).

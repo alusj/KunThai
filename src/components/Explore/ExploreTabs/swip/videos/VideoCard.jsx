@@ -40,7 +40,7 @@ import { recordLifecycle } from "../../../../../Backend/services/lifecycleAudit"
 import { SWIP_STARTUP_VIDEO_EVENT, dropSwipStartupVideo, swipStartupVideoUrl } from "../../../../../Backend/services/explore/swipStartupPrefetch";
 import { markSavedSwipClipWatched } from "../../../../../Backend/services/explore/swipSavedClips";
 import { endSwipStream, readBufferState, reportSwipStream } from "../../../../../Backend/services/explore/swipStreamPriority";
-import { probeConnectivity } from "../../../../../Backend/services/networkService";
+import { isOnline, probeConnectivity } from "../../../../../Backend/services/networkService";
 
 const MAX_SWIP_SECONDS = 15;
 // Back in the app: this long the clip may take to run again before a spinner
@@ -270,6 +270,8 @@ export default function VideoCard({
   const returningRef = useRef(false);
   const stillRef = useRef(null);
   const rewindTimerRef = useRef(0);
+  const wasActiveRef = useRef(false);
+  const leftAtRef = useRef(-Infinity);
   // The picture the player shows now, drawn over it.
   const drawStill = useCallback((video) => {
     const still = stillRef.current;
@@ -633,11 +635,17 @@ export default function VideoCard({
       setAwaitingTap(false);
       startPlaybackSignals();
       // Keep the buffered (or primed) start: only rewind a clip that moved.
-      if (video.ended || Math.abs(video.currentTime - clip.start) > 0.25) video.currentTime = clip.start;
+      // One left for a moment only (a slide that went back) plays on from
+      // where it was, instead of starting over.
+      const justLeft = performance.now() - leftAtRef.current < REWIND_AFTER_MS;
+      if (video.ended || (!justLeft && Math.abs(video.currentTime - clip.start) > 0.25)) video.currentTime = clip.start;
+      wasActiveRef.current = true;
       requestActivePlaybackRef.current();
       return;
     }
 
+    if (wasActiveRef.current) leftAtRef.current = performance.now();
+    wasActiveRef.current = false;
     flushPlaybackSignals();
     pauseInactiveVideoRef.current(video);
   }, [active, post.video_url, clip.start, flushPlaybackSignals, startPlaybackSignals]);
@@ -1010,8 +1018,47 @@ export default function VideoCard({
     if (!video || !active) return undefined;
     const streamId = `${post.id}:${videoSrc}`;
     const needsNetwork = /^https?:/i.test(videoSrc) && !/^https?:\/\/localhost\b/i.test(videoSrc);
-    const report = (stalled = false) => reportSwipStream(streamId, { needsNetwork, ...readBufferState(video), stalled });
-    const onProgress = () => report(false);
+    // Its first picture is there (once it was, a pause to load does not undo it).
+    let started = false;
+    const report = (stalled = false) => {
+      started = started || video.readyState >= 3;
+      reportSwipStream(streamId, { started, needsNetwork, ...readBufferState(video), stalled });
+    };
+    // A download that stopped by itself (the phone drops one now and then,
+    // mostly for the clip it had ready before Swip was opened) used to leave
+    // the spinner up until the clip was slid away. Nothing arriving for a few
+    // seconds while the clip wants to play: it is asked for again, from where
+    // it was. A slow download keeps arriving and is left alone.
+    let lastArrival = performance.now();
+    let lastBytes = -1;
+    let restarts = 0;
+    const checkArrival = () => {
+      const { bufferedAhead } = readBufferState(video);
+      const bytes = bufferedAhead + video.readyState * 1000;
+      const wanted = !video.paused && !video.ended && video.readyState < 3 && !primingRef.current
+        && document.visibilityState === "visible" && isOnline() && !mediaReleasedForHiding();
+      if (!wanted || bytes !== lastBytes) {
+        lastBytes = bytes;
+        lastArrival = performance.now();
+        return;
+      }
+      if (restarts >= 3 || performance.now() - lastArrival < 4000 + restarts * 4000) return;
+      restarts += 1;
+      lastArrival = performance.now();
+      const resumeAt = video.currentTime;
+      recordLifecycle("swip-start", "asked again", `${restarts}, at ${resumeAt.toFixed(1)} s`);
+      video.load();
+      if (resumeAt > 0.3) video.currentTime = resumeAt;
+      requestActivePlaybackRef.current();
+    };
+    const onProgress = () => {
+      lastArrival = performance.now();
+      report(false);
+    };
+    const onTick = () => {
+      report(false);
+      checkArrival();
+    };
     // "waiting" is the player stopping for lack of data. ("stalled" also
     // fires on the iPhone while a clip plays fine, so it is not used.)
     const onWaiting = () => {
@@ -1022,8 +1069,10 @@ export default function VideoCard({
     video.addEventListener("progress", onProgress);
     video.addEventListener("canplaythrough", onProgress);
     video.addEventListener("waiting", onWaiting);
-    const timer = window.setInterval(onProgress, 1000);
+    video.addEventListener("canplay", onProgress);
+    const timer = window.setInterval(onTick, 1000);
     return () => {
+      video.removeEventListener("canplay", onProgress);
       video.removeEventListener("progress", onProgress);
       video.removeEventListener("canplaythrough", onProgress);
       video.removeEventListener("waiting", onWaiting);

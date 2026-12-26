@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { CALM_BUFFER_SECONDS, STALL_QUIET_MS, isStreamCalm, readBufferState } from "./swipStreamPriority.js";
+import { CALM_BUFFER_SECONDS, STALL_QUIET_MS, endSwipStream, isStreamCalm, nextClipPreload, readBufferState, reportSwipStream, swipStreamStage } from "./swipStreamPriority.js";
 
 const now = 1_800_000_000_000;
 
@@ -37,4 +37,24 @@ test("buffer ahead is read from the range the playhead is in", () => {
   };
   assert.deepEqual(readBufferState(video), { bufferedAhead: 8, remaining: 30 });
   assert.deepEqual(readBufferState({ duration: NaN, currentTime: 0, buffered: { length: 0 } }), { bufferedAhead: 0, remaining: NaN });
+});
+
+test("the next clip loads nothing until the clip on screen has its first picture", () => {
+  assert.equal(isStreamCalm({ started: false, needsNetwork: false }, now), false);
+  assert.equal(nextClipPreload("a", ""), "none");
+  assert.equal(nextClipPreload("a", "calm:b:url"), "none");
+  assert.equal(nextClipPreload("a", "started:a:url"), "metadata");
+  assert.equal(nextClipPreload("a", "calm:a:url"), "auto");
+
+  reportSwipStream("a:url", { started: false, bufferedAhead: 0, remaining: 20 });
+  assert.equal(swipStreamStage(), "");
+  reportSwipStream("a:url", { started: true, bufferedAhead: 3, remaining: 20 });
+  assert.equal(swipStreamStage(), "started:a:url");
+  reportSwipStream("a:url", { started: true, bufferedAhead: 20, remaining: 20 });
+  assert.equal(swipStreamStage(), "calm:a:url");
+  // A slide: the next clip on screen starts from nothing again.
+  reportSwipStream("b:url", { started: false });
+  assert.equal(swipStreamStage(), "");
+  endSwipStream("b:url");
+  assert.equal(swipStreamStage(), "");
 });

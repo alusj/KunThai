@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { useExploreFeed } from "../../../../Backend/hooks/useExploreFeed";
 import { paceExploreAdvertPosts } from "../../../../Backend/services/exploreService";
+import { urFeedOrder } from "../../../../Backend/services/explore/steadyOrder";
 import PullToRefresh from "../../../shared/PullToRefresh";
 import FeedComposer from "./feed/components/FeedComposer";
 import FeedList from "./feed/FeedList";
@@ -74,8 +75,8 @@ function FeedFocusRequest({ activeStore, focusRequest, posts }) {
 export default function UrFeed({ activeStore = ALWAYS_ON_SHOW, focusRequest = null, profile, onViewProfile }) {
   useLifecycleAudit("section", "UrFeed");
   const { locale: memoLocale } = useUiLocale();
-  const feed = useExploreFeed("feed");
-  const circleFeed = useExploreFeed("connections");
+  const feed = useExploreFeed("feed", { heldIds: urFeedOrder.heldIds });
+  const circleFeed = useExploreFeed("connections", { heldIds: urFeedOrder.heldIds });
   useEffect(() => {
     const focusedPost = focusRequest?.post;
     if (!focusedPost?.id) return;
@@ -89,6 +90,15 @@ export default function UrFeed({ activeStore = ALWAYS_ON_SHOW, focusRequest = nu
     // are recreated as their state changes and must not replay this effect.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusRequest?.key, focusRequest?.post]);
+  // A pull to refresh asks for a new list, so it is ranked anew once both
+  // feeds have answered. Anything else that arrives leaves the posts being
+  // read where they are (steadyOrder.js).
+  const [refreshCount, setRefreshCount] = useState(0);
+  async function reloadFeeds() {
+    await Promise.all([feed.reload(), circleFeed.reload()]);
+    urFeedOrder.reset();
+    setRefreshCount((count) => count + 1);
+  }
   const posts = useMemo(
     () => {
       const combined = [
@@ -113,17 +123,37 @@ export default function UrFeed({ activeStore = ALWAYS_ON_SHOW, focusRequest = nu
         }
         return new Date(second.created_at || 0) - new Date(first.created_at || 0);
       });
-      return paceExploreAdvertPosts(ranked, "feed", profile?.userId || "");
+      return urFeedOrder.apply(paceExploreAdvertPosts(ranked, "feed", profile?.userId || ""));
     },
-    [feed.posts, circleFeed.posts, profile?.userId, memoLocale],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [feed.posts, circleFeed.posts, profile?.userId, memoLocale, refreshCount],
   );
+  useLayoutEffect(() => urFeedOrder.commit(posts), [posts]);
+  // The person's own post goes in at the top. If they are further down by
+  // then, what they read stays where it is on the screen.
+  const firstPostId = posts[0]?.id || "";
+  const firstPostRef = useRef({ id: firstPostId, top: 0 });
+  const topOfPost = (id) => document.getElementById(`post-${id}`)?.getBoundingClientRect().top;
+  if (firstPostRef.current.id !== firstPostId) firstPostRef.current.top = topOfPost(firstPostRef.current.id);
+  useLayoutEffect(() => {
+    const { id: before, top } = firstPostRef.current;
+    firstPostRef.current.id = firstPostId;
+    if (!before || before === firstPostId || !activeStore.get()) return;
+    // At the top of UrFeed the new post is what they want to see.
+    const added = document.getElementById(`post-${firstPostId}`)?.getBoundingClientRect();
+    if (!added || added.bottom > 0) return;
+    // How far the post that was first has moved: nothing where the browser
+    // has moved the page along by itself.
+    const moved = topOfPost(before) - top;
+    if (moved > 0) window.scrollBy(0, moved);
+  }, [activeStore, firstPostId]);
 
   // Either timeline can continue while the other is loading, offline, or exhausted.
   const readyFeeds = [feed, circleFeed].filter((source) =>
     source.hasMore && !source.loading && !source.refreshing && !source.loadingMore
   );
   return (
-    <PullToRefresh onRefresh={() => Promise.all([feed.reload(), circleFeed.reload()])}>
+    <PullToRefresh onRefresh={reloadFeeds}>
       <FeedFocusRequest activeStore={activeStore} focusRequest={focusRequest} posts={posts} />
       <FeedComposer
         profile={profile}
@@ -138,7 +168,8 @@ export default function UrFeed({ activeStore = ALWAYS_ON_SHOW, focusRequest = nu
         progressive={!focusRequest}
         loading={(feed.loading || circleFeed.loading) && posts.length === 0}
         error={feed.error || circleFeed.error}
-        onRetry={() => Promise.all([feed.reload(), circleFeed.reload()])}
+        onRetry={reloadFeeds}
+        onPostNear={urFeedOrder.note}
         activeStore={activeStore}
         onLoadMore={() => Promise.race(readyFeeds.map((source) => source.loadMore()))}
         paginationReady={feed.nextPage !== undefined && circleFeed.nextPage !== undefined}
