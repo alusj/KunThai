@@ -10,31 +10,30 @@ const TABS = [
   { id: "health",  label: "Health",  emoji: "🏥" },
 ];
 
+function Pill({ id, label, emoji, active, onSelect }) {
+  useUiLocale();
+  return (
+    <button
+      onClick={() => onSelect(id)}
+      className={`relative inline-flex items-center gap-2 px-4 py-2 rounded-full border text-sm
+          ${active ? "bg-violet-600 text-white border-violet-600" : "bg-white text-gray-700 hover:bg-slate-50 border-slate-300"}`}
+    >
+      <span className="text-base">{emoji}</span>
+      <span className="font-medium">{uiText(label)}</span>
+    </button>
+  );
+}
+
 export default function Navigation() {
   useUiLocale();
   const [tab, setTab] = useState("nearby");
-
-  const Pill = ({ id, label, emoji }) => {
-  useUiLocale();
-    const active = tab === id;
-    return (
-      <button
-        onClick={() => setTab(id)}
-        className={`relative inline-flex items-center gap-2 px-4 py-2 rounded-full border text-sm
-          ${active ? "bg-violet-600 text-white border-violet-600" : "bg-white text-gray-700 hover:bg-slate-50 border-slate-300"}`}
-      >
-        <span className="text-base">{emoji}</span>
-        <span className="font-medium">{uiText(label)}</span>
-      </button>
-    );
-  };
 
   return (
     <div className="mx-auto max-w-5xl">
       <div className="sticky top-[56px] z-10 bg-slate-100/80 backdrop-blur supports-[backdrop-filter]:bg-slate-100/60">
         <div className="px-4 py-3 overflow-x-auto">
           <div className="flex gap-2 min-w-max">
-            {TABS.map(t => <Pill key={t.id} {...t} />)}
+            {TABS.map(t => <Pill key={t.id} {...t} active={tab === t.id} onSelect={setTab} />)}
           </div>
         </div>
       </div>

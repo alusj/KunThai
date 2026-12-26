@@ -27,6 +27,31 @@ const TOGGLE_COOLDOWN_MS = 280;
 // Where the highlight sits for a tab: one tab width plus the 0.25rem gap each.
 const dropPosition = (index) => `calc(${index} * (100% + 0.25rem))`;
 
+// Outside BottomTabs on purpose: defined inside it, every refresh of the bar (a
+// badge, an account loading) threw the three buttons away and made new ones, and
+// iOS drops a tap anywhere on the screen when something new appears during it.
+function TabButton({ id, label, icon, active, badge, onSelect }) {
+  const count = Number(badge || 0);
+  return (
+    <button
+      type="button"
+      onClick={() => onSelect(id)}
+      aria-current={active ? "page" : undefined}
+      className="kt-glass-tab kt-pressable flex min-h-[48px] w-full select-none flex-col items-center justify-center gap-0.5 rounded-[26px] px-1.5 py-1.5 text-[11px] font-black"
+    >
+      <span className="relative grid h-7 w-7 place-items-center">
+        {createElement(icon, { size: 20, strokeWidth: active ? 2.5 : 2.1, absoluteStrokeWidth: true })}
+        {count > 0 ? (
+          <span className="absolute -right-3 -top-1.5 grid min-h-5 min-w-5 place-items-center rounded-full bg-rose-600 px-1 text-[9px] font-black leading-none text-white ring-2 ring-white">
+            {count > 9 ? "9+" : count}
+          </span>
+        ) : null}
+      </span>
+      <span className="leading-tight">{translateUi(label)}</span>
+    </button>
+  );
+}
+
 export default function BottomTabs({ badges = {}, forceHidden = false, page, setPage }) {
   const { t } = useI18n();
   const [scrollHidden, setScrollHidden] = useState(false);
@@ -128,25 +153,6 @@ export default function BottomTabs({ badges = {}, forceHidden = false, page, set
     setScrollHidden(false);
   }, [page]);
 
-  const Btn = ({ id, label, icon }) => (
-    <button
-      type="button"
-      onClick={() => setPage(id)}
-      aria-current={page === id ? "page" : undefined}
-      className="kt-glass-tab kt-pressable flex min-h-[48px] w-full select-none flex-col items-center justify-center gap-0.5 rounded-[26px] px-1.5 py-1.5 text-[11px] font-black"
-    >
-      <span className="relative grid h-7 w-7 place-items-center">
-        {createElement(icon, { size: 20, strokeWidth: page === id ? 2.5 : 2.1, absoluteStrokeWidth: true })}
-        {Number(badges[id] || 0) > 0 ? (
-          <span className="absolute -right-3 -top-1.5 grid min-h-5 min-w-5 place-items-center rounded-full bg-rose-600 px-1 text-[9px] font-black leading-none text-white ring-2 ring-white">
-            {Number(badges[id]) > 9 ? "9+" : Number(badges[id])}
-          </span>
-        ) : null}
-      </span>
-      <span className="leading-tight">{translateUi(label)}</span>
-    </button>
-  );
-
   return (
     <nav
       className="fixed inset-x-6 bg-transparent transition-[transform,opacity,visibility] duration-300 sm:inset-x-10"
@@ -179,7 +185,7 @@ export default function BottomTabs({ badges = {}, forceHidden = false, page, set
         />
         {tabs.map((tab) => (
           <div key={tab.id} className="relative z-10 min-w-0">
-            <Btn {...tab} />
+            <TabButton {...tab} active={page === tab.id} badge={badges[tab.id]} onSelect={setPage} />
           </div>
         ))}
       </div>
