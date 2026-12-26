@@ -157,7 +157,7 @@ export default function PublicCompanyProfileScreen({ companyId, onBack, onViewFl
     : [];
 
   return (
-    <div className="kt-mobile-viewport kt-safe-screen bg-slate-50 pb-24 text-slate-950" data-back-swipe-scope>
+    <div className="kt-mobile-viewport kt-safe-screen bg-slate-50 pb-24 text-slate-950" data-back-swipe-scope data-swipe-follow>
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 px-3 py-3 shadow-sm backdrop-blur">
         <div className="flex items-center gap-3">
           <AppBackTab onBack={onBack} label={i18nText("ui.literals.kb52b36b7269f")} historyKey="transport-public-company" className="rounded-full border border-slate-200 bg-white" />

@@ -146,12 +146,14 @@ export default function BottomTabs({ badges = {}, forceHidden = false, page, set
 
   useEffect(() => {
     // A page switch resets to visible and clears the per-target scroll memory so
-    // the new page starts from a clean anchor.
+    // the new page starts from a clean anchor. So does a full-screen view that
+    // opens or closes: how far it was scrolled says nothing about the page
+    // under it, whose bar stayed away when someone came back.
     hiddenRef.current = false;
     scrollStateRef.current = new WeakMap();
     lastToggleAtRef.current = performance.now();
     setScrollHidden(false);
-  }, [page]);
+  }, [forceHidden, page]);
 
   return (
     <nav

@@ -72,7 +72,9 @@ import {
   getCountryProfile,
   validateCountryPhone,
 } from "../../data/globalCountryProfiles";
-import { NAV_TRANSITION_MS, navMotionClass } from "../shared/navigationMotion";
+import { navMotionClass } from "../shared/navigationMotion";
+import ScreenStage from "./shared/ScreenStage";
+import { screenBehind, transportScreenKey } from "./shared/transportScreens";
 
 import { useLifecycleAudit } from "../../Backend/services/lifecycleAudit";
 // Session-lived cache of the operator/company accounts, mirroring UrMall's
@@ -160,6 +162,8 @@ export default function Transport({
   const [openBookingDraft, setOpenBookingDraft] = useState(null);
   const [registrationOpen, setRegistrationOpen] = useState(false);
   const [registrationType, setRegistrationType] = useState(null);
+  // Something was already chosen on the registration chooser this time.
+  const [registrationChosen, setRegistrationChosen] = useState(false);
   const [companyRegistrationMode, setCompanyRegistrationMode] = useState("full");
   // Fleet HQ > Edit fleet: the one vehicle being edited (mode "editFleet").
   const [companyRegistrationFleetId, setCompanyRegistrationFleetId] = useState("");
@@ -192,7 +196,6 @@ export default function Transport({
   useEffect(() => {
     operatorDashboardOpenRef.current = operatorDashboardOpen;
   }, [operatorDashboardOpen]);
-  const [operatorDashboardClosing, setOperatorDashboardClosing] = useState(false);
   const [operatorDashboardView, setOperatorDashboardView] = useState("dashboard");
   // A push opened one of the operator's trips (Accept, or a tap): { tripId, key }.
   const [operatorFocusRequest, setOperatorFocusRequest] = useState(null);
@@ -226,13 +229,23 @@ export default function Transport({
   const [registrationInvite, setRegistrationInvite] = useState(null);
   const [routeDirection, setRouteDirection] = useState("forward");
   const [registrationReveal, setRegistrationReveal] = useState(null);
-  const operatorDashboardCloseTimer = useRef(null);
+  const stageRef = useRef(null);
   const operatorCompanyInvitesRef = useRef([]);
   const activeRef = useRef(active);
 
-  // Forward: push in from the right. Back: the previous screen eases in from
-  // just left of centre (never from the left edge, which is the drawer's).
-  const routePanelClass = routeDirection === "backward" ? navMotionClass.backIn : navMotionClass.push;
+  // How screens change (ScreenStage.jsx). Forward: push in from the right.
+  // Back by the arrow, Back or a finger (leaveScreen): the screen slides out to
+  // the right over the one before it. Back in any other way: the previous
+  // screen eases in from just left of centre.
+  function leaveScreen(change) {
+    const finish = () => {
+      change();
+      // It already stands there, uncovered: no entrance of its own.
+      setRouteDirection("");
+    };
+    if (stageRef.current) stageRef.current.leave(finish);
+    else finish();
+  }
 
   useEffect(() => {
     operatorCompanyInvitesRef.current = operatorCompanyInvites;
@@ -378,12 +391,7 @@ export default function Transport({
   }
 
   function openOperatorDashboard(view = "dashboard") {
-    if (operatorDashboardCloseTimer.current) {
-      window.clearTimeout(operatorDashboardCloseTimer.current);
-      operatorDashboardCloseTimer.current = null;
-    }
-
-    setOperatorDashboardClosing(false);
+    stageRef.current?.stay();
     setOperatorDashboardView(view);
     setRouteDirection("forward");
     setCompanyOperatorDashboardOpen(false);
@@ -490,6 +498,7 @@ export default function Transport({
   }
 
   function showRegistrationChooser() {
+    setRegistrationChosen(false);
     setRegistrationSource("transport-chooser");
     setRegistrationType(null);
     setRegistrationOpen(true);
@@ -577,6 +586,7 @@ export default function Transport({
   function restartRegistrationFlow() {
     if (registrationSource === "transport-chooser" || registrationSource === "saved-draft") {
       setRouteDirection("backward");
+      setRegistrationChosen(false);
       setRegistrationSource("transport-chooser");
       setRegistrationType(null);
       setCompanyRegistrationMode("full");
@@ -587,25 +597,11 @@ export default function Transport({
   }
 
   function closeOperatorDashboard() {
-    if (operatorDashboardCloseTimer.current) {
-      window.clearTimeout(operatorDashboardCloseTimer.current);
-    }
-
-    setOperatorDashboardClosing(true);
-    setRouteDirection("backward");
-    operatorDashboardCloseTimer.current = window.setTimeout(() => {
-      setOperatorDashboardOpen(false);
-      setOperatorDashboardClosing(false);
-      operatorDashboardCloseTimer.current = null;
-    }, NAV_TRANSITION_MS);
+    leaveScreen(() => setOperatorDashboardOpen(false));
   }
 
   function openNearbyAreaRoute(destination = null, options = {}) {
-    if (operatorDashboardCloseTimer.current) {
-      window.clearTimeout(operatorDashboardCloseTimer.current);
-      operatorDashboardCloseTimer.current = null;
-    }
-
+    stageRef.current?.stay();
     setRouteDirection("forward");
     setRegistrationAreaPreviewOpen(false);
     setRegistrationOpen(false);
@@ -615,7 +611,6 @@ export default function Transport({
     setCompanyOperatorDashboardOpen(false);
     setCompanyOperatorAccount(null);
     setOperatorDashboardOpen(false);
-    setOperatorDashboardClosing(false);
     setFleetEditOpen(false);
     setFleetSelection(null);
     setActiveFleetId(null);
@@ -1304,20 +1299,9 @@ export default function Transport({
   }, [companyAccount?.id]);
 
   useEffect(() => {
-    return () => {
-      if (operatorDashboardCloseTimer.current) {
-        window.clearTimeout(operatorDashboardCloseTimer.current);
-      }
-    };
-  }, []);
-
-  useEffect(() => {
     if (!areaViewRequest) return;
 
-    if (operatorDashboardCloseTimer.current) {
-      window.clearTimeout(operatorDashboardCloseTimer.current);
-      operatorDashboardCloseTimer.current = null;
-    }
+    stageRef.current?.stay();
     setRegistrationOpen(false);
     setRegistrationType(null);
     setRegistrationSource(null);
@@ -1327,7 +1311,6 @@ export default function Transport({
     setCompanyOperatorDashboardOpen(false);
     setCompanyOperatorAccount(null);
     setOperatorDashboardOpen(false);
-    setOperatorDashboardClosing(false);
     setFleetEditOpen(false);
     setFleetSelection(null);
     setActiveFleetId(null);
@@ -1634,27 +1617,66 @@ export default function Transport({
         )
       : null;
 
+    return renderOnStage(content, areaViewLayer);
+  }
+
+  // What is open, in the order the screens below are drawn (transportScreens.js).
+  const guest = isGuestMode();
+  const screens = {
+    rentalId: rentalTarget,
+    rentalReturnCompanyId,
+    areaPreview: registrationAreaPreviewOpen,
+    inviteDocuments: Boolean(operatorInviteDocumentsInvite),
+    registration: registrationOpen,
+    registrationType,
+    registrationSource,
+    companyOperatorDashboard: Boolean(companyOperatorDashboardOpen && companyOperatorAccount),
+    companyWorkspace: Boolean(companyWorkspaceOpen && !companyHqDenied),
+    fleetEdit: Boolean(fleetEditOpen && operatorAccount),
+    operatorDashboard: Boolean(operatorDashboardOpen && operatorAccount),
+    companyId: guest ? "" : activeCompanyId,
+    companyReturnRentalId,
+    fleetId: guest ? "" : activeFleetId,
+    fleetReturnCompanyId,
+    trips: activeTripsOpen,
+    savedOperators: savedOperatorsOpen,
+    fleetList: fleetSelection ? [fleetSelection.mode, fleetSelection.fleetType, fleetSelection.label].filter(Boolean).join(":") || "all" : "",
+    opening: pendingOwnSurface,
+  };
+  const screenKey = transportScreenKey(screens);
+
+  // Every screen stands on the same stage, so the one that was left can be
+  // seen behind the one that leaves.
+  function renderOnStage(content, layer = null) {
     return (
       <>
-        {content}
-        {areaViewLayer}
+        <ScreenStage
+          ref={stageRef}
+          screenKey={screenKey}
+          behindKey={screenBehind(screens)}
+          // A registration that just finished grows into its dashboard.
+          entrance={registrationReveal ? "" : routeDirection}
+          home={screenKey === "home"}
+        >
+          {content}
+        </ScreenStage>
+        {layer}
       </>
     );
   }
 
   if (rentalTarget) {
-    return (
+    return renderOnStage(
       <RentalDetailsScreen
         key={rentalTarget}
         rentalId={rentalTarget}
-        onBack={() => {
-          setRouteDirection("backward");
+        onBack={() => leaveScreen(() => {
           setRentalTarget("");
           if (rentalReturnCompanyId) {
             setActiveCompanyId(rentalReturnCompanyId);
             setRentalReturnCompanyId("");
           }
-        }}
+        })}
         onOpenCompany={(companyId) => {
           setRouteDirection("forward");
           setCompanyReturnRentalId(rentalTarget);
@@ -1704,7 +1726,7 @@ export default function Transport({
 
   if (registrationAreaPreviewOpen && !(registrationOpen && registrationType)) {
     return renderWithAreaView(
-      <div className={`${routePanelClass} kt-mobile-viewport`}>
+      <div className="kt-mobile-viewport">
         {registrationOneKmPreview}
       </div>
     );
@@ -1712,14 +1734,11 @@ export default function Transport({
 
   if (operatorInviteDocumentsInvite) {
     return renderWithAreaView(
-      <div className={`${routePanelClass} kt-mobile-viewport`}>
+      <div className="kt-mobile-viewport">
         <OperatorInviteDocumentsScreen
           invite={operatorInviteDocumentsInvite}
           onFile={operatorDocsOnFile}
-          onBack={() => {
-            setRouteDirection("backward");
-            setOperatorInviteDocumentsInvite(null);
-          }}
+          onBack={() => leaveScreen(() => setOperatorInviteDocumentsInvite(null))}
           // Someone joining as a new operator gives their documents now.
           onSkip={operatorInviteDocumentsInvite.joining ? undefined : skipOperatorInviteDocuments}
           onSubmit={submitOperatorInviteDocuments}
@@ -1731,20 +1750,21 @@ export default function Transport({
   if (registrationOpen) {
     if (!registrationType) {
       return renderWithAreaView(
-        <div className={`${routePanelClass} kt-mobile-viewport`}>
+        <div className="kt-mobile-viewport">
           <TransportRegistrationTypeScreen
             checking={ownSurfaceRechecking}
-            onBack={() => {
+            onBack={() => leaveScreen(() => {
               ownSurfaceRecheckRef.current += 1;
               setOwnSurfaceRechecking(false);
-              setRouteDirection("backward");
               setRegistrationOpen(false);
               setRegistrationType(null);
               setRegistrationSource(null);
-            }}
+            })}
+            returning={registrationChosen}
             onSelect={(type) => {
               ownSurfaceRecheckRef.current += 1;
               setOwnSurfaceRechecking(false);
+              setRegistrationChosen(true);
               if (type === "company") {
                 openCompanyRegistration("transport-chooser");
                 return;
@@ -1759,17 +1779,17 @@ export default function Transport({
 
     if (registrationType === "company") {
       return renderWithAreaView(withRegistrationOneKmPreview(
-        <div className={`${routePanelClass} kt-mobile-viewport`}>
+        <div className="kt-mobile-viewport">
           <CompanyRegistrationScreen
             // A new registration never edits a company this person only works
             // for: only its owner (or a manager adding vehicles) gets it here.
             existingCompany={companyRegistrationMode === "full" && companyAccount && !companyAccount.access?.isOwner ? null : companyAccount}
             focusFleetId={companyRegistrationFleetId}
             mode={companyRegistrationMode}
-            onBack={closeRegistrationFlow}
+            onBack={() => leaveScreen(closeRegistrationFlow)}
             onCancelRegistration={restartRegistrationFlow}
             onSaved={setCompanyAccount}
-            onSaveExit={exitRegistrationFlow}
+            onSaveExit={() => leaveScreen(exitRegistrationFlow)}
             onViewOneKmPreview={openRegistrationOneKmPreview}
             onComplete={(account, origin, result) => {
               const completedMode = companyRegistrationMode;
@@ -1789,14 +1809,14 @@ export default function Transport({
     }
 
     return renderWithAreaView(withRegistrationOneKmPreview(
-      <div className={`${routePanelClass} kt-mobile-viewport`}>
+      <div className="kt-mobile-viewport">
         <FleetRegistrationDrawer
           // Accepting a company invite finishes on this screen (the invite
           // is updated afterwards), so that save cannot move to the background.
           backgroundAllowed={registrationSource !== "company-invite"}
-          onClose={closeRegistrationFlow}
+          onClose={() => leaveScreen(closeRegistrationFlow)}
           onCancelRegistration={registrationSource === "company-invite" ? undefined : restartRegistrationFlow}
-          onSaveExit={exitRegistrationFlow}
+          onSaveExit={() => leaveScreen(exitRegistrationFlow)}
           onViewOneKmPreview={openRegistrationOneKmPreview}
           onComplete={finishOperatorRegistration}
         />
@@ -1806,7 +1826,7 @@ export default function Transport({
 
   if (companyOperatorDashboardOpen && companyOperatorAccount) {
     return renderWithAreaView(
-      <div className={`${routePanelClass} kt-mobile-screen overflow-hidden`}>
+      <div className="kt-mobile-screen overflow-hidden">
         <OperatorDashboardScreen
           account={companyOperatorAccount}
           companyAccount={companyAccount}
@@ -1816,11 +1836,10 @@ export default function Transport({
           initialView="dashboard"
           readOnly
           readOnlyReason={t("urride.transport.readOnlyReason")}
-          onBack={() => {
-            setRouteDirection("backward");
+          onBack={() => leaveScreen(() => {
             setCompanyOperatorDashboardOpen(false);
             setCompanyWorkspaceOpen(true);
-          }}
+          })}
           onAccountUpdate={setCompanyOperatorAccount}
           onLocateArea={openNearbyAreaRoute}
           onOpenCompany={() => {
@@ -1841,7 +1860,7 @@ export default function Transport({
   if (companyWorkspaceOpen && !companyHqDenied) {
     return renderWithAreaView(
       <div
-        className={`${registrationReveal?.target === "company" ? "" : routePanelClass} ${registrationRevealClass("company")} kt-mobile-viewport`}
+        className={`${registrationRevealClass("company")} kt-mobile-viewport`}
         style={registrationRevealStyle("company")}
       >
         <CompanyWorkspaceScreen
@@ -1865,10 +1884,7 @@ export default function Transport({
             }
             setCompanyWorkspaceOpen(false);
           }}
-          onBack={() => {
-            setRouteDirection("backward");
-            setCompanyWorkspaceOpen(false);
-          }}
+          onBack={() => leaveScreen(() => setCompanyWorkspaceOpen(false))}
           onOpenOperatorDashboard={openCompanyOperatorDashboard}
           onAddFleet={() => openCompanyRegistration("company-workspace", "addFleet")}
           onAddRentalFleet={() => openCompanyRegistration("company-workspace", "addRental")}
@@ -1885,7 +1901,7 @@ export default function Transport({
 
   if (fleetEditOpen && operatorAccount) {
     return renderWithAreaView(
-      <div className={`${routePanelClass} kt-mobile-viewport`}>
+      <div className="kt-mobile-viewport">
         <FleetEditDrawer
           account={operatorAccount}
           // A save returns the fleet itself; keep the account's work-mode
@@ -1898,11 +1914,10 @@ export default function Transport({
             hasCompanyFleet: current?.hasCompanyFleet ?? updated?.hasCompanyFleet,
             companyFleetId: current?.companyFleetId ?? updated?.companyFleetId,
           }))}
-          onBack={() => {
-            setRouteDirection("backward");
+          onBack={() => leaveScreen(() => {
             setFleetEditOpen(false);
             setOperatorDashboardOpen(true);
-          }}
+          })}
         />
       </div>
     );
@@ -1911,7 +1926,7 @@ export default function Transport({
   if (operatorDashboardOpen && operatorAccount) {
     return renderWithAreaView(
       <div
-        className={`${registrationReveal?.target === "operator" ? "" : operatorDashboardClosing ? "kt-explore-stack-leave-right" : "kt-explore-stack-enter"} ${registrationRevealClass("operator")} kt-mobile-screen overflow-hidden`}
+        className={`${registrationRevealClass("operator")} kt-mobile-screen overflow-hidden`}
         style={registrationRevealStyle("operator")}
       >
         <OperatorDashboardScreen
@@ -1957,8 +1972,7 @@ export default function Transport({
               stopOperatorLiveLocation();
               setOperatorAccount(null);
               setOperatorDashboardOpen(false);
-              setOperatorDashboardClosing(false);
-              setRouteDirection("backward");
+                        setRouteDirection("backward");
             }
             showToast(t("urrideDeleteCompany.leaveDone"), "success");
           }}
@@ -1995,20 +2009,26 @@ export default function Transport({
     );
   }
 
-  if (activeCompanyId && !isGuestMode()) {
+  if (activeCompanyId && !guest) {
     return renderWithAreaView(
-      <div className={`${routePanelClass} kt-mobile-viewport`}>
+      <div className="kt-mobile-viewport">
         <PublicCompanyProfileScreen
           companyId={activeCompanyId}
           onBack={() => {
-            setRouteDirection("backward");
-            setActiveCompanyId("");
-            if (companyReturnRentalId) {
-              setRentalTarget(companyReturnRentalId);
-              setCompanyReturnRentalId("");
-            } else if (profileReturnToArea && !activeFleetId) {
+            // The map covers everything at once.
+            if (!companyReturnRentalId && profileReturnToArea && !activeFleetId) {
+              setRouteDirection("backward");
+              setActiveCompanyId("");
               returnToAreaFromProfile();
+              return;
             }
+            leaveScreen(() => {
+              setActiveCompanyId("");
+              if (companyReturnRentalId) {
+                setRentalTarget(companyReturnRentalId);
+                setCompanyReturnRentalId("");
+              }
+            });
           }}
           onViewFleet={(fleetId, companyId) => {
             if (!fleetId) return;
@@ -2028,21 +2048,27 @@ export default function Transport({
     );
   }
 
-  if (activeFleetId && !isGuestMode()) {
+  if (activeFleetId && !guest) {
     return renderWithAreaView(
-      <div className={`${routePanelClass} kt-mobile-viewport`}>
+      <div className="kt-mobile-viewport">
         <FleetProfileScreen
           fleetId={activeFleetId}
           service={chosenService}
           onBack={() => {
-            setRouteDirection("backward");
-            setActiveFleetId(null);
-            if (fleetReturnCompanyId) {
-              setActiveCompanyId(fleetReturnCompanyId);
-              setFleetReturnCompanyId("");
-            } else if (profileReturnToArea) {
+            // The map covers everything at once.
+            if (!fleetReturnCompanyId && profileReturnToArea) {
+              setRouteDirection("backward");
+              setActiveFleetId(null);
               returnToAreaFromProfile();
+              return;
             }
+            leaveScreen(() => {
+              setActiveFleetId(null);
+              if (fleetReturnCompanyId) {
+                setActiveCompanyId(fleetReturnCompanyId);
+                setFleetReturnCompanyId("");
+              }
+            });
           }}
           onOpenCompany={(companyId) => {
             setRouteDirection("forward");
@@ -2070,7 +2096,7 @@ export default function Transport({
 
   if (activeTripsOpen) {
     return renderWithAreaView(
-      <div className={`${routePanelClass} kt-mobile-viewport`}>
+      <div className="kt-mobile-viewport">
         <ActiveTripsScreen
           initialActionRequest={activeTripsActionRequest}
           onFindAnotherOperator={(draft) => {
@@ -2111,11 +2137,10 @@ export default function Transport({
               { autoRoute: false, returnTo: "active-trips", tripAction: { tripId: trip.id, type: "track" } },
             );
           }}
-          onBack={() => {
-            setRouteDirection("backward");
+          onBack={() => leaveScreen(() => {
             setActiveTripsOpen(false);
             setActiveTripsActionRequest(null);
-          }}
+          })}
           onViewFleet={(fleetId) => {
             setRouteDirection("forward");
             setActiveFleetId(fleetId);
@@ -2139,12 +2164,9 @@ export default function Transport({
 
   if (savedOperatorsOpen) {
     return renderWithAreaView(
-      <div className={`${routePanelClass} kt-mobile-viewport`}>
+      <div className="kt-mobile-viewport">
         <SavedOperatorsScreen
-          onBack={() => {
-            setRouteDirection("backward");
-            setSavedOperatorsOpen(false);
-          }}
+          onBack={() => leaveScreen(() => setSavedOperatorsOpen(false))}
           onViewFleet={(fleetId) => {
             setRouteDirection("forward");
             setActiveFleetId(fleetId);
@@ -2169,13 +2191,10 @@ export default function Transport({
 
   if (fleetSelection) {
     return renderWithAreaView(
-      <div className={`${routePanelClass} kt-mobile-viewport`}>
+      <div className="kt-mobile-viewport">
         <FleetListScreen
           selection={fleetSelection}
-          onBack={() => {
-            setRouteDirection("backward");
-            setFleetSelection(null);
-          }}
+          onBack={() => leaveScreen(() => setFleetSelection(null))}
           onViewFleet={(fleetId) => {
             setRouteDirection("forward");
             setActiveFleetId(fleetId);
@@ -2212,15 +2231,14 @@ export default function Transport({
   // last visit). A recheck before registration keeps the current screen.
   if (pendingOwnSurface) {
     return renderWithAreaView(
-      <div className={routePanelClass}>
+      <div>
         <OwnSurfaceOpeningSkeleton
           kind={pendingOwnSurface || "operator"}
-          onBack={() => {
-            setRouteDirection("backward");
+          onBack={() => leaveScreen(() => {
             setPendingOwnSurface("");
             ownSurfaceRecheckRef.current += 1;
             setOwnSurfaceRechecking(false);
-          }}
+          })}
         />
       </div>,
     );
@@ -2233,7 +2251,7 @@ export default function Transport({
   const openBookingInBody = !transportAccountsLoading && !openBookingInHeader;
 
   return renderWithAreaView(
-    <div className={`${routeDirection === "backward" ? navMotionClass.backIn : ""} kt-mobile-viewport bg-gray-50 relative`}>
+    <div className="kt-mobile-viewport bg-gray-50 relative">
       <Header
         active={active}
         accountTypeLoading={accountTypeLoading}

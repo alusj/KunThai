@@ -253,7 +253,7 @@ export default function ActiveTripsScreen({ onBack, onViewFleet, onShowVerificat
   }
 
   return (
-    <div className="kt-mobile-viewport kt-safe-screen bg-gray-50" data-back-swipe-scope>
+    <div className="kt-mobile-viewport kt-safe-screen bg-gray-50" data-back-swipe-scope data-swipe-follow>
       <ScreenHeader
         refreshing={refreshing}
         onRefresh={() => loadTrips()}

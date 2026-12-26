@@ -41,10 +41,12 @@ function scrollViewportTop() {
 const INTRO_MIN_MS = 700;
 const INTRO_MAX_MS = 2500;
 
-export default function TransportRegistrationTypeScreen({ checking = false, onBack, onSelect }) {
+// `returning`: back from a registration they had already chosen here. They read
+// the caution card on the way in, so they come back to the choice itself.
+export default function TransportRegistrationTypeScreen({ checking = false, onBack, onSelect, returning = false }) {
   useI18n();
-  const [showIntro, setShowIntro] = useState(true);
-  const [cautionAccepted, setCautionAccepted] = useState(false);
+  const [showIntro, setShowIntro] = useState(!returning);
+  const [cautionAccepted, setCautionAccepted] = useState(returning);
   const [selectedType, setSelectedType] = useState(null);
   const [leavingCaution, setLeavingCaution] = useState(false);
   // Pending hand-offs: Back (or leaving the screen) cancels them, so a choice
