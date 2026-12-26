@@ -23,6 +23,7 @@ import { getBusinessPermissions } from "./businessPermissions";
 import { isPromotionLive, liveProductPromotionMap, productHasLivePromotion } from "./productPromotionState";
 import { alreadyBoostedError } from "./promotionAlreadyActive";
 import { kaiTextStillUsed } from "../ai/kaiLabel.js";
+import { noteOwnSellerActivity } from "./sellerNotices";
 
 function withTimeout(promise, message, timeoutMs = 60000) {
   return Promise.race([
@@ -453,6 +454,17 @@ async function insertMarketplaceActivity(payload) {
   if (error) throw new Error(error.message);
 }
 
+// Notes what the seller just did in the shop's notifications. The bell and the
+// list are read again once it is saved: any earlier and the newest is missing.
+// Known here as the seller's own doing, so it is shown without a buzz.
+function logSellerActivity(activity) {
+  const id = crypto.randomUUID();
+  noteOwnSellerActivity(id);
+  withTimeout(insertMarketplaceActivity({ id, ...activity }), "Activity logging timed out.", 8000)
+    .catch(() => {})
+    .finally(notifySellerNotificationsUpdated);
+}
+
 export async function fetchProductFormOptions() {
   const business = await readRegisteredBusiness();
   const countryProfile = getActiveCountryProfile(business?.location?.country);
@@ -615,22 +627,17 @@ export async function submitSellerProduct(form, onProgress) {
     }
   }
 
-  withTimeout(
-    insertMarketplaceActivity({
-      business_id: business.id,
-      product_id: data?.id || null,
-      activity_type: "product",
-      title: status === "draft" ? "Product saved as draft" : "Product added",
-      description: `${form.basics.name.trim()} was ${status === "draft" ? "saved as a draft" : "added to your catalog"}.`,
-      status: status === "draft" ? "active" : "completed",
-      meta: form.basics.category,
-      action_label: "View product",
-      action_target: "seller-product-detail",
-    }),
-    "Activity logging timed out.",
-    8000,
-  ).catch(() => {});
-  notifySellerNotificationsUpdated();
+  logSellerActivity({
+    business_id: business.id,
+    product_id: data?.id || null,
+    activity_type: "product",
+    title: status === "draft" ? "Product saved as draft" : "Product added",
+    description: `${form.basics.name.trim()} was ${status === "draft" ? "saved as a draft" : "added to your catalog"}.`,
+    status: status === "draft" ? "active" : "completed",
+    meta: form.basics.category,
+    action_label: "View product",
+    action_target: "seller-product-detail",
+  });
 
   const savedProduct = normalizeSellerProduct(data) || {};
   if (!savedProduct.id && promotedProductId) savedProduct.id = promotedProductId;
@@ -797,22 +804,17 @@ export async function updateSellerProductListing(product, form, onProgress) {
     }
   }
 
-  withTimeout(
-    insertMarketplaceActivity({
-      business_id: business.id,
-      product_id: product.id,
-      activity_type: "product",
-      title: "Product listing updated",
-      description: `${form.basics.name.trim()} listing details were updated.`,
-      status: "completed",
-      meta: form.basics.category,
-      action_label: "View product",
-      action_target: "seller-product-detail",
-    }),
-    "Activity logging timed out.",
-    8000,
-  ).catch(() => {});
-  notifySellerNotificationsUpdated();
+  logSellerActivity({
+    business_id: business.id,
+    product_id: product.id,
+    activity_type: "product",
+    title: "Product listing updated",
+    description: `${form.basics.name.trim()} listing details were updated.`,
+    status: "completed",
+    meta: form.basics.category,
+    action_label: "View product",
+    action_target: "seller-product-detail",
+  });
 
   return {
     ...(normalizeSellerProduct(data) || {}),
@@ -881,7 +883,7 @@ export async function updateSellerProduct(productId, patch) {
     meta = "Listing active";
   }
 
-  insertMarketplaceActivity({
+  logSellerActivity({
     business_id: business.id,
     product_id: productId,
     activity_type: "product",
@@ -891,8 +893,7 @@ export async function updateSellerProduct(productId, patch) {
     meta,
     action_label: "View product",
     action_target: "seller-product-detail",
-  }).catch(() => {});
-  notifySellerNotificationsUpdated();
+  });
   return data;
 }
 

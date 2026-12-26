@@ -14,8 +14,7 @@ import MyBizMenu from "./BusinessHeader/MyBizMenu/MyBizMenu";
    Business UI blocks
 ========================= */
 //import BusinessIdentity from "./BusinessIdentity/BusinessIdentity"
-import BusinessAttention from "./BusinessAttention/BusinessAttention";
-import BusinessActivity from "./BusinessActivity/BusinessActivity";
+import SellerNotices from "./SellerNotices/SellerNotices";
 import BusinessCatalog from "./BusinessCatalog/BusinessCatalog";
 import SellerProductDetail from "./BusinessCatalog/SellerProductDetail";
 import ProductInsightsScreen from "./BusinessCatalog/ProductInsightsScreen";
@@ -71,7 +70,6 @@ import { showToast } from "../../../../Backend/services/toastService";
 import { useI18n, t } from "../../../../i18n";
 import { useAiRoleContext } from "../../../../Backend/services/ai/aiSurfaceService";
 import { useCampaignSurfaceRole } from "../../../../Backend/services/campaigns/campaignSurfaceStore";
-import CampaignInboxSection from "../../../shared/campaigns/CampaignInboxSection";
 import { hasBusinessPlans, isProductBusinessKind } from "../../../../Backend/services/marketplace/marketplaceBusinessKinds";
 import { t as i18nText } from "../../../../i18n/index";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../../../i18n/index.js";
@@ -439,6 +437,13 @@ export default function Business({ initialScreen = "", initialChat = null, initi
     openSellerScreen("productPromotion", { params: { productId: product.id }, state: { selectedProduct: product } });
   }
 
+  // A task among the notifications ("Add your first product").
+  function openSellerTask(task) {
+    if (task.id === "add-first-product") startAddListing();
+    else if (task.type === "profile") openSellerScreen("editBusiness");
+    else replaceSellerScreen("dashboard");
+  }
+
   async function openProductFromActivity(activity) {
     let product = null;
     try {
@@ -758,13 +763,7 @@ export default function Business({ initialScreen = "", initialChat = null, initi
           open={screenPanelOpen}
         >
           <div className="kt-seller-screen-content mx-auto w-full max-w-5xl space-y-5">
-            <BusinessAttention
-              onAction={(item) => {
-                if (item.id === "add-first-product") startAddListing();
-                if (item.type === "profile") openSellerScreen("editBusiness");
-              }}
-            />
-            <BusinessActivity onViewProduct={openProductFromActivity} />
+            <SellerNotices onOpenProduct={openProductFromActivity} onOpenTask={openSellerTask} />
           </div>
         </SellerFullScreen>
       );
@@ -831,24 +830,15 @@ export default function Business({ initialScreen = "", initialChat = null, initi
           onBack={goBackSellerScreen}
           open={screenPanelOpen}
         >
-          <div className="space-y-6">
-            <CampaignInboxSection
-              inbox="urmall.seller"
-              onNavigate={(item) => {
-                // A notice about a seller screen opens over this one; going
-                // back now would close it again.
-                if (!String(item?.action_target || "").startsWith("urmall:business-")) goBackSellerScreen();
-              }}
-            />
-            <BusinessAttention
-              onAction={(item) => {
-                if (item.id === "add-first-product") startAddListing();
-                if (item.type === "payout") replaceSellerScreen("dashboard");
-                if (item.type === "profile") replaceSellerScreen("dashboard");
-              }}
-            />
-            <BusinessActivity onViewProduct={openProductFromActivity} />
-          </div>
+          <SellerNotices
+            onOpenProduct={openProductFromActivity}
+            onOpenTask={openSellerTask}
+            onOpenNews={(item) => {
+              // News about a seller screen opens over this one; going back now
+              // would close it again.
+              if (!String(item?.action_target || "").startsWith("urmall:business-")) goBackSellerScreen();
+            }}
+          />
         </SellerFullScreen>
       );
     }
@@ -931,7 +921,13 @@ export default function Business({ initialScreen = "", initialChat = null, initi
   const primaryActionLabel = businessKind === "restaurant" ? t("urmall.biz.dash.addMeal") : businessKind === "hotel" ? t("urmall.biz.dash.addHotel") : businessKind === "property_agent" ? t("urmall.biz.dash.addProperty") : businessKind === "vendor" ? "Add supply item" : t("urmall.biz.header.addProduct");
 
   return (
-    <div className={`${dashboardRevealClass} kt-mobile-viewport kt-safe-screen bg-gray-50`} style={dashboardRevealStyle}>
+    <div
+      className={`${dashboardRevealClass} kt-mobile-viewport kt-safe-screen bg-gray-50`}
+      style={dashboardRevealStyle}
+      // The dashboard follows the finger back to UrMall. Not registration: Back
+      // there is one step back inside it.
+      {...(hasBusiness ? { "data-back-swipe-scope": "", "data-swipe-follow": "" } : {})}
+    >
       <ProductSuccessToast message={translateUi(toastMessage)} onClose={() => setToastMessage("")} />
 
       {/* =========================

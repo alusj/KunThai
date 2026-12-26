@@ -26,3 +26,13 @@ test("reads, lookups and background writes are not actions", () => {
   assert.equal(isActionRequest(`${api}/rest/v1/push_subscriptions`, post), false);
   assert.equal(isActionRequest(`${api}/rest/v1/marketplace_buyer_signals`, post), false);
 });
+
+test("opening a notification is not an action, whatever it marks as seen", () => {
+  const patch = { method: "PATCH" };
+  assert.equal(isActionRequest(`${api}/rest/v1/user_notification_receipts?on_conflict=user_id`, post), false);
+  assert.equal(isActionRequest(`${api}/rest/v1/platform_notifications?id=eq.1`, patch), false);
+  assert.equal(isActionRequest(`${api}/rest/v1/marketplace_activities`, post), false);
+  // Pausing the product, and choosing which notifications to get, still are.
+  assert.equal(isActionRequest(`${api}/rest/v1/marketplace_products?id=eq.1`, patch), true);
+  assert.equal(isActionRequest(`${api}/rest/v1/user_notification_preferences`, post), true);
+});

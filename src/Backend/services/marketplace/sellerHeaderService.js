@@ -5,6 +5,7 @@ import { fetchSellerAttentionItems } from "./sellerAttentionService";
 import { fetchSellerActivities } from "./sellerActivityService";
 import { readCachedActiveRegisteredBusinessId, readRegisteredBusiness } from "./sellerRegistrationService";
 import { fetchCampaignInbox } from "../campaigns/campaignDeliveryService";
+import { buildSellerNotices } from "./sellerNotices";
 
 const SELLER_HEADER_STATE = {
   orderCount: 0,
@@ -103,27 +104,11 @@ async function readSellerHeaderState() {
       if (!latestMessageByConversation.has(conversationKey)) latestMessageByConversation.set(conversationKey, message);
     });
     const messageItems = Array.from(latestMessageByConversation.values()).map(sellerMessageItem);
-    // The notifications screen lists only urgent attention items, so only
-    // those count on its bell.
-    const attentionNotificationItems = (attentionItems || []).filter((item) => item.priority === "high").map((item) => ({
-      id: `seller-alert:${item.id}`,
-      unread: true,
-      created_at: item.updated_at || item.updatedAt || item.created_at || item.createdAt || null,
-      title: item.title || "",
-      description: item.description || "",
-    }));
-    const activityNotificationItems = (activityItems || []).map((item) => ({
-      id: `seller-activity:${item.id}`,
-      unread: true,
-      created_at: item.createdAt || null,
-      title: item.title || "",
-      description: item.description || "",
-    }));
-    // Unread admin campaigns aimed at the seller dashboard.
-    const campaignNotificationItems = (campaignItems || [])
-      .filter((item) => item.status === "unread")
-      .map((item) => ({ id: `seller-campaign:${item.id}`, unread: true, created_at: item.created_at || null, title: item.title || "", body: item.body || "", row: item }));
-    const notificationItems = [...campaignNotificationItems, ...attentionNotificationItems, ...activityNotificationItems];
+    // Exactly what the notifications screen lists; news already read elsewhere
+    // no longer counts. `row`: the saved notice, for the banner that opens it.
+    const notificationItems = buildSellerNotices({ campaigns: campaignItems, attention: attentionItems, activities: activityItems })
+      .filter((notice) => notice.unread)
+      .map((notice) => (notice.kind === "campaign" ? { ...notice, body: notice.description, row: notice.source } : notice));
 
     const state = {
       ...SELLER_HEADER_STATE,

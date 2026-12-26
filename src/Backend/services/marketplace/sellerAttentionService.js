@@ -45,6 +45,8 @@ export async function fetchSellerAttentionItems() {
       priority: "high",
       actionLabel: "Add product",
       dueLabel: "Next step",
+      // Waiting since the shop was opened: its place among the notifications.
+      createdAt: registeredBusiness.createdAt || null,
     });
   }
 

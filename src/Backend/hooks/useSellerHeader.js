@@ -12,6 +12,7 @@ import {
   sellerMessageItem,
   subscribeSellerHeaderChanges,
 } from "../services/marketplace/sellerHeaderService";
+import { SELLER_NOTICE_SCOPE } from "../services/marketplace/sellerNotices";
 import { MARKETPLACE_BUSINESS_CHANGED_EVENT } from "../services/marketplace/sellerRegistrationService";
 import { PLATFORM_NOTIFICATIONS_CHANGED_EVENT } from "../services/surfaceNotificationModels";
 import { writeNotificationList } from "../services/notificationListCache";
@@ -23,7 +24,6 @@ import { showSellerMessageRow } from "./useSellerCustomerCare";
 const SELLER_SEEN_SCOPES = {
   orders: "urmall:seller:orders",
   messages: "urmall:seller:messages",
-  notifications: "urmall:seller:notifications",
 };
 
 const DEFAULT_HEADER_STATE = {
@@ -205,12 +205,7 @@ export function useSellerHeader() {
     const scope = SELLER_SEEN_SCOPES[section];
     if (!scope) return;
 
-    const items =
-      section === "orders"
-        ? headerState.orderItems
-        : section === "messages"
-          ? headerState.messageItems
-          : headerState.notificationItems;
+    const items = section === "orders" ? headerState.orderItems : headerState.messageItems;
 
     markNotificationsSeen(scope, items);
     markNotificationScopeVisited(scope);
@@ -227,7 +222,7 @@ export function useSellerHeader() {
     // Message badge mirrors the orders badge: it tracks live unread buyer
     // messages and only clears when the seller opens (reads) them.
     messageCount: headerState.messageCount,
-    notificationCount: getUnseenNotificationCount(SELLER_SEEN_SCOPES.notifications, headerState.notificationItems, { unreadOnly: true }),
+    notificationCount: getUnseenNotificationCount(SELLER_NOTICE_SCOPE, headerState.notificationItems, { unreadOnly: true }),
     loading,
     isInitialLoading: loading,
     refreshing,

@@ -13,7 +13,8 @@
 //   (fetch) that begin within PRESS_WINDOW_MS of the press belong to it; the
 //   spinner shows once one of them writes, and only if the work lasts longer
 //   than SPINNER_DELAY_MS, so a quick action never flickers.
-// - A success haptic when the action is done, or an error haptic if it failed.
+// - A success haptic the moment the action itself is saved, or an error haptic
+//   if it failed: never later, when the lists it reloads have arrived too.
 //
 // Buttons opt out with data-kt-busy="off" (on them or an ancestor). Tabs,
 // menus and navigation never show the spinner.
@@ -33,7 +34,7 @@ const BUTTON_SELECTOR = "button, [role='button'], input[type='submit'], input[ty
 const NO_SPINNER_SELECTOR = "[data-kt-busy='off'], nav, [role='tablist'], [role='tab'], [role='menuitem'], [role='switch'], [role='option'], [aria-haspopup]";
 
 let activeScopes = 0;
-let press = null; // { button, at, pending, wrote, failed, shownAt, showTimer, maxTimer }
+let press = null; // { button, at, pending, writing, wrote, failed, answered, shownAt, showTimer, maxTimer }
 
 function spinnerAllowed(button) {
   if (!button?.isConnected || button.closest(NO_SPINNER_SELECTOR)) return false;
@@ -68,15 +69,20 @@ function hideSpinner(entry) {
   }
 }
 
+// One buzz per press.
+function answer(entry) {
+  if (!entry.wrote || entry.answered) return;
+  entry.answered = true;
+  if (entry.failed) haptics.error();
+  else haptics.success();
+}
+
 function finish(entry) {
   window.clearTimeout(entry.showTimer);
   window.clearTimeout(entry.maxTimer);
   const wait = entry.shownAt ? Math.max(0, SPINNER_MIN_MS - (Date.now() - entry.shownAt)) : 0;
   window.setTimeout(() => hideSpinner(entry), wait);
-  if (entry.wrote) {
-    if (entry.failed) haptics.error();
-    else haptics.success();
-  }
+  answer(entry);
   if (press === entry) press = null;
 }
 
@@ -87,7 +93,7 @@ function onPress(event) {
     if (!button || button.disabled || button.getAttribute("aria-disabled") === "true") return;
     if (button.closest("[data-kt-feedback='off']")) return;
     if (press && press.pending === 0) finish(press);
-    press = { button, at: Date.now(), pending: 0, wrote: false, failed: false, shownAt: 0, showTimer: 0, maxTimer: 0 };
+    press = { button, at: Date.now(), pending: 0, writing: 0, wrote: false, failed: false, answered: false, shownAt: 0, showTimer: 0, maxTimer: 0 };
   } catch {
     // Feedback never gets in the way of the press itself.
   }
@@ -102,6 +108,7 @@ function claim(input, init) {
   if (Date.now() - entry.at > PRESS_WINDOW_MS && entry.pending === 0) return null;
   const action = isActionRequest(input, init);
   entry.pending += 1;
+  if (action) entry.writing += 1;
   if (action && !entry.wrote) {
     entry.wrote = true;
     entry.showTimer = window.setTimeout(() => showSpinner(entry), SPINNER_DELAY_MS);
@@ -113,7 +120,11 @@ function claim(input, init) {
 function release(claimed, ok) {
   const { entry, action } = claimed;
   // Only the action's own requests decide success or failure.
-  if (action && !ok) entry.failed = true;
+  if (action) {
+    entry.writing = Math.max(0, entry.writing - 1);
+    if (!ok) entry.failed = true;
+    if (entry.writing === 0) answer(entry);
+  }
   entry.pending = Math.max(0, entry.pending - 1);
   if (entry.pending === 0) finish(entry);
 }

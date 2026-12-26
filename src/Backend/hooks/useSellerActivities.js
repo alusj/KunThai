@@ -29,14 +29,5 @@ export function useSellerActivities() {
     dismissSellerActivity(activityId).catch(() => {});
   }
 
-  const summary = useMemo(
-    () => ({
-      total: activities.length,
-      needsAction: activities.filter((activity) => activity.actionLabel).length,
-      warnings: activities.filter((activity) => activity.status === "warning").length,
-    }),
-    [activities],
-  );
-
-  return { activities, summary, dismissActivity, known: saved !== null };
+  return { activities, dismissActivity, known: saved !== null };
 }

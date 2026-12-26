@@ -17,15 +17,5 @@ export function useSellerAttention() {
   const saved = useSavedSellerList(attentionList);
   const items = useMemo(() => saved || [], [saved]);
 
-  const summary = useMemo(
-    () => ({
-      total: items.length,
-      high: items.filter((item) => item.priority === "high").length,
-      medium: items.filter((item) => item.priority === "medium").length,
-      low: items.filter((item) => item.priority === "low").length,
-    }),
-    [items],
-  );
-
-  return { items, summary };
+  return { items, known: saved !== null };
 }

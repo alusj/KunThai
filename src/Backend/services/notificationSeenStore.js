@@ -305,7 +305,11 @@ export function markNotificationsSeen(scope, items = []) {
   return seen;
 }
 
-export function getUnseenNotificationCount(scope, items = [], { unreadOnly = false } = {}) {
+export function getUnseenNotificationCount(scope, items = [], options = {}) {
+  return unseenNotifications(scope, items, options).length;
+}
+
+export function unseenNotifications(scope, items = [], { unreadOnly = false } = {}) {
   const seen = readSeenNotificationIds(scope);
   const visitedAt = readNotificationScopeVisitedAt(scope);
 
@@ -315,7 +319,7 @@ export function getUnseenNotificationCount(scope, items = [], { unreadOnly = fal
     const itemTimestamp = getItemTimestamp(item);
     if (visitedAt && itemTimestamp && itemTimestamp <= visitedAt) return false;
     return unreadOnly ? item.unread !== false : true;
-  }).length;
+  });
 }
 
 export function applySeenNotificationState(scope, items = [], { unreadOnly = true } = {}) {

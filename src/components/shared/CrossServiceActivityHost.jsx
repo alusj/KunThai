@@ -23,6 +23,7 @@ import { openUnifiedNotification } from "../../Backend/services/unifiedNotificat
 import { PRODUCT_REQUESTS_CHANGED_EVENT, isProductRequestNotice, waitingProductRequestNotices } from "../../Backend/services/marketplace/productRequestNotice.js";
 import { announceProductRequest, markProductRequestsSeen, watchProductRequestsOpening } from "../../Backend/services/marketplace/productRequestNoticeService";
 import { App as CapacitorApp } from "@capacitor/app";
+import { sellerNoticeMayInterrupt } from "../../Backend/services/marketplace/sellerNotices";
 import { getUrMallBuyerSettings } from "../../Backend/services/marketplace/marketplaceBuyerSettings";
 import { describeActivity } from "../../Backend/services/activityBannerText";
 import { LIVE_ACTIVITY_EVENT, announceLiveActivity } from "../../Backend/services/liveActivity";
@@ -377,7 +378,10 @@ export default function CrossServiceActivityHost({
           announceActivity({
             title: i18nText("ui.literals.kb27663c8d970"),
             body: i18nText("ui.literals.k8b400f126918"),
-            item: firstNewItem(nextState.notificationItems.filter((item) => !isProductRequestNotice(item.row)), previous.notificationItems),
+            item: firstNewItem(
+              nextState.notificationItems.filter((item) => sellerNoticeMayInterrupt(item) && !isProductRequestNotice(item.row)),
+              previous.notificationItems,
+            ),
             page: "marketplace",
             source: "notifications",
           });

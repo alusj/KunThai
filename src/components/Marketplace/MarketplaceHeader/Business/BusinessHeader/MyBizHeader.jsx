@@ -29,10 +29,8 @@ export default function MyBizHeader({ activeBusinessId, businesses, addBusinessP
               sellerHeader.markSellerSectionSeen("messages");
               onMessages?.();
             }}
-            onAlerts={() => {
-              sellerHeader.markSellerSectionSeen("notifications");
-              onAlerts?.();
-            }}
+            // The list itself marks what it shows as seen (SellerNotices).
+            onAlerts={onAlerts}
             onMenu={onMenu}
             primaryActionLabel={primaryActionLabel}
             showOrders={showOrders}

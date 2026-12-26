@@ -7,8 +7,7 @@ const business = "components/Marketplace/MarketplaceHeader/Business/";
 
 test("UrMall's notifications never show a loader", () => {
   const screens = [
-    `${business}BusinessAttention/BusinessAttention.jsx`,
-    `${business}BusinessActivity/BusinessActivity.jsx`,
+    `${business}SellerNotices/SellerNotices.jsx`,
     "components/shared/campaigns/CampaignInboxSection.jsx",
     "components/Marketplace/MarketplaceHeader/BuyerNotifications.jsx",
   ];

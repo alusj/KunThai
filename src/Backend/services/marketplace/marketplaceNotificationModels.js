@@ -84,6 +84,15 @@ function productAgeDays(product, now) {
   return Math.max(0, Math.floor((now - listedAt) / DAY_MS));
 }
 
+// "No sales yet" and "needs more visibility" are said once a listing is two
+// weeks old: that day is their time. A later change to the product (paused and
+// resumed, a new price) must not bring them back to the top as news.
+const LISTING_REVIEW_DAYS = 14;
+function listingReviewedAt(product) {
+  const listedAt = new Date(product.published_at || product.created_at || 0).getTime();
+  return Number.isFinite(listedAt) && listedAt > 0 ? new Date(listedAt + LISTING_REVIEW_DAYS * DAY_MS).toISOString() : "";
+}
+
 function activityBase(product, signal, createdAt) {
   return {
     id: `product-signal:${signal}:${product.id}`,
@@ -149,9 +158,9 @@ export function buildSellerProductNotificationSignals(products = [], now = Date.
           actionTarget: "seller-product-insights",
           priority: 2,
         });
-      } else if (ageDays >= 14 && views >= 25 && sales === 0) {
+      } else if (ageDays >= LISTING_REVIEW_DAYS && views >= 25 && sales === 0) {
         signals.push({
-          ...activityBase(product, "interest-no-sales", createdAt),
+          ...activityBase(product, "interest-no-sales", listingReviewedAt(product)),
           title: `${name} is getting attention but no sales yet`,
           description: `${views} buyers opened this product. Review its photos, description, availability, and offer.`,
           status: "warning",
@@ -160,9 +169,9 @@ export function buildSellerProductNotificationSignals(products = [], now = Date.
           actionTarget: "seller-product-insights",
           priority: 2,
         });
-      } else if (ageDays >= 14 && views < 10) {
+      } else if (ageDays >= LISTING_REVIEW_DAYS && views < 10) {
         signals.push({
-          ...activityBase(product, "low-visibility", createdAt),
+          ...activityBase(product, "low-visibility", listingReviewedAt(product)),
           title: `${name} needs more visibility`,
           description: `${views} product click${views === 1 ? "" : "s"} since listing. Improve the main photo, title, category, and product details.`,
           status: "warning",
