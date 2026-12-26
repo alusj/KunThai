@@ -201,7 +201,11 @@ export default function PassengerLiveTripHeaderCard({ onOpenTrips }) {
           </div>
           <button
             type="button"
-            onClick={() => { dismissDeliveredParcel(trip.id); refresh(); }}
+            onClick={() => {
+              dismissDeliveredParcel(trip.id);
+              setTrips((current) => current.filter((item) => item.id !== trip.id));
+              refresh();
+            }}
             className="kt-touchable flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600"
             aria-label={t("urrideParcel.notNow")}
           >

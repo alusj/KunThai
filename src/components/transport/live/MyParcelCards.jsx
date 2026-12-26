@@ -6,12 +6,16 @@ import { shortErrorToast } from "../../../Backend/services/friendlyErrorService"
 import { savedSessionUserId } from "../../../Backend/services/notificationListCache";
 import { showToast } from "../../../Backend/services/toastService";
 import { t, useI18n } from "../../../i18n";
+import { closeEndedParcel, isEndedParcel, parcelCardsToShow } from "../../services/myParcelCards";
 import { fetchMyParcels, sayParcelNotMine } from "../../services/parcelHandoverService";
 import StepButton from "../shared/StepButton";
 import TripStageLine from "../shared/TripStageLine";
 import VehicleEmoji from "../shared/VehicleEmoji";
 
 const POLL_MS = 20_000;
+// The server lets go of an ended delivery after 30 minutes; asking now and then
+// takes its card off a screen that stays open.
+const ENDED_POLL_MS = 5 * 60_000;
 const BEFORE_PICKUP = ["accepted", "arrived", "start_requested"];
 
 /**
@@ -29,7 +33,7 @@ export default function MyParcelCards({ onSeeRider }) {
     runRef.current = run;
     try {
       const next = await fetchMyParcels();
-      if (runRef.current === run) setParcels(next);
+      if (runRef.current === run) setParcels(parcelCardsToShow(next, savedSessionUserId()));
     } catch {
       // No connection for a moment: the parcels on screen stay.
     }
@@ -56,20 +60,28 @@ export default function MyParcelCards({ onSeeRider }) {
     };
   }, [refresh]);
 
-  const following = parcels.some((parcel) => parcel.status !== "completed");
+  const pollMs = parcels.some((parcel) => !isEndedParcel(parcel)) ? POLL_MS : parcels.length ? ENDED_POLL_MS : 0;
   useEffect(() => {
-    if (!following) return undefined;
+    if (!pollMs) return undefined;
     const timer = window.setInterval(() => {
       if (document.visibilityState === "visible") refresh();
-    }, POLL_MS);
+    }, pollMs);
     return () => window.clearInterval(timer);
-  }, [following, refresh]);
+  }, [pollMs, refresh]);
+
+  // Off the screen with the tap; an answer still on its way is older.
+  function close(parcel) {
+    closeEndedParcel(savedSessionUserId(), parcel.tripId);
+    runRef.current += 1;
+    setParcels((current) => current.filter((item) => item.tripId !== parcel.tripId));
+  }
 
   return parcels.map((parcel) => (
     <MyParcelCard
       key={`${parcel.tripId}-${parcel.role}`}
       parcel={parcel}
       onSeeRider={onSeeRider}
+      onClose={() => close(parcel)}
       onRemoved={() => {
         runRef.current += 1;
         setParcels((current) => current.filter((item) => item.tripId !== parcel.tripId || item.role !== parcel.role));
@@ -81,17 +93,17 @@ export default function MyParcelCards({ onSeeRider }) {
 
 function parcelTitle(parcel, rider) {
   const collected = !BEFORE_PICKUP.includes(parcel.status);
+  if (isEndedParcel(parcel)) return t(parcel.role === "giver" ? "urrideParcel.parcelDelivered" : "urrideDelivery.people.getDone");
   if (parcel.role === "giver") return t(collected ? "urrideDelivery.people.giveDone" : "urrideDelivery.people.giveTitle", { rider });
-  if (parcel.status === "completed") return t("urrideDelivery.people.getDone");
   return collected ? t("urrideDelivery.people.getOnWay", { rider }) : t("urrideDelivery.people.getTitle");
 }
 
-function MyParcelCard({ parcel, onSeeRider, onRemoved }) {
+function MyParcelCard({ parcel, onSeeRider, onClose, onRemoved }) {
   useI18n();
   const [asking, setAsking] = useState(false);
   const [removing, setRemoving] = useState(false);
   const giver = parcel.role === "giver";
-  const done = parcel.status === "completed";
+  const done = isEndedParcel(parcel);
   const beforePickup = BEFORE_PICKUP.includes(parcel.status);
   const rider = parcel.riderName.trim().split(/\s+/)[0] || t("urrideParcel.rider");
   const booker = parcel.bookerName || t("urrideDelivery.account");
@@ -156,6 +168,8 @@ function MyParcelCard({ parcel, onSeeRider, onRemoved }) {
       ) : !giver && !done ? (
         <p className="mt-3 text-sm font-semibold leading-5 text-slate-600">{t("urrideDelivery.people.getWait")}</p>
       ) : null}
+
+      {done ? <StepButton tone="quiet" className="mt-3 h-11" label={t("common.close")} onClick={onClose} data-testid="my-parcel-close" /> : null}
 
       {position && onSeeRider ? (
         <button type="button" onClick={() => onSeeRider(parcel, position)} className="kt-touchable mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-2xl bg-slate-950 px-4 text-sm font-black text-white" data-testid="my-parcel-see-rider">
