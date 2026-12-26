@@ -38,3 +38,25 @@ test("the copy never stays over the real screen", () => {
   assert.match(hook, /maxWaitMs: COVER_MAX_MS/);
   assert.match(hook, /addEventListener\("pointerdown", behind\.used/);
 });
+
+test("a tap near the left edge shows nothing, or the iPhone drops the tap", () => {
+  // The back arrow stands there. iOS sends no click when something hidden
+  // comes into view between the finger's touch and its lift.
+  const step = (name, next) => hook.slice(hook.indexOf(`      ${name}(`), hook.indexOf(`      ${next}(`));
+  const touched = step("touched", "pulled").replace(/\/\/.*$/gm, "");
+  assert.match(touched, /pull = /);
+  assert.doesNotMatch(touched, /show\(|setOutline\(|style/);
+  assert.match(step("pulled", "released"), /if \(!fingerPulls\(pull, touch\)\) return;[\s\S]*show\("behind"\)/);
+  assert.match(marketplace, /onTouchStart=\{behind\.touched\}\s*onTouchMove=\{behind\.pulled\}/);
+
+  const source = hook.slice(hook.indexOf("export function fingerPulls"), hook.indexOf("/** Whether a finger has already"));
+  const pullPx = Number(hook.match(/const PULL_PX = (\d+);/)[1]);
+  const fingerPulls = new Function("PULL_PX", `${source.replace("export ", "")}; return fingerPulls;`)(pullPx);
+  const start = { x: 38, y: 40 };
+  const at = (x, y) => ({ clientX: 38 + x, clientY: 40 + y });
+  assert.equal(fingerPulls(start, at(0, 0)), false);
+  assert.equal(fingerPulls(start, at(6, 3)), false, "a finger that is not quite still is still a tap");
+  assert.equal(fingerPulls(start, at(14, 40)), false, "scrolling down");
+  assert.equal(fingerPulls(start, at(-40, 0)), false);
+  assert.equal(fingerPulls(start, at(13, 10)), true, "up before the dashboard moves, at 16 px");
+});

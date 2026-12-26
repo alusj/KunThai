@@ -12,8 +12,10 @@ import { NAV_TRANSITION_MS } from "../shared/navigationMotion";
 // then built under the copy, at the same place, and the copy lifts.
 const COVER_MAX_MS = 900;
 const COVER_FADE_MS = 140;
-// A back swipe starts this near the left edge (useBackSwipe.js).
+// A back swipe starts this near the left edge, and moves the dashboard once
+// the finger has gone 16 px (useBackSwipe.js).
 const EDGE_PX = 190;
+const PULL_PX = 12;
 // A swipe that was let go leaves the copy a moment, while the dashboard settles.
 const SWIPE_REST_MS = 700;
 
@@ -30,6 +32,8 @@ export function useBuyerScreenBehind(dashboardOpen) {
     let left = null; // { snapshot, scrollY } of the buyer's screen
     let timer = 0;
     let covering = null;
+    let pull = null; // where a finger touched the left side
+    let pulling = false;
 
     const show = (level) => {
       const node = copyRef.current;
@@ -50,6 +54,8 @@ export function useBuyerScreenBehind(dashboardOpen) {
       window.clearTimeout(timer);
       covering = null;
       left = null;
+      pull = null;
+      pulling = false;
       setOutline(false);
       if (copyRef.current) copyRef.current.style.cssText = "";
       hostRef.current?.replaceChildren();
@@ -76,16 +82,30 @@ export function useBuyerScreenBehind(dashboardOpen) {
         if (!left?.snapshot) setOutline(true);
         show("behind");
       },
-      // A finger at the left edge may be about to pull the dashboard aside.
+      // Nothing may come into view on a touch alone: the iPhone takes that for
+      // a menu opening under the finger and drops the tap, so the back arrow
+      // and every button near the left edge did nothing.
       touched(event) {
         const touch = event.touches?.[0];
-        if (touch && touch.clientX <= EDGE_PX && event.currentTarget.contains(event.target)) {
-          window.clearTimeout(timer);
-          if (!left?.snapshot) setOutline(true);
-          show("behind");
-        }
+        pull = touch && event.touches.length === 1 && touch.clientX <= EDGE_PX && event.currentTarget.contains(event.target)
+          ? { x: touch.clientX, y: touch.clientY }
+          : null;
+      },
+      // The finger is pulling the dashboard aside.
+      pulled(event) {
+        const touch = event.touches?.[0];
+        if (!pull || !touch) return;
+        if (!fingerPulls(pull, touch)) return;
+        pull = null;
+        pulling = true;
+        window.clearTimeout(timer);
+        if (!left?.snapshot) setOutline(true);
+        show("behind");
       },
       released() {
+        pull = null;
+        if (!pulling) return;
+        pulling = false;
         later(hide, SWIPE_REST_MS);
       },
       closed() {
@@ -145,6 +165,12 @@ export function useBuyerScreenBehind(dashboardOpen) {
   }, [behind]);
 
   return { buyerRef, copyRef, hostRef, outline, behind };
+}
+
+/** Whether a finger that touched at `start` is pulling to the right by now. */
+export function fingerPulls(start, touch) {
+  const across = touch.clientX - start.x;
+  return across >= PULL_PX && across > Math.abs(touch.clientY - start.y);
 }
 
 /** Whether a finger has already pulled the dashboard off the screen. */

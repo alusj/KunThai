@@ -426,6 +426,7 @@ export default function Marketplace({ active = true, nav, setNav, onActivityChan
           key="business"
           ref={businessStageRef}
           onTouchStart={behind.touched}
+          onTouchMove={behind.pulled}
           onTouchEnd={businessClosing ? undefined : behind.released}
           onTouchCancel={businessClosing ? undefined : behind.released}
           className={`${businessClosing ? "kt-explore-stack-leave-right" : "kt-explore-stack-enter"} kt-mobile-viewport relative z-[1]`}
