@@ -13,10 +13,13 @@ import CenteredModal from "../../shared/CenteredModal";
 import {
   subscribeNotificationSeen,
 } from "../../../Backend/services/notificationSeenStore";
+import { lastOperationCount } from "../../../Backend/services/urrideOperationCount";
 import { fetchTransportOperationBadgeState } from "../../services/transportHeaderService";
 import { onLiveActivity } from "../../../Backend/services/liveActivity";
 import { PLATFORM_NOTIFICATIONS_CHANGED_EVENT } from "../../../Backend/services/surfaceNotificationModels";
 import { useI18n, t } from "../../../i18n";
+
+const NO_ACTIVITY = { bookingCount: 0, notificationCount: 0, totalCount: 0, bookingItems: [] };
 
 export default function Header({
   accountHint = null,
@@ -42,7 +45,7 @@ export default function Header({
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [radarOpen, setRadarOpen] = useState(false);
   const [passengerNotificationCount, setPassengerNotificationCount] = useState(0);
-  const [operatorActivity, setOperatorActivity] = useState({ bookingCount: 0, notificationCount: 0, totalCount: 0, bookingItems: [] });
+  const [operatorActivity, setOperatorActivity] = useState(() => lastOperationCount(operatorAccount, companyAccount) || NO_ACTIVITY);
   const [fleetPickerOpen, setFleetPickerOpen] = useState(false);
   const operatorBadgeCount = operatorActivity.totalCount;
 
@@ -91,7 +94,7 @@ export default function Header({
 
     async function refreshOperatorBadge() {
       if (!operatorAccount?.id && !companyAccount?.id) {
-        if (alive) setOperatorActivity({ bookingCount: 0, notificationCount: 0, totalCount: 0 });
+        if (alive) setOperatorActivity(NO_ACTIVITY);
         return;
       }
 
@@ -99,10 +102,13 @@ export default function Header({
         const state = await fetchTransportOperationBadgeState(operatorAccount, companyAccount);
         if (alive) setOperatorActivity(state);
       } catch {
-        if (alive) setOperatorActivity({ bookingCount: 0, notificationCount: 0, totalCount: 0 });
+        // Keep the number shown; the next refresh asks again.
       }
     }
 
+    // Accounts that were still loading: their last count, until the fresh one.
+    const last = lastOperationCount(operatorAccount, companyAccount);
+    if (last) setOperatorActivity(last);
     refreshOperatorBadge();
     // Events below drive live updates; this interval is only a missed-event
     // backstop, so it can run infrequently to save Egress.

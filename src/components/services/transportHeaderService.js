@@ -3,6 +3,7 @@ import { getUnseenNotificationCount } from "../../Backend/services/notificationS
 import { fetchCompanyPlatformNotifications } from "../../Backend/services/surfaceNotificationService";
 import { fetchCompanyNotificationPreferences, readCompanyNotificationPreferences } from "../../Backend/services/transportCompanyNotificationPreferences";
 import { buildCompanyNotices, buildOperatorNotices, urrideNoticeScope } from "../../Backend/services/urrideNotices";
+import { nextOperationCountOrder, rememberOperationCount } from "../../Backend/services/urrideOperationCount";
 import { fetchCampaignInbox } from "../../Backend/services/campaigns/campaignDeliveryService";
 import { fetchActiveTrips } from "./passengerTransportService";
 import { getTransportCompanyBookingQueue } from "./transportCompanyService";
@@ -206,6 +207,7 @@ async function companyPreferences(companyAccount) {
 export async function fetchTransportOperationBadgeState(operatorAccount, companyAccount) {
   // Notification ids and scopes mirror the operator/company workspaces. Booking
   // counts stay tied to the live action queues and only clear after a status action.
+  const order = nextOperationCountOrder();
   const companyAccess = companyAccount?.access || {};
   const canViewCompanyBookings = Boolean(
     companyAccess.isOwner || companyAccess.canViewAllBookings || companyAccess.operatorId,
@@ -282,11 +284,13 @@ export async function fetchTransportOperationBadgeState(operatorAccount, company
 
   const bookingCount = Number(operatorState.bookingCount || 0) + Number(companyState.bookingCount || 0);
   const notificationCount = Number(operatorState.notificationCount || 0) + Number(companyState.notificationCount || 0);
-  return {
+  const state = {
     bookingCount,
     notificationCount,
     totalCount: bookingCount + notificationCount,
     bookingItems: [...operatorState.bookingItems, ...companyState.bookingItems],
     notificationItems: [...operatorState.notificationItems, ...companyState.notificationItems],
   };
+  rememberOperationCount(operatorAccount, companyAccount, order, state);
+  return state;
 }
