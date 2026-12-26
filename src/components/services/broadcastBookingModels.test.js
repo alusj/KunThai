@@ -103,6 +103,26 @@ test("wider waves, the last call and the moment to expand", () => {
   assert.equal(one.sentKey, "urrideBroadcastBooking.sentToOne");
 });
 
+test("everybody is asked at once: one time left, until the booking stops waiting", () => {
+  const snapshot = normalizeBroadcastSnapshot(serverSnapshot({ radius_km: 30, ends_at: iso(290_000) }), { receivedAt: NOW });
+  const first = broadcastView(snapshot, { now: NOW });
+  assert.equal(first.waveKey, "urrideBroadcastBooking.waveFirst");
+  assert.deepEqual(first.waveValues, { radius: 30 });
+  assert.equal(first.countdownKey, "urrideReach.timeLeft");
+  assert.deepEqual(first.countdownValues, { time: "4:50" });
+
+  // The next round (new operators only) is still asked for on time, and is
+  // never called a wider search.
+  const later = broadcastView({ ...snapshot, wave: 2 }, { now: NOW + 36_000 });
+  assert.equal(later.expandDue, true);
+  assert.equal(later.waveKey, "urrideBroadcastBooking.waveFirst");
+  assert.deepEqual(later.countdownValues, { time: "4:14" });
+  assert.equal(broadcastView(snapshot, { now: NOW + 291_000 }).countdownKey, "");
+
+  const created = snapshotFromCreateResult({ openBookingId: "g", notifiedCount: 4, radiusKm: 30, wave: 1, maxWave: 4, endsAt: iso(300_000), mode: "broadcast" }, { now: NOW });
+  assert.deepEqual(broadcastView(created, { now: NOW }).countdownValues, { time: "5:00" });
+});
+
 test("settled and legacy views never ask to expand", () => {
   for (const status of ["accepted", "expired", "cancelled"]) {
     const view = broadcastView(normalizeBroadcastSnapshot(serverSnapshot({ status }), { receivedAt: NOW }), { now: NOW + 60_000 });

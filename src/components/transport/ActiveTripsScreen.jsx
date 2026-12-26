@@ -127,7 +127,14 @@ export default function ActiveTripsScreen({ onBack, onViewFleet, onShowVerificat
 
   useEffect(() => {
     loadTrips();
-    return subscribePassengerTrips(loadTrips);
+    const unsubscribe = subscribePassengerTrips(loadTrips);
+    // Also when the request was still going out as this screen opened and the
+    // live line has not said so yet.
+    window.addEventListener("transport-booking-created", loadTrips);
+    return () => {
+      unsubscribe();
+      window.removeEventListener("transport-booking-created", loadTrips);
+    };
   }, [loadTrips]);
 
   // A trip opened from its live card or an alert is on the Active tab. Once

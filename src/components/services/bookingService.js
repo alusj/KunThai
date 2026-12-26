@@ -1,20 +1,24 @@
 import supabase from "../../Backend/lib/supabaseClient";
 import { supportTicketPriority } from "./transportSupportPriority";
 import { friendlyErrorMessage } from "../../Backend/services/friendlyErrorService";
-import { assertNotOwnFleets, toSelfActionError } from "../../Backend/services/selfActionGuard";
+import { toSelfActionError } from "../../Backend/services/selfActionGuard";
 import { getActiveCountryProfile, getCountryCurrencyCode } from "../../data/globalCountryProfiles";
 import { calculateFleetFare } from "./transportPricingService";
 import { defaultFleetService } from "./fleetServiceOffer";
 import { FRONT_PICTURE_KINDS, saveFrontPicture } from "../../Backend/services/frontPictureService";
+import { announceBookingCreated } from "./bookingNews";
 
 async function getCurrentPassenger(message = "Sign in to book transport.") {
-  const { data, error } = await supabase.auth.getUser();
-  if (error || !data?.user?.id) throw new Error(message);
+  // The session kept on the phone: no extra trip to the server before the
+  // booking itself, which the database checks against the same sign-in.
+  const { data, error } = await supabase.auth.getSession();
+  const user = data?.session?.user;
+  if (error || !user?.id) throw new Error(message);
 
-  const meta = data.user.user_metadata || {};
+  const meta = user.user_metadata || {};
   return {
-    id: data.user.id,
-    name: meta.full_name || meta.name || meta.username || data.user.email?.split("@")[0] || "Passenger",
+    id: user.id,
+    name: meta.full_name || meta.name || meta.username || user.email?.split("@")[0] || "Passenger",
   };
 }
 
@@ -57,46 +61,6 @@ function normalizeBookingFleets(booking, fallbackFleet) {
   });
 }
 
-function buildTripAlert({ trip, fleet, booking, passengerName, tripType, now }) {
-  const operatorId = fleet?.operatorRecordId || fleet?.operator_id || fleet?.operatorId || "";
-  if (!operatorId || !trip?.id) return null;
-
-  const pickup = String(booking.pickup || "").trim();
-  const dropoff = String(booking.dropoff || booking.destination || "").trim();
-  const phone = String(booking.phone || "").trim();
-  const body = [
-    `${passengerName} sent a ${tripType === "delivery" ? "delivery" : "ride"} request near your fleet.`,
-    pickup && dropoff ? `Route: ${pickup} to ${dropoff}.` : "",
-    phone ? `Passenger contact: ${phone}.` : "Passenger contact is available inside the request.",
-  ].filter(Boolean).join(" ");
-
-  return {
-    operator_id: operatorId,
-    alert_type: "passenger_request",
-    title: tripType === "delivery" ? "New delivery request" : "New ride request",
-    body,
-    action_label: "Open passenger request",
-    action_target: `trip:${trip.id}`,
-    status: "unread",
-    created_at: now,
-  };
-}
-
-async function notifyOperatorsAboutTrips({ trips, fleets, booking, passengerName, tripType, now }) {
-  const fleetById = new Map(fleets.map((fleet) => [String(fleet.id), fleet]));
-  const alerts = trips
-    .map((trip) => buildTripAlert({ trip, fleet: fleetById.get(String(trip.fleet_id)), booking, passengerName, tripType, now }))
-    .filter(Boolean);
-
-  if (!alerts.length) return;
-
-  try {
-    await supabase.from("transport_operator_alerts").insert(alerts);
-  } catch {
-    // Trip rows are the source of truth; alerts are an additional notification surface.
-  }
-}
-
 function shouldTryLegacyTripPayload(error) {
   const message = String(error?.message || "");
   return /column|schema cache|could not find/i.test(message);
@@ -118,8 +82,6 @@ export async function createTransportBooking(booking) {
   if (!targetFleets.length) {
     throw new Error("Choose at least one nearby operator before sending this booking.");
   }
-  // An operator never books their own fleet.
-  await assertNotOwnFleets(targetFleets.map((target) => target.id), passenger.id);
 
   const tripType = normalizeTripType(booking.mode, fleet);
   const passengerName = buildPassengerName(passenger, booking);
@@ -227,29 +189,20 @@ export async function createTransportBooking(booking) {
   }
 
   if (error) {
+    // An operator never books their own fleet (the database refuses it).
     const selfError = toSelfActionError(error);
     if (selfError !== error) throw selfError;
     throw new Error(friendlyErrorMessage(error, "Unable to send this booking to the operator."));
   }
 
   const trips = Array.isArray(data) ? data : [data].filter(Boolean);
-  // Optional front picture: saved before operators are told, so it is there
-  // when they open the request. Never fails the booking.
+  // The database told the operator the moment the trip was saved. The optional
+  // front picture follows on its own and never holds up or fails the booking.
   if (booking.frontPictureUrl) {
-    await saveFrontPicture(FRONT_PICTURE_KINDS.trip, trips.map((trip) => trip?.id), booking.frontPictureUrl);
+    saveFrontPicture(FRONT_PICTURE_KINDS.trip, trips.map((trip) => trip?.id), booking.frontPictureUrl).catch(() => {});
   }
-  await notifyOperatorsAboutTrips({ trips, fleets: targetFleets, booking, passengerName, tripType, now });
   const primaryTrip = trips[0] || null;
-
-  if (typeof window !== "undefined") {
-    window.dispatchEvent(new CustomEvent("transport-booking-created", {
-      detail: {
-        booking: primaryTrip,
-        trips,
-        notifiedFleetCount: trips.length,
-      },
-    }));
-  }
+  announceBookingCreated({ booking: primaryTrip, trips, notifiedFleetCount: trips.length });
 
   return {
     ...primaryTrip,

@@ -12,8 +12,9 @@ import {
 } from "./broadcastBookingModels";
 import { FRONT_PICTURE_KINDS, saveFrontPicture } from "../../Backend/services/frontPictureService";
 
-// UrRide broadcast bookings: the request goes to every available operator
-// nearby at once and the first to accept gets the trip. Every call falls back
+// UrRide broadcast bookings: the request goes at once to every operator nearby
+// who offers that service and vehicle, also with KunThai closed or Offline, and
+// the first to accept gets the trip. Every call falls back
 // to the older open booking when the 2026-10-15 migration is not applied yet.
 
 let broadcastUnavailable = false;
@@ -32,11 +33,11 @@ function markMissing(error) {
  * notifiedCount 0 means nobody of that type could be reached at all.
  */
 // Optional front picture of the pickup / drop-off: kept per open booking, so
-// operators in every wave see it. Never fails the booking.
+// everyone who gets the request sees it. Never holds up or fails the booking.
 export async function createBroadcastBooking(booking) {
   const result = await createBroadcastBookingRows(booking);
   if (booking?.frontPictureUrl && result?.openBookingId) {
-    await saveFrontPicture(FRONT_PICTURE_KINDS.openBooking, result.openBookingId, booking.frontPictureUrl);
+    saveFrontPicture(FRONT_PICTURE_KINDS.openBooking, result.openBookingId, booking.frontPictureUrl).catch(() => {});
   }
   return result;
 }
@@ -61,6 +62,7 @@ async function createBroadcastBookingRows(booking) {
     wave: Number(data.wave || 1),
     maxWave: Number(data.max_wave || 4),
     waveExpiresAt: data.wave_expires_at || null,
+    endsAt: data.ends_at || null,
     tripIds: Array.isArray(data.trip_ids) ? data.trip_ids : [],
     mode: "broadcast",
   };

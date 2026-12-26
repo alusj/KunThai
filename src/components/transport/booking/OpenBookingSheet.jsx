@@ -49,6 +49,7 @@ import { getBookingLocationInputValue, normalizeBookingLocationPoint } from "./b
 import { useI18n, t } from "../../../i18n";
 import { uiText as translateUi } from "../../../i18n/index.js";
 import { useLateHourGate } from "./useLateHourGate";
+import { getTrustedNow } from "../../../Backend/services/serverClock";
 import { useTransportPassengerSetting } from "../shared/useTransportPassengerSetting";
 import MultiSeatNotice from "../shared/MultiSeatNotice";
 import { getSavedAddressContact } from "../../shared/savedAddresses/savedAddressModel";
@@ -198,6 +199,10 @@ export default function OpenBookingSheet({ open, draft = null, onClose, onOpenTr
   // The booking just sent: the live "Finding an operator…" panel replaces the form.
   const [finding, setFinding] = useState(null);
   const findingPhaseRef = useRef("");
+  const sendingRef = useRef(false);
+  // Which opening of the sheet a request was sent from: closed and opened
+  // again meanwhile, its answer no longer belongs on screen.
+  const sessionRef = useRef(0);
 
   const isDelivery = mode === "delivery";
   const sender = useDeliverySender(open && isDelivery);
@@ -239,12 +244,15 @@ export default function OpenBookingSheet({ open, draft = null, onClose, onOpenTr
       kai.clear();
     }
     setNotice("");
+    // The exact time is asked for now, so Send doesn't have to wait for it.
+    getTrustedNow().catch(() => {});
     setShowCaution(!readCautionAccepted() ? "open" : draft?.mode === "delivery" && !readCautionAccepted(DELIVERY_CAUTION_KEY) ? "delivery" : "");
     setDontShowCaution(false);
     setFinding(null);
     findingPhaseRef.current = "";
     setSavedPlaces(getTransportSavedPlaces());
     setSession((value) => value + 1);
+    sessionRef.current += 1;
 
     let alive = true;
     getOnboardingProfile()
@@ -444,11 +452,22 @@ export default function OpenBookingSheet({ open, draft = null, onClose, onOpenTr
       longitude: pickupPoint?.lng ?? pickupPoint?.longitude ?? null,
       delivery: isDelivery,
     }).finally(() => { lateHourCheckingRef.current = false; });
-    if (!lateHourAccepted) return;
+    if (!lateHourAccepted || sendingRef.current) return;
+    sendingRef.current = true;
     setSending(true);
     setNotice("");
+    haptics.medium("transport");
+    // The search opens with the tap; the request goes out meanwhile. The form
+    // comes back, as it was, only when it could not be sent.
+    const thisSession = sessionRef.current;
+    const isShown = () => sessionRef.current === thisSession;
+    const show = (next) => {
+      if (!isShown()) return;
+      findingPhaseRef.current = next ? "searching" : "";
+      setFinding(next);
+    };
+    show({ sending: true });
     try {
-      haptics.medium("transport");
       const booking = await createBroadcastBooking({
         ...form,
         ...(isDelivery ? deliveryBookingFields(form, sender, parcelLabels()) : {}),
@@ -463,21 +482,25 @@ export default function OpenBookingSheet({ open, draft = null, onClose, onOpenTr
         scheduledAt: form.pickupTime === "schedule" ? form.scheduledAt : "",
       });
       if (!booking.notifiedCount) {
+        show(null);
         // Only when no operator of this vehicle exists in the country at all.
         const noOperators = translateUi("No {value0} operators are registered in your country yet. Try another vehicle.", { value0: translateUi(vehicle.displayName || vehicle.label) });
-        setNotice(noOperators);
-        setInviteNotice(noOperators);
+        if (isShown()) {
+          setNotice(noOperators);
+          setInviteNotice(noOperators);
+        }
         return;
       }
       sounds.success("transport");
       showToast(t("urrideBroadcastBooking.toastSent"), "success");
-      // Live panel: who it went to, the widening search, and who accepts.
-      findingPhaseRef.current = "searching";
-      setFinding(booking);
+      // Live panel: who it went to, how long they have, and who accepts.
+      show(booking);
     } catch (error) {
-      setNotice(inlineErrorMessage(error, translateUi("Unable to send this open booking.")));
+      show(null);
+      if (isShown()) setNotice(inlineErrorMessage(error, translateUi("Unable to send this open booking.")));
       showToast(shortErrorToast(error, "Open booking not sent"), "danger");
     } finally {
+      sendingRef.current = false;
       setSending(false);
     }
   }
@@ -622,6 +645,7 @@ export default function OpenBookingSheet({ open, draft = null, onClose, onOpenTr
 
           {finding ? (
             <FindingOperatorSheet
+              key={finding.openBookingId || "sending"}
               booking={finding}
               canRaiseFare={offerAmount > 0}
               onPhaseChange={(phase) => {

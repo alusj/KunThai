@@ -56,6 +56,7 @@ import { uiText as translateUi, useI18n as useUiLocale } from "../../../i18n/ind
 import { inlineErrorMessage } from "../../../Backend/services/friendlyErrorService";
 import { requestPreciseLocation } from "../../services/preciseLocationAccess";
 import { useLateHourGate } from "./useLateHourGate";
+import { getTrustedNow } from "../../../Backend/services/serverClock";
 import { useTransportPassengerSetting } from "../shared/useTransportPassengerSetting";
 import MultiSeatNotice from "../shared/MultiSeatNotice";
 import { bookingServiceFor, defaultFleetService, fleetServices } from "../../services/fleetServiceOffer";
@@ -249,6 +250,11 @@ export default function TransportBookingDrawer({ open, target, onClose, onCreate
       : "";
   const sendBlockMessage = requirementMessage || fleetMessage;
   const canSendBooking = !submitting && !routeLoading && !requirementMessage && bookingTargetFleets.length > 0;
+
+  // The exact time is asked for now, so Send doesn't have to wait for it.
+  useEffect(() => {
+    if (open) getTrustedNow().catch(() => {});
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -846,7 +852,7 @@ export default function TransportBookingDrawer({ open, target, onClose, onCreate
                     value={
                       isFleetBookable(displayFleet)
                         ? isDirectedBooking ? t("urride.booking.selectedActiveNow") : t("urride.booking.oneMatchingActive")
-                        : t("urride.booking.offlineAlerts", { status: displayFleet.lastActive || t("urride.booking.offlineFallback") })
+                        : t("urrideReach.offlineReached")
                     }
                   />
                   <InfoLine icon={FiCreditCard} label={t("urride.booking.fareLabel")} value={fareEstimate} />

@@ -13,7 +13,8 @@ function isVisible() {
 }
 
 /**
- * Live "Finding an operator…" panel shown after an open booking is sent.
+ * Live "Finding an operator…" panel. It opens the moment the passenger taps
+ * Send (booking.sending, no id yet) and goes on with the sent booking.
  * Polls the booking every 5 s while visible (and at once on any realtime
  * change of its requests), asks the server to widen the search when a wave
  * ends, and switches to the operator who accepted, an expiry message or the
@@ -22,7 +23,8 @@ function isVisible() {
 export default function FindingOperatorSheet({ booking, canRaiseFare = false, onContinue, onKeepSearching, onRetry, onRaiseFare, onClose, onPhaseChange }) {
   useI18n();
   const startedAt = useRef(Date.now());
-  const [snapshot, setSnapshot] = useState(() => snapshotFromCreateResult(booking, { now: startedAt.current }));
+  const sending = Boolean(booking?.sending);
+  const [snapshot, setSnapshot] = useState(() => (sending ? null : snapshotFromCreateResult(booking, { now: startedAt.current })));
   const [now, setNow] = useState(() => Date.now());
   const [trouble, setTrouble] = useState(false);
   const [cancelling, setCancelling] = useState(false);
@@ -146,6 +148,13 @@ export default function FindingOperatorSheet({ booking, canRaiseFare = false, on
               <FiRadio size={28} aria-hidden="true" />
             </span>
           </span>
+          {sending ? (
+            <div role="status" data-testid="finding-sending">
+              <h3 className="mt-4 text-xl font-black text-slate-950">{t("urrideReach.sendingTitle")}</h3>
+              <p className="mx-auto mt-2 max-w-xs text-sm font-semibold leading-6 text-slate-600">{t("urrideReach.sendingBody")}</p>
+            </div>
+          ) : (
+          <>
           <h3 className="mt-4 text-xl font-black text-slate-950">{t("urrideBroadcastBooking.findingTitle")}</h3>
           <p className="mt-1 text-sm font-black text-emerald-700" data-testid="finding-sent-count">{t(view.sentKey, view.sentValues)}</p>
           <p className="mt-3 inline-flex items-center gap-2 rounded-full bg-slate-100 px-3 py-1 text-xs font-black text-slate-700">
@@ -153,7 +162,7 @@ export default function FindingOperatorSheet({ booking, canRaiseFare = false, on
             {t("urrideBroadcastBooking.elapsed", { time: view.elapsedLabel })}
           </p>
           {view.waveKey ? <p className="mt-3 text-sm font-bold text-slate-700">{t(view.waveKey, view.waveValues)}</p> : null}
-          {view.countdownKey && view.secondsLeft > 0 ? (
+          {view.countdownKey ? (
             <p className="mt-1 text-xs font-semibold text-slate-500">{t(view.countdownKey, view.countdownValues)}</p>
           ) : null}
           <p className="mt-4 text-xs font-semibold leading-5 text-slate-500">
@@ -178,6 +187,8 @@ export default function FindingOperatorSheet({ booking, canRaiseFare = false, on
               {snapshot?.mode === "legacy" ? t("urrideBroadcastBooking.viewTrips") : t("urrideBroadcastBooking.keepSearching")}
             </button>
           </div>
+          </>
+          )}
         </section>
       ) : null}
 

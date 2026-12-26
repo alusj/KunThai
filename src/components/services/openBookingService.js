@@ -4,6 +4,7 @@ import { getActiveCountryProfile } from "../../data/globalCountryProfiles";
 import { fetchTransportFleets } from "./transportFleetService";
 import { buildFareOffers, toDbFleetType } from "./openBookingModels";
 import { isMissingRpcError } from "./liveDiscovery";
+import { announceBookingCreated } from "./bookingNews";
 
 export { buildFareOffers, collapseOpenBookingTrips, maxPassengersForVehicle, roundOfferAmount, toDbFleetType } from "./openBookingModels";
 
@@ -55,7 +56,7 @@ export async function createOpenBooking(booking) {
 // an open booking went out.
 export function announceOpenBooking(result) {
   if (typeof window === "undefined") return;
-  window.dispatchEvent(new CustomEvent("transport-booking-created", { detail: { openBooking: result } }));
+  announceBookingCreated({ openBooking: result });
   window.dispatchEvent(new CustomEvent(OPEN_BOOKING_CREATED_EVENT, { detail: result }));
 }
 

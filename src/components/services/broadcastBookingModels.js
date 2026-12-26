@@ -73,6 +73,8 @@ export function normalizeBroadcastSnapshot(data, { receivedAt = Date.now() } = {
     pendingCount: Number(data.pending_count || 0),
     createdAt: toTime(data.created_at),
     waveExpiresAt: toTime(data.wave_expires_at),
+    // When the booking stops waiting for an answer (null on an older database).
+    endsAt: toTime(data.ends_at),
     // Server clock minus ours, so countdowns do not drift with a wrong phone clock.
     clockOffsetMs: serverNow === null ? 0 : serverNow - receivedAt,
     message: data.message || "",
@@ -108,6 +110,7 @@ export function snapshotFromCreateResult(result, { now = Date.now() } = {}) {
     pendingCount: Number(result.notifiedCount || 0),
     createdAt: now,
     waveExpiresAt: result.mode === "legacy" ? null : waveExpiresAt ?? now + BROADCAST_WAVE_SECONDS * 1000,
+    endsAt: result.mode === "legacy" ? null : toTime(result.endsAt),
     clockOffsetMs: 0,
     message: "",
     accepted: null,
@@ -153,7 +156,8 @@ export function formatClock(totalSeconds) {
  * so the component only renders:
  *   phase: searching | accepted | expired | cancelled
  *   waveKey / waveValues: "Searching within 5 km…" or "Searching a wider area (10 km)…"
- *   countdownKey / countdownValues: time left in this wave (next widening or last call)
+ *   countdownKey / countdownValues: how long operators still have to answer
+ *     (on an older database: until the next widening, or the last call)
  *   expandDue: the wave is over and the app should ask the server to widen
  */
 export function broadcastView(snapshot, { now = Date.now(), startedAt = null } = {}) {
@@ -175,7 +179,8 @@ export function broadcastView(snapshot, { now = Date.now(), startedAt = null } =
   let expandDue = false;
 
   if (phase === "searching" && snapshot.mode === "broadcast" && snapshot.radiusKm !== null) {
-    waveKey = (snapshot.wave || 1) > 1 ? "urrideBroadcastBooking.waveWider" : "urrideBroadcastBooking.waveFirst";
+    // Everybody within reach is asked at once, so later rounds are not "wider".
+    waveKey = (snapshot.wave || 1) > 1 && !snapshot.endsAt ? "urrideBroadcastBooking.waveWider" : "urrideBroadcastBooking.waveFirst";
     waveValues = { radius: snapshot.radiusKm };
     if (snapshot.waveExpiresAt !== null) {
       secondsLeft = Math.max(0, Math.ceil((snapshot.waveExpiresAt - serverNow) / 1000));
@@ -183,6 +188,13 @@ export function broadcastView(snapshot, { now = Date.now(), startedAt = null } =
       countdownKey = lastWave ? "urrideBroadcastBooking.lastWaveIn" : "urrideBroadcastBooking.nextWaveIn";
       countdownValues = { seconds: secondsLeft };
       expandDue = secondsLeft <= 0;
+    }
+    if (snapshot.endsAt) {
+      const answerSeconds = Math.max(0, Math.ceil((snapshot.endsAt - serverNow) / 1000));
+      countdownKey = answerSeconds > 0 ? "urrideReach.timeLeft" : "";
+      countdownValues = { time: formatClock(answerSeconds) };
+    } else if (!secondsLeft) {
+      countdownKey = "";
     }
   }
 
