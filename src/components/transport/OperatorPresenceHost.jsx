@@ -7,7 +7,7 @@ import {
   startOperatorLiveLocation,
   stopOperatorLiveLocation,
 } from "../services/operatorLiveLocationService";
-import { applyDueOnlineHours } from "../services/operatorOnlineHoursService";
+import { applyDueOnlineHours, ONLINE_HOURS_SWITCHED_EVENT } from "../services/operatorOnlineHoursService";
 import OperatorBackgroundLocationSheet from "./OperatorBackgroundLocationSheet";
 
 const HOURS_CHECK_MS = 15_000;
@@ -86,7 +86,12 @@ export default function OperatorPresenceHost({ userId = "" }) {
       resume();
       followHours();
     };
+    // Went online by accepting a request: share the position right away.
+    const onSwitched = (event) => {
+      if (event.detail?.fleets?.some((fleet) => fleet.active)) resume();
+    };
     document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener(ONLINE_HOURS_SWITCHED_EVENT, onSwitched);
     window.addEventListener("online", followHours);
 
     return () => {
@@ -95,6 +100,7 @@ export default function OperatorPresenceHost({ userId = "" }) {
       window.clearInterval(hoursTimer);
       window.removeEventListener("online", followHours);
       document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener(ONLINE_HOURS_SWITCHED_EVENT, onSwitched);
       // Signing out (or switching account) stops sharing the old account's
       // position, including the native background watcher.
       stopOperatorLiveLocation();

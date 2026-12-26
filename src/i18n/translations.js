@@ -5,6 +5,7 @@
 import { URRIDE } from "./urride";
 import { URRIDE_BACKGROUND_LOCATION } from "./urrideBackgroundLocation";
 import { URRIDE_BROADCAST_BOOKING } from "./urrideBroadcastBooking";
+import { URRIDE_REACH } from "./urrideReach";
 import { URRIDE_DELETE_COMPANY } from "./urrideDeleteCompany";
 import { PHONE_OWNERSHIP } from "./phoneOwnership";
 import { KAI_LISTING_FIX } from "./kaiListingFix";
@@ -60125,6 +60126,10 @@ for (const [locale, section] of Object.entries(URRIDE_BACKGROUND_LOCATION)) {
   if (TRANSLATIONS[locale]) {
     TRANSLATIONS[locale].urrideBackgroundLocation = section;
   }
+}
+
+for (const [locale, section] of Object.entries(URRIDE_REACH)) {
+  if (TRANSLATIONS[locale]) TRANSLATIONS[locale].urrideReach = section;
 }
 
 for (const [locale, section] of Object.entries(URRIDE_BROADCAST_BOOKING)) {

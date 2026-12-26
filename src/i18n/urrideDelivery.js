@@ -49,7 +49,7 @@ export const URRIDE_DELIVERY = {
       roleBody: "KunThai is a technology company. UrRide connects you with people who send parcels. KunThai does not drive, own your vehicle or employ you, and cannot physically protect, rescue or reach you during a delivery.",
       check1: "Check the sender's name, the parcel and the drop-off in the app. Look at the parcel before you take it.",
     },
-    op: { sends: "Sends a parcel", senderConfirmed: "The sender confirmed who they are and what is inside.", collectFrom: "Collect from", deliverTo: "Deliver to", callSender: "Call sender", goOnline: "Go online to accept." },
+    op: { sends: "Sends a parcel", senderConfirmed: "The sender confirmed who they are and what is inside.", collectFrom: "Collect from", deliverTo: "Deliver to", callSender: "Call sender" },
     doing: { accepting: "Accepting…", declining: "Declining…", cancelling: "Cancelling…", saving: "Saving…", asking: "Asking passenger…", checkingCode: "Checking code…", starting: "Starting…" },
     people: {
       whoReceives: "Who receives it?",
@@ -146,7 +146,7 @@ export const URRIDE_DELIVERY = {
       roleBody: "KunThai est une entreprise technologique. UrRide vous met en relation avec des personnes qui envoient des colis. KunThai ne conduit pas, ne possède pas votre véhicule, ne vous emploie pas et ne peut pas vous protéger, vous secourir ou vous rejoindre pendant une livraison.",
       check1: "Vérifiez le nom de l'expéditeur, le colis et l'adresse de livraison dans l'application. Regardez le colis avant de le prendre.",
     },
-    op: { sends: "Envoie un colis", senderConfirmed: "L'expéditeur a confirmé son identité et le contenu.", collectFrom: "Récupérer chez", deliverTo: "Livrer à", callSender: "Appeler l'expéditeur", goOnline: "Passez en ligne pour accepter." },
+    op: { sends: "Envoie un colis", senderConfirmed: "L'expéditeur a confirmé son identité et le contenu.", collectFrom: "Récupérer chez", deliverTo: "Livrer à", callSender: "Appeler l'expéditeur" },
     doing: { accepting: "Acceptation…", declining: "Refus…", cancelling: "Annulation…", saving: "Enregistrement…", asking: "Demande au passager…", checkingCode: "Vérification du code…", starting: "Démarrage…" },
     people: {
       whoReceives: "Qui le reçoit ?",
@@ -243,7 +243,7 @@ export const URRIDE_DELIVERY = {
       roleBody: "KunThai es una empresa de tecnología. UrRide te conecta con personas que envían paquetes. KunThai no conduce, no es dueña de tu vehículo ni te contrata, y no puede protegerte, rescatarte ni llegar hasta ti durante una entrega.",
       check1: "Comprueba en la aplicación el nombre del remitente, el paquete y el destino. Mira el paquete antes de llevártelo.",
     },
-    op: { sends: "Envía un paquete", senderConfirmed: "El remitente confirmó quién es y qué hay dentro.", collectFrom: "Recoger de", deliverTo: "Entregar a", callSender: "Llamar al remitente", goOnline: "Conéctate para aceptar." },
+    op: { sends: "Envía un paquete", senderConfirmed: "El remitente confirmó quién es y qué hay dentro.", collectFrom: "Recoger de", deliverTo: "Entregar a", callSender: "Llamar al remitente" },
     doing: { accepting: "Aceptando…", declining: "Rechazando…", cancelling: "Cancelando…", saving: "Guardando…", asking: "Preguntando al pasajero…", checkingCode: "Comprobando el código…", starting: "Empezando…" },
     people: {
       whoReceives: "¿Quién lo recibe?",
@@ -340,7 +340,7 @@ export const URRIDE_DELIVERY = {
       roleBody: "KunThai 是一家科技公司。UrRide 为你和寄包裹的人牵线。KunThai 不开车，不拥有你的车辆，也不雇用你，配送途中无法在现场保护、救援或赶到你身边。",
       check1: "在应用中核对寄件人姓名、包裹和送达地点。取件前先看一看包裹。",
     },
-    op: { sends: "寄送一个包裹", senderConfirmed: "寄件人已确认身份和包裹内容。", collectFrom: "取件处", deliverTo: "送达处", callSender: "致电寄件人", goOnline: "请上线后再接单。" },
+    op: { sends: "寄送一个包裹", senderConfirmed: "寄件人已确认身份和包裹内容。", collectFrom: "取件处", deliverTo: "送达处", callSender: "致电寄件人" },
     doing: { accepting: "正在接受…", declining: "正在拒绝…", cancelling: "正在取消…", saving: "正在保存…", asking: "正在询问乘客…", checkingCode: "正在核对验证码…", starting: "正在开始…" },
     people: {
       whoReceives: "谁来收件？",
@@ -437,7 +437,7 @@ export const URRIDE_DELIVERY = {
       roleBody: "KunThai شركة تقنية. يربطك UrRide بأشخاص يرسلون طرودًا. لا تقود KunThai ولا تملك مركبتك ولا توظفك، ولا يمكنها حمايتك أو إنقاذك أو الوصول إليك أثناء التوصيل.",
       check1: "تحقق من اسم المرسل والطرد ومكان التسليم في التطبيق. انظر إلى الطرد قبل أن تأخذه.",
     },
-    op: { sends: "يرسل طردًا", senderConfirmed: "أكّد المرسل هويته ومحتوى الطرد.", collectFrom: "الاستلام من", deliverTo: "التسليم إلى", callSender: "اتصل بالمرسل", goOnline: "اتصل بالخدمة لتتمكن من القبول." },
+    op: { sends: "يرسل طردًا", senderConfirmed: "أكّد المرسل هويته ومحتوى الطرد.", collectFrom: "الاستلام من", deliverTo: "التسليم إلى", callSender: "اتصل بالمرسل" },
     doing: { accepting: "جارٍ القبول…", declining: "جارٍ الرفض…", cancelling: "جارٍ الإلغاء…", saving: "جارٍ الحفظ…", asking: "جارٍ سؤال الراكب…", checkingCode: "جارٍ التحقق من الرمز…", starting: "جارٍ البدء…" },
     people: {
       whoReceives: "من سيستلمه؟",
@@ -534,7 +534,7 @@ export const URRIDE_DELIVERY = {
       roleBody: "A KunThai é uma empresa de tecnologia. A UrRide liga-o a pessoas que enviam encomendas. A KunThai não conduz, não é dona do seu veículo nem o emprega, e não o pode proteger, socorrer ou alcançar durante uma entrega.",
       check1: "Confirme na aplicação o nome do remetente, a encomenda e o destino. Veja a encomenda antes de a levar.",
     },
-    op: { sends: "Envia um pacote", senderConfirmed: "O remetente confirmou quem é e o que há dentro.", collectFrom: "Coletar com", deliverTo: "Entregar para", callSender: "Ligar para o remetente", goOnline: "Fique online para aceitar." },
+    op: { sends: "Envia um pacote", senderConfirmed: "O remetente confirmou quem é e o que há dentro.", collectFrom: "Coletar com", deliverTo: "Entregar para", callSender: "Ligar para o remetente" },
     doing: { accepting: "Aceitando…", declining: "Recusando…", cancelling: "Cancelando…", saving: "Salvando…", asking: "Perguntando ao passageiro…", checkingCode: "Verificando o código…", starting: "Iniciando…" },
     people: {
       whoReceives: "Quem recebe?",
@@ -631,7 +631,7 @@ export const URRIDE_DELIVERY = {
       roleBody: "KunThai एक टेक्नोलॉजी कंपनी है। UrRide आपको पार्सल भेजने वालों से जोड़ता है। KunThai गाड़ी नहीं चलाता, आपका वाहन उसका नहीं है, आप उसके कर्मचारी नहीं हैं, और डिलीवरी के दौरान वह मौके पर आपकी रक्षा या मदद नहीं कर सकता।",
       check1: "ऐप में भेजने वाले का नाम, पार्सल और पहुँचाने की जगह देखें। लेने से पहले पार्सल देख लें।",
     },
-    op: { sends: "पार्सल भेज रहे हैं", senderConfirmed: "भेजने वाले ने अपनी पहचान और सामान की पुष्टि की है।", collectFrom: "यहाँ से लें", deliverTo: "यहाँ पहुँचाएँ", callSender: "भेजने वाले को कॉल करें", goOnline: "स्वीकार करने के लिए ऑनलाइन हों।" },
+    op: { sends: "पार्सल भेज रहे हैं", senderConfirmed: "भेजने वाले ने अपनी पहचान और सामान की पुष्टि की है।", collectFrom: "यहाँ से लें", deliverTo: "यहाँ पहुँचाएँ", callSender: "भेजने वाले को कॉल करें" },
     doing: { accepting: "स्वीकार हो रहा है…", declining: "मना किया जा रहा है…", cancelling: "रद्द हो रहा है…", saving: "सेव हो रहा है…", asking: "यात्री से पूछ रहे हैं…", checkingCode: "कोड जाँच रहे हैं…", starting: "शुरू हो रहा है…" },
     people: {
       whoReceives: "इसे कौन लेगा?",
@@ -728,7 +728,7 @@ export const URRIDE_DELIVERY = {
       roleBody: "KunThai একটি প্রযুক্তি প্রতিষ্ঠান। UrRide আপনাকে পার্সেল পাঠানো মানুষদের সঙ্গে যুক্ত করে। KunThai গাড়ি চালায় না, আপনার গাড়ির মালিক নয়, আপনাকে নিয়োগ দেয় না, এবং ডেলিভারির সময় সরাসরি আপনাকে রক্ষা বা উদ্ধার করতে পারে না।",
       check1: "অ্যাপে প্রেরকের নাম, পার্সেল ও পৌঁছানোর জায়গা দেখে নিন। নেওয়ার আগে পার্সেলটি দেখুন।",
     },
-    op: { sends: "একটি পার্সেল পাঠাচ্ছেন", senderConfirmed: "প্রেরক নিজের পরিচয় ও ভেতরের জিনিস নিশ্চিত করেছেন।", collectFrom: "এখান থেকে নিন", deliverTo: "এখানে দিন", callSender: "প্রেরককে কল করুন", goOnline: "গ্রহণ করতে অনলাইনে আসুন।" },
+    op: { sends: "একটি পার্সেল পাঠাচ্ছেন", senderConfirmed: "প্রেরক নিজের পরিচয় ও ভেতরের জিনিস নিশ্চিত করেছেন।", collectFrom: "এখান থেকে নিন", deliverTo: "এখানে দিন", callSender: "প্রেরককে কল করুন" },
     doing: { accepting: "গ্রহণ করা হচ্ছে…", declining: "প্রত্যাখ্যান করা হচ্ছে…", cancelling: "বাতিল করা হচ্ছে…", saving: "সেভ হচ্ছে…", asking: "যাত্রীকে জিজ্ঞাসা করা হচ্ছে…", checkingCode: "কোড যাচাই হচ্ছে…", starting: "শুরু হচ্ছে…" },
     people: {
       whoReceives: "কে এটি গ্রহণ করবেন?",
@@ -825,7 +825,7 @@ export const URRIDE_DELIVERY = {
       roleBody: "KunThai adalah perusahaan teknologi. UrRide menghubungkan Anda dengan orang yang mengirim paket. KunThai tidak mengemudi, tidak memiliki kendaraan Anda, tidak mempekerjakan Anda, dan tidak dapat melindungi, menolong, atau mendatangi Anda selama pengantaran.",
       check1: "Periksa nama pengirim, paket, dan tujuan di aplikasi. Lihat paketnya sebelum Anda bawa.",
     },
-    op: { sends: "Mengirim paket", senderConfirmed: "Pengirim sudah mengonfirmasi identitas dan isi paket.", collectFrom: "Ambil dari", deliverTo: "Antar ke", callSender: "Telepon pengirim", goOnline: "Online dulu untuk menerima." },
+    op: { sends: "Mengirim paket", senderConfirmed: "Pengirim sudah mengonfirmasi identitas dan isi paket.", collectFrom: "Ambil dari", deliverTo: "Antar ke", callSender: "Telepon pengirim" },
     doing: { accepting: "Menerima…", declining: "Menolak…", cancelling: "Membatalkan…", saving: "Menyimpan…", asking: "Bertanya ke penumpang…", checkingCode: "Memeriksa kode…", starting: "Memulai…" },
     people: {
       whoReceives: "Siapa yang menerima?",
@@ -922,7 +922,7 @@ export const URRIDE_DELIVERY = {
       roleBody: "KunThai ایک ٹیکنالوجی کمپنی ہے۔ UrRide آپ کو پارسل بھیجنے والوں سے ملاتا ہے۔ KunThai گاڑی نہیں چلاتا، آپ کی گاڑی کا مالک نہیں، آپ کو ملازم نہیں رکھتا، اور ڈیلیوری کے دوران موقع پر آپ کی حفاظت یا مدد نہیں کر سکتا۔",
       check1: "ایپ میں بھیجنے والے کا نام، پارسل اور پہنچانے کی جگہ دیکھیں۔ لینے سے پہلے پارسل دیکھ لیں۔",
     },
-    op: { sends: "پارسل بھیج رہے ہیں", senderConfirmed: "بھیجنے والے نے اپنی شناخت اور سامان کی تصدیق کی ہے۔", collectFrom: "یہاں سے لیں", deliverTo: "یہاں پہنچائیں", callSender: "بھیجنے والے کو کال کریں", goOnline: "قبول کرنے کے لیے آن لائن ہوں۔" },
+    op: { sends: "پارسل بھیج رہے ہیں", senderConfirmed: "بھیجنے والے نے اپنی شناخت اور سامان کی تصدیق کی ہے۔", collectFrom: "یہاں سے لیں", deliverTo: "یہاں پہنچائیں", callSender: "بھیجنے والے کو کال کریں" },
     doing: { accepting: "قبول ہو رہا ہے…", declining: "انکار ہو رہا ہے…", cancelling: "منسوخ ہو رہا ہے…", saving: "محفوظ ہو رہا ہے…", asking: "مسافر سے پوچھ رہے ہیں…", checkingCode: "کوڈ چیک ہو رہا ہے…", starting: "شروع ہو رہا ہے…" },
     people: {
       whoReceives: "اسے کون وصول کرے گا؟",
@@ -1019,7 +1019,7 @@ export const URRIDE_DELIVERY = {
       roleBody: "KunThai — технологическая компания. UrRide связывает вас с людьми, которые отправляют посылки. KunThai не водит, не владеет вашим транспортом, не нанимает вас и не может физически защитить вас или приехать к вам во время доставки.",
       check1: "Проверьте в приложении имя отправителя, посылку и адрес доставки. Осмотрите посылку, прежде чем взять её.",
     },
-    op: { sends: "Отправляет посылку", senderConfirmed: "Отправитель подтвердил свою личность и содержимое.", collectFrom: "Забрать у", deliverTo: "Доставить", callSender: "Позвонить отправителю", goOnline: "Выйдите онлайн, чтобы принять." },
+    op: { sends: "Отправляет посылку", senderConfirmed: "Отправитель подтвердил свою личность и содержимое.", collectFrom: "Забрать у", deliverTo: "Доставить", callSender: "Позвонить отправителю" },
     doing: { accepting: "Принимаем…", declining: "Отклоняем…", cancelling: "Отменяем…", saving: "Сохраняем…", asking: "Спрашиваем пассажира…", checkingCode: "Проверяем код…", starting: "Начинаем…" },
     people: {
       whoReceives: "Кто получает?",
@@ -1116,7 +1116,7 @@ export const URRIDE_DELIVERY = {
       roleBody: "KunThai はテクノロジー企業です。UrRide はあなたと荷物を送る人をつなぎます。KunThai は運転せず、あなたの車両を所有せず、あなたを雇用していません。配達中にあなたを現場で守ったり、救助したり、駆けつけたりすることはできません。",
       check1: "アプリで送り主の名前、荷物、届け先を確認してください。受け取る前に荷物を見てください。",
     },
-    op: { sends: "荷物を送ります", senderConfirmed: "送り主が本人と中身を確認しました。", collectFrom: "集荷先", deliverTo: "お届け先", callSender: "送り主に電話", goOnline: "引き受けるにはオンラインにしてください。" },
+    op: { sends: "荷物を送ります", senderConfirmed: "送り主が本人と中身を確認しました。", collectFrom: "集荷先", deliverTo: "お届け先", callSender: "送り主に電話" },
     doing: { accepting: "引き受け中…", declining: "辞退中…", cancelling: "キャンセル中…", saving: "保存中…", asking: "乗客に確認中…", checkingCode: "コードを確認中…", starting: "開始中…" },
     people: {
       whoReceives: "受け取る人は？",
@@ -1213,7 +1213,7 @@ export const URRIDE_DELIVERY = {
       roleBody: "KunThai ही तंत्रज्ञान कंपनी आहे. UrRide तुम्हाला पार्सल पाठवणाऱ्यांशी जोडते. KunThai गाडी चालवत नाही, तुमच्या वाहनाची मालक नाही, तुम्हाला नोकरीवर ठेवत नाही, आणि डिलिव्हरीदरम्यान प्रत्यक्ष तुमचे संरक्षण किंवा मदत करू शकत नाही.",
       check1: "ॲपमध्ये पाठवणाऱ्याचे नाव, पार्सल आणि पोहोचवण्याचे ठिकाण तपासा. घेण्याआधी पार्सल पाहा.",
     },
-    op: { sends: "पार्सल पाठवत आहेत", senderConfirmed: "पाठवणाऱ्याने स्वतःची ओळख आणि आतील वस्तूंची पुष्टी केली आहे.", collectFrom: "इथून घ्या", deliverTo: "इथे द्या", callSender: "पाठवणाऱ्याला कॉल करा", goOnline: "स्वीकारण्यासाठी ऑनलाइन या." },
+    op: { sends: "पार्सल पाठवत आहेत", senderConfirmed: "पाठवणाऱ्याने स्वतःची ओळख आणि आतील वस्तूंची पुष्टी केली आहे.", collectFrom: "इथून घ्या", deliverTo: "इथे द्या", callSender: "पाठवणाऱ्याला कॉल करा" },
     doing: { accepting: "स्वीकारत आहे…", declining: "नाकारत आहे…", cancelling: "रद्द करत आहे…", saving: "सेव्ह होत आहे…", asking: "प्रवाशाला विचारत आहे…", checkingCode: "कोड तपासत आहे…", starting: "सुरू होत आहे…" },
     people: {
       whoReceives: "ते कोण घेणार?",
@@ -1310,7 +1310,7 @@ export const URRIDE_DELIVERY = {
       roleBody: "KunThai là công ty công nghệ. UrRide kết nối bạn với người gửi gói hàng. KunThai không lái xe, không sở hữu xe của bạn, không thuê bạn và không thể trực tiếp bảo vệ, cứu giúp hay đến chỗ bạn khi đang giao hàng.",
       check1: "Kiểm tra tên người gửi, gói hàng và nơi giao trong ứng dụng. Xem gói hàng trước khi nhận.",
     },
-    op: { sends: "Gửi một bưu kiện", senderConfirmed: "Người gửi đã xác nhận danh tính và thứ bên trong.", collectFrom: "Lấy từ", deliverTo: "Giao cho", callSender: "Gọi người gửi", goOnline: "Bật trực tuyến để nhận." },
+    op: { sends: "Gửi một bưu kiện", senderConfirmed: "Người gửi đã xác nhận danh tính và thứ bên trong.", collectFrom: "Lấy từ", deliverTo: "Giao cho", callSender: "Gọi người gửi" },
     doing: { accepting: "Đang nhận…", declining: "Đang từ chối…", cancelling: "Đang hủy…", saving: "Đang lưu…", asking: "Đang hỏi hành khách…", checkingCode: "Đang kiểm tra mã…", starting: "Đang bắt đầu…" },
     people: {
       whoReceives: "Ai nhận hàng?",
@@ -1407,7 +1407,7 @@ export const URRIDE_DELIVERY = {
       roleBody: "KunThai ist ein Technologieunternehmen. UrRide verbindet Sie mit Menschen, die Pakete senden. KunThai fährt nicht, besitzt Ihr Fahrzeug nicht, beschäftigt Sie nicht und kann Sie während einer Lieferung nicht vor Ort schützen, retten oder erreichen.",
       check1: "Prüfen Sie in der App den Namen des Absenders, das Paket und den Zielort. Sehen Sie sich das Paket an, bevor Sie es mitnehmen.",
     },
-    op: { sends: "Sendet ein Paket", senderConfirmed: "Der Absender hat bestätigt, wer er ist und was drin ist.", collectFrom: "Abholen bei", deliverTo: "Liefern an", callSender: "Absender anrufen", goOnline: "Geh online, um anzunehmen." },
+    op: { sends: "Sendet ein Paket", senderConfirmed: "Der Absender hat bestätigt, wer er ist und was drin ist.", collectFrom: "Abholen bei", deliverTo: "Liefern an", callSender: "Absender anrufen" },
     doing: { accepting: "Wird angenommen…", declining: "Wird abgelehnt…", cancelling: "Wird storniert…", saving: "Wird gespeichert…", asking: "Fahrgast wird gefragt…", checkingCode: "Code wird geprüft…", starting: "Startet…" },
     people: {
       whoReceives: "Wer nimmt es an?",

@@ -433,8 +433,8 @@ async function hydrateLiveFleets(rows) {
 }
 
 // Lists that include offline operators (Book a ride, Send delivery) keep an
-// offline company vehicle the company still lists; it shows its last seen
-// like a solo one.
+// offline company vehicle its operator could go online with; it shows its last
+// seen and can be booked like a solo one.
 function passengerVisibilityFilters(fleet, selection, includeOffline) {
   const companyShown = fleet.isVisibleToPassengers
     || (includeOffline && fleet.companyListed && fleet.activeStatus !== "active");
@@ -864,7 +864,7 @@ export async function findBookableFleetByCode(code) {
     const row = rows.find((item) => item.active_status === "active") || rows[0];
     if (!row) continue;
     const fleet = await fetchTransportFleetById(row.id).catch(() => null);
-    if (fleet && (!fleet.isCompanyFleet || fleet.isVisibleToPassengers)) return fleet;
+    if (fleet && (!fleet.isCompanyFleet || fleet.isVisibleToPassengers || fleet.companyListed)) return fleet;
   }
   return null;
 }

@@ -80,6 +80,12 @@ export function saveOnlineHours({ fleetId = "", companyFleetId = "", enabled, da
   });
 }
 
+/** A vehicle that just went online on the server, for the screens showing it. */
+export function announceVehicleOnline(fleetId) {
+  if (!fleetId || typeof window === "undefined") return;
+  window.dispatchEvent(new CustomEvent(ONLINE_HOURS_SWITCHED_EVENT, { detail: { fleets: [{ fleetId, active: true }] } }));
+}
+
 // Something is due: ask the server to do it now, then tell the dashboard where
 // each vehicle stands. False when there was nothing to do.
 export async function applyDueOnlineHours(now = Date.now()) {

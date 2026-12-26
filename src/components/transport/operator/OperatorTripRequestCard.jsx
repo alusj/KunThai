@@ -12,7 +12,7 @@ import TripLiveLocationControls from "../live/TripLiveLocationControls";
 import { formatTripPickupTime } from "../shared/pickupTime";
 import StepButton from "../shared/StepButton";
 import TripStageLine from "../shared/TripStageLine";
-import { isTripWorkingNow, onTheWayState, requestClash, tripPickupTime } from "../shared/tripTiming";
+import { isLaterPickup, isTripWorkingNow, onTheWayState, requestClash, tripPickupTime } from "../shared/tripTiming";
 import MiniRow from "./MiniRow";
 
 // One booking as the operator answers it: accept or decline, then each step of
@@ -386,7 +386,7 @@ export default function OperatorTripRequestCard({ passenger, account, isActive, 
           <StepButton
             onClick={() => runAction("accepted", { fareAmount })}
             busy={pending === "accepted"}
-            disabled={!isActive || busy}
+            disabled={busy}
             tone={stepTone}
             icon={FiCheck}
             label={t("urride.opDash.accept")}
@@ -404,7 +404,8 @@ export default function OperatorTripRequestCard({ passenger, account, isActive, 
             data-testid="operator-decline"
             className={compact ? "h-12 px-5" : "h-11 self-end"}
           />
-          {!isActive ? <p className={`text-xs font-bold leading-5 text-gray-600 ${compact ? "col-span-2" : "sm:col-span-3"}`}>{t("urrideDelivery.op.goOnline")}</p> : null}
+          {/* Offline: the server puts the vehicle online with the same tap. */}
+          {!isActive && !isLaterPickup(passenger.raw?.scheduled_at) ? <p className={`text-xs font-bold leading-5 text-gray-600 ${compact ? "col-span-2" : "sm:col-span-3"}`}>{t("urrideReach.acceptGoesOnline")}</p> : null}
         </div>
       ) : null}
 
@@ -453,7 +454,7 @@ export default function OperatorTripRequestCard({ passenger, account, isActive, 
           <StepButton
             onClick={() => (isDelivery ? openCodeStep("pickup") : runAction("arrived"))}
             busy={pending === "arrived"}
-            disabled={!isActive || busy}
+            disabled={busy}
             tone={stepTone}
             icon={isDelivery ? FiPackage : FiCheck}
             label={isDelivery ? t("urrideParcel.itemCollected") : t("urride.opDash.markArrived")}
@@ -477,7 +478,7 @@ export default function OperatorTripRequestCard({ passenger, account, isActive, 
         <StepButton
           onClick={() => runAction("start_requested")}
           busy={pending === "start_requested"}
-          disabled={!isActive || busy}
+          disabled={busy}
           label={t("urride.opDash.requestStart")}
           busyLabel={t("urrideDelivery.doing.asking")}
           data-testid="operator-request-start"

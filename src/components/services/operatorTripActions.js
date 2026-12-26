@@ -1,10 +1,12 @@
 import { showToast } from "../../Backend/services/toastService";
 import { inlineErrorMessage, shortErrorToast } from "../../Backend/services/friendlyErrorService";
 import { t } from "../../i18n";
+import { isLaterPickup } from "../transport/shared/tripTiming";
 import { acceptOpenBookingRequest } from "./broadcastBookingService";
 import { acceptReasonKey } from "./broadcastBookingModels";
 import { markTransportTripOnTheWay, requestTransportTripStart, updateTransportTripStatus } from "./bookingService";
 import { collectParcel, deliverParcel } from "./parcelHandoverService";
+import { announceVehicleOnline } from "./operatorOnlineHoursService";
 import { rememberOperatorTripStep } from "./transportOperatorAccountService";
 
 // One tap on a trip step (Accept, Decline, Arrived, Item collected…), from the
@@ -50,6 +52,9 @@ export async function saveOperatorTripStep(trip, step, patch = {}) {
       if (!outcome.ok) return outcome;
     } else row = await updateTransportTripStatus(trip.id, step, step === "cancelled" ? { ...patch, endedBy: "operator" } : patch);
     const saved = rememberOperatorTripStep(trip, step, row);
+    // Accepting put the vehicle online if it was not (a pickup for later leaves
+    // it as it is): the dashboard and position sharing follow.
+    if (step === "accepted" && !isLaterPickup(trip.raw?.scheduled_at)) announceVehicleOnline(trip.raw?.fleet_id);
     sayStepSaved(step);
     return { ok: true, trip: saved };
   } catch (error) {

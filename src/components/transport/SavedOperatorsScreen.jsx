@@ -8,6 +8,7 @@ import { useI18n, t } from "../../i18n";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../i18n/index.js";
 import { inlineErrorMessage, shortErrorToast } from "../../Backend/services/friendlyErrorService";
 import FleetTypeIcon from "./shared/FleetTypeIcon";
+import { canBookFleet } from "../services/fleetServiceOffer";
 
 export default function SavedOperatorsScreen({ onBack, onViewFleet, onShowVerification, onOpenBooking }) {
   useI18n();
@@ -155,10 +156,10 @@ export default function SavedOperatorsScreen({ onBack, onViewFleet, onShowVerifi
                       label: saved.fleet?.displayType,
                     },
                   })}
-                  disabled={saved.fleet?.activeStatus !== "active"}
+                  disabled={!canBookFleet(saved.fleet)}
                   className="h-10 rounded-2xl bg-green-600 px-4 text-sm font-bold text-white hover:bg-green-700 disabled:bg-gray-200 disabled:text-gray-500"
                 >
-                  {saved.fleet?.activeStatus === "active" ? t("urride.saved.openBooking") : t("urride.saved.offline")}
+                  {canBookFleet(saved.fleet) ? t("urride.saved.openBooking") : t("urride.saved.offline")}
                 </button>
                 <button
                   type="button"

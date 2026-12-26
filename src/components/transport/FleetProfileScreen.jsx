@@ -42,7 +42,7 @@ import { t as i18nText } from "../../i18n/index";
 import SaveOperatorButton from "./SaveOperatorButton";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../i18n/index.js";
 import { inlineErrorMessage } from "../../Backend/services/friendlyErrorService";
-import { bookingServiceFor, fleetServices } from "../services/fleetServiceOffer";
+import { bookingServiceFor, canBookFleet, fleetServices } from "../services/fleetServiceOffer";
 import { parcelKindLabel } from "./booking/deliveryFormSupport";
 import FleetTypeIcon from "./shared/FleetTypeIcon";
 import { useFleetOpened } from "./shared/useFleetSeen";
@@ -367,9 +367,9 @@ export default function FleetProfileScreen({ fleetId, service = "", onBack, onOp
           <section className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm">
             <h3 className="text-sm font-black uppercase tracking-[0.18em] text-slate-400">{t("urride.fleetProfile.passengerActions")}</h3>
             <div className="mt-4 grid gap-2">
-              {bookingServices.map((mode) => (
+              {canBookFleet(fleet) ? bookingServices.map((mode) => (
                 <BookButton key={mode} mode={mode} className="h-12" onClick={() => openBookingRequest(mode)} />
-              ))}
+              )) : null}
               {contactPhone ? (
                 <a
                   href={`tel:${contactPhone}`}
@@ -506,9 +506,14 @@ function OperatorIdentityCard({
           <InfoLine icon={FiShield} text={status.shortText} />
         </div>
         <div className="grid gap-2 sm:min-w-44">
-          {isActive ? services.map((mode) => (
-            <BookButton key={mode} mode={mode} className="h-11" onClick={() => onBook(mode)} />
-          )) : (
+          {canBookFleet(fleet) ? (
+            <>
+              {services.map((mode) => (
+                <BookButton key={mode} mode={mode} className="h-11" onClick={() => onBook(mode)} />
+              ))}
+              {isActive ? null : <p className="text-xs font-semibold leading-5 text-slate-500">{t("urrideReach.offlineReached")}</p>}
+            </>
+          ) : (
             <button type="button" disabled className="h-11 rounded-2xl bg-slate-200 px-4 text-sm font-black text-slate-500">
               {t("urride.fleetProfile.fleetOffline")}
             </button>

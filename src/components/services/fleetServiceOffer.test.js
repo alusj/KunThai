@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { defaultFleetService, fleetOffersService } from "./fleetServiceOffer.js";
+import { canBookFleet, defaultFleetService, fleetOffersService } from "./fleetServiceOffer.js";
 
 test("trip controls decide, whatever was chosen at registration", () => {
   // Registered for rides, then: rides off, deliveries on.
@@ -28,4 +28,12 @@ test("without known trip controls the registration category is used", () => {
   assert.equal(fleetOffersService({ serviceCategory: "Delivery" }, "ride"), false);
   assert.equal(defaultFleetService({ serviceCategory: "Delivery" }), "delivery");
   assert.equal(fleetOffersService(null, "ride"), false);
+});
+
+test("an offline operator can be booked; a company vehicle its company took off the list cannot", () => {
+  assert.equal(canBookFleet({ activeStatus: "active" }), true);
+  assert.equal(canBookFleet({ activeStatus: "offline" }), true);
+  assert.equal(canBookFleet({ activeStatus: "offline", isCompanyFleet: true, companyListed: true }), true);
+  assert.equal(canBookFleet({ activeStatus: "offline", isCompanyFleet: true, companyListed: false }), false);
+  assert.equal(canBookFleet(null), false);
 });

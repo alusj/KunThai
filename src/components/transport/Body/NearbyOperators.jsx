@@ -38,6 +38,7 @@ import LocationAccuracyNote from "../shared/LocationAccuracyNote";
 import FleetTypeIcon from "../shared/FleetTypeIcon";
 import { liveDistanceLine, liveDistanceText } from "../shared/liveDistanceText";
 import { useFleetSeen } from "../shared/useFleetSeen";
+import { canBookFleet } from "../../services/fleetServiceOffer";
 
 function matchesQuery(operator, query) {
   const term = String(query || "").trim().toLowerCase();
@@ -599,10 +600,10 @@ function OperatorCard({ operator, pickup, destination, onViewFleet, onViewCompan
               label: operator.displayType,
             },
           })}
-          disabled={!isActive}
+          disabled={!canBookFleet(operator)}
           className="h-10 rounded-xl border border-sky-300 bg-white px-3 text-xs font-black text-sky-800 transition hover:bg-sky-50 disabled:border-slate-200 disabled:bg-white disabled:text-slate-400"
         >
-          {isActive ? t("urride.operators.openBooking") : t("urride.operators.offline")}
+          {canBookFleet(operator) ? t("urride.operators.openBooking") : t("urride.operators.offline")}
         </button>
         <button
           type="button"

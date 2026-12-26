@@ -20,6 +20,7 @@ import GrowLocalShareCard, { GrowLocalListEnd } from "../shared/GrowLocalShareCa
 import FleetTypeIcon from "./shared/FleetTypeIcon";
 import { liveDistanceLine } from "./shared/liveDistanceText";
 import { useFleetSeen } from "./shared/useFleetSeen";
+import { canBookFleet } from "../services/fleetServiceOffer";
 
 function filterFleetsForSelection(items, selection) {
   return selection.verifiedOnly
@@ -374,11 +375,12 @@ function FleetListCard({ fleet, onViewCompany, onViewFleet, onShowVerification, 
         <button
           type="button"
           onClick={onOpenBooking}
-          disabled={!isActive}
+          disabled={!canBookFleet(fleet)}
           className="h-10 rounded-2xl border border-sky-300 bg-white px-4 text-sm font-semibold text-sky-800 transition hover:bg-sky-50 disabled:border-slate-200 disabled:bg-white disabled:text-slate-400"
         >
-          {isActive ? t("urride.fleetList.openBooking") : t("urride.fleetList.offline")}
+          {canBookFleet(fleet) ? t("urride.fleetList.openBooking") : t("urride.fleetList.offline")}
         </button>
+        {!isActive && canBookFleet(fleet) ? <p className="text-xs font-semibold leading-5 text-gray-500 lg:max-w-44 lg:text-right">{t("urrideReach.offlineReached")}</p> : null}
 
         <button
           type="button"
