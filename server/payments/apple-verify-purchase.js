@@ -25,7 +25,7 @@ export default async function handler(req, res) {
 
     const transaction = verifyAppleJws(req.body?.signedTransaction);
     const product = checkCreditTransaction(transaction, { userId: user.id });
-    const { amountMinor, currency } = transactionAmount(transaction, product);
+    const { amountMinor, currency, source } = transactionAmount(transaction, product);
 
     const { data: wallet, error } = await adminClient.rpc("apple_grant_visibility_credits", {
       p_user_id: user.id,
@@ -37,6 +37,7 @@ export default async function handler(req, res) {
       p_currency: currency,
       p_environment: String(transaction.environment || ""),
       p_storefront: String(transaction.storefront || ""),
+      p_amount_source: source,
     });
     if (error) {
       const message = String(error.message || "");

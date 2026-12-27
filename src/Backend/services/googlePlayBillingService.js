@@ -16,6 +16,7 @@ import { Capacitor, registerPlugin } from "@capacitor/core";
 import supabase from "../lib/supabaseClient";
 import { apiUrl } from "../lib/apiUrl";
 import { APPLE_CREDIT_PRODUCT_IDS, creditsForAppleProduct } from "./appleIapService";
+import { isRetainedRefusal, shouldConsumeAfterRefusal } from "./googlePlayRefusals";
 
 const KunThaiPlayBilling = registerPlugin("KunThaiPlayBilling");
 
@@ -24,11 +25,10 @@ const KunThaiPlayBilling = registerPlugin("KunThaiPlayBilling");
 export const GOOGLE_PLAY_CREDIT_PRODUCT_IDS = APPLE_CREDIT_PRODUCT_IDS;
 export const creditsForGooglePlayProduct = creditsForAppleProduct;
 
-// Server answers after which retrying the same purchase can never succeed:
-// consume it so Google Play stops offering it. "wrong_account" is NOT here —
-// that purchase belongs to another KunThai account and is credited when it
-// signs in; "pending" waits for the payment.
-const FINAL_REFUSALS = new Set(["revoked", "unknown_product", "invalid_purchase"]);
+// Which refusals may consume a purchase: see googlePlayRefusals.js.
+// Tokens refused in this app session, so the "purchase" event that Google Play
+// repeats on every resume doesn't resend them; the next start tries again.
+const refusedThisSession = new Map();
 
 export function isGooglePlayBillingAvailable() {
   try {
@@ -68,6 +68,7 @@ function confirmPurchase(purchase) {
   const token = purchase?.purchaseToken;
   if (!token) return Promise.resolve({ status: "delayed" });
   if (purchase.purchaseState === "pending") return Promise.resolve({ status: "pending" });
+  if (refusedThisSession.has(token)) return Promise.resolve({ status: "refused", code: refusedThisSession.get(token) });
   if (!inFlight.has(token)) {
     inFlight.set(token, sendPurchase(purchase).finally(() => inFlight.delete(token)));
   }
@@ -100,14 +101,18 @@ async function sendPurchase({ purchaseToken, productId }) {
   }
 
   const code = String(result?.code || "");
-  if (FINAL_REFUSALS.has(code)) {
+  if (shouldConsumeAfterRefusal(code)) {
     await KunThaiPlayBilling.consume({ purchaseToken }).catch(() => {});
     log(`confirm ${productId}: refused (${code}), consumed`);
     return { status: "refused", code };
   }
   log(`confirm ${productId}: ${code || response.status}, will retry`);
   if (code === "pending") return { status: "pending" };
-  return code === "wrong_account" ? { status: "refused", code } : { status: "delayed" };
+  if (isRetainedRefusal(code)) {
+    refusedThisSession.set(purchaseToken, code);
+    return { status: "refused", code };
+  }
+  return { status: "delayed" };
 }
 
 // Runs the Google Play purchase sheet for one pack.

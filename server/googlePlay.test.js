@@ -7,14 +7,18 @@ import {
   GOOGLE_PLAY_PACKAGE_NAME,
   acknowledgeProductPurchase,
   checkCreditPurchase,
+  fetchOrder,
   fetchProductPurchase,
   googlePlayServiceAccount,
   isPurchaseVoided,
+  moneyToMinor,
+  purchaseAmount,
   purchaseEnvironment,
   serviceAccountAssertion,
 } from "./googlePlay.js";
 import { APPLE_CREDIT_PRODUCTS } from "./appleIap.js";
 import googleNotifications, { decodeDeveloperNotification } from "./payments/google-notifications.js";
+import { grantGooglePlayPurchase } from "./googlePlayGrant.js";
 
 const USER = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b";
 // A throwaway key generated per run; it signs nothing real.
@@ -207,4 +211,92 @@ test("refunds are confirmed in Google's Voided Purchases list, across pages", as
   // Google unreachable: a plain (retryable) error, never "not voided".
   const down = fakeFetch([["oauth2", { body: { access_token: "a" } }], ["/purchases/voidedpurchases", { status: 503 }]]);
   await assert.rejects(isPurchaseVoided({ purchaseToken: "t", account: account("voided-down"), fetchImpl: down.impl, now }), (error) => !error.code && /503/.test(error.message));
+});
+
+test("Google money becomes minor units in the buyer's currency", () => {
+  assert.deepEqual(moneyToMinor({ currencyCode: "EUR", units: "5", nanos: 990000000 }), { amountMinor: 599, currency: "EUR" });
+  assert.deepEqual(moneyToMinor({ currencyCode: "JPY", units: "900" }), { amountMinor: 900, currency: "JPY" });
+  assert.deepEqual(moneyToMinor({ currencyCode: "KWD", units: "1", nanos: 990000000 }), { amountMinor: 1990, currency: "KWD" });
+  assert.deepEqual(moneyToMinor({ currencyCode: "SLE", units: "149", nanos: 500000000 }), { amountMinor: 14950, currency: "SLE" });
+  assert.equal(moneyToMinor({ currencyCode: "USD", units: "0" }).amountMinor, 0);
+  assert.equal(moneyToMinor({ units: "5" }).amountMinor, 0);
+});
+
+test("a Google Play purchase is recorded at the order's total, else the USD list price", () => {
+  const product = GOOGLE_PLAY_CREDIT_PRODUCTS["app.kunthai.mobile.credits.150"];
+  const order = { state: "PROCESSED", total: { currencyCode: "INR", units: "999", nanos: 0 } };
+  assert.deepEqual(purchaseAmount(order, product), { amountMinor: 99900, currency: "INR", source: "store_price" });
+  assert.deepEqual(purchaseAmount(null, product), { amountMinor: 1199, currency: "USD", source: "list_price" });
+  // A promo code that charged nothing still records the list price.
+  assert.deepEqual(purchaseAmount({ state: "PROCESSED", total: { currencyCode: "USD", units: "0" } }, product), { amountMinor: 1199, currency: "USD", source: "list_price" });
+  assert.deepEqual(purchaseAmount({ state: "CANCELED", total: { currencyCode: "INR", units: "999" } }, product), { amountMinor: 1199, currency: "USD", source: "list_price" });
+});
+
+test("orders.get is asked for the purchase's order; no answer means no order", async () => {
+  const { impl, calls } = fakeFetch([
+    ["oauth2", { body: { access_token: "orders-token", expires_in: 3600 } }],
+    ["/orders/GPA.3300-1234-5678-90123", { body: { orderId: "GPA.3300-1234-5678-90123", total: { currencyCode: "GHS", units: "95" } } }],
+  ]);
+  const order = await fetchOrder({ orderId: "GPA.3300-1234-5678-90123", account: account("orders"), fetchImpl: impl });
+  assert.equal(order.total.currencyCode, "GHS");
+  assert.ok(calls.some((call) => call.url.endsWith(`/applications/${GOOGLE_PLAY_PACKAGE_NAME}/orders/GPA.3300-1234-5678-90123`)));
+  assert.equal(await fetchOrder({ orderId: "", account: account("orders"), fetchImpl: impl }), null);
+  assert.equal(await fetchOrder({ orderId: "bad/../id", account: account("orders"), fetchImpl: impl }), null);
+  const denied = fakeFetch([["oauth2", { body: { access_token: "a" } }], ["/orders/", { status: 403, body: {} }]]);
+  assert.equal(await fetchOrder({ orderId: "GPA.1", account: account("orders-denied"), fetchImpl: denied.impl }), null);
+  const broken = async () => { throw new Error("network down"); };
+  assert.equal(await fetchOrder({ orderId: "GPA.1", account: account("orders-broken"), fetchImpl: broken }), null);
+});
+
+function fakeAdminClient({ rpcError = null, row = {} } = {}) {
+  const rpcCalls = [];
+  const inserts = [];
+  return {
+    rpcCalls,
+    inserts,
+    rpc: async (name, args) => {
+      rpcCalls.push({ name, args });
+      return rpcError ? { data: null, error: rpcError } : { data: [{ balance: 300 }], error: null };
+    },
+    from: (table) => ({
+      select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { id: "p1", user_id: USER, credits: 150, ...row } }) }) }) }),
+      insert: async (value) => { inserts.push({ table, value }); return { error: null }; },
+    }),
+  };
+}
+
+test("credits are granted with the local amount and its source", async () => {
+  const product = checkCreditPurchase(purchase(), { userId: USER });
+  const { impl } = fakeFetch([
+    ["oauth2", { body: { access_token: "grant-token" } }],
+    ["/orders/", { body: { state: "PROCESSED", total: { currencyCode: "NGN", units: "4900" } } }],
+  ]);
+  const adminClient = fakeAdminClient({ row: { amount_minor: 490000, currency: "NGN" } });
+  const result = await grantGooglePlayPurchase({ adminClient, userId: USER, purchase: purchase(), product, account: account("grant"), fetchImpl: impl });
+  assert.equal(result.balance, 300);
+  const { name, args } = adminClient.rpcCalls[0];
+  assert.equal(name, "google_play_grant_visibility_credits");
+  assert.equal(args.p_amount_minor, 490000);
+  assert.equal(args.p_currency, "NGN");
+  assert.equal(args.p_amount_source, "store_price");
+  assert.equal(args.p_credits, 150);
+  assert.match(adminClient.inserts[0].value.body, /Google Play payment of NGN 4,900\.00/);
+
+  // Google gives no order: still granted, at the list price.
+  const noOrder = fakeFetch([["oauth2", { body: { access_token: "grant-token-2" } }], ["/orders/", { status: 404, body: {} }]]);
+  const fallback = fakeAdminClient();
+  await grantGooglePlayPurchase({ adminClient: fallback, userId: USER, purchase: purchase(), product, account: account("grant-404"), fetchImpl: noOrder.impl });
+  assert.equal(fallback.rpcCalls[0].args.p_amount_minor, 1199);
+  assert.equal(fallback.rpcCalls[0].args.p_currency, "USD");
+  assert.equal(fallback.rpcCalls[0].args.p_amount_source, "list_price");
+});
+
+test("a licence tester's purchase is granted as a test and the buyer is told no money was charged", async () => {
+  const tester = purchase({ purchaseType: 0, orderId: "" });
+  const product = checkCreditPurchase(tester, { userId: USER });
+  const adminClient = fakeAdminClient({ row: { is_test: true, amount_minor: 1199, currency: "USD" } });
+  await grantGooglePlayPurchase({ adminClient, userId: USER, purchase: tester, product, account: account("tester"), fetchImpl: fakeFetch([]).impl });
+  assert.equal(adminClient.rpcCalls[0].args.p_environment, "Test");
+  assert.match(adminClient.inserts[0].value.body, /test purchase, so no money was charged/);
+  assert.doesNotMatch(adminClient.inserts[0].value.body, /payment of/);
 });

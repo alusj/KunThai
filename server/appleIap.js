@@ -9,6 +9,8 @@
 // needed. Nothing here logs a transaction body or a token.
 import { X509Certificate, createPublicKey, verify as verifySignature } from "node:crypto";
 
+import { currencyExponent } from "./visibilityCreditPayments.js";
+
 export const APPLE_BUNDLE_ID = "app.kunthai.mobile";
 
 // Credits per consumable product. The app shows Apple's price; the server only
@@ -114,15 +116,25 @@ export function verifyAppleJws(jws, { rootPem = APPLE_ROOT_CA_G3_PEM, now = Date
 }
 
 // Amount actually charged, in minor units of `currency`. StoreKit 2 transactions
-// (iOS 16+) carry `price` in milli-units; older ones fall back to the USD list price.
+// (iOS 16+) carry `price` in milliunits: the price times 1000, whatever the
+// currency (https://developer.apple.com/documentation/appstoreserverapi/price).
+// Minor units depend on the currency's decimals: 5990 USD milliunits -> 599
+// cents, 500000 JPY milliunits -> 500 yen, 1990 KWD milliunits -> 1990 fils.
+// Older transactions without a price fall back to the USD list price.
+export function milliunitsToMinor(milliunits, currency) {
+  const milli = Number(milliunits);
+  if (!Number.isFinite(milli) || milli <= 0) return 0;
+  const exponent = currencyExponent(currency);
+  return Math.round((milli * 10 ** exponent) / 1000);
+}
+
 export function transactionAmount(transaction, product) {
   const currency = String(transaction?.currency || "").toUpperCase();
-  const price = Number(transaction?.price);
-  if (/^[A-Z]{3}$/.test(currency) && Number.isFinite(price) && price > 0) {
-    const minor = Math.round(price / 10);
-    if (minor > 0) return { amountMinor: minor, currency };
+  if (/^[A-Z]{3}$/.test(currency)) {
+    const minor = milliunitsToMinor(transaction?.price, currency);
+    if (minor > 0) return { amountMinor: minor, currency, source: "store_price" };
   }
-  return { amountMinor: product.usdMinor, currency: "USD" };
+  return { amountMinor: product.usdMinor, currency: "USD", source: "list_price" };
 }
 
 // KunThai's rules for a verified transaction before credits are added.

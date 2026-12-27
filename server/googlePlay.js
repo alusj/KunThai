@@ -8,6 +8,7 @@
 import { createSign } from "node:crypto";
 
 import { APPLE_CREDIT_PRODUCTS } from "./appleIap.js";
+import { currencyExponent } from "./visibilityCreditPayments.js";
 
 export const GOOGLE_PLAY_PACKAGE_NAME = "app.kunthai.mobile";
 
@@ -99,10 +100,11 @@ async function accessToken(account, fetchImpl) {
   return cachedToken.value;
 }
 
-async function publisherRequest(path, { method = "GET", account, fetchImpl = fetch } = {}) {
+async function publisherRequest(path, { method = "GET", account, fetchImpl = fetch, signal } = {}) {
   const token = await accessToken(account, fetchImpl);
   return fetchImpl(`${API_BASE}/${GOOGLE_PLAY_PACKAGE_NAME}/${path}`, {
     method,
+    ...(signal ? { signal } : {}),
     headers: { Authorization: `Bearer ${token}`, ...(method === "POST" ? { "Content-Type": "application/json" } : {}) },
     ...(method === "POST" ? { body: "{}" } : {}),
   });
@@ -176,6 +178,45 @@ export async function acknowledgeProductPurchase({ productId, purchaseToken, acc
     { method: "POST", account, fetchImpl },
   );
   return response.ok;
+}
+
+// orders.get -> Order (Orders API; same "View financial data" permission as
+// the Voided Purchases API). `total` is what the buyer paid, in their own
+// currency, discounts and taxes included. Returns null when Google has no
+// answer (no order id for a licence tester, permission missing, timeout):
+// the purchase is still credited, only recorded at the USD list price.
+export async function fetchOrder({ orderId, account, fetchImpl = fetch }) {
+  const id = String(orderId || "").trim();
+  if (!id || id.length > 200 || !/^[\w.:-]+$/.test(id)) return null;
+  try {
+    const response = await publisherRequest(`orders/${encodeURIComponent(id)}`, { account, fetchImpl, signal: AbortSignal.timeout(5000) });
+    if (!response.ok) return null;
+    return await response.json();
+  } catch {
+    return null;
+  }
+}
+
+// google.type.Money { currencyCode, units, nanos } -> minor units, or 0.
+export function moneyToMinor(money) {
+  const currency = String(money?.currencyCode || "").toUpperCase();
+  if (!/^[A-Z]{3}$/.test(currency)) return { amountMinor: 0, currency };
+  const units = Number(money?.units || 0);
+  const nanos = Number(money?.nanos || 0);
+  if (!Number.isFinite(units) || !Number.isFinite(nanos)) return { amountMinor: 0, currency };
+  const exponent = currencyExponent(currency);
+  const minor = units * 10 ** exponent + Math.round(nanos / 10 ** (9 - exponent));
+  return { amountMinor: minor > 0 ? minor : 0, currency };
+}
+
+// The amount to record for a credit-worthy purchase: the order's total in the
+// buyer's currency when Google gives one, else the USD list price.
+export function purchaseAmount(order, product) {
+  if (order && String(order.state || "") !== "CANCELED") {
+    const { amountMinor, currency } = moneyToMinor(order.total);
+    if (amountMinor > 0) return { amountMinor, currency, source: "store_price" };
+  }
+  return { amountMinor: product.usdMinor, currency: "USD", source: "list_price" };
 }
 
 // KunThai's rules for a ProductPurchase before credits are added.

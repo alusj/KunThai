@@ -28,7 +28,9 @@ export const APPLE_CREDIT_PRODUCT_IDS = Object.freeze([
 // Server answers after which retrying the same transaction can never succeed:
 // finish it so StoreKit stops offering it. "wrong_account" is NOT here — that
 // purchase belongs to another KunThai account and is credited when it signs in.
-const FINAL_REFUSALS = new Set(["revoked", "unknown_product", "wrong_app"]);
+// "unknown_product" is NOT here either: a pack the server doesn't know yet is
+// kept unfinished and retried, so a paid transaction is never dropped.
+const FINAL_REFUSALS = new Set(["revoked", "wrong_app"]);
 
 export function creditsForAppleProduct(productId = "") {
   const credits = Number(String(productId).split(".").pop());

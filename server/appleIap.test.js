@@ -3,7 +3,7 @@ import { createPrivateKey, sign } from "node:crypto";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-import { APPLE_BUNDLE_ID, APPLE_CREDIT_PRODUCTS, checkCreditTransaction, transactionAmount, verifyAppleJws } from "./appleIap.js";
+import { APPLE_BUNDLE_ID, APPLE_CREDIT_PRODUCTS, checkCreditTransaction, milliunitsToMinor, transactionAmount, verifyAppleJws } from "./appleIap.js";
 
 // server/__fixtures__/apple-iap holds a TEST-ONLY certificate chain shaped like
 // Apple's (root -> intermediate with OID 1.2.840.113635.100.6.2.1 -> leaf with
@@ -83,7 +83,40 @@ test("the four packs keep the web rate (15 credits per US dollar) plus Apple's ~
 
 test("the amount recorded is what Apple charged, else the list price", () => {
   const product = APPLE_CREDIT_PRODUCTS["app.kunthai.mobile.credits.75"];
-  assert.deepEqual(transactionAmount({ price: 5990, currency: "usd" }, product), { amountMinor: 599, currency: "USD" });
-  assert.deepEqual(transactionAmount({}, product), { amountMinor: 599, currency: "USD" });
-  assert.deepEqual(transactionAmount({ price: 0, currency: "USD" }, product), { amountMinor: 599, currency: "USD" });
+  assert.deepEqual(transactionAmount({ price: 5990, currency: "usd" }, product), { amountMinor: 599, currency: "USD", source: "store_price" });
+  assert.deepEqual(transactionAmount({}, product), { amountMinor: 599, currency: "USD", source: "list_price" });
+  assert.deepEqual(transactionAmount({ price: 0, currency: "USD" }, product), { amountMinor: 599, currency: "USD", source: "list_price" });
+});
+
+test("Apple milliunits become the right minor units in every currency", () => {
+  const product = APPLE_CREDIT_PRODUCTS["app.kunthai.mobile.credits.75"];
+  // Two decimals: 5.99 EUR -> 599 cents.
+  assert.deepEqual(transactionAmount({ price: 5990, currency: "EUR" }, product), { amountMinor: 599, currency: "EUR", source: "store_price" });
+  // No decimals: ¥500 -> 500 (the old divide-by-10 recorded 50,000).
+  assert.deepEqual(transactionAmount({ price: 500000, currency: "JPY" }, product), { amountMinor: 500, currency: "JPY", source: "store_price" });
+  assert.equal(milliunitsToMinor(9900000, "KRW"), 9900);
+  assert.equal(milliunitsToMinor(990000, "ISK"), 990);
+  assert.equal(milliunitsToMinor(5000000, "CLP"), 5000);
+  // Three decimals: 1.990 KWD -> 1990 fils.
+  assert.deepEqual(transactionAmount({ price: 1990, currency: "KWD" }, product), { amountMinor: 1990, currency: "KWD", source: "store_price" });
+  // Odd milliunits round to the nearest minor unit.
+  assert.equal(milliunitsToMinor(5995, "USD"), 600);
+  assert.equal(milliunitsToMinor(-1, "USD"), 0);
+  assert.equal(milliunitsToMinor("x", "USD"), 0);
+});
+
+test("the buyer's notification shows the amount with the currency's own decimals", async () => {
+  const { notifyVisibilityCreditPurchase } = await import("./visibilityCreditPayments.js");
+  const notice = async (purchase) => {
+    const inserts = [];
+    const adminClient = { from: () => ({ insert: async (value) => { inserts.push(value); return { error: null }; } }) };
+    await notifyVisibilityCreditPurchase({ adminClient, purchase: { id: "p", user_id: USER, credits: 75, ...purchase }, methodName: "App Store" });
+    return inserts[0].body;
+  };
+  assert.match(await notice({ amount_minor: 500, currency: "JPY" }), /App Store payment of JPY 500 was successful/);
+  assert.match(await notice({ amount_minor: 599, currency: "USD" }), /payment of USD 5\.99 /);
+  assert.match(await notice({ amount_minor: 1990, currency: "KWD" }), /payment of KWD 1\.990 /);
+  const sandbox = await notice({ amount_minor: 599, currency: "USD", is_test: true });
+  assert.match(sandbox, /App Store test purchase, so no money was charged\. 75 Visibility Credits/);
+  assert.doesNotMatch(sandbox, /payment of/);
 });

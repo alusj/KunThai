@@ -33,7 +33,7 @@ export default async function handler(req, res) {
       account,
     });
     const product = checkCreditPurchase(purchase, { userId: user.id });
-    const { balance } = await grantGooglePlayPurchase({ adminClient, userId: user.id, purchase, product });
+    const { balance } = await grantGooglePlayPurchase({ adminClient, userId: user.id, purchase, product, account });
 
     if (Number(purchase.acknowledgementState) !== 1 && Number(purchase.consumptionState) !== 1) {
       await acknowledgeProductPurchase({ productId: purchase.productId, purchaseToken: purchase.purchaseToken, account }).catch(() => false);

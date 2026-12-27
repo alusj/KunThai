@@ -4,8 +4,8 @@
 import { createClient } from "@supabase/supabase-js";
 
 const ZERO_DECIMAL_CURRENCIES = new Set([
-  "BIF", "CLP", "DJF", "GNF", "JPY", "KMF", "KRW", "MGA", "PYG",
-  "RWF", "UGX", "VND", "VUV", "XAF", "XOF", "XPF",
+  "BIF", "CLP", "DJF", "GNF", "ISK", "JPY", "KMF", "KRW", "MGA", "PYG",
+  "RWF", "UGX", "UYI", "VND", "VUV", "XAF", "XOF", "XPF",
 ]);
 const THREE_DECIMAL_CURRENCIES = new Set(["BHD", "IQD", "JOD", "KWD", "LYD", "OMR", "TND"]);
 
@@ -118,16 +118,23 @@ export async function notifyVisibilityCreditPurchase({ adminClient, purchase, me
     const display = purchase.metadata?.displayCurrency && Number(purchase.metadata?.displayAmountMinor) > 0;
     const currency = String(display ? purchase.metadata.displayCurrency : purchase.currency || "").toUpperCase();
     const amountMinor = display ? purchase.metadata.displayAmountMinor : purchase.amount_minor;
+    // As many decimals as the currency has: JPY 500, USD 5.99, KWD 1.990.
+    const exponent = currencyExponent(currency);
     const amount = (
-      Number(amountMinor || 0) / 10 ** currencyExponent(currency)
-    ).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      Number(amountMinor || 0) / 10 ** exponent
+    ).toLocaleString("en-US", { minimumFractionDigits: exponent, maximumFractionDigits: exponent });
+    // Sandbox (App Store) and licence-tester (Google Play) purchases charge no
+    // money; the buyer is told so instead of being told they paid.
+    const body = purchase.is_test
+      ? `This was a ${methodName} test purchase, so no money was charged. ${credits} Visibility Credits have been added to ${purchase.space_id ? "your Space's balance" : "your balance"} for testing.`
+      : `Your ${methodName} payment of ${currency} ${amount} was successful and ${credits} Visibility Credits have been credited to ${purchase.space_id ? "your Space's balance" : "your balance"}.`;
 
     const { error } = await adminClient.from("platform_notifications").insert({
       user_id: purchase.user_id,
       sector: "platform",
       notification_type: "visibility_credit_purchase",
       title: `${credits} Visibility Credits added`,
-      body: `Your ${methodName} payment of ${currency} ${amount} was successful and ${credits} Visibility Credits have been credited to ${purchase.space_id ? "your Space's balance" : "your balance"}.`,
+      body,
       priority: "normal",
       status: "unread",
       action_target: actionTarget,

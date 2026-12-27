@@ -94,7 +94,7 @@ async function grantCompleted({ adminClient, account, purchaseToken, productId }
     const purchase = await fetchProductPurchase({ productId, purchaseToken, account });
     const userId = String(purchase.obfuscatedExternalAccountId || "");
     const product = checkCreditPurchase(purchase, { userId });
-    await grantGooglePlayPurchase({ adminClient, userId, purchase, product });
+    await grantGooglePlayPurchase({ adminClient, userId, purchase, product, account });
     return { granted: true };
   } catch (error) {
     if (error instanceof GooglePlayError) return { ignored: error.code };
