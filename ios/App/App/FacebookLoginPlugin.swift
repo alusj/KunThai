@@ -1,5 +1,4 @@
 import Foundation
-import AppTrackingTransparency
 import AuthenticationServices
 import Capacitor
 import FacebookCore
@@ -112,88 +111,29 @@ public class KunThaiFacebookLoginPlugin: CAPPlugin, CAPBridgedPlugin {
                 return
             }
             self.inProgress = true
-            // Facebook only switches to its own app ("Continue as <name>") for
-            // a person who allowed tracking; without it the SDK uses Limited
-            // Login, a web page that asks for the Facebook password. Apple's
-            // prompt is shown once, here, the first time Facebook is chosen.
-            // Whatever the answer, sign-in carries on.
-            self.requestTrackingIfUndecided {
-                // Without tracking permission the SDK can only use Limited
-                // Login (limited.facebook.com), and Meta shows its "If you are
-                // not using Limited Login ..." notice on that page (still seen
-                // on 2026-12-22 with the SDK asking for Limited Login outright).
-                // KunThai's browser sign-in on facebook.com has no such notice,
-                // so the JS side runs that instead (code use_web).
-                guard self.isTrackingAllowed() else {
-                    self.inProgress = false
-                    call.reject("Facebook sign-in continues in the browser.", "use_web")
-                    return
-                }
-                self.startLogin(call, permissions: permissions, hashedNonce: hashedNonce)
-            }
+            // KunThai does not track (PrivacyInfo.xcprivacy: NSPrivacyTracking
+            // false; advertiser ID collection and automatic app events are off
+            // in Info.plist), so it never shows Apple's App Tracking
+            // Transparency prompt. Without that permission the SDK can only use
+            // Limited Login, which returns the OIDC authentication token the JS
+            // side signs in with. On iPhone this SDK path is only the backup
+            // for a Facebook account the browser sign-in refuses (no email);
+            // "Continue with Facebook" itself uses privateSignIn.
+            self.startLogin(call, permissions: permissions, hashedNonce: hashedNonce)
         }
-    }
-
-    private func isTrackingAllowed() -> Bool {
-        guard #available(iOS 14, *) else { return true }
-        return ATTrackingManager.trackingAuthorizationStatus == .authorized
-    }
-
-    private func requestTrackingIfUndecided(_ done: @escaping () -> Void) {
-        guard #available(iOS 14, *), ATTrackingManager.trackingAuthorizationStatus == .notDetermined else {
-            done()
-            return
-        }
-        ATTrackingManager.requestTrackingAuthorization { _ in
-            DispatchQueue.main.async { self.whenActiveAgain(done) }
-        }
-    }
-
-    // Apple's prompt answers as soon as a button is tapped, while it is still
-    // going away and KunThai is not active yet. Facebook's sign-in sheet
-    // started then never appeared, so the first "Continue with Facebook" did
-    // nothing (seen in the Simulator 2026-12-18). Start once KunThai is active
-    // again, or after 2 s whatever happens.
-    private func whenActiveAgain(_ work: @escaping () -> Void) {
-        var started = false
-        var observer: NSObjectProtocol?
-        let start = {
-            guard !started else { return }
-            started = true
-            if let observer = observer { NotificationCenter.default.removeObserver(observer) }
-            work()
-        }
-        if UIApplication.shared.applicationState == .active {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: start)
-            return
-        }
-        observer = NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: start)
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: start)
     }
 
     private func startLogin(_ call: CAPPluginCall, permissions: [String], hashedNonce: String) {
         do {
-            // Classic login (tracking enabled) is the mode that can switch to
-            // the Facebook app; the SDK itself falls back to Limited Login in
-            // its browser sheet when the phone does not allow tracking.
             // No switch to the Facebook app (appSwitch: .disabled). Tried on
             // 2026-11-11 with SDK 18.1.1: KunThai handed over correctly, but
             // the Facebook app opened on its feed, never showed its confirm
-            // screen and never came back, so sign-in was stuck. The SDK's own
-            // sign-in sheet does return; with tracking allowed it uses the
-            // person's Facebook session and offers the Facebook app itself.
+            // screen and never came back, so sign-in was stuck.
             //
-            // Without tracking permission Meta only offers Limited Login (its
-            // page on limited.facebook.com, in a browser sheet). Asking for the
-            // classic mode anyway made that page show Meta's developer warning
-            // ("If you are not using Limited Login ... the access token will
-            // not be valid"). So ask for Limited Login outright in that case:
-            // the same one-tap "Continue as <name>" page, without the warning.
+            // Limited Login (tracking: .limited) needs no tracking permission.
             // It returns the OIDC authentication token (name, email and photo),
             // which the JS side signs in with; there is no access token.
-            let tracking: LoginTracking = self.isTrackingAllowed() ? .enabled : .limited
+            let tracking: LoginTracking = .limited
             guard let configuration = LoginConfiguration(permissions: permissions, tracking: tracking, nonce: hashedNonce, appSwitch: .disabled) else {
                 self.inProgress = false
                 call.reject("Could not start Facebook sign-in.", "bad_configuration")
@@ -203,14 +143,12 @@ public class KunThaiFacebookLoginPlugin: CAPPlugin, CAPBridgedPlugin {
             self.manager.logOut()
             #if DEBUG
             // Debug builds only: why the SDK does or does not switch to the Facebook app.
-            var attStatus = "n/a"
-            if #available(iOS 14, *) { attStatus = String(ATTrackingManager.trackingAuthorizationStatus.rawValue) }
             var token: NSObjectProtocol?
             token = NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
                 print("[kt-facebook] left KunThai for another app")
                 if let token = token { NotificationCenter.default.removeObserver(token) }
             }
-            print("[kt-facebook] att=\(attStatus) mode=\(tracking == .limited ? "limited" : "classic") sdkTracking=\(Settings.shared.isAdvertiserTrackingEnabled) fbauth2=\(UIApplication.shared.canOpenURL(URL(string: "fbauth2://")!)) fbapi=\(UIApplication.shared.canOpenURL(URL(string: "fbapi://")!))")
+            print("[kt-facebook] mode=\(tracking == .limited ? "limited" : "classic") sdkTracking=\(Settings.shared.isAdvertiserTrackingEnabled) fbauth2=\(UIApplication.shared.canOpenURL(URL(string: "fbauth2://")!)) fbapi=\(UIApplication.shared.canOpenURL(URL(string: "fbapi://")!))")
             #endif
 
             self.manager.logIn(viewController: self.bridge?.viewController, configuration: configuration) { result in

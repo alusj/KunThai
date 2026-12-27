@@ -136,6 +136,16 @@
          the foreground service started while KunThai is open is enough. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <!-- The Facebook SDK (facebook-core) declares the advertising ID and the
+         Privacy Sandbox ad permissions. KunThai collects neither (advertiser-ID
+         collection and auto app events are off above, and there is no ad SDK),
+         so they are removed from the merged manifest. Play Console's
+         "Advertising ID" answer is then "No". -->
+    <uses-permission android:name="com.google.android.gms.permission.AD_ID" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_ADSERVICES_AD_ID" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_ADSERVICES_ATTRIBUTION" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_ADSERVICES_CUSTOM_AUDIENCE" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_ADSERVICES_TOPICS" tools:node="remove" />
     <!-- Optional hardware: devices without a camera or GPS can still install KunThai. -->
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <!-- tools:node="replace" keeps GPS optional: the background-geolocation plugin declares
