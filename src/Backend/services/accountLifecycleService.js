@@ -10,31 +10,45 @@ async function getCurrentUserId() {
   return user?.id || "";
 }
 
-// Accounts with a linked Apple identity must have their Apple tokens revoked
-// (App Store requirement) before the account is deleted. On iOS the person
-// confirms with the Apple sheet and the server revokes; if that is cancelled
-// or fails, nothing is deleted and they can try again. Web and Android have
-// no native Apple confirmation, so deletion goes ahead there unchanged (the
-// person can still remove KunThai under Apple ID → Sign in with Apple).
-// Accounts without Apple (Google, Facebook, phone, email) skip this entirely.
+// Accounts with a linked Apple identity should have their Apple tokens
+// revoked (App Store requirement) when the account is deleted. On iOS the
+// person confirms with the Apple sheet and the server revokes. Cancelling
+// the Apple sheet stops the deletion so they can change their mind. Any
+// other failure (Apple disconnection not configured on the server, no
+// network, Apple refusing, a different Apple ID) must never block the
+// deletion itself: Apple requires deletion to complete, and the person can
+// still remove KunThai under Settings > Apple ID > Sign in with Apple.
+// Web and Android have no native Apple confirmation, so deletion goes ahead
+// there unchanged. Accounts without Apple skip this entirely.
+// Resolves "revoked", "skipped" or "failed"; throws only when cancelled.
 async function revokeAppleBeforeDeletion() {
-  if (!canUseNativeAppleSignIn()) return;
-  const [{ data: userData }, { data: sessionData }] = await Promise.all([
-    supabase.auth.getUser(),
-    supabase.auth.getSession(),
-  ]);
-  const session = sessionData?.session;
-  const identities = userData?.user?.identities || session?.user?.identities || [];
-  if (!identities.some((identity) => identity?.provider === "apple") || !session?.access_token) return;
+  if (!canUseNativeAppleSignIn()) return "skipped";
+  let session;
+  let identities = [];
+  try {
+    const [{ data: userData }, { data: sessionData }] = await Promise.all([
+      supabase.auth.getUser(),
+      supabase.auth.getSession(),
+    ]);
+    session = sessionData?.session;
+    identities = userData?.user?.identities || session?.user?.identities || [];
+  } catch {
+    return "failed";
+  }
+  if (!identities.some((identity) => identity?.provider === "apple") || !session?.access_token) return "skipped";
 
-  const confirmation = await confirmAppleForAccountDeletion();
+  let confirmation;
+  try {
+    confirmation = await confirmAppleForAccountDeletion();
+  } catch {
+    return "failed";
+  }
   if (confirmation.status === "cancelled") {
     throw new Error("Apple confirmation needed");
   }
 
-  let response;
   try {
-    response = await fetch(apiUrl("/api/apple-revoke"), {
+    const response = await fetch(apiUrl("/api/apple-revoke"), {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -42,13 +56,13 @@ async function revokeAppleBeforeDeletion() {
       },
       body: JSON.stringify({ authorizationCode: confirmation.authorizationCode, clientId: APPLE_NATIVE_CLIENT_ID }),
     });
+    const result = await response.json().catch(() => ({}));
+    if (response.ok && result?.ok) return "revoked";
+    console.warn("[account-deletion] Apple disconnection skipped", result?.code || response.status);
   } catch {
-    throw new Error("Apple disconnect failed");
+    console.warn("[account-deletion] Apple disconnection skipped", "network");
   }
-  const result = await response.json().catch(() => ({}));
-  if (!response.ok || !result?.ok) {
-    throw new Error(result?.code === "apple_account_mismatch" ? "Wrong Apple ID used" : "Apple disconnect failed");
-  }
+  return "failed";
 }
 
 export async function deleteKunThaiAccount() {

@@ -6,9 +6,16 @@
         "components": [
           { "/": "/", "#": "kunthai-profile-*", "comment": "Shared Explore profile" },
           { "/": "/", "#": "kunthai-space-*", "comment": "Shared Explore Space" },
+          { "/": "/", "#": "kunthai-post-*", "comment": "Shared UrFeed post" },
+          { "/": "/", "#": "kunthai-swip-*", "comment": "Shared Swip" },
           { "/": "/", "#": "urmall-seller-*", "comment": "Shared UrMall seller profile" },
+          { "/": "/", "#": "marketplace-seller-*", "comment": "Older shared UrMall seller link" },
+          { "/": "/", "#": "urmall-meal-*", "comment": "Shared restaurant meal" },
+          { "/": "/", "#": "urmall-property-*", "comment": "Shared property" },
           { "/": "/", "#": "urride-fleet-*", "comment": "Shared UrRide fleet profile" },
-          { "/": "/", "#": "urride-company-*", "comment": "Shared UrRide company profile" }
+          { "/": "/", "#": "urride-company-*", "comment": "Shared UrRide company profile" },
+          { "/": "/", "#": "urride-place-*", "comment": "Shared place (Area View)" },
+          { "/": "*", "#": "post-*", "comment": "Older shared post link, any page" }
         ]
       }
     ]

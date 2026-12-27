@@ -7,7 +7,9 @@ feature changes what it stores, update this file and both forms.
 Ground rules used below:
 
 - **No tracking.** No ad SDK, no IDFA/AAID; Facebook advertiser-ID collection and auto app events are
-  off (`Info.plist`). Answer "No" to Apple's tracking question.
+  off (`Info.plist`). Answer "No" to Apple's tracking question. Since 27 Dec 2026 the iOS app never
+  shows Apple's App Tracking Transparency prompt (no `NSUserTrackingUsageDescription`); the Facebook
+  SDK backup sign-in uses Limited Login, which needs no tracking permission.
 - **Service providers are not "sharing".** Google Gemini (KAI), Supabase (database/storage), Sightengine
   (photo/video moderation), Monime, Apple and Google Play process data *for* KunThai. Play's definition
   excludes them from "shared"; Apple does not ask about them separately.
