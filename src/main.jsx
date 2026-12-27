@@ -93,6 +93,11 @@ installFacebookProfilePhotoSync();
 // list at once (not on the admin or public pages).
 if (!/^\/(admin|policy-center|privacy|terms|support|track)(\/|$)/.test(window.location.pathname)) {
   startSwipStartupPrefetch();
+  // UrRide's live trip, parcel and booking cards are read again while the
+  // splash is up, so they are there the moment the UrRide home shows.
+  import("./components/services/urrideCardLoaders.js")
+    .then(({ warmUrrideCards }) => warmUrrideCards())
+    .catch(() => {});
   // In the phone apps the native side handles a return to KunThai: after a
   // long time away one splash and one fresh start (longAwayRestart.js);
   // after a short break none (quietReload.js).

@@ -38,15 +38,30 @@ export default function FindingOperatorSheet({ booking, canRaiseFare = false, on
     snapshotRef.current = snapshot;
   }, [snapshot]);
 
+  // A change that arrives while a read is on its way is read again right
+  // after it: that read was asked before the change (an operator's accept
+  // used to wait for the next poll).
+  const againRef = useRef(false);
   const refresh = useCallback(async ({ expand = false } = {}) => {
-    if (!openBookingId || inFlightRef.current) return;
+    if (!openBookingId) return;
+    if (inFlightRef.current) {
+      if (!expand) againRef.current = true;
+      return;
+    }
     inFlightRef.current = true;
+    let widen = expand;
     try {
-      const next = await fetchBroadcastStatus(openBookingId, { expand });
-      if (next) setSnapshot((current) => ({ ...next, createdAt: next.createdAt ?? current?.createdAt ?? startedAt.current }));
-      setTrouble(false);
-    } catch {
-      setTrouble(true);
+      do {
+        againRef.current = false;
+        try {
+          const next = await fetchBroadcastStatus(openBookingId, { expand: widen });
+          if (next) setSnapshot((current) => ({ ...next, createdAt: next.createdAt ?? current?.createdAt ?? startedAt.current }));
+          setTrouble(false);
+        } catch {
+          setTrouble(true);
+        }
+        widen = false;
+      } while (againRef.current);
     } finally {
       inFlightRef.current = false;
     }
@@ -95,7 +110,10 @@ export default function FindingOperatorSheet({ booking, canRaiseFare = false, on
     let debounce = null;
     const unsubscribe = subscribeBroadcastBooking(openBookingId, () => {
       window.clearTimeout(debounce);
-      debounce = window.setTimeout(() => refresh(), 400);
+      debounce = window.setTimeout(() => refresh(), 150);
+    }, {
+      // (Re)connected: an accept made while the line was down is read now.
+      onJoined: () => refresh(),
     });
     return () => {
       window.clearTimeout(debounce);

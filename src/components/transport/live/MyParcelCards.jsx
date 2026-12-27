@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { FiMapPin, FiPhone } from "react-icons/fi";
 
 import supabase from "../../../Backend/lib/supabaseClient";
@@ -6,8 +6,10 @@ import { shortErrorToast } from "../../../Backend/services/friendlyErrorService"
 import { savedSessionUserId } from "../../../Backend/services/notificationListCache";
 import { showToast } from "../../../Backend/services/toastService";
 import { t, useI18n } from "../../../i18n";
-import { closeEndedParcel, isEndedParcel, parcelCardsToShow } from "../../services/myParcelCards";
-import { fetchMyParcels, sayParcelNotMine } from "../../services/parcelHandoverService";
+import { closeEndedParcel, isEndedParcel } from "../../services/myParcelCards";
+import { sayParcelNotMine } from "../../services/parcelHandoverService";
+import { markUrrideCardsChanged, onUrrideCards, readUrrideCards, saveUrrideCards } from "../../services/urrideCardCache";
+import { loadParcelCards } from "../../services/urrideCardLoaders";
 import StepButton from "../shared/StepButton";
 import TripStageLine from "../shared/TripStageLine";
 import VehicleEmoji from "../shared/VehicleEmoji";
@@ -25,36 +27,39 @@ const BEFORE_PICKUP = ["accepted", "arrived", "start_requested"];
  */
 export default function MyParcelCards({ onSeeRider }) {
   useI18n();
-  const [parcels, setParcels] = useState([]);
-  const runRef = useRef(0);
+  // As last loaded on this phone: the cards show with the UrRide home (after
+  // a restart too) while they load again.
+  const [parcels, setParcels] = useState(() => readUrrideCards("parcels") || []);
 
-  const refresh = useCallback(async () => {
-    const run = runRef.current + 1;
-    runRef.current = run;
-    try {
-      const next = await fetchMyParcels();
-      if (runRef.current === run) setParcels(parcelCardsToShow(next, savedSessionUserId()));
-    } catch {
+  const refresh = useCallback((options) => {
+    loadParcelCards(options).catch(() => {
       // No connection for a moment: the parcels on screen stay.
-    }
+    });
   }, []);
 
   // Every step of a parcel sends its giver or receiver a notice, so the notice
-  // is what brings the card up to date at once.
+  // is what brings the card up to date at once. Each time the live line is
+  // (re)connected the cards are read once more: notices sent while it was
+  // down (phone asleep, KunThai in the background) never arrive.
   useEffect(() => {
-    refresh();
+    const stopListening = onUrrideCards("parcels", "", (next) => setParcels(Array.isArray(next) ? next : []));
+    // The read started while KunThai opened, if it is still on its way.
+    refresh({ reuse: true });
     const userId = savedSessionUserId();
     const channel = userId
       ? supabase
         .channel(`transport-my-parcels-${userId}-${Date.now()}`)
-        .on("postgres_changes", { event: "INSERT", schema: "public", table: "transport_passenger_notifications", filter: `passenger_id=eq.${userId}` }, refresh)
-        .subscribe()
+        .on("postgres_changes", { event: "INSERT", schema: "public", table: "transport_passenger_notifications", filter: `passenger_id=eq.${userId}` }, () => refresh())
+        .subscribe((status) => {
+          if (status === "SUBSCRIBED") refresh();
+        })
       : null;
     const onVisible = () => {
       if (document.visibilityState === "visible") refresh();
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => {
+      stopListening();
       document.removeEventListener("visibilitychange", onVisible);
       if (channel) supabase.removeChannel(channel);
     };
@@ -69,11 +74,20 @@ export default function MyParcelCards({ onSeeRider }) {
     return () => window.clearInterval(timer);
   }, [pollMs, refresh]);
 
-  // Off the screen with the tap; an answer still on its way is older.
+  // Off the screen (and the saved copy) at once; an answer still on its way
+  // is older.
+  function drop(keep) {
+    markUrrideCardsChanged("parcels");
+    setParcels((current) => {
+      const next = current.filter(keep);
+      saveUrrideCards("parcels", next);
+      return next;
+    });
+  }
+
   function close(parcel) {
     closeEndedParcel(savedSessionUserId(), parcel.tripId);
-    runRef.current += 1;
-    setParcels((current) => current.filter((item) => item.tripId !== parcel.tripId));
+    drop((item) => item.tripId !== parcel.tripId);
   }
 
   return parcels.map((parcel) => (
@@ -83,8 +97,7 @@ export default function MyParcelCards({ onSeeRider }) {
       onSeeRider={onSeeRider}
       onClose={() => close(parcel)}
       onRemoved={() => {
-        runRef.current += 1;
-        setParcels((current) => current.filter((item) => item.tripId !== parcel.tripId || item.role !== parcel.role));
+        drop((item) => item.tripId !== parcel.tripId || item.role !== parcel.role);
         refresh();
       }}
     />

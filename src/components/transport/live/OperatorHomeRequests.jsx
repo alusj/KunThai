@@ -6,15 +6,21 @@ import { t, useI18n } from "../../../i18n";
 import { requestChangeNoteKey, requestSecondsLeft } from "../../services/broadcastBookingModels";
 import { saveOperatorTripStep, withTripStep } from "../../services/operatorTripActions";
 import { setRequestCard } from "../../services/requestCardPresence";
-import { fetchOperatorLiveTrips, subscribeOperatorTrips } from "../../services/transportOperatorAccountService";
+import { subscribeOperatorTrips } from "../../services/transportOperatorAccountService";
+import { markUrrideCardsChanged, onUrrideCards, readUrrideCards, saveUrrideCards } from "../../services/urrideCardCache";
+import { loadOperatorCards } from "../../services/urrideCardLoaders";
 import OperatorTripRequestCard from "../operator/OperatorTripRequestCard";
 import { isTripWorkingNow } from "../shared/tripTiming";
 import useNowTick from "../shared/useNowTick";
 
 const WAITING = ["requested", "waiting_operator", "pending_confirmation"];
 
-// The last list of each vehicle: coming back to the home shows it at once.
-const LAST_TRIPS = new Map();
+// The last list of each vehicle, kept on the phone (urrideCardCache.js):
+// coming back to the home, or opening KunThai again, shows it at once.
+function savedTrips(fleetId) {
+  const saved = fleetId ? readUrrideCards("operator", fleetId) : null;
+  return Array.isArray(saved?.trips) ? saved.trips : [];
+}
 
 /**
  * An operator's bookings on the UrRide home: the newest request, to accept or
@@ -24,37 +30,44 @@ const LAST_TRIPS = new Map();
 export default function OperatorHomeRequests({ account, readOnly = false, onOpenRequests }) {
   useI18n();
   const fleetId = account?.fleetId || "";
-  const [trips, setTrips] = useState(() => LAST_TRIPS.get(fleetId) || []);
+  const [trips, setTrips] = useState(() => savedTrips(fleetId));
   const [note, setNote] = useState("");
   // The vehicle's state as the server has it (automatic hours can switch it).
-  const [online, setOnline] = useState(null);
+  const [online, setOnline] = useState(() => (fleetId ? readUrrideCards("operator", fleetId)?.active ?? null : null));
   const now = useNowTick(10000);
 
+  // A step taken here shows at once, and is what the saved copy says too.
   const keep = useCallback((next) => {
+    markUrrideCardsChanged("operator", fleetId);
     setTrips((current) => {
       const list = typeof next === "function" ? next(current) : next;
-      LAST_TRIPS.set(fleetId, list);
+      if (fleetId) saveUrrideCards("operator", { trips: list, active: online }, fleetId);
       return list;
+    });
+  }, [fleetId, online]);
+
+  const refresh = useCallback((options) => {
+    loadOperatorCards(fleetId, options).catch(() => {
+      // No connection for a moment: what is on screen stays.
     });
   }, [fleetId]);
 
-  const refresh = useCallback(() => {
-    fetchOperatorLiveTrips(fleetId).then(({ trips: next, active }) => {
-      keep(next);
-      setOnline(active);
-    }, () => {
-      // No connection for a moment: what is on screen stays.
-    });
-  }, [fleetId, keep]);
-
   useEffect(() => {
     if (!fleetId) return undefined;
-    setTrips(LAST_TRIPS.get(fleetId) || []);
-    refresh();
+    setTrips(savedTrips(fleetId));
+    const stopListening = onUrrideCards("operator", fleetId, (next) => {
+      setTrips(Array.isArray(next?.trips) ? next.trips : []);
+      setOnline(next?.active ?? null);
+    });
+    // The read started while KunThai opened, if it is still on its way.
+    refresh({ reuse: true });
     const stop = subscribeOperatorTrips(fleetId, (payload) => {
       const key = requestChangeNoteKey(payload);
       if (key) setNote(t(key));
       refresh();
+    }, {
+      // (Re)connected: a booking sent while the line was down is read now.
+      onJoined: () => refresh(),
     });
     // Live updates stop while the phone sleeps: look again on coming back.
     const onVisible = () => {
@@ -62,6 +75,7 @@ export default function OperatorHomeRequests({ account, readOnly = false, onOpen
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => {
+      stopListening();
       stop();
       document.removeEventListener("visibilitychange", onVisible);
     };

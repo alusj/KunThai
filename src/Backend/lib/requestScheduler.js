@@ -45,6 +45,14 @@ const LIVE_READ_PATHS = [
   /\/rest\/v1\/(explore_messages|explore_spaces|explore_notifications|platform_notifications)\?/,
   /\/rest\/v1\/(marketplace_orders|marketplace_customer_messages|transport_trips|transport_operator_alerts)\?/,
 ];
+// UrRide's live cards and the steps taken on them (a booking, an accept, a
+// pickup, a drop-off): always first. On 2026-12-27 a booker's delivery card
+// came back 7-13 s after KunThai was reopened, behind Explore, UrMall and
+// badge reads, while the server answered each of these in under 0.2 s.
+const URRIDE_LIVE_PATHS = [
+  /\/rest\/v1\/transport_trips\?(?=.*[?&](passenger_id|fleet_id)=eq\.)(?=.*[?&]status=in\.)/,
+  /\/rest\/v1\/rpc\/(transport_my_parcels|transport_parcel_[a-z_]+|get_transport_trip_operator_contacts|transport_broadcast_booking_status|expand_transport_broadcast_booking|accept_transport_broadcast_request|cancel_transport_broadcast_booking|create_transport_delivery_booking|mark_transport_trip_on_the_way)(\?|$)/,
+];
 const LIVE_READS_MS = 3000;
 let liveReadsUntil = 0;
 
@@ -83,6 +91,7 @@ export function requestPriority(input, init = {}) {
   const method = requestMethod(input, init);
   const firstPaths = screenInFront === "seller" ? SELLER_DASHBOARD_PATHS : FIRST_SCREEN_PATHS;
   if (firstPaths.some((pattern) => pattern.test(url))) return "high";
+  if (URRIDE_LIVE_PATHS.some((pattern) => pattern.test(url))) return "high";
   if (Date.now() < liveReadsUntil && LIVE_READ_PATHS.some((pattern) => pattern.test(url))) return "high";
   if (["PATCH", "PUT", "DELETE"].includes(method)) return "high";
   if (method === "POST" && !/\/rest\/v1\/rpc\//.test(url)) return "high";

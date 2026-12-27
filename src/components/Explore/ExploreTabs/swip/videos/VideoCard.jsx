@@ -572,11 +572,18 @@ export default function VideoCard({
   }, [post.id]);
 
   useEffect(() => {
+    // The clip's file was just saved on the phone. A clip already playing
+    // keeps its stream; one still waiting (the next clip, even part-loaded)
+    // changes to the file, which starts at once when it is slid to. On the
+    // iPhone a streamed clip waits 1-2 s to load before it plays (2026-12-27);
+    // this was never sent once the startup download stopped, so the next
+    // clip always streamed.
     function handleStartupCopy(event) {
-      if (event.detail?.postId !== post.id) return;
+      if (String(event.detail?.postId || "") !== String(post.id)) return;
       const video = videoRef.current;
-      if (video && (video.currentTime > 0 || video.readyState >= 3)) return;
-      setStartupCopyUrl(swipStartupVideoUrl(post.id, post.video_url));
+      if (video && activeRef.current && (video.currentTime > 0.05 || !video.paused)) return;
+      const copy = swipStartupVideoUrl(post.id, post.video_url);
+      if (copy) setStartupCopyUrl(copy);
     }
     window.addEventListener(SWIP_STARTUP_VIDEO_EVENT, handleStartupCopy);
     return () => window.removeEventListener(SWIP_STARTUP_VIDEO_EVENT, handleStartupCopy);
@@ -1086,8 +1093,9 @@ export default function VideoCard({
   useEffect(() => {
     const video = videoRef.current;
     if (!video || !prime || active || readExploreSettings().video.reduceData) return undefined;
-    if (primedUrlRef.current === post.video_url) return undefined;
-    primedUrlRef.current = post.video_url;
+    // Per source: a clip that changed to its saved file is primed again.
+    if (primedUrlRef.current === videoSrc) return undefined;
+    primedUrlRef.current = videoSrc;
     let cancelled = false;
     primingRef.current = true;
     video.muted = true;
@@ -1111,7 +1119,7 @@ export default function VideoCard({
       window.clearTimeout(timer);
       if (primingRef.current) stop();
     };
-  }, [prime, active, post.video_url]);
+  }, [prime, active, videoSrc]);
 
   // Leaving the app and coming back. Where the phone must let the clip go
   // (singleMediaPlayback), its last picture is drawn over it first and stays

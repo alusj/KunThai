@@ -2779,8 +2779,10 @@ let companyChannelTeardown = null;
 let fleetTrafficTimer = null;
 let pendingFleetTrafficPayload = null;
 // Trip and fleet rows change platform-wide all day; bursts are coalesced so a
-// busy minute triggers one workspace reload instead of dozens.
-const FLEET_TRAFFIC_DEBOUNCE_MS = 1500;
+// busy minute triggers one workspace reload instead of dozens. Short enough
+// that a booking or an accept shows on the company's screens at once (it was
+// 1.5 s before the reload even began).
+const FLEET_TRAFFIC_DEBOUNCE_MS = 500;
 const COMPANY_CHANNEL_TEARDOWN_MS = 10000;
 const COMPANY_TABLES = [
   "transport_companies",

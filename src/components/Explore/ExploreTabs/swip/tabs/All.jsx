@@ -277,16 +277,19 @@ export default function All({ active = true, standby = false, placeRef, currentU
     };
   }, [warmKey]);
 
-  // iPhone: the clips after the next one are saved to the phone (the current
-  // and next clip are already streaming), so they play from disk when
-  // reached, and are there to watch should the internet go.
+  // The clips ahead are saved to the phone, so they play from disk when
+  // reached, and are there to watch should the internet go. On the iPhone
+  // the very next clip is saved first: a streamed clip waits 1-2 s there to
+  // load before it plays (Android starts at once), and its card changes to
+  // the file once it is saved (VideoCard). Elsewhere the clips after the
+  // next one (the next one streams and is primed).
   const keepKey = active
     ? videos.slice(Math.max(0, activeIndex - 1), activeIndex + SWIP_PRELOAD_AHEAD + 1 + SAVED_CLIPS_AHEAD).map((post) => post.id).join("|")
     : "";
   useEffect(() => {
     if (!keepKey) return undefined;
     const timer = window.setTimeout(() => {
-      const from = activeIndex + SWIP_PRELOAD_AHEAD + 1;
+      const from = activeIndex + (SAVES_CLIPS ? 1 : SWIP_PRELOAD_AHEAD + 1);
       keepSwipClips(videos.slice(from, from + SAVED_CLIPS_AHEAD), {
         inUseIds: videos.slice(Math.max(0, activeIndex - 1), from).map((post) => post.id),
       });

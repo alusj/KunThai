@@ -160,12 +160,16 @@ export async function acceptOpenBookingRequest(trip, patch = {}) {
 }
 
 /** Realtime: any change to the requests of this booking. */
-export function subscribeBroadcastBooking(openBookingId, onChange) {
+// `onJoined`: called each time the live line is (re)connected, so a change
+// made while it was down is read at once.
+export function subscribeBroadcastBooking(openBookingId, onChange, { onJoined = null } = {}) {
   if (!openBookingId || typeof onChange !== "function") return () => {};
   const channel = supabase
     .channel(`transport-broadcast-${openBookingId}`)
     .on("postgres_changes", { event: "*", schema: "public", table: "transport_trips", filter: `open_booking_id=eq.${openBookingId}` }, onChange)
-    .subscribe();
+    .subscribe((status) => {
+      if (status === "SUBSCRIBED" && typeof onJoined === "function") onJoined();
+    });
   return () => {
     supabase.removeChannel(channel);
   };

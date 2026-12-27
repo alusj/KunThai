@@ -127,7 +127,9 @@ export default function ActiveTripsScreen({ onBack, onViewFleet, onShowVerificat
 
   useEffect(() => {
     loadTrips();
-    const unsubscribe = subscribePassengerTrips(loadTrips);
+    // Also each time the live line is (re)connected: a step the operator took
+    // while it was down (phone asleep, KunThai in the background) is read now.
+    const unsubscribe = subscribePassengerTrips(loadTrips, { onJoined: loadTrips });
     // Also when the request was still going out as this screen opened and the
     // live line has not said so yet.
     window.addEventListener("transport-booking-created", loadTrips);

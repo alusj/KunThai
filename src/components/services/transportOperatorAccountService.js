@@ -1605,7 +1605,10 @@ export function subscribeOtherDashboardTrips(account, onChange) {
   };
 }
 
-export function subscribeOperatorTrips(fleetId, onChange) {
+// `onJoined`: called each time the live line is (re)connected, so a booking
+// sent while the phone slept or KunThai was in the background is read at
+// once (such changes are never sent again).
+export function subscribeOperatorTrips(fleetId, onChange, { onJoined = null } = {}) {
   if (!fleetId || typeof onChange !== "function") return () => {};
 
   const channel = supabase
@@ -1616,7 +1619,9 @@ export function subscribeOperatorTrips(fleetId, onChange) {
       { event: "*", schema: "public", table: "transport_trips", filter: `fleet_id=eq.${fleetId}` },
       onChange,
     )
-    .subscribe();
+    .subscribe((status) => {
+      if (status === "SUBSCRIBED" && typeof onJoined === "function") onJoined();
+    });
 
   return () => {
     supabase.removeChannel(channel);

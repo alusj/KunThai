@@ -81,6 +81,7 @@ import {
   updateOperatorAvailability,
   updateTripControls,
 } from "../services/transportOperatorAccountService";
+import { readUrrideCards, saveUrrideCards } from "../services/urrideCardCache";
 import { ownOperatorDashboardOptions } from "../services/operatorAlertScope";
 import { updateTransportCompanyOperatorAvailability } from "../services/transportCompanyService";
 import { saveOperatorTripStep, withTripStep } from "../services/operatorTripActions";
@@ -181,6 +182,18 @@ function operatorDashboardCacheKey(account, readOnly = false) {
   return `${account?.id || ""}:${account?.fleetId || account?.companyFleetId || ""}${readOnly ? ":company-view" : ""}`;
 }
 
+// The dashboard as last loaded, also kept on the phone (urrideCardCache.js):
+// after KunThai is reopened it shows at once, with its bookings, while it
+// loads again underneath.
+function rememberedDashboard(cacheKey) {
+  return OPERATOR_DASHBOARD_MEMORY.get(cacheKey) || readUrrideCards("operator-dashboard", cacheKey) || null;
+}
+
+function rememberDashboard(cacheKey, dashboard) {
+  OPERATOR_DASHBOARD_MEMORY.set(cacheKey, dashboard);
+  saveUrrideCards("operator-dashboard", dashboard, cacheKey);
+}
+
 export default function OperatorDashboardScreen({
   account,
   companyAccount,
@@ -248,7 +261,7 @@ export default function OperatorDashboardScreen({
   const [dashboard, setDashboard] = useState(
     () => (account?.companyFleetId && !account?.fleetId
       ? null
-      : OPERATOR_DASHBOARD_MEMORY.get(operatorDashboardCacheKey(account, readOnly)) || account?.dashboard || null),
+      : rememberedDashboard(operatorDashboardCacheKey(account, readOnly)) || account?.dashboard || null),
   );
   const [dashboardError, setDashboardError] = useState("");
   // Short note when an open request leaves the queue (taken by someone else,
@@ -638,7 +651,7 @@ export default function OperatorDashboardScreen({
     }
 
     const cacheKey = operatorDashboardCacheKey(account, readOnly);
-    const cachedDashboard = OPERATOR_DASHBOARD_MEMORY.get(cacheKey);
+    const cachedDashboard = rememberedDashboard(cacheKey);
 
     try {
       // Only show the loading state on a genuine first load; when cached fleet
@@ -657,7 +670,7 @@ export default function OperatorDashboardScreen({
         readOnly ? { fleetScoped: Boolean(account?.companyFleetId) } : ownOperatorDashboardOptions(account),
       );
       setDashboard(nextDashboard);
-      OPERATOR_DASHBOARD_MEMORY.set(cacheKey, nextDashboard);
+      rememberDashboard(cacheKey, nextDashboard);
       if (nextDashboard?.fleet?.active_status) {
         const reportedActive = resolveFleetAvailability(nextDashboard.fleet);
         const availabilityOverride = availabilityOverrideRef.current;
@@ -683,10 +696,23 @@ export default function OperatorDashboardScreen({
 
   useEffect(() => {
     if (!account?.fleetId) return undefined;
+    // The dashboard is read as it opens; after that, each time the live line
+    // is connected again (phone asleep, KunThai in the background, a weak
+    // signal) it is read once more: bookings sent meanwhile never arrive live.
+    let joinedBefore = false;
     return subscribeOperatorTrips(account.fleetId, (payload) => {
       flashBroadcastNote(requestChangeNoteKey(payload));
       invalidateOperatorDashboardCache();
       refreshDashboard();
+    }, {
+      onJoined: () => {
+        if (!joinedBefore) {
+          joinedBefore = true;
+          return;
+        }
+        invalidateOperatorDashboardCache();
+        refreshDashboard();
+      },
     });
   }, [account?.fleetId, flashBroadcastNote, refreshDashboard]);
 

@@ -24,11 +24,11 @@ import {
 } from "../../services/bookingService";
 import {
   dismissDeliveredParcel,
-  fetchActiveTrips,
-  fetchRecentDeliveredParcels,
   movedPassengerTrip,
   subscribePassengerTrips,
 } from "../../services/passengerTransportService";
+import { markUrrideCardsChanged, onUrrideCards, readUrrideCards } from "../../services/urrideCardCache";
+import { loadPassengerCards } from "../../services/urrideCardLoaders";
 import LiveTripMetric from "./LiveTripMetric";
 import SaveOperatorButton from "../SaveOperatorButton";
 import { isParcelPickupPhase, useParcelTracking } from "./useParcelTracking";
@@ -58,12 +58,13 @@ function isWaitingTrip(trip, now) {
 
 export default function PassengerLiveTripHeaderCard({ onOpenTrips }) {
   useI18n();
-  const [trips, setTrips] = useState([]);
+  // The trips as last loaded on this phone: the card is there with the first
+  // picture of the UrRide home (after a restart too) while they load again.
+  const [trips, setTrips] = useState(() => readUrrideCards("passenger") || []);
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuClosing, setMenuClosing] = useState(false);
   // The answer being saved: "in_progress" (start) or "arrived" (not yet).
   const [pending, setPending] = useState("");
-  const refreshRunRef = useRef(0);
   const safetyReminders = useTransportPassengerSetting("safetyReminders");
   const menuRef = useRef(null);
   const menuButtonRef = useRef(null);
@@ -108,21 +109,35 @@ export default function PassengerLiveTripHeaderCard({ onOpenTrips }) {
     else openMenu();
   }, [closeMenu, menuClosing, menuOpen, openMenu]);
 
-  const refresh = useCallback(async () => {
-    const run = refreshRunRef.current + 1;
-    refreshRunRef.current = run;
-    try {
-      // Deliveries the operator just closed come first only when nothing is live.
-      const [active, delivered] = await Promise.all([fetchActiveTrips(), fetchRecentDeliveredParcels()]);
-      if (refreshRunRef.current === run) setTrips([...active, ...delivered]);
-    } catch {
+  // Live trips, then deliveries the operator just closed (shown only when
+  // nothing is live). Each newer answer reaches the card through
+  // onUrrideCards below; an older one is dropped (urrideCardCache.js).
+  const refresh = useCallback((options) => {
+    loadPassengerCards(options).catch(() => {
       // No connection for a moment: the trip on screen stays.
-    }
+    });
   }, []);
 
   useEffect(() => {
-    refresh();
-    return subscribePassengerTrips(refresh);
+    const stopListening = onUrrideCards("passenger", "", (next) => setTrips(Array.isArray(next) ? next : []));
+    // The read started while KunThai opened, if it is still on its way.
+    refresh({ reuse: true });
+    const stopLive = subscribePassengerTrips(() => refresh(), { onJoined: () => refresh() });
+    // Live updates stop while the phone sleeps: look again on coming back.
+    const onVisible = () => {
+      if (document.visibilityState === "visible") refresh();
+    };
+    const onBooked = () => refresh();
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("transport-booking-created", onBooked);
+    window.addEventListener("transport-trip-updated", onBooked);
+    return () => {
+      stopListening();
+      stopLive();
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("transport-booking-created", onBooked);
+      window.removeEventListener("transport-trip-updated", onBooked);
+    };
   }, [refresh]);
 
   const now = useNowTick();
@@ -167,7 +182,7 @@ export default function PassengerLiveTripHeaderCard({ onOpenTrips }) {
     try {
       const row = await action(trip.id);
       // The answer shows at once; lists asked for before it are older.
-      refreshRunRef.current += 1;
+      markUrrideCardsChanged("passenger");
       setTrips((current) => current.map((item) => (item.id === trip.id ? movedPassengerTrip(item, row) : item)));
       showToast(step === "in_progress" ? "Your trip has started" : "Trip start cancelled", "success");
       refresh();

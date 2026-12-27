@@ -119,3 +119,17 @@ test("the inbox read goes first only while something new is arriving", () => {
   hurryLiveReads(-1);
   assert.equal(requestPriority(inbox, { method: "POST" }), "normal");
 });
+
+test("UrRide's live cards and their steps always go first", () => {
+  const live = "status=in.%28pending_confirmation%2Crequested%2Caccepted%29";
+  assert.equal(requestPriority(`${API}/rest/v1/transport_trips?select=*&passenger_id=eq.abc&${live}&order=created_at.desc`), "high");
+  assert.equal(requestPriority(`${API}/rest/v1/transport_trips?select=*&fleet_id=eq.abc&${live}`), "high");
+  assert.equal(requestPriority(`${API}/rest/v1/rpc/transport_my_parcels`, { method: "POST" }), "high");
+  assert.equal(requestPriority(`${API}/rest/v1/rpc/transport_parcel_collect`, { method: "POST" }), "high");
+  assert.equal(requestPriority(`${API}/rest/v1/rpc/accept_transport_broadcast_request`, { method: "POST" }), "high");
+  assert.equal(requestPriority(`${API}/rest/v1/rpc/get_transport_trip_operator_contacts`, { method: "POST" }), "high");
+  // Other UrRide reads keep their place.
+  assert.equal(requestPriority(`${API}/rest/v1/transport_trips?select=id&fleet_id=eq.abc`), "normal");
+  assert.equal(requestPriority(`${API}/rest/v1/transport_company_members?select=*`), "normal");
+  assert.equal(requestPriority(`${API}/rest/v1/rpc/transport_available_operators_nearby`, { method: "POST" }), "normal");
+});

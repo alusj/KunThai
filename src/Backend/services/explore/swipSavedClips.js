@@ -22,6 +22,9 @@ const INDEX_KEY = "kt-swip-saved-clips";
 const FOLDER = "swip-clips";
 // Clips kept ready ahead of the one being watched.
 export const SAVED_CLIPS_AHEAD = 3;
+// Sent with { postId } when a clip's file is saved, so a card already built
+// for it (the next clip, still streaming) changes to the file before it plays.
+export const SWIP_CLIP_SAVED_EVENT = "kunthai-swip-startup-video";
 const LARGEST_CLIP_BYTES = 40 * 1024 * 1024;
 
 // { id, url, file, post, savedAt, watched }
@@ -179,6 +182,9 @@ async function saveClip(post) {
     ];
     writeIndex();
     recordLifecycle("swip-saved-clip", "saved", `${Math.round(size / 1024)} KB, ${entries.length} kept`);
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent(SWIP_CLIP_SAVED_EVENT, { detail: { postId: String(post.id) } }));
+    }
   } catch {
     // No connection, or the clip is gone: it streams when reached, as before.
     await deleteFile(file);

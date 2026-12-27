@@ -3,7 +3,7 @@ import { adoptFeedAccount, prefetchExploreFeed } from "../../hooks/useExploreFee
 import { isGuestMode } from "../guestModeService";
 import { recordLifecycle } from "../lifecycleAudit";
 import { getSwipVideos, isRenderableSwipPost } from "../../../components/Explore/ExploreTabs/swip/videos/swipUtils";
-import { dropSavedSwipClip, keepSwipClips, savedSwipClipUrl, savedSwipClipsReady } from "./swipSavedClips";
+import { SWIP_CLIP_SAVED_EVENT, dropSavedSwipClip, keepSwipClips, savedSwipClipUrl, savedSwipClipsReady } from "./swipSavedClips";
 
 // After the app has opened and settled, the first clips are saved to the
 // phone (iPhone only, swipSavedClips.js).
@@ -21,8 +21,9 @@ const SAVE_CLIPS_AFTER_MS = 6000;
 
 const downloaded = new Map(); // postId -> { url, timer }
 let started = false;
-// Sent with { postId } when a clip's copy is ready, for a card already shown.
-export const SWIP_STARTUP_VIDEO_EVENT = "kunthai-swip-startup-video";
+// Sent with { postId } when a clip's copy is ready, for a card already shown
+// (swipSavedClips.js sends it as each file is saved).
+export const SWIP_STARTUP_VIDEO_EVENT = SWIP_CLIP_SAVED_EVENT;
 
 function forget(postId) {
   const entry = downloaded.get(postId);

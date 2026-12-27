@@ -212,32 +212,65 @@ function getTripGroup(status) {
   return previousTripStatuses.includes(status) ? "previous" : "pending";
 }
 
+// The signed-in passenger from the session saved on this phone. It used to be
+// asked of the sign-in server first (auth.getUser: 0.1-0.6 s, more on a slow
+// line) before every trip list, so each live card waited for it. Every read
+// still sends the account's token, and the database only returns its trips.
 async function getCurrentPassengerId() {
-  const { data } = await supabase.auth.getUser();
-  return data?.user?.id || "";
+  const saved = savedSessionUserId();
+  if (saved) return saved;
+  const { data } = await supabase.auth.getSession();
+  return data?.session?.user?.id || "";
+}
+
+// A trip's operator and vehicle do not change while it runs: each is asked for
+// once and kept for a few minutes, so the live card reloads with one read
+// (the trips) instead of four one after another.
+const TRIP_FLEET_MEMORY_MS = 5 * 60_000;
+const tripFleetMemory = new Map();
+const tripContactMemory = new Map();
+
+function tripFleet(fleetId) {
+  const kept = tripFleetMemory.get(fleetId);
+  if (kept && Date.now() - kept.at < TRIP_FLEET_MEMORY_MS) return kept.promise;
+  const promise = fetchTransportFleetById(fleetId).catch(() => {
+    tripFleetMemory.delete(fleetId);
+    return null;
+  });
+  tripFleetMemory.set(fleetId, { at: Date.now(), promise });
+  return promise;
+}
+
+function contactKey(trip) {
+  return `${trip.id}:${trip.fleet_id || ""}`;
 }
 
 async function fetchTripOperatorContacts(trips = []) {
-  const tripIds = trips.map((trip) => trip.id).filter(Boolean);
-  if (!tripIds.length) return new Map();
-
-  const { data, error } = await supabase.rpc("get_transport_trip_operator_contacts", {
-    trip_ids: tripIds,
-  });
-  if (error) return new Map();
-  return new Map((data || []).map((contact) => [contact.trip_id, contact]));
+  const missing = trips.filter((trip) => trip.id && !tripContactMemory.has(contactKey(trip)));
+  if (missing.length) {
+    const { data, error } = await supabase.rpc("get_transport_trip_operator_contacts", {
+      trip_ids: missing.map((trip) => trip.id),
+    });
+    if (!error) {
+      const byTrip = new Map((data || []).map((contact) => [contact.trip_id, contact]));
+      missing.forEach((trip) => {
+        const contact = byTrip.get(trip.id);
+        // Shown once the operator has the trip; asked again until then.
+        if (contact?.operator_phone || contact?.operator_name) tripContactMemory.set(contactKey(trip), contact);
+      });
+    }
+  }
+  return new Map(trips.map((trip) => [trip.id, tripContactMemory.get(contactKey(trip))]).filter(([, contact]) => contact));
 }
 
 // Each operator is asked for once, however many trips were with them, and one
 // that can't be loaded never hides the whole list.
 async function mapTrips(rows = []) {
-  const contacts = await fetchTripOperatorContacts(rows);
   const fleets = new Map();
   rows.forEach((row) => {
-    if (row.fleet_id && !fleets.has(row.fleet_id)) {
-      fleets.set(row.fleet_id, fetchTransportFleetById(row.fleet_id).catch(() => null));
-    }
+    if (row.fleet_id && !fleets.has(row.fleet_id)) fleets.set(row.fleet_id, tripFleet(row.fleet_id));
   });
+  const contacts = await fetchTripOperatorContacts(rows);
   return Promise.all(rows.map(async (row) => mapTrip(row, contacts.get(row.id), await fleets.get(row.fleet_id))));
 }
 
@@ -427,7 +460,10 @@ export async function fetchPassengerTrips() {
   return mapped;
 }
 
-export function subscribePassengerTrips(onChange) {
+// `onJoined`: called each time the live line is (re)connected. Changes made
+// while it was down (the phone asleep, KunThai in the background, a weak
+// signal) are never sent again, so a card reads once to catch up.
+export function subscribePassengerTrips(onChange, { onJoined = null } = {}) {
   if (typeof onChange !== "function") return () => {};
 
   // Only this passenger's trips: the channel used to listen to every trip in
@@ -440,7 +476,9 @@ export function subscribePassengerTrips(onChange) {
     channel = supabase
       .channel(`transport-passenger-trips-${id}-${Date.now()}`)
       .on("postgres_changes", { event: "*", schema: "public", table: "transport_trips", filter: `passenger_id=eq.${id}` }, onChange)
-      .subscribe();
+      .subscribe((status) => {
+        if (status === "SUBSCRIBED" && typeof onJoined === "function") onJoined();
+      });
   };
   if (passengerId) open(passengerId);
   else getCurrentPassengerId().then(open).catch(() => {});
