@@ -1,12 +1,9 @@
 name: CI
 
-# Runs on every pull request and every branch push, so a change is checked
-# (and Vercel builds its preview) before anything is merged into main.
+# Include pushes to main as well as checks before merge.
 on:
   pull_request:
   push:
-    branches-ignore:
-      - main
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -16,7 +13,7 @@ jobs:
   check:
     name: Lint, test and build
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
 
@@ -36,5 +33,19 @@ jobs:
       - name: Unit tests
         run: npm run test:unit
 
-      - name: Production build
+      - name: Migration versions and isolated SQL checks
+        run: npm run test:migrations
+
+      - name: Production build for isolated browser tests
+        env:
+          VITE_SUPABASE_URL: https://test.invalid
+          VITE_SUPABASE_ANON_KEY: test-only
         run: npm run build
+
+      - name: Mobile browser checks
+        run: |
+          npx playwright install --with-deps chromium
+          npm run test:browser
+
+      - name: Check Capacitor web assets on both platforms
+        run: npm run native:copy
