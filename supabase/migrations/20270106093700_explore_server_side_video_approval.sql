@@ -107,5 +107,5 @@ using (
   nullif(btrim(coalesce(video_url, '')), '') is null
   or moderation_status in ('approved', 'legacy')
   or user_id = (select auth.uid())
-  or public.is_kunthai_admin()
+  or (select public.is_kunthai_admin())
 );
