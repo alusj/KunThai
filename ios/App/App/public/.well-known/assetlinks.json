@@ -5,6 +5,9 @@
       "namespace": "android_app",
       "package_name": "app.kunthai.mobile",
       "sha256_cert_fingerprints": [
+        "60:B4:9B:A5:B0:3E:3E:FF:EF:96:56:09:84:9A:CB:C8:05:D6:75:C1:7A:24:D8:0C:BA:95:B6:60:97:F5:CC:37",
+        "49:5E:6A:10:C0:C1:5A:E4:0D:43:55:40:CE:4E:52:73:5C:2E:3F:F6:CF:E9:E4:E2:7F:AB:E0:74:E5:2D:53:2F",
+        "64:C7:C6:0F:32:6B:2B:85:01:7D:35:D2:17:1D:AA:17:A6:83:CA:FF:EF:68:3C:E6:CC:FC:68:85:90:B9:5E:2D",
         "6E:82:3C:98:76:C8:17:43:48:68:74:7B:18:8E:5A:35:26:2B:50:69:12:D2:73:B4:6B:36:D1:91:36:CB:62:26"
       ]
     }

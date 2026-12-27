@@ -1,4 +1,4 @@
-# Store privacy forms — answers to click through (2026-11-01)
+# Store privacy forms — answers to click through (2026-11-01, updated 2026-12-27)
 
 Worked out from the code on 2026-11-01 (KAI consent build). Apple's App Privacy and Google's Data safety
 forms only exist inside App Store Connect and Play Console, so they are filled in there by hand. If a
@@ -7,16 +7,21 @@ feature changes what it stores, update this file and both forms.
 Ground rules used below:
 
 - **No tracking.** No ad SDK, no IDFA/AAID; Facebook advertiser-ID collection and auto app events are
-  off (`Info.plist`). Answer "No" to Apple's tracking question. Since 27 Dec 2026 the iOS app never
+  off (`Info.plist`, `AndroidManifest.xml`). Answer "No" to Apple's tracking question. Since 27 Dec 2026 the iOS app never
   shows Apple's App Tracking Transparency prompt (no `NSUserTrackingUsageDescription`); the Facebook
-  SDK backup sign-in uses Limited Login, which needs no tracking permission.
+  SDK backup sign-in uses Limited Login, which needs no tracking permission. From Android 1.0.7
+  (code 9) the merged manifest no longer contains `com.google.android.gms.permission.AD_ID` (the Facebook
+  SDK's declaration is removed), so Play Console → App content → Advertising ID is **No**.
 - **Service providers are not "sharing".** Google Gemini (KAI), Supabase (database/storage), Sightengine
   (photo/video moderation), Monime, Apple and Google Play process data *for* KunThai. Play's definition
   excludes them from "shared"; Apple does not ask about them separately.
 - **What other members see because the user posted it** (profile, posts, listings, messages) is the
   app's function, not sharing.
-- **Not collected:** contacts (the contact picker sends numbers once to match and never stores them, and
-  only browsers offer it), health, browsing history, crash/diagnostics (no crash SDK), payment card
+- **Contacts:** "Import contacts" (Explore → Connections, native app and Chrome's picker) sends the
+  numbers and emails in the address book to `find_contacts_on_kunthai` to find accounts. Names stay on
+  the phone and the server stores nothing it was sent. Google counts that as collected and processed
+  ephemerally (see the Data safety table).
+- **Not collected:** health, browsing history, crash/diagnostics (no crash SDK), payment card
   numbers (Apple / Google Play / Monime hold those).
 
 ---
@@ -33,7 +38,7 @@ Ground rules used below:
 | Contact Info | Phone Number | App Functionality | Sign-in/OTP, UrRide, orders, mobile money |
 | Contact Info | Physical Address | App Functionality | Delivery address book, business address |
 | Financial Info | Other Financial Info | App Functionality | Seller payout bank / KunThai Money details |
-| Location | Precise Location | App Functionality | UrRide pickups, operator Active mode, live share, maps |
+| Location | Precise Location | App Functionality | UrRide pickups, operator Active mode, live trips, live location sharing in Messages, maps |
 | Location | Coarse Location | App Functionality, Third-Party Advertising | Region/country; targeting of seller promotions |
 | User Content | Emails or Text Messages | App Functionality | In-app chats |
 | User Content | Photos or Videos | App Functionality | Posts, Swips, listings, profile, verification selfies |
@@ -45,7 +50,7 @@ Ground rules used below:
 | Purchases | Purchase History | App Functionality | Visibility Credit purchases, marketplace orders, rides |
 | Usage Data | Product Interaction | App Functionality, Analytics | Post/Swip views and reactions, post analytics |
 | Usage Data | Advertising Data | Third-Party Advertising | Impressions of seller promotions |
-| Other Data | Other Data Types | App Functionality | Date of birth; ID/vehicle/business documents for verification |
+| Other Data | Other Data Types | App Functionality, Third-Party Advertising | Date of birth (also the advert age range); ID/vehicle/business documents for verification |
 
 Leave everything else unticked (Health & Fitness, Payment Info, Credit Info, Sensitive Info, Contacts,
 Browsing History, Search History, Diagnostics).
@@ -76,7 +81,7 @@ Browsing History, Search History, Diagnostics).
 | Personal info | User IDs | Required | App functionality, Account management |
 | Personal info | Address | Optional | App functionality |
 | Personal info | Phone number | Required | App functionality, Account management, Fraud prevention, security, and compliance |
-| Personal info | Other info (date of birth, ID documents) | Optional | App functionality, Fraud prevention, security, and compliance |
+| Personal info | Other info (date of birth, ID documents) | Optional | App functionality, Fraud prevention, security, and compliance, Advertising or marketing |
 | Financial info | Purchase history | Optional | App functionality |
 | Financial info | Other financial info (payout account) | Optional | App functionality |
 | Messages | Other in-app messages | Optional | App functionality |
@@ -87,8 +92,9 @@ Browsing History, Search History, Diagnostics).
 | App activity | App interactions | Optional | App functionality, Analytics, Advertising or marketing |
 | App activity | Other user-generated content | Optional | App functionality |
 | Device or other IDs | Device or other IDs (push tokens) | Optional | App functionality |
+| Contacts | Contacts | Optional | App functionality (**Processed ephemerally: Yes**) |
 
-Leave out: Contacts, Health and fitness, Calendar, Web browsing, Installed apps, Emails, SMS/MMS,
+Leave out: Health and fitness, Calendar, Web browsing, Installed apps, Emails, SMS/MMS,
 App info and performance (no crash SDK), Credit info, User payment info.
 
 **Same page, also required for the Android release:**
@@ -98,6 +104,11 @@ App info and performance (no crash SDK), Credit info, User payment info.
   shown". Attach a short video of going Active with the notification visible.
 - No `ACCESS_BACKGROUND_LOCATION` is requested, so the separate background-location declaration does
   not apply.
+- **Location permissions (precise location)**, due 27 January 2027: the answers are in
+  `docs/2026-12-27-android-play-release-1.0.7.md`.
+- **Advertising ID**: No (from 1.0.7).
+- **Target audience**: the app lets people from age 13 sign up (`legalConfig.minimumAge`). Play listed
+  18+ on 2026-12-27; either tick 13–15 and 16–17 too, or raise the app's minimum age. See the 1.0.7 doc.
 
 ---
 
