@@ -57,7 +57,7 @@ test("only the server can approve a video post; the app's writes stay pending", 
       grant all on explore_posts to anon, authenticated, service_role;
       grant usage, select on sequence explore_posts_id_seq to anon, authenticated, service_role;
     `);
-    await db.exec(readFileSync(new URL("20261227060000_explore_server_side_video_approval.sql", directory), "utf8"));
+    await db.exec(readFileSync(new URL("20270106093700_explore_server_side_video_approval.sql", directory), "utf8"));
     await db.exec(`create trigger explore_posts_normalize_swip_video before insert or update on explore_posts
       for each row execute function public.normalize_explore_swip_video_post();`);
     const status = async (id) => (await db.query(`select moderation_status from explore_posts where id = ${id}`)).rows[0].moderation_status;
@@ -100,7 +100,7 @@ test("KAI answer reports apply and open an admin case through the intake trigger
       end $$;
       insert into auth.users values ('00000000-0000-0000-0000-000000000001');
     `);
-    await db.exec(readFileSync(new URL("20261227061000_kai_answer_reports.sql", directory), "utf8"));
+    await db.exec(readFileSync(new URL("20270107093700_kai_answer_reports.sql", directory), "utf8"));
     await db.exec(`insert into ai_response_reports(user_id, reason, answer_excerpt) values ('00000000-0000-0000-0000-000000000001', 'offensive', 'bad answer')`);
     assert.deepEqual((await db.query("select resource_type, queue from admin_cases")).rows, [{ resource_type: "ai_response_report", queue: "reports" }]);
     await assert.rejects(db.exec(`insert into ai_response_reports(user_id, reason) values ('00000000-0000-0000-0000-000000000001', 'spam')`), /check constraint/);

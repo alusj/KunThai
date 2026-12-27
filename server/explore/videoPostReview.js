@@ -1,7 +1,7 @@
 // Server-side safety review of a posted Swip video.
 //
 // The database no longer lets the app mark its own video "approved"
-// (migration 20261227060000): every new video post starts as "pending", which
+// (migration 20270106093700): every new video post starts as "pending", which
 // only its author can see. The app then calls POST /api/moderate-post with the
 // post's id. This module reads the post itself with the service role (the app
 // cannot point it at a different, clean file), scans the stored video and its
