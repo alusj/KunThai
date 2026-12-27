@@ -6,10 +6,11 @@ import { createVideoPostReviewer } from "../server/explore/videoPostReview.js";
 const supabaseUrl = () => process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || "";
 const clientOptions = { auth: { persistSession: false, autoRefreshToken: false } };
 
-// Moderation is ON unless KUNTHAI_CONTENT_MODERATION_ENABLED is explicitly set
-// to false/0/no/off. A missing setting must never approve everything.
+// Moderation is OFF unless KUNTHAI_CONTENT_MODERATION_ENABLED is set to
+// true/1/yes/on. KunThai shows a caution card before every post instead
+// (decided 2026-12-27).
 export function isServerModerationEnabled(value = process.env.KUNTHAI_CONTENT_MODERATION_ENABLED) {
-  return !["0", "false", "no", "off"].includes(String(value ?? "").trim().toLowerCase());
+  return ["1", "true", "yes", "on"].includes(String(value ?? "").trim().toLowerCase());
 }
 
 function json(res, status, payload) {

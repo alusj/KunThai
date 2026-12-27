@@ -1,11 +1,8 @@
-const OFF_VALUES = ["0", "false", "no", "off"];
-
-// Automated content moderation is ON unless a build explicitly turns it off
-// with VITE_CONTENT_MODERATION_ENABLED=false (local development only). An
-// unset flag must never mean "approve everything": store builds and the web
-// app screen posts by default, and the server makes the final decision.
+// Automated content moderation is OFF unless a build turns it on with
+// VITE_CONTENT_MODERATION_ENABLED=true. KunThai shows a caution card before
+// every post instead (decided 2026-12-27); posts and videos publish at once.
 export function isModerationFlagEnabled(value) {
-  return !OFF_VALUES.includes(String(value ?? "").trim().toLowerCase());
+  return ["1", "true", "yes", "on"].includes(String(value ?? "").trim().toLowerCase());
 }
 
 // The member expression must stay exactly `import.meta.env.VITE_…` so Vite

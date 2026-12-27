@@ -81,6 +81,11 @@ test("only the server can approve a video post; the app's writes stay pending", 
 
     await db.exec(`set role authenticated; insert into explore_posts(body, moderation_status) values ('text only', 'approved'); reset role;`);
     assert.equal(await status(2), "not_required");
+
+    // Moderation off again (20270108093700): the app's "approved" is kept.
+    await db.exec(readFileSync(new URL("20270108093700_explore_videos_publish_directly_again.sql", directory), "utf8"));
+    await db.exec(`set role authenticated; insert into explore_posts(video_url, moderation_status) values ('v3', 'approved'); reset role;`);
+    assert.equal(await status(3), "approved");
   } finally {
     await db.close();
   }
