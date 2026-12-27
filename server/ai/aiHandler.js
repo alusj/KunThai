@@ -23,6 +23,7 @@ import {
   enforceRateLimit,
   logAiUsage,
   readCachedResponse,
+  saveAiAnswerReport,
   saveAiFeedback,
   shareInFlight,
   writeCachedResponse,
@@ -304,6 +305,18 @@ async function runFeedback({ user, body }) {
   return { ok: true, saved };
 }
 
+async function runReport({ user, body }) {
+  const saved = await saveAiAnswerReport({
+    userId: user.id,
+    usageId: cleanLine(body.usageId, 64),
+    reason: cleanSlug(body.reason, 16),
+    details: body.details,
+    answer: body.answer,
+    surface: cleanSlug(body.surface, 32),
+  });
+  return { ok: saved, saved };
+}
+
 /** The whole POST surface. `api/ai.js` is a thin wrapper around this. */
 export async function handleAiRequest(req, res) {
   if (req.method === "GET") {
@@ -330,6 +343,11 @@ export async function handleAiRequest(req, res) {
     // Feedback is a tiny write with no model call, so it skips the AI budget.
     if (body.action === "feedback") {
       return json(res, 200, await runFeedback({ user, body }));
+    }
+
+    // A report on an answer: also no model call. Opens an admin case.
+    if (body.action === "report") {
+      return json(res, 200, await runReport({ user, body }));
     }
 
     // The admin workspace is only for KunThai administrators, whichever task or

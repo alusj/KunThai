@@ -79,6 +79,7 @@ import {
   useQuoteFlow,
 } from "../../../Backend/services/ai/quoteFlow";
 import AiPostFlow from "./AiPostFlow";
+import AiReportAnswer from "../AiReportAnswer";
 import {
   cancelPostFlow,
   isPostRequest,
@@ -855,6 +856,7 @@ export default function AiChatPanel({ open, request, onClose }) {
                             >
                               <ThumbsDown size={12} />
                             </IconButton>
+                            <AiReportAnswer compact usageId={message.usageId || ""} answer={message.text || ""} surface={surface} />
                           </span>
                         </div>
                       </div>

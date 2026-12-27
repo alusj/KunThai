@@ -37,6 +37,7 @@ import { fetchRecommendedExplorePage } from "../services/explore/recommendationS
 import { readNextFeedPage } from "../services/explore/feedPagination.js";
 import { readStoredProfile } from "../services/explore/profileStorage";
 import { fetchExplorePostPage, isScheduledForLater } from "../services/explore/postService";
+import { startPendingVideoReviewJob } from "../services/explore/videoReviewService";
 import { t as i18nText } from "../../i18n/index";
 import { showToast } from "../services/toastService";
 import {
@@ -1234,6 +1235,22 @@ export function useExploreFeed(scope = "feed", { heldIds } = {}) {
         client_pinned_at: new Date().toISOString(),
       };
       const createdVisible = isLocallyVisiblePost(created);
+      // A new video is saved as "pending" (only its author sees it) until the
+      // server's safety review approves it. Start that review now; it also
+      // resumes after a restart (resumePendingVideoReviewJobs).
+      if (created.video_url && isPendingReviewPost(created)) {
+        startPendingVideoReviewJob({
+          postId: created.id,
+          userId: created.user_id || "",
+          videoUrl: created.video_url,
+          body: created.body || "",
+          progress: 80,
+          // The server also reviews it right after the faststart check
+          // (api/explore-video-fix); this first look waits for that.
+          nextRunAt: Date.now() + 20_000,
+          message: i18nText("safetyReview.videoChecking"),
+        });
+      }
 
       setPosts((current) => {
         const withoutOptimisticPost = current.filter((post) => post.id !== localId);

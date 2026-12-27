@@ -41,6 +41,7 @@ import { WELCOME_SLIDES } from "./welcomeSlides";
 import { AUTH_SCREEN } from "./authScreen";
 import { VOICE_POST_PHOTOS } from "./voicePostPhotos";
 import { VIDEO_SCREENING } from "./videoScreening";
+import { SAFETY_REVIEW } from "./safetyReview";
 import { LISTING_UPLOAD } from "./listingUpload";
 import { ADMIN_YOUR_VOICE } from "./adminYourVoice";
 import { ADMIN_CHURN } from "./adminChurn";
@@ -60140,6 +60141,12 @@ for (const [locale, section] of Object.entries(VOICE_POST_PHOTOS)) {
 for (const [locale, section] of Object.entries(VIDEO_SCREENING)) {
   if (TRANSLATIONS[locale]) {
     TRANSLATIONS[locale].videoScreening = section;
+  }
+}
+
+for (const [locale, section] of Object.entries(SAFETY_REVIEW)) {
+  if (TRANSLATIONS[locale]) {
+    TRANSLATIONS[locale].safetyReview = section;
   }
 }
 

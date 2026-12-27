@@ -19,6 +19,7 @@ import {
 
 import { useI18n } from "../../i18n";
 import { useAiTask } from "../../Backend/hooks/useAiTask";
+import AiReportAnswer from "./AiReportAnswer";
 import {
   AI_TRANSLATE_LANGUAGES,
   actionInsertLabel,
@@ -568,6 +569,7 @@ export default function AiAssistantSheet({ open, request, onClose }) {
                       >
                         <ThumbsDown size={12} />
                       </button>
+                      <AiReportAnswer usageId={ai.meta?.usageId || ""} answer={ai.result ? resultToText(ai.result) : ""} surface={surface} />
                     </span>
                   </div>
                   {canInsert ? <p className="mt-2 text-[11px] font-semibold text-slate-400">{t("ai.insertNote")}</p> : null}

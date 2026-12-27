@@ -67,7 +67,21 @@ export async function runPostReviewPipeline({ body, media, onStage, reviewTimeou
     const timeoutId = controller
       ? window.setTimeout(() => controller.abort(), reviewTimeoutMs)
       : null;
-    const moderationPayload = buildModerationMediaPayload(media);
+    // A video is checked by the server after it is saved (as "pending", seen
+    // only by its author): the server reads the stored file, so frames picked
+    // on the phone are not sent. The caption and any photo are checked here.
+    const moderationPayload = buildModerationMediaPayload(
+      media?.videoReviewRequired
+        ? {
+          ...media,
+          videoUrl: "",
+          videoDataUrl: "",
+          videoFrameDataUrls: [],
+          videoFrameExtractionFailed: false,
+          videoReviewRequired: false,
+        }
+        : media,
+    );
     let review;
     try {
       review = await moderateExplorePost({
@@ -106,7 +120,7 @@ export async function runPostReviewPipeline({ body, media, onStage, reviewTimeou
       };
     }
 
-    if (media?.videoReviewRequired && review?.decision !== "approved") {
+    if (moderationPayload.videoReviewRequired && review?.decision !== "approved") {
       const reason =
         review?.reason ||
         "KunThai could not complete this video's safety scan. Please try posting the video again.";

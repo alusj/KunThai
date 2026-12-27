@@ -90,14 +90,10 @@ async function moderateVideoJob(job) {
   }
 
   try {
+    // The server reads the saved post (its stored video and caption) and
+    // records the decision itself.
     return await moderateExplorePost({
-      body: job.body || "",
-      media: {
-        videoUrl: job.videoUrl,
-        videoReviewRequired: true,
-        videoFrameDataUrls: [],
-        videoFrameExtractionFailed: true,
-      },
+      postId: job.postId,
       signal: controller?.signal,
     });
   } finally {
@@ -164,7 +160,10 @@ function scheduleVideoReviewJob(job, delayMs = 0) {
 }
 
 export function startPendingVideoReviewJob(job) {
-  const savedJob = upsertVideoReviewJob(job);
+  // One job per post: the composer and the feed may both start it.
+  const existing = job?.postId ? readVideoReviewJobs().find((item) => item.postId === job.postId) : null;
+  if (existing && (activeReviewJobs.has(existing.id) || scheduledReviewJobs.has(existing.id))) return existing;
+  const savedJob = upsertVideoReviewJob(existing ? { ...existing, ...job, id: existing.id, createdAt: existing.createdAt } : job);
   publishReviewNotice(savedJob);
   scheduleVideoReviewJob(savedJob, Math.max(900, Number(savedJob.nextRunAt || 0) - Date.now()));
   return savedJob;

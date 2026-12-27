@@ -2195,11 +2195,9 @@ export default function FeedComposer({ profile, creating, onSubmit }) {
         // Frames are read from the clip's blob URL. The whole video is never
         // copied into a base64 string: that held up to ~64 MB in memory for the
         // entire post and could make phones reload the app mid-upload.
+        // The server checks the saved video itself (videoPostReview.js), so
+        // no frames are taken on the phone any more.
         const frameSourceUrls = [];
-
-        if (CONTENT_MODERATION_ENABLED) {
-          frameSourceUrls.push(finalVideoPreview);
-        }
 
         for (const sourceUrl of Array.from(new Set(frameSourceUrls.filter(Boolean)))) {
           try {
@@ -2222,7 +2220,7 @@ if (!isMobileVideoDevice) {
           if (videoFrameDataUrls.length) break;
         }
 
-        videoFrameExtractionFailed = CONTENT_MODERATION_ENABLED && videoFrameDataUrls.length === 0;
+        videoFrameExtractionFailed = false;
 
         let videoUploadFile = originalVideoFileRef.current;
         if (videoUploadFile && canCompressVideosNatively()) {

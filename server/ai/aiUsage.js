@@ -364,6 +364,41 @@ export async function logAiUsage(entry) {
   }
 }
 
+export const AI_REPORT_REASONS = ["offensive", "harmful", "sexual", "false", "other"];
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Store a report that a KAI answer was offensive, harmful, sexual or false.
+ * It opens a case in the admin Reports queue (database trigger). A usage id
+ * that is not the reporter's own call is dropped, never trusted.
+ */
+export async function saveAiAnswerReport({ userId, usageId = "", reason, details = "", answer = "", surface = "" }, client = getAdminClient()) {
+  if (!client || !userId) return false;
+  const cleanReason = AI_REPORT_REASONS.includes(reason) ? reason : "other";
+  let ownUsageId = null;
+  if (UUID_PATTERN.test(String(usageId || ""))) {
+    const { data } = await client.from("ai_usage_events").select("id, user_id").eq("id", usageId).maybeSingle();
+    if (data?.user_id === userId) ownUsageId = data.id;
+  }
+
+  try {
+    const row = {
+      user_id: userId,
+      usage_id: ownUsageId,
+      reason: cleanReason,
+      details: String(details || "").trim().slice(0, 500) || null,
+      answer_excerpt: String(answer || "").trim().slice(0, 2000),
+      surface: String(surface || "").replace(/[^a-z0-9._-]/gi, "").slice(0, 32),
+    };
+    const { error } = await client.from("ai_response_reports").insert(row);
+    // The same answer reported twice by one person is one report.
+    if (error?.code === "23505") return true;
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
 /** Store a thumbs up/down against a previously logged call. */
 export async function saveAiFeedback({ userId, usageId, rating, reason = "" }) {
   const client = getAdminClient();

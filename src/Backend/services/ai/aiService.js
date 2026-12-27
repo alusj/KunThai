@@ -221,6 +221,26 @@ export async function runAiTask({ task, surface = "global", input = {}, context 
   return shareRequest(body, () => postAi(body), signal);
 }
 
+/**
+ * Report a KAI answer (offensive, harmful, sexual, false or other). Resolves
+ * true once KunThai has the report; false when it could not be sent.
+ */
+export async function reportAiAnswer({ usageId = "", reason = "other", details = "", answer = "", surface = "" } = {}) {
+  try {
+    const data = await postAi({
+      action: "report",
+      usageId: usageId || "",
+      reason,
+      details: String(details || "").slice(0, 500),
+      answer: String(answer || "").slice(0, 2000),
+      surface,
+    });
+    return Boolean(data?.saved);
+  } catch {
+    return false;
+  }
+}
+
 /** Record a thumbs up/down on a result. Never throws — feedback is optional. */
 export async function sendAiFeedback({ usageId, rating, reason = "" } = {}) {
   if (!usageId) return false;

@@ -452,8 +452,20 @@ export function contentHasModerationFlags(value) {
   return patterns.filter((pattern) => text.includes(pattern));
 }
 
-export async function moderateExplorePost({ body = "", media = {}, signal = undefined }) {
-  if (!CONTENT_MODERATION_ENABLED) {
+async function currentAccessToken() {
+  try {
+    const { data } = await supabase.auth.getSession();
+    return data?.session?.access_token || "";
+  } catch {
+    return "";
+  }
+}
+
+// With `postId`, the server reviews a video post that is already saved (it
+// reads the stored file itself and writes the decision); the app's own
+// "approved" is no longer accepted by the database.
+export async function moderateExplorePost({ body = "", media = {}, signal = undefined, postId = "" }) {
+  if (!CONTENT_MODERATION_ENABLED && !postId) {
     return {
       ok: true,
       decision: "approved",
@@ -463,7 +475,9 @@ export async function moderateExplorePost({ body = "", media = {}, signal = unde
     };
   }
 
-  const requestBody = JSON.stringify({ body, media });
+  // The token goes in the body: a very large one was refused as a header
+  // (same as api/explore-video-fix).
+  const requestBody = JSON.stringify(postId ? { postId, accessToken: await currentAccessToken() } : { body, media });
   let lastError = null;
 
   for (let attempt = 0; attempt < 2; attempt += 1) {

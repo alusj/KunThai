@@ -1,4 +1,16 @@
+import { createClient } from "@supabase/supabase-js";
+
 import { handleCors } from "../server/cors.js";
+import { createVideoPostReviewer } from "../server/explore/videoPostReview.js";
+
+const supabaseUrl = () => process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || "";
+const clientOptions = { auth: { persistSession: false, autoRefreshToken: false } };
+
+// Moderation is ON unless KUNTHAI_CONTENT_MODERATION_ENABLED is explicitly set
+// to false/0/no/off. A missing setting must never approve everything.
+export function isServerModerationEnabled(value = process.env.KUNTHAI_CONTENT_MODERATION_ENABLED) {
+  return !["0", "false", "no", "off"].includes(String(value ?? "").trim().toLowerCase());
+}
 
 function json(res, status, payload) {
   return res.status(status).json(payload);
@@ -243,6 +255,24 @@ async function moderateVideoUrlWithSightengine(videoUrl) {
   }
 }
 
+export const reviewVideoPost = createVideoPostReviewer({
+  createAdmin() {
+    const key = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
+    return supabaseUrl() && key ? createClient(supabaseUrl(), key, clientOptions) : null;
+  },
+  async authenticate(token) {
+    const key = process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || "";
+    if (!supabaseUrl() || !key) return null;
+    const { data, error } = await createClient(supabaseUrl(), key, clientOptions).auth.getUser(token);
+    return error ? null : data?.user || null;
+  },
+  checkText: moderateTextLocally,
+  checkImage: moderateImageWithSightengine,
+  checkVideoUrl: moderateVideoUrlWithSightengine,
+  moderationEnabled: () => isServerModerationEnabled(),
+  supabaseUrl,
+});
+
 export default async function handler(req, res) {
   if (handleCors(req, res)) return undefined;
   if (req.method !== "POST") {
@@ -253,11 +283,13 @@ export default async function handler(req, res) {
     });
   }
 
-  const moderationEnabled = ["1", "true", "yes", "on"].includes(
-    String(process.env.KUNTHAI_CONTENT_MODERATION_ENABLED || "").trim().toLowerCase()
-  );
+  // A posted video (by id): the server reads the stored file and writes the
+  // decision itself. See server/explore/videoPostReview.js.
+  if (req.body && typeof req.body === "object" && req.body.postId) {
+    return reviewVideoPost(req, res);
+  }
 
-  if (!moderationEnabled) {
+  if (!isServerModerationEnabled()) {
     return json(res, 200, {
       ok: true,
       decision: "approved",

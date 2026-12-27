@@ -161,6 +161,7 @@ export function getCaseTypeLabel(item = {}) {
   if (item.resource_type === "explore_comment_report" || type === "comment_report") return "Reported comment";
   if (item.resource_type === "explore_profile_report" || type === "profile_report") return "Reported profile";
   if (item.resource_type === "message_media_report" || type === "media_report") return "Reported message or photo";
+  if (item.resource_type === "ai_response_report" || type === "ai_answer_report") return "Reported KAI answer";
   if (item.resource_type === "area_location_verification" || type === "area_location_review") return "Area View location";
   if (item.resource_type === "area_report" || type === "area_safety_report") return "Area View report";
   if (type === "seller_verification") return "Seller verification";
@@ -538,6 +539,31 @@ async function normalizeMessageMediaReportContent(report, reportedProfile = null
   };
 }
 
+const AI_REPORT_REASONS = {
+  offensive: "Offensive or hateful",
+  harmful: "Harmful or dangerous",
+  sexual: "Sexual content",
+  false: "False or misleading",
+  other: "Something else",
+};
+
+// A reported KAI answer (ai_response_reports): the answer as it was shown.
+function normalizeAiAnswerReportContent(report = {}) {
+  return {
+    id: report.id,
+    type: "ai_answer_report",
+    title: "Reported KAI answer",
+    description: report.answer_excerpt || "The answer text was not available.",
+    meta: [
+      `Reason: ${AI_REPORT_REASONS[report.reason] || report.reason || "Not given"}`,
+      report.details ? `Reporter's note: ${report.details}` : "",
+      report.surface ? `Where: ${titleCaseForService(report.surface)}` : "",
+    ].filter(Boolean),
+    media: [],
+    source: report,
+  };
+}
+
 function normalizeCommentContent(comment, parentPost = null, report = {}) {
   if (!comment) return null;
   return {
@@ -808,6 +834,8 @@ export async function getAdminCaseContent(item) {
     const report = source.target_type ? source : await fetchSingle("message_media_reports", "id", item.resource_id);
     const profile = report?.reported_user_id ? await fetchSingle("explore_profiles", "user_id", report.reported_user_id) : null;
     content = await normalizeMessageMediaReportContent(report || source, profile);
+  } else if (item.resource_type === "ai_response_report") {
+    content = normalizeAiAnswerReportContent(source);
   } else if (item.resource_type === "user_care_feedback" || item.case_type === "user_voice") {
     const row = await fetchSingle("user_care_feedback", "id", source.id || item.resource_id);
     content = await normalizeUserVoiceContent(row || source);

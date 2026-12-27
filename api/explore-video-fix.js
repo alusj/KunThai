@@ -7,6 +7,7 @@ import { createClient } from "@supabase/supabase-js";
 import { handleCors } from "../server/cors.js";
 import { ensurePostVideoFaststart } from "../server/explore/videoFaststart.js";
 import { createVideoFixHandler } from "../server/explore/videoFixHandler.js";
+import { reviewVideoPost } from "./moderate-post.js";
 
 const supabaseUrl = () => process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || "";
 const clientOptions = { auth: { persistSession: false, autoRefreshToken: false } };
@@ -22,9 +23,31 @@ const handleVideoFix = createVideoFixHandler({
     const { data, error } = await createClient(supabaseUrl(), key, clientOptions).auth.getUser(token);
     return error ? null : data?.user || null;
   },
-  ensure(post) {
+  async ensure(post) {
     const admin = createClient(supabaseUrl(), process.env.SUPABASE_SERVICE_ROLE_KEY || "", clientOptions);
-    return ensurePostVideoFaststart({ post, supabaseUrl: supabaseUrl(), admin });
+    let faststart;
+    let faststartError = null;
+    try {
+      faststart = await ensurePostVideoFaststart({ post, supabaseUrl: supabaseUrl(), admin });
+    } catch (error) {
+      faststartError = error;
+    }
+    // Then the safety review (server/explore/videoPostReview.js): a new video
+    // stays "pending", seen only by its author, until it is approved. App
+    // versions from before the review call still make this one after posting.
+    let review = { decision: "failed" };
+    try {
+      const { data: saved } = await admin
+        .from("explore_posts")
+        .select("id, user_id, body, video_url, video_trim_start, video_trim_end, moderation_status")
+        .eq("id", post.id)
+        .maybeSingle();
+      if (saved) review = await reviewVideoPost.decide(admin, saved);
+    } catch (reviewError) {
+      console.error("[explore-video-fix] review", post.id, reviewError?.message || reviewError);
+    }
+    if (faststartError) throw faststartError;
+    return { ...faststart, review: review.decision };
   },
 });
 
