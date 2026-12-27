@@ -107,8 +107,8 @@ App info and performance (no crash SDK), Credit info, User payment info.
 - **Location permissions (precise location)**, due 27 January 2027: the answers are in
   `docs/2026-12-27-android-play-release-1.0.7.md`.
 - **Advertising ID**: No (from 1.0.7).
-- **Target audience**: the app lets people from age 13 sign up (`legalConfig.minimumAge`). Play listed
-  18+ on 2026-12-27; either tick 13–15 and 16–17 too, or raise the app's minimum age. See the 1.0.7 doc.
+- **Target audience**: KunThai is for ages 13 and over (owner's decision, 2026-12-27; `legalConfig.minimumAge`).
+  Tick 13–15, 16–17 and 18+ (Play listed only 18+ on 2026-12-27).
 
 ---
 

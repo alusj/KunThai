@@ -102,7 +102,7 @@ on → the notification appears → lock the phone → switch Active off.
 
 | # | Where | What Play has | What the app does | Fix (yours to submit) |
 |---|---|---|---|---|
-| 1 | App content → Target audience | 18 and over | Sign-up allows age 13+ (`legalConfig.minimumAge`, onboarding); adverts can target 13+ | Either tick **13–15, 16–17 and 18+** in Play (keeps the app as it is; Play then reviews teen safeguards and ads shown to teens), or raise the app's minimum age to 18. Decide before submitting. |
+| 1 | App content → Target audience | 18 and over | Sign-up allows age 13+ (`legalConfig.minimumAge`, onboarding); adverts can target 13+ | **Decided 2026-12-27: 13 and over.** The app stays as it is; in Play tick **13–15, 16–17 and 18+** (not under 13). Play then reviews teen safeguards and the adverts teens see. |
 | 2 | App content → Advertising ID | (check) | 1.0.7 removes the AD_ID permission | Answer **No, my app does not use an advertising ID**, and say so in the same release. Releases older than 1.0.7 still contain it, so change the answer when 1.0.7 goes to production. |
 | 3 | Data safety → Contacts | Listed | "Import contacts" sends phone numbers and emails to the server to find accounts; nothing is stored, names stay on the phone | Keep **Contacts: Collected, Optional, Processed ephemerally: Yes, App functionality**. |
 | 4 | Data safety → Personal info → Other info (date of birth) | App functionality, Fraud prevention | Date of birth also decides which adverts a member sees (advert age range) | Add **Advertising or marketing**. |
