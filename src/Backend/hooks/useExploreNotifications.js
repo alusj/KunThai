@@ -292,7 +292,11 @@ export function useExploreNotifications(requestedUserId = "") {
             setNotifications(visibleNotifications(storedItems));
           },
         )
-        .subscribe();
+        .subscribe((status) => {
+          if (!active || status !== "SUBSCRIBED") return;
+          // Catch arrivals between the initial fetch and the live channel joining.
+          handleAppReturn();
+        });
     });
 
     function handleNotificationCreated(event) {

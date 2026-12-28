@@ -801,6 +801,11 @@
     box-shadow: -10px 0 28px rgba(2, 6, 23, 0.16);
   }
 
+  [data-swipe-follow-complete][data-swipe-follow-exiting] {
+    visibility: hidden;
+    animation: none;
+  }
+
   .kt-nav-back-in,
   .kt-screen-slide-backward {
     animation: kt-nav-back-in var(--kt-nav-duration) var(--kt-nav-ease) both;

@@ -229,6 +229,9 @@ export default function MessagesScreen({ currentProfile, hideHeader = false, ini
       {shownSection ? (
         <div
           className={`absolute inset-0 z-[5] ${section ? "kt-explore-stack-enter" : "kt-explore-stack-leave-right"}`}
+          data-swipe-follow={section && !visibleConversation ? "" : undefined}
+          data-swipe-follow-single-exit
+          data-swipe-follow-exiting={!section ? "" : undefined}
           aria-hidden={visibleConversation ? true : undefined}
           inert={visibleConversation || !section ? "true" : undefined}
         >
@@ -243,7 +246,12 @@ export default function MessagesScreen({ currentProfile, hideHeader = false, ini
       ) : null}
 
       {visibleConversation ? (
-        <div className={`absolute inset-0 z-10 ${panelClass}`}>
+        <div
+          className={`absolute inset-0 z-10 ${panelClass}`}
+          data-swipe-follow={messages.activeConversation ? "" : undefined}
+          data-swipe-follow-single-exit
+          data-swipe-follow-exiting={!messages.activeConversation ? "" : undefined}
+        >
           <ConversationScreen
             key={visibleConversation.viewKey || visibleConversation.id}
             conversation={visibleConversation}

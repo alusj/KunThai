@@ -6,6 +6,105 @@ import PhotosUI
 import ImageIO
 import UniformTypeIdentifiers
 
+// A transient lens over the WebView. The HTML buttons own every tap, drag
+// and accessibility action. UIKit supplies the glass and its refraction.
+@MainActor
+private final class HomeGlass: NSObject, WKScriptMessageHandler {
+    private weak var lens: UIVisualEffectView?
+    private weak var tabHost: UIView?
+    private var scale: CGFloat = 1
+    private var slideEnds: CFTimeInterval = 0
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard #available(iOS 26.0, *), message.frameInfo.isMainFrame,
+              let webView = message.webView, webView.url?.scheme == "capacitor",
+              let data = message.body as? [String: Any], let action = data["action"] as? String else { return }
+        switch action {
+        case "show":
+            reset()
+            guard !UIAccessibility.isReduceTransparencyEnabled, !UIAccessibility.isReduceMotionEnabled,
+                  let viewport = data["viewport"] as? Double, viewport > 0,
+                  let x = data["x"] as? Double, let y = data["y"] as? Double,
+                  let width = data["width"] as? Double, let height = data["height"] as? Double else { return }
+            scale = webView.bounds.width / viewport
+            let center = CGPoint(x: x * scale, y: y * scale)
+            guard webView.bounds.contains(center), (1...220).contains(width * scale),
+                  (1...100).contains(height * scale) else { return }
+            let fromX = (data["fromX"] as? Double).map { $0 * scale }
+            let isTab = fromX != nil
+            let material = UIGlassEffect(style: .clear)
+            material.isInteractive = true
+            let glass = UIVisualEffectView(effect: isTab ? material : nil)
+            glass.isUserInteractionEnabled = false
+            glass.accessibilityElementsHidden = true
+            glass.cornerConfiguration = .capsule()
+            glass.bounds.size = CGSize(width: width * scale + (isTab ? 14 : 8),
+                                       height: height * scale + (isTab ? 20 : 8))
+            // UIKit can move the effect layer into its own local coordinates.
+            // Keep the tab's horizontal motion in a plain view whose center
+            // always uses the same coordinate space as the web buttons.
+            let overlay: UIView
+            if isTab {
+                let host = UIView(frame: glass.bounds)
+                host.isUserInteractionEnabled = false
+                host.accessibilityElementsHidden = true
+                glass.frame = host.bounds
+                host.addSubview(glass)
+                tabHost = host
+                overlay = host
+            } else {
+                overlay = glass
+            }
+            overlay.center = center
+            webView.addSubview(overlay)
+            lens = glass
+            if let fromX, webView.bounds.minX...webView.bounds.maxX ~= fromX, abs(fromX - center.x) > 1 {
+                // Match the tab marker's CSS transform. Keep the slide alive
+                // through a short tap, but let a drag take over immediately.
+                let slide = CABasicAnimation(keyPath: "position.x")
+                slide.fromValue = fromX
+                slide.toValue = center.x
+                slide.duration = 0.16
+                slide.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                overlay.layer.add(slide, forKey: "tabSlide")
+                slideEnds = CACurrentMediaTime() + slide.duration
+            }
+            glass.transform = CGAffineTransform(scaleX: 0.85, y: 0.85)
+            UIView.animate(withDuration: 0.16, delay: 0, usingSpringWithDamping: 0.86, initialSpringVelocity: 0) {
+                if !isTab { glass.effect = material }
+                glass.transform = .identity
+            }
+            // A disrupted web process can miss pointerup.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 12) { [weak overlay] in
+                overlay?.removeFromSuperview()
+            }
+        case "move":
+            guard let x = data["x"] as? Double, let tabHost, (0...webView.bounds.width).contains(x * scale) else { return }
+            tabHost.layer.removeAnimation(forKey: "tabSlide")
+            slideEnds = 0
+            tabHost.center.x = x * scale
+        case "hide":
+            guard let glass = lens else { return }
+            let overlay = tabHost ?? glass
+            let delay = max(0.04, slideEnds - CACurrentMediaTime())
+            UIView.animate(withDuration: 0.14, delay: delay, options: [.beginFromCurrentState, .curveEaseOut]) {
+                glass.transform = CGAffineTransform(scaleX: 0.92, y: 0.92)
+                glass.effect = nil
+            } completion: { _ in
+                overlay.removeFromSuperview()
+            }
+        default: break
+        }
+    }
+
+    func reset() {
+        slideEnds = 0
+        (tabHost ?? lens)?.removeFromSuperview()
+        tabHost = nil
+        lens = nil
+    }
+}
+
 // Continue the launch storyboard's centered mark until the first screen is
 // drawn. A first visit fades into the welcome page as soon as it reports
 // welcomeShown. Returning visits slide into the app when it reports ready.
@@ -45,6 +144,7 @@ class KunThaiBridgeViewController: CAPBridgeViewController {
     private var chatScrollObservation: NSKeyValueObservation?
     private var chatKeyboardActive = false
     private var keyboardCovered: CGFloat = 0
+    private let homeGlass = HomeGlass()
 
     override open func capacitorDidLoad() {
         bridge?.registerPluginInstance(KunThaiAppleSignInPlugin())
@@ -76,6 +176,9 @@ class KunThaiBridgeViewController: CAPBridgeViewController {
 
         // KunThai's own picker for photos and videos (see KunThaiMediaPickCoordinator).
         if let webView {
+            if #available(iOS 26.0, *) {
+                webView.configuration.userContentController.add(homeGlass, name: "kunthaiGlass")
+            }
             mediaPickCoordinator.install(webView: webView, presenter: self)
         }
 
@@ -207,6 +310,7 @@ class KunThaiBridgeViewController: CAPBridgeViewController {
     // TikTok and Reels. This comes before the page learns it is hidden; the
     // page does the same on its own as a backup (singleMediaPlayback.js).
     @objc private func appWillResignActive() {
+        homeGlass.reset()
         // Time spent locked or in another app is not a launch failure.
         cancelLaunchRecovery()
         webView?.evaluateJavaScript("window.__ktReleaseMedia ? window.__ktReleaseMedia() : -1") { result, error in

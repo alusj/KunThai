@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { afterEach, mock, test } from "node:test";
 
-import { dropletMotion, glassKind, installGlassPress, liquidGrowth, pressMotion, releaseMotion } from "./glassPress.js";
+import { glassKind, installGlassPress, liquidGrowth, pressMotion, releaseMotion } from "./glassPress.js";
 
 const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)";
 const MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)";
 
 afterEach(() => {
   delete globalThis.document;
+  delete globalThis.webkit;
   delete globalThis.getComputedStyle;
   delete globalThis.matchMedia;
   mock.timers.reset();
@@ -30,7 +31,6 @@ test("every motion ends at rest", () => {
   for (const kind of ["liquid", "solid"]) {
     assert.equal(releaseMotion(kind, { width: 44, height: 44 }, "1.05 1.05").keyframes.at(-1).scale, "1 1");
   }
-  assert.match(dropletMotion("0px", "50px", "100px").keyframes.at(-1).transform, /100px, 0, 0\) scale\(1, 1\)$/);
 });
 
 test("letting go starts from where the press had got to", () => {
@@ -117,7 +117,6 @@ test("a press answers at once and is over in under half a second", () => {
     assert.ok(pressMotion(kind, size).options.duration <= 120);
     assert.ok(releaseMotion(kind, size).options.duration <= 450);
   }
-  assert.ok(dropletMotion("0px", "50px", "100px").options.duration <= 400);
 });
 
 test("a press that becomes a scroll goes back without the bloom", () => {
@@ -125,6 +124,31 @@ test("a press that becomes a scroll goes back without the bloom", () => {
   send("pointerdown");
   send("pointercancel");
   assert.equal(animations[1].keyframes.length, 3);
+});
+
+test("the iPhone lens slides from the visible indicator, tracks a reversal and clears on cancellation", () => {
+  const calls = [];
+  globalThis.webkit = { messageHandlers: { kunthaiGlass: { postMessage: data => calls.push(data) } } };
+  const { button, listeners, animations } = fakeScreen();
+  button.matches = selector => selector === ".kt-glass-bar";
+  button.querySelector = selector => selector === ".kt-glass-drop"
+    ? { getBoundingClientRect: () => ({ left: 31, width: 100 }) } : null;
+  button.getBoundingClientRect = () => ({ left: 20, right: 350, top: 712, width: 330, height: 66 });
+  const tab = { getBoundingClientRect: () => ({ left: 135, top: 717, width: 100, height: 56 }) };
+  const target = { closest: selector => selector === ".kt-glass-tab" ? tab : button };
+  const pointer = { target, pointerId: 2, clientX: 163, clientY: 742, button: 0, isPrimary: true };
+  listeners.pointerdown(pointer);
+  listeners.pointermove({ ...pointer, clientX: 223 });
+  listeners.pointermove(pointer);
+  listeners.pointercancel(pointer);
+  listeners.pointerup(pointer);
+  assert.deepEqual(calls.map(call => call.action), ["show", "move", "move", "hide"]);
+  assert.equal(calls[0].fromX, 81, "begin at the current position, even if already sliding");
+  assert.equal(calls[0].x, 185);
+  assert.equal(calls[0].y, 745);
+  assert.equal(calls[1].x, 223);
+  assert.equal(calls[2].x, 163, "the lens follows a drag back to its starting point");
+  assert.equal(animations.length, 0, "the tabs stay still while the lens moves");
 });
 
 test("with reduced motion the button lights up but does not move", () => {

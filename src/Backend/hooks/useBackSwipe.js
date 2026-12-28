@@ -22,16 +22,18 @@ const DEFAULTS = {
 const FOLLOW_MS = 220;
 const FOLLOW_EASE = "cubic-bezier(0.32, 0.72, 0, 1)";
 
-export function createSwipeFollower(node) {
+export function createSwipeFollower(node, direction = 1, clearDelay = 600) {
   if (!node?.hasAttribute?.("data-swipe-follow")) return null;
-  const backdrop = node.parentElement?.querySelector?.(":scope > .kt-backdrop") || null;
-  const width = Math.max(1, node.getBoundingClientRect?.().width || window.innerWidth || 1);
+  const backdrop = node.parentElement?.querySelector?.(":scope > .kt-backdrop, :scope > [data-swipe-backdrop]") || null;
+  const bounds = node.getBoundingClientRect?.();
+  const width = Math.max(1, bounds?.width || window.innerWidth || 1,
+    direction > 0 ? window.innerWidth - (bounds?.left || 0) : bounds?.right || 0);
   let shown = false;
 
   function place(x, transition) {
     const offset = Math.max(0, Math.min(width, x));
     node.style.transition = transition ? `transform ${FOLLOW_MS}ms ${FOLLOW_EASE}` : "none";
-    node.style.transform = `translate3d(${offset}px, 0, 0)`;
+    node.style.transform = `translate3d(${offset * direction}px, 0, 0)`;
     if (backdrop) {
       backdrop.style.transition = transition ? `opacity ${FOLLOW_MS}ms linear` : "none";
       backdrop.style.opacity = String(1 - offset / width);
@@ -39,6 +41,7 @@ export function createSwipeFollower(node) {
   }
 
   function clear() {
+    node.removeAttribute("data-swipe-follow-complete");
     for (const element of [node, backdrop]) {
       if (!element) continue;
       element.style.transition = "";
@@ -63,9 +66,12 @@ export function createSwipeFollower(node) {
     leave(done) {
       place(width, true);
       window.setTimeout(() => {
+        if (node.hasAttribute("data-swipe-follow-single-exit")) {
+          node.setAttribute("data-swipe-follow-complete", "");
+        }
         done();
         // Still there (it asked something first, or closes later): bring it back.
-        window.setTimeout(() => { if (node.isConnected) clear(); }, 600);
+        window.setTimeout(() => { if (node.isConnected) clear(); }, clearDelay);
       }, FOLLOW_MS);
     },
   };
@@ -308,10 +314,14 @@ export function useBackSwipe(active, onBack, options = {}) {
     function handleTouchStart(event) {
       const touch = event.touches?.[0];
       const settings = settingsRef.current;
+      const bounds = node.getBoundingClientRect();
+      const rightEdge = settings.rightEdgeWidth ?? settings.edgeWidth;
+      const canSwipeLeft = settings.bidirectional && touch && bounds.right - touch.clientX <= rightEdge;
+      const canSwipeRight = touch && touch.clientX - bounds.left <= settings.edgeWidth;
       if (
         event.touches?.length !== 1 ||
         !touch ||
-        touch.clientX > settings.edgeWidth ||
+        (!canSwipeLeft && !canSwipeRight) ||
         !canStartNavigationGesture(event.target, { allowInActiveLayer: true, allowOnFields: true })
       ) {
         gestureRef.current = null;
@@ -326,6 +336,10 @@ export function useBackSwipe(active, onBack, options = {}) {
         startedAt: event.timeStamp || Date.now(),
         axis: null,
         cancelled: false,
+        canSwipeLeft,
+        canSwipeRight,
+        direction: 0,
+        follower: null,
       };
     }
 
@@ -333,6 +347,7 @@ export function useBackSwipe(active, onBack, options = {}) {
       const gesture = gestureRef.current;
       const touch = event.touches?.[0];
       if (!gesture || event.touches?.length !== 1 || !touch) {
+        gesture?.follower?.settle();
         gestureRef.current = null;
         return;
       }
@@ -342,10 +357,20 @@ export function useBackSwipe(active, onBack, options = {}) {
       const deltaX = gesture.lastX - gesture.startX;
       const deltaY = gesture.lastY - gesture.startY;
       if (!gesture.axis && Math.hypot(deltaX, deltaY) >= 16) {
-        gesture.axis = deltaX > 0 && Math.abs(deltaX) > Math.abs(deltaY) * settingsRef.current.axisRatio ? "x" : "y";
+        const direction = Math.sign(deltaX);
+        const allowed = direction < 0 ? gesture.canSwipeLeft : gesture.canSwipeRight;
+        gesture.axis = allowed && Math.abs(deltaX) > Math.abs(deltaY) * settingsRef.current.axisRatio ? "x" : "y";
         if (gesture.axis === "y") gesture.cancelled = true;
+        else {
+          gesture.direction = direction;
+          // A conversation or message folder sits above its parent menu panel.
+          const panels = Array.from(node.querySelectorAll("[data-swipe-follow]"));
+          const panel = panels.findLast((candidate) => !candidate.closest("[aria-hidden='true']"));
+          gesture.follower = createSwipeFollower(panel, direction);
+        }
       }
       if (gesture.axis === "x" && !gesture.cancelled && event.cancelable) event.preventDefault();
+      if (gesture.axis === "x" && !gesture.cancelled) gesture.follower?.move(deltaX * gesture.direction - DIRECTION_PX);
     }
 
     function handleTouchEnd(event) {
@@ -353,21 +378,31 @@ export function useBackSwipe(active, onBack, options = {}) {
       gestureRef.current = null;
       if (!gesture || gesture.cancelled || event.touches?.length) return;
       const touch = event.changedTouches?.[0];
-      if (!touch) return;
+      if (!touch) {
+        gesture.follower?.settle();
+        return;
+      }
 
+      const deltaX = touch.clientX - gesture.startX;
+      const direction = gesture.direction || Math.sign(deltaX);
+      const allowed = direction < 0 ? gesture.canSwipeLeft : gesture.canSwipeRight;
       const result = classifyBackSwipe({
-        deltaX: touch.clientX - gesture.startX,
+        deltaX: allowed ? deltaX * direction : 0,
         deltaY: touch.clientY - gesture.startY,
         elapsedMs: (event.timeStamp || Date.now()) - gesture.startedAt,
         ...settingsRef.current,
       });
       if (result.commit) {
         suppressNavigationGestures(360);
-        onBackRef.current?.();
+        if (gesture.follower) gesture.follower.leave(() => onBackRef.current?.());
+        else onBackRef.current?.();
+      } else {
+        gesture.follower?.settle();
       }
     }
 
     function handleTouchCancel() {
+      gestureRef.current?.follower?.settle();
       gestureRef.current = null;
     }
 

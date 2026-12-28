@@ -37,14 +37,16 @@ let lastNumber = 0;
 const shownNumber = new Map();
 const inFlight = new Map();
 
-function idOf(kind, key) {
-  return `${kind}:${key}`;
+function idOf(kind, key, userId) {
+  return JSON.stringify([userId, kind, key]);
 }
 
 /** A step was just taken on these cards: answers asked for before it are older. */
 export function markUrrideCardsChanged(kind, key = "") {
   lastNumber += 1;
-  shownNumber.set(idOf(kind, key), lastNumber);
+  const id = idOf(kind, key, savedSessionUserId());
+  shownNumber.set(id, lastNumber);
+  inFlight.delete(id);
 }
 
 /**
@@ -55,10 +57,10 @@ export function markUrrideCardsChanged(kind, key = "") {
  * changed always asks again.
  */
 export function loadUrrideCards(kind, key, load, { reuse = false, keep = (value) => value } = {}) {
-  const id = idOf(kind, key);
+  const userId = savedSessionUserId();
+  const id = idOf(kind, key, userId);
   const running = inFlight.get(id);
   if (reuse && running) return running;
-  const userId = savedSessionUserId();
   lastNumber += 1;
   const number = lastNumber;
   const promise = Promise.resolve()

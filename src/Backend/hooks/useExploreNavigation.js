@@ -1,36 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { readExploreSettings } from "../services/explore/preferencesService";
-import { readExploreNavigation, writeExploreNavigation } from "../services/explore/navigationService";
+import { EXPLORE_TAB_ORDER, readInitialExploreNavigation, writeExploreNavigation } from "../services/explore/navigationService";
 import { nextMenuStack } from "../services/explore/menuStack.js";
-
-const PARENT_TABS = new Set(["UrFeed", "Swip", "Connections"]);
-// A fresh browser session (app launched anew) should open on the user's
-// chosen "Default Explore tab". Within the same session we keep restoring the
-// tab the user last left, so switching tabs still feels sticky.
-const SESSION_STARTED_KEY = "exploreSessionStarted";
-
-// A brand-new session (the app launched anew, or reloaded fresh after a long
-// time away: quietReload.js) opens on the default tab with no inner screen:
-// the saved menu stack (Social Menu, Messages, …) belongs to the old session.
-// Otherwise restore the last tab and screen the user was on.
-function resolveInitialNavigation(savedNavigation, settings) {
-  const defaultTab = PARENT_TABS.has(settings.feed.defaultTab) ? settings.feed.defaultTab : "UrFeed";
-
-  let freshSession = true;
-  try {
-    freshSession = !sessionStorage.getItem(SESSION_STARTED_KEY);
-    sessionStorage.setItem(SESSION_STARTED_KEY, "1");
-  } catch {
-    freshSession = false;
-  }
-
-  if (freshSession) return { ...savedNavigation, activeTab: defaultTab, menuStack: [] };
-  return {
-    ...savedNavigation,
-    activeTab: PARENT_TABS.has(savedNavigation.activeTab) ? savedNavigation.activeTab : defaultTab,
-  };
-}
 
 /**
  * The tab Explore will open on, read without starting the session (no side
@@ -38,21 +10,13 @@ function resolveInitialNavigation(savedNavigation, settings) {
  * itself loads: Swip's dark loader rather than UrFeed's cards.
  */
 export function peekInitialExploreTab() {
-  try {
-    const settings = readExploreSettings();
-    const defaultTab = PARENT_TABS.has(settings.feed.defaultTab) ? settings.feed.defaultTab : "UrFeed";
-    if (!sessionStorage.getItem(SESSION_STARTED_KEY)) return defaultTab;
-    const saved = readExploreNavigation();
-    return PARENT_TABS.has(saved.activeTab) ? saved.activeTab : defaultTab;
-  } catch {
-    return "UrFeed";
-  }
+  return readInitialExploreNavigation(readExploreSettings().feed.defaultTab).activeTab;
 }
 
 export function useExploreNavigation(menuScreens) {
   const savedScrollRef = useRef(Number(sessionStorage.getItem("exploreFeedScrollY") || 0));
   const [navigation, setNavigation] = useState(() => {
-    return resolveInitialNavigation(readExploreNavigation(), readExploreSettings());
+    return readInitialExploreNavigation(readExploreSettings().feed.defaultTab, { startSession: true });
   });
   const activeMenuScreen = navigation.menuStack[navigation.menuStack.length - 1] || null;
   const menuScreen = activeMenuScreen ? menuScreens[activeMenuScreen] : null;
@@ -84,14 +48,14 @@ export function useExploreNavigation(menuScreens) {
 
   return useMemo(
     () => ({
-      activeTab: PARENT_TABS.has(navigation.activeTab) ? navigation.activeTab : "UrFeed",
+      activeTab: EXPLORE_TAB_ORDER.includes(navigation.activeTab) ? navigation.activeTab : "UrFeed",
       menuStack: navigation.menuStack,
       activeMenuScreen,
       menuScreen,
       isFullScreen: Boolean(activeMenuScreen && menuScreen),
       rememberScrollPosition,
       setActiveTab(tab) {
-        if (!PARENT_TABS.has(tab)) {
+        if (!EXPLORE_TAB_ORDER.includes(tab)) {
           return;
         }
 

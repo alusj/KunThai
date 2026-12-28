@@ -7,6 +7,7 @@ import { useBackSwipe } from "../../Backend/hooks/useBackSwipe";
 import { useBrowserBack } from "../../Backend/hooks/useBrowserBack";
 import { canStartNavigationGesture, navigationGesturesLocked } from "../../Backend/services/gestureArbitration";
 import { useExploreNavigation } from "../../Backend/hooks/useExploreNavigation";
+import { EXPLORE_TAB_ORDER } from "../../Backend/services/explore/navigationService";
 import { useHasMyVerification } from "../../Backend/hooks/useHasMyVerification";
 import { useScrollHidden } from "../../Backend/hooks/useScrollHidden";
 import {
@@ -124,7 +125,6 @@ function useSameContent(value) {
   return stable.value;
 }
 
-const EXPLORE_TAB_ORDER = ["UrFeed", "Swip", "Connections"];
 const EXPLORE_STACK_ANIMATION_MS = NAV_TRANSITION_MS;
 // Interactive swipe tuning: panels track the finger once the gesture is
 // clearly horizontal, then commit past the distance or velocity threshold.
@@ -444,11 +444,23 @@ export default function Explore({ active = true, mainSlide = null, onNavigateMai
     }
     exploreNav.goBackMenuScreen();
   };
+  const conversationBackEdge = 28;
   const fullScreenSwipeRef = useBackSwipe(exploreNav.isFullScreen, handleFullScreenBackSwipe, {
     edgeWidth: Math.min(280, Math.max(160, Math.round(window.innerWidth * 0.45))),
+    bidirectional: true,
+    rightEdgeWidth: messageConversationActive ? conversationBackEdge : Math.round(window.innerWidth * 0.45),
     minDistance: 58,
     minFlingDistance: 58,
     maxVerticalDrift: 92,
+  });
+  const drawerBackSwipeRef = useBackSwipe(leftDrawerOpen && !drawerDragging && !drawerClosing, () => {
+    setLeftDrawerOpen(false);
+    setDrawerMountedByDrag(false);
+  }, {
+    bidirectional: true,
+    edgeWidth: window.innerWidth,
+    rightEdgeWidth: window.innerWidth,
+    minDistance: 58,
   });
 
   useEffect(() => {
@@ -487,6 +499,8 @@ export default function Explore({ active = true, mainSlide = null, onNavigateMai
       const nextDefaultTab = event.detail?.feed?.defaultTab;
       if (!nextDefaultTab || nextDefaultTab === lastDefaultTab) return;
       lastDefaultTab = nextDefaultTab;
+      // Auto keeps the current tab and starts remembering later switches.
+      if (!EXPLORE_TAB_ORDER.includes(nextDefaultTab)) return;
       switchExploreTabRef.current?.(nextDefaultTab);
     }
 
@@ -2267,6 +2281,9 @@ export default function Explore({ active = true, mainSlide = null, onNavigateMai
         <section
           key={`${screenKey}-${index}`}
           aria-hidden={!active || exiting}
+          data-swipe-follow={active && !exiting ? "" : undefined}
+          data-swipe-follow-single-exit
+          data-swipe-follow-exiting={exiting ? "" : undefined}
           className={`kt-urmall-screen-panel kt-explore-screen-panel absolute inset-0 flex w-full transform flex-col bg-slate-100 shadow-2xl ${
             placementClass
           } ${motionClass} ${active && !exiting ? "pointer-events-auto" : "pointer-events-none"}`}
@@ -2428,10 +2445,11 @@ export default function Explore({ active = true, mainSlide = null, onNavigateMai
 
     </div>
     {leftDrawerOpen || drawerDragging || drawerClosing ? createPortal(
-      <div className="fixed inset-0 z-[75] flex h-dvh w-full overflow-hidden overscroll-none [contain:layout_paint]">
+      <div ref={drawerBackSwipeRef} data-local-back-swipe="true" className="fixed inset-0 z-[75] flex h-dvh w-full touch-pan-y overflow-hidden overscroll-none [contain:layout_paint]">
         <button
           type="button"
           ref={drawerBackdropRef}
+          data-swipe-backdrop
           aria-label={t("explore.closeSocialMenu")}
           className="absolute inset-0 touch-none bg-slate-950/30"
           style={drawerMountedByDrag && !leftDrawerOpen ? { opacity: 0 } : undefined}
@@ -2439,6 +2457,7 @@ export default function Explore({ active = true, mainSlide = null, onNavigateMai
         />
         <aside
           ref={drawerAsideRef}
+          data-swipe-follow
           style={drawerMountedByDrag && !leftDrawerOpen ? { transform: "translate3d(-100%, 0, 0)" } : undefined}
           className={`${drawerMountedByDrag || drawerClosing ? "" : "kt-explore-stack-enter-left"} relative z-10 flex h-full w-[min(78vw,390px)] min-w-[260px] max-w-sm transform-gpu flex-col overscroll-contain bg-white shadow-2xl [backface-visibility:hidden] [will-change:transform]`}
         >
@@ -2477,6 +2496,7 @@ export default function Explore({ active = true, mainSlide = null, onNavigateMai
       <div
         ref={fullScreenSwipeRef}
         data-local-back-swipe="true"
+        data-back-swipe-right-edge={messageConversationActive ? conversationBackEdge : undefined}
         className={`kt-mobile-screen fixed inset-0 z-[80] w-full max-w-full touch-pan-y overscroll-x-none overflow-hidden bg-transparent ${
           messageConversationActive ? "" : "kuntai-safe-bottom"
         }`}

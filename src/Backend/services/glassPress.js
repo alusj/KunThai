@@ -71,28 +71,58 @@ export function releaseMotion(kind, size, from = "1 1") {
   };
 }
 
-// The droplet behind the current bottom tab: it stretches towards the next
-// tab, then gathers itself. `position` turns a tab number into a CSS length.
-export function dropletMotion(fromPosition, middlePosition, toPosition) {
-  const at = (x, scale) => `translate3d(${x}, 0, 0) scale(${scale})`;
-  return {
-    keyframes: [
-      { transform: at(fromPosition, "1, 1"), offset: 0, easing: "linear" },
-      { transform: at(middlePosition, "1.34, 0.88"), offset: 0.26, easing: "ease-out" },
-      { transform: at(toPosition, "0.94, 1.05"), offset: 0.6, easing: "ease-in-out" },
-      { transform: at(toPosition, "1.025, 0.985"), offset: 0.8, easing: "ease-in-out" },
-      { transform: at(toPosition, "1, 1"), offset: 1 },
-    ],
-    options: { duration: 380, easing: "linear" },
-  };
-}
-
 export function prefersStillness() {
   return Boolean(globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
 }
 
 export function currentGlass() {
   return globalThis.document?.documentElement?.dataset?.ktGlass === "liquid" ? "liquid" : "solid";
+}
+
+export function hasSlidingTabs() {
+  return currentGlass() === "liquid" || globalThis.document?.documentElement?.dataset?.ktPlatform === "android";
+}
+
+// The iOS 26 shell draws a clear UIKit lens over the touched control. Keep
+// taps and navigation in the web view. Only send geometry to the renderer.
+function showHomeLens(button, event, bar) {
+  const renderer = globalThis.webkit?.messageHandlers?.kunthaiGlass;
+  if (!renderer || prefersStillness() || currentGlass() !== "liquid") return null;
+  const control = bar ? event.target.closest(".kt-glass-tab") : button;
+  if (!control || (!bar && !button.matches(".kt-premium-icon-button"))) return null;
+  const box = control.getBoundingClientRect();
+  const bounds = bar && button.getBoundingClientRect();
+  // Read the *visible* center before the tab handles pointerdown. On a
+  // rapid reversal the indicator may still be between two buttons.
+  const indicator = bar && button.querySelector(".kt-glass-drop")?.getBoundingClientRect();
+  const send = (data) => {
+    try {
+      renderer.postMessage(data);
+      return true;
+    } catch {
+      // The native view can disappear during a reload.
+      return false;
+    }
+  };
+  if (!send({
+    action: "show", x: box.left + box.width / 2, y: box.top + box.height / 2,
+    ...(indicator && { fromX: indicator.left + indicator.width / 2 }),
+    width: box.width, height: box.height, viewport: globalThis.innerWidth,
+  })) return null;
+  button.dataset.nativeLens = "";
+  let moving = false;
+  return {
+    move(x) {
+      if (!bar || (!moving && Math.abs(x - event.clientX) < 5)) return;
+      moving = true;
+      const half = box.width / 2;
+      send({ action: "move", x: Math.max(bounds.left + half, Math.min(bounds.right - half, x)) });
+    },
+    hide() {
+      delete button.dataset.nativeLens;
+      send({ action: "hide" });
+    },
+  };
 }
 
 export function installGlassPress(root = globalThis.document) {
@@ -109,9 +139,11 @@ export function installGlassPress(root = globalThis.document) {
   const sizeOf = (button) => ({ width: button.offsetWidth, height: button.offsetHeight });
 
   function letGo(settle) {
-    const { button, animation, at } = press;
+    const { button, animation, at, lens } = press;
     press = null;
-    const litFor = settle && currentGlass() === "liquid" ? MIN_LIGHT_MS - (Date.now() - at) : 0;
+    lens?.hide();
+    const litFor = settle && !lens && (currentGlass() === "liquid" || button.matches?.(".kt-glass-bar"))
+      ? MIN_LIGHT_MS - (Date.now() - at) : 0;
     if (litFor > 0) fading.set(button, setTimeout(() => delete button.dataset.glassPressed, litFor));
     else delete button.dataset.glassPressed;
     if (!animation) return;
@@ -125,22 +157,25 @@ export function installGlassPress(root = globalThis.document) {
     if (event.isPrimary === false || event.button > 0) return;
     const button = event.target?.closest?.(GLASS_SELECTOR);
     if (!button || button.disabled) return;
-    // The whole tab bar swells on iPhone; on Android only its highlight moves.
-    if (button.matches?.(".kt-glass-bar") && currentGlass() !== "liquid") return;
+    const bar = button.matches?.(".kt-glass-bar");
+    if (bar && !hasSlidingTabs()) return;
     if (press) letGo(false);
     clearTimeout(fading.get(button));
-    placeLight(button, event);
+    const lens = showHomeLens(button, event, bar);
+    if (!lens && !bar) placeLight(button, event);
     button.dataset.glassPressed = "";
     let animation = null;
-    if (!prefersStillness() && typeof button.animate === "function") {
+    if (!bar && !prefersStillness() && typeof button.animate === "function") {
       const { keyframes, options } = pressMotion(currentGlass(), sizeOf(button));
       animation = button.animate(keyframes, options);
     }
-    press = { button, pointerId: event.pointerId, animation, at: Date.now() };
+    press = { button, pointerId: event.pointerId, animation, at: Date.now(), lens, bar };
   }
 
   function onMove(event) {
-    if (press && event.pointerId === press.pointerId) placeLight(press.button, event);
+    if (!press || event.pointerId !== press.pointerId) return;
+    if (press.lens) press.lens.move(event.clientX);
+    else if (!press.bar) placeLight(press.button, event);
   }
 
   function onUp(event) {
@@ -157,5 +192,8 @@ export function installGlassPress(root = globalThis.document) {
   const options = { capture: true, passive: true };
   const handlers = { pointerdown: onDown, pointermove: onMove, pointerup: onUp, pointercancel: onCancel };
   Object.entries(handlers).forEach(([type, handler]) => root.addEventListener(type, handler, options));
-  return () => Object.entries(handlers).forEach(([type, handler]) => root.removeEventListener(type, handler, options));
+  return () => {
+    if (press) letGo(false);
+    Object.entries(handlers).forEach(([type, handler]) => root.removeEventListener(type, handler, options));
+  };
 }

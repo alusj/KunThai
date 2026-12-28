@@ -1095,8 +1095,8 @@ export default function VideoCard({
     if (!video || !prime || active || readExploreSettings().video.reduceData) return undefined;
     // Per source: a clip that changed to its saved file is primed again.
     if (primedUrlRef.current === videoSrc) return undefined;
-    primedUrlRef.current = videoSrc;
     let cancelled = false;
+    let frameTimer;
     primingRef.current = true;
     video.muted = true;
     const stop = () => {
@@ -1112,11 +1112,17 @@ export default function VideoCard({
     video.play().then(() => {
       if (cancelled) return;
       // Let a frame or two decode, then hold it.
-      window.setTimeout(stop, 120);
+      frameTimer = window.setTimeout(() => {
+        if (!cancelled && primingRef.current && video.readyState >= 2) {
+          primedUrlRef.current = videoSrc;
+        }
+        stop();
+      }, 120);
     }).catch(stop);
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
+      window.clearTimeout(frameTimer);
       if (primingRef.current) stop();
     };
   }, [prime, active, videoSrc]);

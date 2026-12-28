@@ -12,6 +12,7 @@ import {
 import { applySettingsPatch, hasServerSettings, mergeSettings } from "./preferencesModel.js";
 import { shouldUseLegacyMentionInsert } from "./mentionFallback.js";
 import { nextMenuStack } from "./menuStack.js";
+import { clearExploreScreenStack, readInitialExploreNavigation, writeExploreNavigation } from "./navigationService.js";
 import { shouldRelockAfterBackground } from "../biometricService.js";
 import { reauthenticationChannel, validateNewPassword } from "../accountSecurityRules.js";
 import { normalizePermissionState } from "../permissionStatusService.js";
@@ -65,6 +66,37 @@ test("a settings patch merges onto the latest values key by key", () => {
   assert.equal(hasServerSettings(null), false);
   assert.equal(hasServerSettings({ video: {} }), true);
   assert.equal("compactMenu" in mergeSettings({}).account, false, "the dead compact menu switch is gone");
+});
+
+test("Auto restores the last Explore tab on launch without reopening the previous menu", (t) => {
+  for (const key of ["localStorage", "sessionStorage"]) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { configurable: true, value: memoryStorage() });
+    t.after(() => {
+      if (previous) Object.defineProperty(globalThis, key, previous);
+      else delete globalThis[key];
+    });
+  }
+  const settings = applySettingsPatch(mergeSettings(), { feed: { defaultTab: "auto" } });
+  const choice = settings.feed.defaultTab;
+  assert.equal(readInitialExploreNavigation(choice).activeTab, "UrFeed");
+  writeExploreNavigation({ activeTab: "invalid", menuStack: ["Menu"] });
+  assert.equal(readInitialExploreNavigation(choice).activeTab, "UrFeed");
+  writeExploreNavigation({ activeTab: "Connections", menuStack: ["Menu", "Settings"] });
+  // Restoring a login resets transient navigation before Explore mounts.
+  claimExploreAccountCache("a");
+  localStorage.setItem("exploreNavigation", JSON.stringify({ activeTab: "UrFeed", menuStack: [] }));
+  clearExploreScreenStack();
+  assert.equal(readInitialExploreNavigation("Swip").activeTab, "Swip");
+  assert.deepEqual(readInitialExploreNavigation(choice), { activeTab: "Connections", menuStack: [] });
+  assert.deepEqual(readInitialExploreNavigation(choice, { startSession: true }), { activeTab: "Connections", menuStack: [] });
+  const current = { activeTab: "Swip", menuStack: ["Messages"] };
+  writeExploreNavigation(current);
+  assert.deepEqual(readInitialExploreNavigation("UrFeed"), current);
+  assert.deepEqual(readInitialExploreNavigation(choice), current);
+  claimExploreAccountCache("b");
+  sessionStorage.removeItem("exploreSessionStarted");
+  assert.equal(readInitialExploreNavigation(choice).activeTab, "UrFeed");
 });
 
 test("mention fallback only runs when the server function is missing", () => {

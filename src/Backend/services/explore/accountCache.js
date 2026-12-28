@@ -1,9 +1,11 @@
-// Explore keeps three per-account caches in localStorage (settings, privacy
-// settings, blocked accounts). They must never carry over to a different
+// Explore keeps per-account caches in localStorage (settings, privacy
+// settings, blocked accounts and last tab). They must never carry over to a different
 // account on the same device, so the cache remembers which account wrote it.
 // No imports: this runs in node tests and inside the auth listener.
 
+export const LAST_EXPLORE_TAB_KEY = "kunthai.explore.lastTab";
 export const EXPLORE_ACCOUNT_CACHE_KEYS = Object.freeze([
+  LAST_EXPLORE_TAB_KEY,
   "explore-user-settings",
   "explore-privacy-settings",
   "explore-blocked-users",

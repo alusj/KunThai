@@ -49,6 +49,8 @@ export default function SwipeToReply({ children, disabled = false, onReply, clas
   const handlers = disabled ? {} : {
     onPointerDown(event) {
       if (event.pointerType === "mouse") return;
+      const backScope = event.currentTarget.closest("[data-back-swipe-right-edge]");
+      if (backScope && backScope.getBoundingClientRect().right - event.clientX <= Number(backScope.dataset.backSwipeRightEdge)) return;
       gestureRef.current = { id: event.pointerId, x: event.clientX, y: event.clientY, horizontal: false, decided: false };
       armedRef.current = false;
     },

@@ -1,11 +1,11 @@
 // web/src/components/BottomTabs.jsx
 
-import { createElement, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createElement, useEffect, useRef, useState } from "react";
 import { Compass, ShoppingBag, Truck } from "lucide-react";
 
 import { useI18n } from "../i18n";
 import { uiText as translateUi } from "../i18n/index.js";
-import { currentGlass, dropletMotion, prefersStillness } from "../Backend/services/glassPress";
+import { hasSlidingTabs } from "../Backend/services/glassPress";
 
 const tabs = [
   { id: "explore", label: "Explore", icon: Compass },
@@ -26,6 +26,90 @@ const TOGGLE_COOLDOWN_MS = 280;
 
 // Where the highlight sits for a tab: one tab width plus the 0.25rem gap each.
 const dropPosition = (index) => `calc(${index} * (100% + 0.25rem))`;
+
+// Keep the preview local to the bar. Loading a whole dashboard on every
+// crossing would compete with the finger for the phone's next frame.
+function useTabSlide(dropRef, activeIndex, isRtl, hidden, setPage) {
+  const dragRef = useRef(null);
+  const consumeClick = useRef(false);
+
+  function start(event) {
+    if (!event.isPrimary || event.button !== 0 || hidden || !hasSlidingTabs()) return;
+    consumeClick.current = false;
+    const button = event.target.closest("button");
+    if (!button) return;
+    const bar = event.currentTarget;
+    const buttons = Array.from(bar.querySelectorAll("button"));
+    if (isRtl) buttons.reverse();
+    const first = buttons[0].getBoundingClientRect();
+    const last = buttons.at(-1).getBoundingClientRect();
+    const step = (last.left - first.left) / (buttons.length - 1);
+    if (step <= 0) return;
+    button.setPointerCapture(event.pointerId);
+    // Start on contact, before loading the destination. CSS retargets the
+    // same indicator from its current position even on very fast reversals.
+    dropRef.current.style.setProperty("--kt-slide-position", dropPosition(buttons.indexOf(button)));
+    dragRef.current = {
+      bar, buttons, step, id: event.pointerId, start: event.clientX,
+      origin: first.left + first.width / 2, top: first.top, bottom: first.bottom,
+    };
+  }
+
+  function move(event) {
+    const drag = dragRef.current;
+    if (!drag || drag.id !== event.pointerId) return;
+    if (!drag.preview && Math.abs(event.clientX - drag.start) < 5) return;
+    const drop = dropRef.current;
+    if (!drag.preview) {
+      drag.bar.dataset.glassDrag = "";
+      consumeClick.current = true;
+    }
+    const position = Math.max(0, Math.min(tabs.length - 1, (event.clientX - drag.origin) / drag.step));
+    const preview = drag.buttons[Math.round(position)];
+    if (preview !== drag.preview) {
+      drag.preview?.removeAttribute("data-glass-preview");
+      preview.dataset.glassPreview = "";
+      drag.preview = preview;
+    }
+    drop.style.setProperty("--kt-slide-position", dropPosition(position));
+  }
+
+  function finish(event, cancelled) {
+    const drag = dragRef.current;
+    if (!drag || drag.id !== event.pointerId) return;
+    dragRef.current = null;
+    const drop = dropRef.current;
+    // A tap's click follows pointerup. Keep the preview through the click
+    // so the committed position takes over without a frame sliding back.
+    const clearPreview = () => {
+      if (!dragRef.current) drop.style.removeProperty("--kt-slide-position");
+    };
+    if (cancelled || hidden) clearPreview();
+    else requestAnimationFrame(clearPreview);
+    if (!drag.preview) return;
+    const outside = event.clientY < drag.top - 24 || event.clientY > drag.bottom + 24;
+    const destination = cancelled || outside || hidden ? activeIndex : drag.buttons.indexOf(drag.preview);
+    delete drag.preview.dataset.glassPreview;
+    delete drag.bar.dataset.glassDrag;
+    if (destination !== activeIndex) setPage(tabs[isRtl ? tabs.length - 1 - destination : destination].id);
+  }
+
+  return {
+    onPointerDown: start,
+    onPointerMove: move,
+    onPointerUp: event => finish(event, false),
+    onPointerCancel: event => finish(event, true),
+    onLostPointerCapture: event => finish(event, true),
+    onClickCapture(event) {
+      // Pointer capture sends a synthetic click to the start button on release.
+      if (consumeClick.current && event.detail > 0) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      consumeClick.current = false;
+    },
+  };
+}
 
 // Outside BottomTabs on purpose: defined inside it, every refresh of the bar (a
 // badge, an account loading) threw the three buttons away and made new ones, and
@@ -66,23 +150,7 @@ export default function BottomTabs({ badges = {}, forceHidden = false, page, set
   const tabIndex = Math.max(0, tabs.findIndex((tab) => tab.id === page));
   const activeIndex = isRtl ? tabs.length - 1 - tabIndex : tabIndex;
   const dropRef = useRef(null);
-  const dropIndexRef = useRef(activeIndex);
-
-  // iPhone: the droplet stretches to the next tab (glassPress.js). Elsewhere
-  // the CSS transition on kt-glass-drop slides it. Both only move a transform,
-  // which the compositor animates while the next screen draws.
-  useLayoutEffect(() => {
-    const previous = dropIndexRef.current;
-    dropIndexRef.current = activeIndex;
-    const drop = dropRef.current;
-    if (previous === activeIndex || !drop?.animate || currentGlass() !== "liquid" || prefersStillness()) return;
-    // A second tap before it settles carries on from where the droplet is.
-    const moving = drop.getAnimations().length > 0;
-    const from = moving ? `${new DOMMatrixReadOnly(getComputedStyle(drop).transform).m41}px` : dropPosition(previous);
-    drop.getAnimations().forEach((animation) => animation.cancel());
-    const { keyframes, options } = dropletMotion(from, dropPosition((previous + activeIndex) / 2), dropPosition(activeIndex));
-    drop.animate(keyframes, options);
-  }, [activeIndex]);
+  const glassDrag = useTabSlide(dropRef, activeIndex, isRtl, hidden, setPage);
 
   useEffect(() => {
     function commitHidden(nextHidden, target, y) {
@@ -173,7 +241,10 @@ export default function BottomTabs({ badges = {}, forceHidden = false, page, set
       aria-hidden={hidden}
       aria-label={t("nav.mainNavigation")}
     >
-      <div className="kt-glass-bar relative mx-auto grid max-w-md grid-cols-3 gap-1 rounded-[30px] p-1">
+      <div className="kt-glass-bar relative mx-auto grid max-w-md grid-cols-3 gap-1 rounded-[30px] p-1"
+        data-suppress-app-swipe={hasSlidingTabs() ? "" : undefined}
+        {...glassDrag}
+      >
         {/* The highlight moves with a transform, which the compositor animates
             on its own: animating `left` ran on the main thread, so a jump from
             UrRide to Explore froze half-way (over UrMall) while Explore drew
@@ -183,7 +254,7 @@ export default function BottomTabs({ badges = {}, forceHidden = false, page, set
           className="kt-glass-drop pointer-events-none absolute bottom-1 left-1 top-1 z-0 rounded-[26px] will-change-transform"
           style={{
             width: "calc((100% - 1rem) / 3)",
-            transform: `translate3d(${dropPosition(activeIndex)}, 0, 0)`,
+            transform: `translate3d(var(--kt-slide-position, ${dropPosition(activeIndex)}), 0, 0)`,
           }}
           aria-hidden="true"
         />

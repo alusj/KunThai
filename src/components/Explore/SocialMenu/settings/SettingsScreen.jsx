@@ -321,6 +321,7 @@ export default function SettingsScreen({ hideHeader = false, onOpenDataMobile, o
                   showToast(i18n.t("settings.exploreTabSaved"), "success");
                 }}
                 options={[
+                  { value: "auto", label: i18nText("ui.literals.kf5000d2670af") },
                   { value: "UrFeed", label: "UrFeed" },
                   { value: "Swip", label: "Swip" },
                   { value: "Connections", label: i18n.t("nav.connections") },
