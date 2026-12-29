@@ -21,6 +21,13 @@ import { emitOAuthReturning } from "./oauthProgress";
 import { kunthaiSheetUrl } from "./oauthSheetUrl";
 import { canUseNativeAppleSignIn, signInWithNativeApple } from "./appleNativeSignIn";
 import {
+  finishGoogleDirectSignIn,
+  googleDirectAvailable,
+  isNativeGoogleReturn,
+  parseNativeGoogleReturn,
+  prepareGoogleDirectSignIn,
+} from "./googleDirectSignIn";
+import {
   canUseNativeFacebookSignIn,
   canUseFacebookSheet,
   openFacebookSheet,
@@ -117,6 +124,10 @@ function parseCallback(url) {
 // deliveries of the same code are ignored.
 async function handleCallbackUrl(rawUrl) {
   const url = String(rawUrl || "");
+  if (isNativeGoogleReturn(url)) {
+    await handleGoogleReturnUrl(url);
+    return;
+  }
   if (!url.startsWith(NATIVE_AUTH_REDIRECT)) return;
 
   sawCallback = true;
@@ -172,6 +183,36 @@ async function handleCallbackUrl(rawUrl) {
     emitSettled({
       status: "error",
       message: describeOAuthFailure({ code: err?.code || "", description: err?.message || "", provider: activeProvider }),
+    });
+  } finally {
+    processing = false;
+  }
+}
+
+// "Continue with Google" through kunthai.app (googleDirectSignIn.js): the
+// return carries Google's ID token, which Supabase turns into a session.
+const handledGoogleStates = new Set();
+async function handleGoogleReturnUrl(url) {
+  sawCallback = true;
+  devLog("Google callback received");
+  const result = parseNativeGoogleReturn(url);
+  if (result.idToken && !result.error) emitOAuthReturning(true);
+  await closeBrowserQuietly();
+
+  if (processing || !result.state || handledGoogleStates.has(result.state)) {
+    devLog("duplicate Google callback ignored");
+    return;
+  }
+  processing = true;
+  handledGoogleStates.add(result.state);
+  try {
+    const outcome = await finishGoogleDirectSignIn(supabase, result);
+    devLog(outcome.status === "success" ? "session established" : "Google sign-in not completed");
+    emitSettled(outcome.status === "success" ? { status: "success" } : outcome);
+  } catch (err) {
+    emitSettled({
+      status: "error",
+      message: describeOAuthFailure({ code: err?.code || "", description: err?.message || "", provider: "google" }),
     });
   } finally {
     processing = false;
@@ -273,6 +314,17 @@ export async function startNativeOAuth({ provider, intent = "signin" }) {
   const facebookSheet = provider === "facebook" && canUseFacebookSheet();
 
   if (provider === "facebook" && !facebookSheet && canUseNativeFacebookSignIn() && (await startNativeFacebookLogin())) {
+    return;
+  }
+
+  // Google through kunthai.app, so the account chooser does not show the
+  // Supabase address. Falls back to the Supabase flow when not configured.
+  if (provider === "google" && googleDirectAvailable({ native: true })) {
+    const url = await prepareGoogleDirectSignIn({
+      native: true,
+      prompt: providerQueryParams(provider, intent).prompt,
+    });
+    await Browser.open({ url });
     return;
   }
 

@@ -68,6 +68,12 @@ import EmailRecoveryModal from "./components/auth/EmailRecoveryModal";
 import { clearEmailRecoveryFlag, readEmailRecoveryFlag } from "./Backend/services/emailRecoveryService";
 import { inlineErrorMessage } from "./Backend/services/friendlyErrorService";
 import { takeOAuthReturnFailure } from "./Backend/services/oauthReturnService";
+import {
+  completeGoogleWebReturn,
+  googleDirectAvailable,
+  hasGoogleWebReturn,
+  prepareGoogleDirectSignIn,
+} from "./Backend/services/googleDirectSignIn";
 import { uiText as translateUi } from "./i18n/index.js";
 import { isNativeApp } from "./Backend/lib/apiUrl";
 import { OAUTH_RETURNING_EVENT } from "./Backend/services/oauthProgress";
@@ -486,7 +492,24 @@ export default function Login({ finishingSignIn = false, covered = false }) {
   // on success the auth-state change routes away from Login on its own.
   // From the moment Google / Facebook / Apple hand back an account until the
   // app routes away, the form stays covered by "Signing you in...".
-  const [completingSignIn, setCompletingSignIn] = useState(false);
+  const [completingSignIn, setCompletingSignIn] = useState(() => hasGoogleWebReturn());
+  // Web: back from "Continue with Google" through kunthai.app. On success the
+  // auth-state change routes away from Login; otherwise say what happened.
+  useEffect(() => {
+    if (!hasGoogleWebReturn()) return undefined;
+    let active = true;
+    completeGoogleWebReturn(supabase).then((result) => {
+      if (!active || !result || result.status === "success") return;
+      setCompletingSignIn(false);
+      clearOAuthFlow();
+      if (result.status === "error") setError(result.message || t("auth.errUnableSignIn"));
+    });
+    return () => {
+      active = false;
+    };
+    // Once per page load; `t` only reads the current locale.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   useEffect(() => {
     function handleReturning(event) {
       setCompletingSignIn(event.detail?.active !== false);
@@ -566,6 +589,17 @@ export default function Login({ finishingSignIn = false, covered = false }) {
         // callback establishes the session; the settled-event listener above
         // clears this loading state (success, cancel, or error).
         await startNativeOAuth({ provider, intent });
+        return;
+      }
+
+      // Google through kunthai.app, so Google's account chooser shows
+      // kunthai.app instead of the Supabase address (googleDirectSignIn.js).
+      if (provider === "google" && googleDirectAvailable({ origin: window.location.origin })) {
+        const url = await prepareGoogleDirectSignIn({
+          native: false,
+          prompt: providerQueryParams(provider, intent).prompt,
+        });
+        window.location.assign(url);
         return;
       }
 
