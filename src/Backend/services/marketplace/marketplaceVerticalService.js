@@ -1,5 +1,7 @@
 import supabase from "../../lib/supabaseClient";
 import { photoPreviewCode, uploadSmallCopy } from "../../lib/smallImageCopy";
+import { removePublicFiles, uploadPublicFile } from "../../lib/publicMediaStore.js";
+import { parsePublicMediaUrl } from "../../lib/publicMediaUrl.js";
 import { withPreviewCode } from "../../lib/photoPreviewModel";
 import { isMissingTable } from "../explore/errors";
 import { assertNotOwnBusiness, toSelfActionError } from "../selfActionGuard";
@@ -79,10 +81,14 @@ export async function uploadMarketplaceVerticalImage(file, businessId, folder = 
   const optimized = await optimizeImageFile(file, "product");
   const extension = optimized.name?.split(".").pop() || "jpg";
   const path = withPreviewCode(`${userData.user.id}/${folder}/${businessId}/${Date.now()}-${crypto.randomUUID()}.${extension}`, await photoPreviewCode(optimized));
-  const { error } = await supabase.storage.from("marketplace-business-media").upload(path, optimized, { cacheControl: "31536000", contentType: optimized.type || undefined, upsert: false });
-  if (error) throw new Error(error.message || "Unable to upload this image.");
-  uploadSmallCopy("marketplace-business-media", path, optimized);
-  return supabase.storage.from("marketplace-business-media").getPublicUrl(path).data.publicUrl;
+  let publicUrl;
+  try {
+    publicUrl = await uploadPublicFile("marketplace-business-media", path, optimized, { cacheControl: "31536000", contentType: optimized.type || undefined, upsert: false });
+  } catch (error) {
+    throw new Error(error?.message || "Unable to upload this image.");
+  }
+  uploadSmallCopy("marketplace-business-media", path, optimized, publicUrl);
+  return publicUrl;
 }
 
 export async function uploadMarketplaceVerticalVideo(file, businessId, folder = "vertical-videos") {
@@ -91,9 +97,11 @@ export async function uploadMarketplaceVerticalVideo(file, businessId, folder = 
   if (userError || !userData?.user?.id) throw new Error("Sign in before uploading a business video.");
   const extension = file.name?.split(".").pop() || "mp4";
   const path = `${userData.user.id}/${folder}/${businessId}/${Date.now()}-${crypto.randomUUID()}.${extension}`;
-  const { error } = await supabase.storage.from("marketplace-business-media").upload(path, file, { cacheControl: "31536000", contentType: file.type || "video/mp4", upsert: false });
-  if (error) throw new Error(error.message || "Unable to upload this video.");
-  return supabase.storage.from("marketplace-business-media").getPublicUrl(path).data.publicUrl;
+  try {
+    return await uploadPublicFile("marketplace-business-media", path, file, { cacheControl: "31536000", contentType: file.type || "video/mp4", upsert: false });
+  } catch (error) {
+    throw new Error(error?.message || "Unable to upload this video.");
+  }
 }
 
 // Uploads what the seller picked and keeps the rest of the listing's current
@@ -201,18 +209,12 @@ export async function toggleRestaurantMenuItem(item, available) {
   if (error) throw new Error(error.message || "Unable to update menu availability.");
 }
 
-function getMarketplaceMediaPath(url = "") {
-  const marker = "/object/public/marketplace-business-media/";
-  // A trimmed video's URL carries its window ("#t=…"); the file is the part before it.
-  const text = String(url).split("#")[0].split("?")[0];
-  const index = text.indexOf(marker);
-  return index >= 0 ? decodeURIComponent(text.slice(index + marker.length)) : "";
-}
-
+// A trimmed video's URL carries its window ("#t=…"); the file is the part
+// before it (parsePublicMediaUrl drops it). Supabase or R2 address.
 async function removeMarketplaceMedia(urls = []) {
-  const paths = Array.from(new Set(urls.map(getMarketplaceMediaPath).filter(Boolean)));
-  if (!paths.length) return;
-  await supabase.storage.from("marketplace-business-media").remove(paths);
+  const own = Array.from(new Set(urls.filter((url) => parsePublicMediaUrl(url)?.bucket === "marketplace-business-media")));
+  if (!own.length) return;
+  await removePublicFiles(own);
 }
 
 export async function deleteRestaurantMenuItem(item) {

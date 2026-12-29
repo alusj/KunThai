@@ -6,6 +6,9 @@ import { createClient } from "@supabase/supabase-js";
 
 import { handleCors } from "../server/cors.js";
 import { EXPLORE_MEDIA_BUCKET, planUpload, UploadTicketError } from "../server/explore/uploadTicket.js";
+import { BUCKET_RULES } from "../server/media/publicMediaPolicy.js";
+import { presignUpload, r2Config } from "../server/media/r2.js";
+import { r2ObjectKey, r2PublicUrl } from "../src/Backend/lib/publicMediaUrl.js";
 
 function bearerToken(req) {
   const match = String(req.headers?.authorization || "").match(/^Bearer\s+(.+)$/i);
@@ -52,6 +55,29 @@ export default async function handler(req, res) {
       preview: body.preview,
       nonce: randomBytes(4).toString("hex"),
     });
+    // R2 switched on (MEDIA_STORAGE_PROVIDER=r2): an upload link to R2 instead.
+    // The answer has no Supabase token, so an app version that only knows
+    // Supabase tickets falls back to its own Supabase upload, as before.
+    const r2 = r2Config();
+    if (r2) {
+      // Same cap as the Supabase bucket (10 MB): R2 has no bucket-wide limit.
+      if (Number(body.size || 0) > BUCKET_RULES[EXPLORE_MEDIA_BUCKET].maxBytes) {
+        throw new UploadTicketError(413, "too_large", "KunThai accepts files up to 10MB; trim or compress it and try again.");
+      }
+      const link = presignUpload(r2, r2ObjectKey(EXPLORE_MEDIA_BUCKET, plan.path), {
+        contentType: plan.contentType,
+        size: Number(body.size || 0),
+      });
+      return res.status(200).json({
+        ok: true,
+        provider: "r2",
+        bucket: EXPLORE_MEDIA_BUCKET,
+        path: plan.path,
+        contentType: plan.contentType,
+        ...link,
+        publicUrl: r2PublicUrl(r2.publicBase, EXPLORE_MEDIA_BUCKET, plan.path),
+      });
+    }
     const admin = createClient(url, serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } });
     const { data, error } = await admin.storage.from(EXPLORE_MEDIA_BUCKET).createSignedUploadUrl(plan.path);
     if (error || !data?.token) {

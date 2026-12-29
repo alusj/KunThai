@@ -5,6 +5,7 @@ import { ReportSheet } from "./MessageActionParts";
 import { prepareImageForActions, runImageAction, submitReport } from "./messageActionDom.js";
 import { useMessageLongPress } from "./useMessageLongPress";
 import { haptics } from "../../../Backend/services/feedbackService";
+import { parsePublicMediaUrl } from "../../../Backend/lib/publicMediaUrl.js";
 
 const PUBLIC_STORAGE = "/storage/v1/object/public/";
 
@@ -23,7 +24,10 @@ const PUBLIC_STORAGE = "/storage/v1/object/public/";
 export function usePhotoActions({ url, reportedUserId = null, context = "photo", allowSave = true, onHold } = {}) {
   const [menu, setMenu] = useState(null);
   const [reportOpen, setReportOpen] = useState(false);
-  const reportable = /^https:\/\//i.test(String(url || "")) && String(url).includes(PUBLIC_STORAGE);
+  // Supabase or R2 address of a public photo (the report check in the
+  // database accepts both once the R2 migration has run).
+  const reportable = /^https:\/\//i.test(String(url || ""))
+    && (String(url).includes(PUBLIC_STORAGE) || parsePublicMediaUrl(url)?.provider === "r2");
   const closeMenu = useCallback(() => setMenu(null), []);
   // Back (Android's button, a finger swipe) closes the card, not the photo
   // under it: the card has its own step (MessageActionMenu).

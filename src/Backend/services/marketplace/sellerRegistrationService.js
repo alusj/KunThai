@@ -1,6 +1,8 @@
 import { requireCountryFeature } from "../../../data/globalFeatureAvailability.js";
 import supabase from "../../lib/supabaseClient";
 import { photoPreviewCode, uploadSmallCopy } from "../../lib/smallImageCopy";
+import { removePublicFiles, uploadPublicFile } from "../../lib/publicMediaStore.js";
+import { parsePublicMediaUrl } from "../../lib/publicMediaUrl.js";
 import { withPreviewCode } from "../../lib/photoPreviewModel";
 import { rememberLocalProfilePhoto } from "../../lib/localProfilePhotos";
 import { prepareMedia } from "../media/prepareMedia";
@@ -157,17 +159,20 @@ async function uploadBusinessFile(userId, picked, folder) {
 
   const extension = file.name.split(".").pop() || "bin";
   const path = withPreviewCode(`${userId}/${folder}/${Date.now()}-${crypto.randomUUID()}.${extension}`, await photoPreviewCode(file));
-  const { error } = await supabase.storage.from("marketplace-business-media").upload(path, file, {
-    cacheControl: "31536000",
-    upsert: true,
-  });
-
-  if (error) {
-    throw new Error(error.message || "Unable to upload business file.");
+  let publicUrl;
+  try {
+    publicUrl = await uploadPublicFile("marketplace-business-media", path, file, {
+      cacheControl: "31536000",
+      upsert: true,
+      // The old documents fallback stays on Supabase: papers never go to R2.
+      ...(folder === "documents" ? { provider: "supabase" } : {}),
+    });
+  } catch (error) {
+    throw new Error(error?.message || "Unable to upload business file.");
   }
-  uploadSmallCopy("marketplace-business-media", path, file);
+  uploadSmallCopy("marketplace-business-media", path, file, publicUrl);
 
-  const { data } = supabase.storage.from("marketplace-business-media").getPublicUrl(path);
+  const data = { publicUrl };
   // The logo and cover just uploaded are shown from the phone, not downloaded.
   if (folder === "logos" || folder === "banners") rememberLocalProfilePhoto(`shop-${folder}`, data.publicUrl, file);
   return data.publicUrl;
@@ -565,7 +570,14 @@ async function collectBusinessStorageFiles(businessId) {
   ]);
   const media = new Set();
   const documents = new Set();
+  // Supabase files by path (deleted here as before), R2 files by address
+  // (deleted through the server).
   const addMedia = (url) => {
+    const parsed = parsePublicMediaUrl(url);
+    if (parsed?.provider === "r2" && parsed.bucket === "marketplace-business-media") {
+      media.add(String(url).split("#")[0]);
+      return;
+    }
     const path = mediaPathFromPublicUrl(url);
     if (path) media.add(path);
   };
@@ -589,9 +601,13 @@ async function removeBusinessStorageFiles(files) {
   for (const batch of chunks(files.documents)) {
     await supabase.storage.from(BUSINESS_DOCUMENTS_BUCKET).remove(batch).catch(() => {});
   }
-  for (const batch of chunks(files.media)) {
+  // Media: Supabase paths as before; R2 addresses through the server.
+  const r2Media = files.media.filter((item) => /^https:\/\//i.test(item));
+  const supabaseMedia = files.media.filter((item) => !/^https:\/\//i.test(item));
+  for (const batch of chunks(supabaseMedia)) {
     await supabase.storage.from("marketplace-business-media").remove(batch).catch(() => {});
   }
+  if (r2Media.length) await removePublicFiles(r2Media).catch(() => {});
 }
 
 export async function deleteRegisteredBusiness(businessId) {

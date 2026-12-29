@@ -21,14 +21,23 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 
 import { readMp4Layout } from "../../src/Backend/services/media/mp4Layout.js";
+import { parsePublicMediaUrl, r2ObjectKey, r2PublicUrl } from "../../src/Backend/lib/publicMediaUrl.js";
+import { putObject, r2Config } from "../media/r2.js";
 
 export const EXPLORE_MEDIA_BUCKET = "explore-media";
 export const FASTSTART_SUFFIX = "-faststart.mp4";
 
 const run = promisify(execFile);
 
-/** Storage path of a public explore-media URL, or "" when it is not one. */
-export function storagePathFromPublicUrl(url, supabaseUrl, bucket = EXPLORE_MEDIA_BUCKET) {
+/**
+ * Storage path of a public explore-media URL, or "" when it is not one.
+ * Also reads R2 addresses on the configured media host (MEDIA_PUBLIC_BASE_URL).
+ */
+export function storagePathFromPublicUrl(url, supabaseUrl, bucket = EXPLORE_MEDIA_BUCKET, r2Base = process.env.MEDIA_PUBLIC_BASE_URL || "") {
+  if (r2Base) {
+    const onR2 = parsePublicMediaUrl(url, { r2Base });
+    if (onR2?.provider === "r2") return onR2.bucket === bucket ? onR2.path : "";
+  }
   const base = String(supabaseUrl || "").trim().replace(/\/+$/, "");
   const prefix = `${base}/storage/v1/object/public/${bucket}/`;
   const value = String(url || "");
@@ -134,9 +143,9 @@ export async function ffmpegRewrap(source, target) {
  * @param {(source: string, target: string) => Promise<void>} [options.rewrap]
  * @returns {Promise<{ status: "faststart" | "fixed" | "missing" | "skipped", layout?: string, videoUrl?: string }>}
  */
-export async function ensurePostVideoFaststart({ post, supabaseUrl, admin, fetchImpl = fetch, rewrap = ffmpegRewrap }) {
+export async function ensurePostVideoFaststart({ post, supabaseUrl, admin, fetchImpl = fetch, rewrap = ffmpegRewrap, r2 = r2Config(process.env, { requireSwitch: false }) }) {
   const videoUrl = String(post?.video_url || "");
-  const path = storagePathFromPublicUrl(videoUrl, supabaseUrl);
+  const path = storagePathFromPublicUrl(videoUrl, supabaseUrl, EXPLORE_MEDIA_BUCKET, r2?.publicBase || process.env.MEDIA_PUBLIC_BASE_URL || "");
   if (!post?.id || !path) return { status: "skipped" };
 
   const size = await remoteSize(fetchImpl, videoUrl);
@@ -158,14 +167,22 @@ export async function ensurePostVideoFaststart({ post, supabaseUrl, admin, fetch
     if (checked !== "faststart") throw new Error(`rewrap still ${checked}`);
 
     const newPath = faststartPath(path);
-    const { error: uploadError } = await admin.storage.from(EXPLORE_MEDIA_BUCKET).upload(newPath, output, {
-      contentType: "video/mp4",
-      cacheControl: "31536000",
-      upsert: true,
-    });
-    if (uploadError) throw new Error(`upload: ${uploadError.message || uploadError}`);
-    const { data: publicData } = admin.storage.from(EXPLORE_MEDIA_BUCKET).getPublicUrl(newPath);
-    const newUrl = publicData?.publicUrl || "";
+    let newUrl = "";
+    // The copy goes where the original is: R2 or Supabase.
+    const onR2 = r2 && parsePublicMediaUrl(videoUrl, { r2Base: r2.publicBase })?.provider === "r2";
+    if (onR2) {
+      await putObject(r2, r2ObjectKey(EXPLORE_MEDIA_BUCKET, newPath), output, "video/mp4", { fetchImpl });
+      newUrl = r2PublicUrl(r2.publicBase, EXPLORE_MEDIA_BUCKET, newPath);
+    } else {
+      const { error: uploadError } = await admin.storage.from(EXPLORE_MEDIA_BUCKET).upload(newPath, output, {
+        contentType: "video/mp4",
+        cacheControl: "31536000",
+        upsert: true,
+      });
+      if (uploadError) throw new Error(`upload: ${uploadError.message || uploadError}`);
+      const { data: publicData } = admin.storage.from(EXPLORE_MEDIA_BUCKET).getPublicUrl(newPath);
+      newUrl = publicData?.publicUrl || "";
+    }
     if (!newUrl) throw new Error("no public URL for the rewrapped file");
 
     // Only if the post still shows the file that was checked (it may have

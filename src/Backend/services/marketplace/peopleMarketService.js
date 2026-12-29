@@ -3,7 +3,8 @@
 import supabase from "../../lib/supabaseClient";
 import { photoPreviewCode, uploadSmallCopy } from "../../lib/smallImageCopy";
 import { withPreviewCode } from "../../lib/photoPreviewModel";
-import { smallCopyPath } from "../../lib/smallImageCopyModel.js";
+import { removePublicFiles, uploadPublicFile } from "../../lib/publicMediaStore.js";
+import { parsePublicMediaUrl } from "../../lib/publicMediaUrl.js";
 import { getActiveCountryProfile, getCountryFromInternationalPhone } from "../../../data/globalCountryProfiles";
 import { getOnboardingProfile } from "../onboardingService";
 import { t } from "../../../i18n/index.js";
@@ -61,32 +62,33 @@ export async function uploadPeopleMarketPhoto(file, folder = "people") {
   const optimized = await optimizeImageFile(file, folder === "services" ? "post" : "product");
   const extension = (optimized.name?.split(".").pop() || "jpg").replace(/[^a-z0-9]/gi, "").slice(0, 5) || "jpg";
   const path = withPreviewCode(`${userId}/${folder}/${Date.now()}-${crypto.randomUUID()}.${extension}`, await photoPreviewCode(optimized));
-  const { error } = await supabase.storage.from(MEDIA_BUCKET).upload(path, optimized, {
-    cacheControl: "31536000",
-    contentType: optimized.type || undefined,
-    upsert: false,
-  });
-  if (error) throw new Error(t("urmallPeople.errors.photoUpload"));
-  uploadSmallCopy(MEDIA_BUCKET, path, optimized);
-  return supabase.storage.from(MEDIA_BUCKET).getPublicUrl(path).data.publicUrl;
+  let publicUrl;
+  try {
+    publicUrl = await uploadPublicFile(MEDIA_BUCKET, path, optimized, {
+      cacheControl: "31536000",
+      contentType: optimized.type || undefined,
+      upsert: false,
+    });
+  } catch {
+    throw new Error(t("urmallPeople.errors.photoUpload"));
+  }
+  uploadSmallCopy(MEDIA_BUCKET, path, optimized, publicUrl);
+  return publicUrl;
 }
 
-// Path inside the bucket from a public URL (only the caller's own files).
-function ownStoragePath(url, userId) {
-  const marker = `/storage/v1/object/public/${MEDIA_BUCKET}/`;
-  const index = String(url || "").indexOf(marker);
-  if (index < 0) return "";
-  const path = decodeURIComponent(String(url).slice(index + marker.length).split("?")[0]);
-  return path.startsWith(`${userId}/`) ? path : "";
+// Only the caller's own files in this bucket (Supabase or R2 address).
+function ownMediaUrl(url, userId) {
+  const parsed = parsePublicMediaUrl(url);
+  return parsed && parsed.bucket === MEDIA_BUCKET && parsed.path.startsWith(`${userId}/`) ? url : "";
 }
 
 export async function removePeopleMarketPhotos(urls = []) {
   if (!urls.length) return;
   try {
     const userId = await currentUserId();
-    const paths = urls.map((url) => ownStoragePath(url, userId)).filter(Boolean);
-    if (!paths.length) return;
-    await supabase.storage.from(MEDIA_BUCKET).remove([...paths, ...paths.map((path) => smallCopyPath(path))]);
+    const own = urls.map((url) => ownMediaUrl(url, userId)).filter(Boolean);
+    if (!own.length) return;
+    await removePublicFiles(own, { withSmallCopies: true });
   } catch {
     // Leftover files are cleared by the next cleanup pass.
   }

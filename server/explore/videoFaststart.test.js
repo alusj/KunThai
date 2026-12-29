@@ -215,3 +215,43 @@ test("a server ignoring a layout range is rejected without rewrapping", async ()
   }), /range 200/);
   assert.equal(calls.uploads.length, 0);
 });
+
+test("a slow video on R2 gets its faststart copy on R2", async () => {
+  const r2 = {
+    accountId: "0123456789abcdef0123456789abcdef",
+    accessKeyId: "id",
+    secretAccessKey: "secret",
+    bucket: "kunthai-public-media",
+    publicBase: "https://media.kunthai.app",
+    endpoint: "https://0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com",
+    region: "auto",
+  };
+  const url = "https://media.kunthai.app/explore-media/u1/video-7.mp4";
+  const files = new Map([[url, FRAGMENTED]]);
+  const { admin, calls } = fakeAdmin(files);
+  const puts = [];
+  const read = fakeFetch(files);
+  const fetchImpl = async (target, init = {}) => {
+    if (init.method === "PUT") {
+      puts.push([target, init.headers["content-type"], Boolean(init.headers.authorization)]);
+      return new Response("", { status: 200 });
+    }
+    return read(target, init);
+  };
+  const result = await ensurePostVideoFaststart({
+    post: { id: "p7", video_url: url },
+    supabaseUrl: SUPABASE,
+    admin,
+    fetchImpl,
+    r2,
+    rewrap: async (source, target) => writeFileSync(target, FASTSTART),
+  });
+  assert.equal(result.status, "fixed");
+  assert.equal(result.videoUrl, "https://media.kunthai.app/explore-media/u1/video-7-faststart.mp4");
+  assert.deepEqual(puts, [[
+    "https://0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com/kunthai-public-media/explore-media/u1/video-7-faststart.mp4",
+    "video/mp4",
+    true,
+  ]]);
+  assert.equal(calls.uploads.length, 0);
+});
