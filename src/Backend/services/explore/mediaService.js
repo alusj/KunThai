@@ -3,6 +3,8 @@ import { photoPreviewCode, uploadSmallCopy } from "../../lib/smallImageCopy";
 import { withPreviewCode } from "../../lib/photoPreviewModel";
 import { rememberLocalProfilePhoto } from "../../lib/localProfilePhotos.js";
 import { smallCopyTarget } from "../../lib/smallImageCopyModel.js";
+import { removePublicFiles } from "../../lib/publicMediaStore.js";
+import { parsePublicMediaUrl } from "../../lib/publicMediaUrl.js";
 import * as tus from "tus-js-client";
 import { EXPLORE_MEDIA_BUCKET } from "./constants";
 import { optimizeImageFile } from "../marketplace/imageOptimization";
@@ -344,7 +346,9 @@ async function requestUploadTicket(file, mediaType, preview = "") {
   } catch {
     body = null;
   }
-  if (!response.ok || !body?.ok || !body?.token || !body?.path) {
+  // A Supabase ticket carries a token; an R2 one (server switched to R2)
+  // carries its own upload link instead.
+  if (!response.ok || !body?.ok || !(body?.token || body?.uploadUrl) || !body?.path) {
     throw Object.assign(new Error(String(body?.message || `ticket refused (${response.status})`)), {
       status: Number(response.status || 0),
       ticketCode: String(body?.code || ""),
@@ -355,9 +359,13 @@ async function requestUploadTicket(file, mediaType, preview = "") {
 
 // Whether storage already holds this object with all of the file's bytes: the
 // upload's own answer can be late or lost (iPhone) while the file is saved.
+// `objectPath` is a path in the Supabase bucket, or a file's full address
+// (an R2 upload).
 async function isObjectStored(objectPath, expectedBytes) {
   try {
-    const url = supabase.storage.from(EXPLORE_MEDIA_BUCKET).getPublicUrl(objectPath)?.data?.publicUrl;
+    const url = /^https:\/\//i.test(objectPath)
+      ? objectPath
+      : supabase.storage.from(EXPLORE_MEDIA_BUCKET).getPublicUrl(objectPath)?.data?.publicUrl;
     if (!url) return false;
     const response = await fetch(`${url}${url.includes("?") ? "&" : "?"}v=${Date.now()}`, { method: "HEAD", cache: "no-store" });
     return isStoredObjectResponse(
@@ -382,7 +390,11 @@ async function uploadMediaFileDirect(file, filePath, options = {}, ticket = null
   }
   const base = String(supabase.supabaseUrl).replace(/\/+$/, "");
   const objectPath = filePath.split("/").map(encodeURIComponent).join("/");
-  const target = ticket
+  const toR2 = Boolean(ticket?.uploadUrl);
+  const storedAt = toR2 ? ticket.publicUrl : filePath;
+  const target = toR2
+    ? ticket.uploadUrl
+    : ticket
     ? `${base}/storage/v1/object/upload/sign/${EXPLORE_MEDIA_BUCKET}/${objectPath}?token=${encodeURIComponent(ticket.token)}`
     : `${base}/storage/v1/object/${EXPLORE_MEDIA_BUCKET}/${objectPath}`;
 
@@ -414,7 +426,7 @@ async function uploadMediaFileDirect(file, filePath, options = {}, ticket = null
       if (action === "verify") {
         verifying = true;
         lastVerifyAt = Date.now();
-        isObjectStored(filePath, totalBytes).then((isStored) => {
+        isObjectStored(storedAt, totalBytes).then((isStored) => {
           verifying = false;
           if (isStored && !settled) stored();
         });
@@ -427,12 +439,17 @@ async function uploadMediaFileDirect(file, filePath, options = {}, ticket = null
       finish(reject, stalled);
     }, 2_000);
 
-    xhr.open(ticket ? "PUT" : "POST", target);
-    if (accessToken) xhr.setRequestHeader("authorization", `Bearer ${accessToken}`);
-    if (supabase.supabaseKey) xhr.setRequestHeader("apikey", supabase.supabaseKey);
-    xhr.setRequestHeader("x-upsert", "false");
-    xhr.setRequestHeader("cache-control", "max-age=31536000");
-    xhr.setRequestHeader("content-type", file.type || "application/octet-stream");
+    xhr.open(toR2 ? ticket.method || "PUT" : ticket ? "PUT" : "POST", target);
+    if (toR2) {
+      // Exactly the signed headers: R2 refuses anything else.
+      Object.entries(ticket.headers || {}).forEach(([name, value]) => xhr.setRequestHeader(name, value));
+    } else {
+      if (accessToken) xhr.setRequestHeader("authorization", `Bearer ${accessToken}`);
+      if (supabase.supabaseKey) xhr.setRequestHeader("apikey", supabase.supabaseKey);
+      xhr.setRequestHeader("x-upsert", "false");
+      xhr.setRequestHeader("cache-control", "max-age=31536000");
+      xhr.setRequestHeader("content-type", file.type || "application/octet-stream");
+    }
     xhr.upload.onprogress = (event) => {
       lastProgressAt = Date.now();
       if (event.lengthComputable && event.total > 0 && event.loaded >= event.total && !allSentAt) allSentAt = Date.now();
@@ -524,7 +541,7 @@ async function uploadWithTicket(file, mediaType, options, codes) {
       if (uploadError?.status && !/^upload refused/.test(message)) reason = message.replace(/[^\w ./-]/g, "").slice(0, 80);
       const status = Number(uploadError?.status || 0);
       // The file may be saved even though its answer never came back.
-      if (await isObjectStored(ticket.path, Number(file.size || 0))) {
+      if (await isObjectStored(ticket.uploadUrl ? ticket.publicUrl : ticket.path, Number(file.size || 0))) {
         return { url: ticket.publicUrl || supabase.storage.from(EXPLORE_MEDIA_BUCKET).getPublicUrl(ticket.path)?.data?.publicUrl || "", reason: "" };
       }
       const retryable = !status || status === 408 || status === 429 || status >= 500 || uploadError?.code === "UPLOAD_STALLED";
@@ -646,7 +663,7 @@ export async function uploadMediaFile(file, mediaType, userId, options = {}) {
   const viaTicket = await uploadWithTicket(file, mediaType, { ...options, previewCode }, []);
   if (viaTicket.url) {
     const target = smallCopyTarget(viaTicket.url);
-    if (target) uploadSmallCopy(target.bucket, target.path, file);
+    if (target) uploadSmallCopy(target.bucket, target.path, file, viaTicket.url);
     return viaTicket.url;
   }
 
@@ -661,7 +678,7 @@ export async function uploadMediaFile(file, mediaType, userId, options = {}) {
 
       if (!error) {
         lastError = null;
-        uploadSmallCopy(EXPLORE_MEDIA_BUCKET, filePath, file);
+        uploadSmallCopy(EXPLORE_MEDIA_BUCKET, filePath, file, "");
         break;
       }
       const errorMessage = String(error.message || "").toLowerCase();
@@ -686,6 +703,12 @@ export async function uploadMediaFile(file, mediaType, userId, options = {}) {
 }
 
 export async function removeUploadedMediaUrl(mediaUrl) {
+  // A file on R2: deleted through the server (own folder only).
+  const parsed = parsePublicMediaUrl(mediaUrl);
+  if (parsed?.provider === "r2") {
+    if (parsed.bucket === EXPLORE_MEDIA_BUCKET) await removePublicFiles([mediaUrl], { throwOnError: true });
+    return;
+  }
   try {
     const url = new URL(String(mediaUrl || ""));
     const pathPrefix = `/storage/v1/object/public/${EXPLORE_MEDIA_BUCKET}/`;

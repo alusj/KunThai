@@ -1,5 +1,6 @@
 import supabase from "../../Backend/lib/supabaseClient";
 import { photoPreviewCode, uploadSmallCopy } from "../../Backend/lib/smallImageCopy";
+import { uploadPublicFile } from "../../Backend/lib/publicMediaStore.js";
 import { withPreviewCode } from "../../Backend/lib/photoPreviewModel";
 import { rememberLocalProfilePhoto } from "../../Backend/lib/localProfilePhotos";
 import { prepareMedia } from "../../Backend/services/media/prepareMedia";
@@ -47,17 +48,20 @@ export async function uploadTransportPublicImage({ file: picked, ownerUserId, sc
     safePathPart(scope),
     `${Date.now()}-${safePathPart(label)}-${safePathPart(file.name)}`,
   ].join("/"), await photoPreviewCode(file));
-  const { error } = await supabase.storage.from(TRANSPORT_PUBLIC_MEDIA_BUCKET).upload(path, file, {
-    cacheControl: "31536000",
-    contentType: file.type,
-    upsert: false,
-  });
-  if (error) throw new Error(error.message || `Unable to upload ${label}.`);
-  uploadSmallCopy(TRANSPORT_PUBLIC_MEDIA_BUCKET, path, file);
+  let publicUrl = "";
+  try {
+    publicUrl = await uploadPublicFile(TRANSPORT_PUBLIC_MEDIA_BUCKET, path, file, {
+      cacheControl: "31536000",
+      contentType: file.type,
+      upsert: false,
+    });
+  } catch (error) {
+    throw new Error(error?.message || `Unable to upload ${label}.`);
+  }
+  uploadSmallCopy(TRANSPORT_PUBLIC_MEDIA_BUCKET, path, file, publicUrl);
 
-  const { data } = supabase.storage.from(TRANSPORT_PUBLIC_MEDIA_BUCKET).getPublicUrl(path);
-  if (keepAs) rememberLocalProfilePhoto(keepAs, data?.publicUrl, file);
-  return data?.publicUrl || "";
+  if (keepAs) rememberLocalProfilePhoto(keepAs, publicUrl, file);
+  return publicUrl || "";
 }
 
 export async function uploadTransportVerificationDocument({ file: picked, ownerUserId, scope = "registration", label = "document" }) {

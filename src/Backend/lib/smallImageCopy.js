@@ -1,4 +1,5 @@
-import supabase from "./supabaseClient";
+import { uploadPublicFile } from "./publicMediaStore.js";
+import { parsePublicMediaUrl } from "./publicMediaUrl.js";
 import { hasTransparency, mayBeTransparent } from "./imageTransparency.js";
 import { codeOfPixels, previewSourceSize } from "./photoPreviewModel.js";
 import {
@@ -92,17 +93,20 @@ export async function photoPreviewCode(file) {
 
 // After a photo was uploaded to a public bucket, saves its small copy beside
 // it. Never throws and never holds up the upload: without a copy the original
-// is shown, as before.
-export async function uploadSmallCopy(bucket, path, file) {
+// is shown, as before. `originalUrl` (the photo's saved address) keeps the
+// copy in the same place as the photo, Supabase or R2.
+export async function uploadSmallCopy(bucket, path, file, originalUrl = "") {
   try {
     if (!SMALL_COPY_BUCKETS.includes(bucket) || !path || !file) return;
     if (!String(file.type || "").startsWith("image/") || file.type === "image/gif") return;
     const blob = await drawSmallCopy(file);
     if (!blob) return;
-    await supabase.storage.from(bucket).upload(smallCopyPath(path), blob, {
+    const provider = parsePublicMediaUrl(originalUrl)?.provider || "supabase";
+    await uploadPublicFile(bucket, smallCopyPath(path), blob, {
       cacheControl: "31536000",
       contentType: blob.type || "image/jpeg",
       upsert: true,
+      provider,
     });
   } catch {
     // Optional: the original stays the only copy.

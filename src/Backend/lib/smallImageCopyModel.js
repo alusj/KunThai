@@ -5,6 +5,8 @@
 // Lists, grids and avatars show the small copy; full-screen viewers and large
 // banners keep the original. No Supabase or DOM access, so it is unit-tested.
 
+import { parsePublicMediaUrl } from "./publicMediaUrl.js";
+
 export const SMALL_COPY_WIDTH = 640;
 export const SMALL_COPY_SUFFIX = ".sm.jpg";
 export const SMALL_COPY_BUCKETS = ["explore-media", "marketplace-business-media", "transport-public-media"];
@@ -20,11 +22,19 @@ export function smallCopyPath(path = "") {
 // { bucket, path } of a public Storage photo that can have a small copy, or
 // null (another bucket, a video, a data:/blob: preview, a remote URL, or
 // already a small copy).
+// Supabase and R2 addresses alike (publicMediaUrl.js). The path is returned
+// as written in the address (still URL-encoded), as before.
 export function smallCopyTarget(url = "") {
   const value = String(url || "");
+  if (!/^https?:\/\//i.test(value)) return null;
   const at = value.indexOf(PUBLIC_PATH);
-  if (at < 0 || !/^https?:\/\//i.test(value)) return null;
-  const rest = value.slice(at + PUBLIC_PATH.length).split(/[?#]/)[0];
+  let rest;
+  if (at >= 0) {
+    rest = value.slice(at + PUBLIC_PATH.length).split(/[?#]/)[0];
+  } else {
+    if (parsePublicMediaUrl(value)?.provider !== "r2") return null;
+    rest = value.split(/[?#]/)[0].replace(/^https:\/\/[^/]+\//i, "");
+  }
   const slash = rest.indexOf("/");
   if (slash <= 0) return null;
   const bucket = rest.slice(0, slash);
@@ -47,7 +57,7 @@ export function smallCopyUrl(url, width, missing = null) {
 // The original behind a small copy's URL, or "" when it is not one.
 export function originalOfSmallCopy(url = "") {
   const value = String(url || "").split(/[?#]/)[0];
-  if (!value.endsWith(SMALL_COPY_SUFFIX) || !value.includes(PUBLIC_PATH)) return "";
+  if (!value.endsWith(SMALL_COPY_SUFFIX) || !(value.includes(PUBLIC_PATH) || parsePublicMediaUrl(value)?.provider === "r2")) return "";
   return value.slice(0, -SMALL_COPY_SUFFIX.length);
 }
 

@@ -1,5 +1,6 @@
 import supabase from "../../lib/supabaseClient";
 import { photoPreviewCode, uploadSmallCopy } from "../../lib/smallImageCopy";
+import { uploadPublicFile } from "../../lib/publicMediaStore.js";
 import { withPreviewCode } from "../../lib/photoPreviewModel";
 import { t } from "../../../i18n";
 import { getActiveCountryProfile } from "../../../data/globalCountryProfiles";
@@ -308,20 +309,19 @@ async function uploadProductFile(userId, file, folder) {
   const uploadFile = await optimizeImageFile(file, "product");
   const extension = uploadFile.name.split(".").pop() || "bin";
   const path = withPreviewCode(`${userId}/products/${folder}/${Date.now()}-${crypto.randomUUID()}.${extension}`, await photoPreviewCode(uploadFile));
-  const { error } = await withTimeout(
-    supabase.storage.from("marketplace-business-media").upload(path, uploadFile, {
+  const { publicUrl, error } = await withTimeout(
+    uploadPublicFile("marketplace-business-media", path, uploadFile, {
       cacheControl: "31536000",
       upsert: true,
-    }),
+    }).then((url) => ({ publicUrl: url, error: null }), (caught) => ({ publicUrl: "", error: caught })),
     `Upload timed out for ${file.name}. Your connection may be slow, or the image may still be too large. Try again or choose a smaller image.`,
     folder === "videos" ? 120000 : 60000,
   );
 
   if (error) throw new Error(error.message || "Unable to upload product file.");
-  uploadSmallCopy("marketplace-business-media", path, uploadFile);
+  uploadSmallCopy("marketplace-business-media", path, uploadFile, publicUrl);
 
-  const { data } = supabase.storage.from("marketplace-business-media").getPublicUrl(path);
-  return data.publicUrl;
+  return publicUrl;
 }
 
 function normalizeProductAttributes(details = {}) {
