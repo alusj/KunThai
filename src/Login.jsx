@@ -374,6 +374,18 @@ function TermsAgreementNote() {
   );
 }
 
+// Names the company behind KunThai on the public front page, so the brand and
+// the legal business name are visibly linked. Website only; the text is a legal
+// name and stays the same in every language.
+function CompanyFooter() {
+  if (isNativePlatform()) return null;
+  return (
+    <p className="kt-door__company" lang="en" dir="ltr">
+      © {new Date().getFullYear()} KunThai by KAFT. KunThai is a product of KAFT Limited, Freetown, Sierra Leone.
+    </p>
+  );
+}
+
 // `covered`: the welcome screen is over this one; its first screen waits to
 // slide in until the welcome screen leaves.
 export default function Login({ finishingSignIn = false, covered = false }) {
@@ -1074,6 +1086,7 @@ export default function Login({ finishingSignIn = false, covered = false }) {
           {otherWaysIn("signin")}
 
           <TermsAgreementNote />
+          <CompanyFooter />
         </>
       );
     }

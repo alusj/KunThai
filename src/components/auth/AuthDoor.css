@@ -605,6 +605,14 @@ html:is(:lang(zh), :lang(ja), :lang(ar), :lang(ur), :lang(hi), :lang(mr), :lang(
   text-underline-offset: 2px;
 }
 
+.kt-door__company {
+  margin-top: 0.75rem;
+  color: rgb(159 189 179 / 0.88);
+  font-size: 0.75rem;
+  line-height: 1.6;
+  text-align: center;
+}
+
 /* ---------- Signing in, guest prompt ---------- */
 
 .kt-door__cover {
