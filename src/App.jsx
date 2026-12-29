@@ -27,6 +27,7 @@ import { forgetNativePushDevice, ensurePushOnFirstRun, setNotificationNavigation
 import { setVisibleMainPage } from "./Backend/services/notificationBannerService";
 import { useExploreMessageStatus } from "./Backend/hooks/useExploreMessageStatus";
 import { initNativeOAuth } from "./Backend/services/nativeOAuthService";
+import { completeGoogleWebReturn } from "./Backend/services/googleDirectSignIn";
 import AccountRestrictionNotice from "./components/shared/AccountRestrictionNotice";
 import TwoFactorGate from "./components/auth/TwoFactorGate";
 import { useTwoFactorCheck } from "./Backend/hooks/useTwoFactorCheck";
@@ -1021,6 +1022,9 @@ export default function App() {
   // open and relaunched it through app.kunthai.mobile://auth/callback.
   useEffect(() => {
     initNativeOAuth();
+    // Web: finish a "Continue with Google" return even if Login is not on
+    // screen yet (Login shows any failure from the same result).
+    completeGoogleWebReturn(supabase);
   }, []);
 
   // The app reloads after "sign out everywhere"; say it worked on the way back.

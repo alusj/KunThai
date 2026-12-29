@@ -2,6 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 
 import { createReadRetryingFetch, setConnectivityProbeUrl } from "../services/networkService";
 import { captureOAuthReturn } from "../services/oauthReturnService";
+import { captureGoogleWebReturn } from "../services/googleDirectSignIn";
 import { hidePlaceholderEmail } from "../services/placeholderEmail";
 import { isRetryableSupabaseRead } from "./supabaseReadRequests";
 import { startLiveConnectionKeeper } from "./liveConnection";
@@ -21,6 +22,8 @@ setConnectivityProbeUrl(supabaseUrl);
 // Grab a social sign-in return URL (?code / ?error) before supabase-js reads
 // and swallows it, so Login can explain a failed sign-in.
 captureOAuthReturn();
+// Same for "Continue with Google" through kunthai.app (googleDirectSignIn.js).
+captureGoogleWebReturn();
 
 // For native code that calls the API itself (the operator location plugin).
 export const SUPABASE_API = Object.freeze({ url: supabaseUrl, anonKey: supabaseAnonKey });
