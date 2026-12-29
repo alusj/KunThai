@@ -381,7 +381,7 @@ function CompanyFooter() {
   if (isNativePlatform()) return null;
   return (
     <p className="kt-door__company" lang="en" dir="ltr">
-      © {new Date().getFullYear()} KunThai by KAFT. KunThai is a product of KAFT Limited, Freetown, Sierra Leone.
+      © {new Date().getFullYear()} KunThai by KAFT. KunThai is a product of KAFT Limited.
     </p>
   );
 }
