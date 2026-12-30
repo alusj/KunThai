@@ -37,7 +37,7 @@ import {
   uploadPeopleMarketPhoto,
   uploadServiceDocument,
 } from "../../../Backend/services/marketplace/peopleMarketService";
-import { OTHER_SKILL_KEY, PEOPLE_MAX_SERVICE_TRADES, PRICING_TYPES, WEEK_DAYS, isEarlyProviderArea, validateServiceDraft } from "../../../Backend/services/marketplace/peopleMarketRules.js";
+import { OTHER_SKILL_KEY, PEOPLE_MAX_SERVICE_TRADES, PRICING_TYPES, WEEK_DAYS, isEarlyProviderArea, serviceTradeCount, validateServiceDraft } from "../../../Backend/services/marketplace/peopleMarketRules.js";
 import { getCountryPhoneHint, validateInternationalPhone } from "../../../data/globalCountryProfiles";
 import DialCodeInput from "../../shared/DialCodeInput";
 import { rememberBuyerPlaceAt } from "../../../Backend/utils/buyerLocationContext";
@@ -149,6 +149,12 @@ export default function ServiceProfileScreen({ open, onClose, onOpenJobs }) {
   const [skill, setSkill] = useState("");
   const skills = serviceSkills(draft.otherSkills);
   const combined = serviceSkills(draft.otherSkills, skill);
+  // Each skill added under "Other skills" is one of the 4, like a tapped trade.
+  const tradesUsed = serviceTradeCount(draft.categories, draft.otherSkills);
+  const tradesLeft = Math.max(0, PEOPLE_MAX_SERVICE_TRADES - tradesUsed);
+  // "Other skills" itself holds the place of the first skill typed.
+  const skillsFull = skills.length > 0 && !tradesLeft;
+  const skillsTooMany = serviceTradeCount(draft.categories, combined.join(", ")) > PEOPLE_MAX_SERVICE_TRADES;
   const busy = saving || preparing || Boolean(uploading);
   const idRef = useRef(null);
   const certRef = useRef(null);
@@ -216,13 +222,20 @@ export default function ServiceProfileScreen({ open, onClose, onOpenJobs }) {
   const idDocument = documents.find((doc) => doc.kind === "id" && doc.status !== "rejected");
   const status = profile?.status || "new";
 
-  const canAddSkill = combined.length > skills.length && combined.join(", ").length <= 120;
+  const canAddSkill = !skillsTooMany && combined.length > skills.length && combined.join(", ").length <= 120;
   function addSkill() {
     if (!canAddSkill) return;
     patch({ otherSkills: combined.join(", ") });
     setSkill("");
     setProblems((current) => current.filter((key) => key !== "otherSkills"));
     setError("");
+  }
+
+  function chooseTrades(value) {
+    // Tapped off and on again, "Other skills" keeps the skills that still fit.
+    const back = value.includes(OTHER_SKILL_KEY) && !draft.categories.includes(OTHER_SKILL_KEY);
+    const room = PEOPLE_MAX_SERVICE_TRADES - value.filter((key) => key !== OTHER_SKILL_KEY).length;
+    patch({ categories: value, ...(back ? { otherSkills: skills.slice(0, room).join(", ") } : {}) });
   }
 
   function patch(next) {
@@ -437,9 +450,9 @@ export default function ServiceProfileScreen({ open, onClose, onOpenJobs }) {
             {editing ? (
               <form onSubmit={(event) => { event.preventDefault(); save(!profile || ["draft", "rejected"].includes(status)); }} className="space-y-5">
                 <section>
-                  <FieldLabel hint={t("urmallPeople.service.tradesHint")}>{t("urmallPeople.service.trades")}</FieldLabel>
+                  <FieldLabel hint={`${t("urmallPeople.service.tradesHint")} · ${tradesUsed}/${PEOPLE_MAX_SERVICE_TRADES}`}>{t("urmallPeople.service.trades")}</FieldLabel>
                   <div className={invalid("categories") ? "rounded-2xl ring-2 ring-red-300 ring-offset-2" : ""}>
-                    <ChoiceChips options={categoryOptions} value={draft.categories} multiple max={PEOPLE_MAX_SERVICE_TRADES} onChange={(value) => patch({ categories: value })} />
+                    <ChoiceChips options={categoryOptions} value={draft.categories} multiple max={draft.categories.length + tradesLeft} onChange={chooseTrades} />
                   </div>
                   {draft.categories.includes(OTHER_SKILL_KEY) ? (
                     <div className="mt-3">
@@ -448,6 +461,7 @@ export default function ServiceProfileScreen({ open, onClose, onOpenJobs }) {
                         <input
                           aria-label={t("urmallPeople.service.otherSkills")}
                           value={skill}
+                          disabled={skillsFull && !skill}
                           maxLength={Math.max(0, 120 - skills.join(", ").length - (skills.length ? 2 : 0))}
                           autoFocus={!draft.otherSkills}
                           onChange={(event) => setSkill(event.target.value)}
@@ -458,12 +472,15 @@ export default function ServiceProfileScreen({ open, onClose, onOpenJobs }) {
                             }
                           }}
                           placeholder={t("urmallPeople.service.otherSkillsPlaceholder")}
-                          className={`${inputClass} min-w-0 ${invalid("otherSkills") ? "border-red-300" : ""}`}
+                          className={`${inputClass} min-w-0 disabled:opacity-50 ${invalid("otherSkills") ? "border-red-300" : ""}`}
                         />
                         <button type="button" disabled={!canAddSkill} onClick={addSkill} className={`${secondaryButtonClass} shrink-0 disabled:opacity-40`}>
                           {t("urmallPeople.service.addSkill")}
                         </button>
                       </div>
+                      {skillsFull || skillsTooMany ? (
+                        <p role="status" className="mt-2 text-xs font-bold text-gray-500">{t("urmallPeople.service.problem.categoriesMany")}</p>
+                      ) : null}
                       <div className="mt-2 flex flex-wrap gap-2">
                         {skills.map((item) => (
                           <button key={item} type="button" aria-label={`${t("urmallPeople.admin.remove")} ${item}`}

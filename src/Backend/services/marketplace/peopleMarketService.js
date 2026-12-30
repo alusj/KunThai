@@ -11,6 +11,7 @@ import { t } from "../../../i18n/index.js";
 import { isMissingTable } from "../explore/errors";
 import { isNetworkError } from "../friendlyErrorService";
 import { optimizeImageFile } from "./imageOptimization";
+import { serviceSkills } from "./otherSkills.js";
 import { LIVE_LISTING_STATUSES, OTHER_SKILL_KEY, PEOPLE_MAX_SERVICE_TRADES, PEOPLE_RULES, normalizeServiceSummary, peopleErrorKey } from "./peopleMarketRules.js";
 
 const MEDIA_BUCKET = "marketplace-business-media";
@@ -772,10 +773,9 @@ export async function adminReviewServiceProvider(userId, decision, { note = "", 
 // The names of a provider's trades, with the skills they typed in place of
 // the words "Other skills".
 export function serviceTradeLabels(provider = {}) {
-  return (provider?.categories || []).map((key) => (
-    key === OTHER_SKILL_KEY && String(provider.otherSkills || "").trim()
-      ? String(provider.otherSkills).trim()
-      : t(`urmallPeople.serviceCategories.${key}`)
+  const typed = serviceSkills(provider?.otherSkills);
+  return (provider?.categories || []).flatMap((key) => (
+    key === OTHER_SKILL_KEY && typed.length ? typed : [t(`urmallPeople.serviceCategories.${key}`)]
   ));
 }
 

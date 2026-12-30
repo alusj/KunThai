@@ -1,6 +1,7 @@
 // UrMall "From people" and "Services" rules (no app imports; unit-tested under Node).
 // The database enforces the same numbers (urmall_people_rules / urmall_services_settings);
 // these copies only shape what the app shows before it asks.
+import { serviceSkills } from "./otherSkills.js";
 
 export const PEOPLE_RULES = Object.freeze({
   listingDays: 15,
@@ -181,15 +182,23 @@ export function isEarlyProviderArea(summary) {
   return providers < count(settings.show_at_providers);
 }
 
-// A Service profile offers up to 4 trades; "Other skills" asks what they are.
+// A Service profile offers up to 4 trades. "Other skills" asks what they are,
+// and each skill typed there is one of the 4, like a trade that was tapped.
 export const PEOPLE_MAX_SERVICE_TRADES = 4;
 export const OTHER_SKILL_KEY = "other_skill";
+
+/** How many of the 4 are used. "Other skills" with nothing typed yet holds one. */
+export function serviceTradeCount(categories = [], otherSkills = "") {
+  const chosen = Array.isArray(categories) ? categories : [];
+  if (!chosen.includes(OTHER_SKILL_KEY)) return chosen.length;
+  return chosen.length - 1 + Math.max(1, serviceSkills(otherSkills).length);
+}
 
 export function validateServiceDraft(draft = {}) {
   const problems = [];
   const categories = Array.isArray(draft.categories) ? draft.categories : [];
   if (categories.length < 1) problems.push("categories");
-  if (categories.length > PEOPLE_MAX_SERVICE_TRADES) problems.push("categoriesMany");
+  if (serviceTradeCount(categories, draft.otherSkills) > PEOPLE_MAX_SERVICE_TRADES) problems.push("categoriesMany");
   if (categories.includes(OTHER_SKILL_KEY) && !String(draft.otherSkills || "").trim()) problems.push("otherSkills");
   if (!PRICING_TYPES.includes(draft.pricingType)) problems.push("pricing");
   if (draft.pricingType !== "quote") {

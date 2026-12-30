@@ -9,6 +9,7 @@ import {
   listingStage,
   peopleErrorKey,
   serviceJobActions,
+  serviceTradeCount,
   servicesTabVisible,
   validateListingDraft,
   validateServiceDraft,
@@ -79,8 +80,20 @@ test("a service draft needs trades, a price rule, an area and days", () => {
   assert.deepEqual(validateServiceDraft({ ...good, categories: ["a", "b", "c", "d", "e"] }), ["categoriesMany"]);
   assert.deepEqual(validateServiceDraft({ ...good, categories: ["plumbing", "other_skill"] }), ["otherSkills"]);
   assert.deepEqual(validateServiceDraft({ ...good, categories: ["plumbing", "other_skill"], otherSkills: "Catering" }), []);
+  assert.deepEqual(validateServiceDraft({ ...good, categories: ["other_skill"], otherSkills: "Catering, Lighting, Decoration, Ushering" }), []);
+  assert.deepEqual(validateServiceDraft({ ...good, categories: ["other_skill"], otherSkills: "Catering, Lighting, Decoration, Ushering, Drumming" }), ["categoriesMany"]);
+  assert.deepEqual(validateServiceDraft({ ...good, categories: ["plumbing", "painting", "other_skill"], otherSkills: "Catering, Lighting, Decoration" }), ["categoriesMany"]);
   assert.deepEqual(validateServiceDraft({ ...good, latitude: null }), ["area"]);
   assert.deepEqual(validateServiceDraft({ ...good, availableDays: [] }), ["days"]);
+});
+
+test("every typed skill is one of the 4, like a tapped trade", () => {
+  assert.equal(serviceTradeCount([], ""), 0);
+  assert.equal(serviceTradeCount(["plumbing", "painting"], "Catering, Lighting"), 2, "typed skills count only while Other is chosen");
+  assert.equal(serviceTradeCount(["other_skill"], ""), 1, "Other holds a place for the first skill");
+  assert.equal(serviceTradeCount(["other_skill"], "Event decoration"), 1, "two words added together are one skill");
+  assert.equal(serviceTradeCount(["plumbing", "other_skill"], "Catering, Lighting, catering"), 3);
+  assert.equal(serviceTradeCount(["other_skill"], "a, b, c, d, e, f, g, h, i, j"), 10);
 });
 
 test("job actions depend on who you are and where the job is", () => {
