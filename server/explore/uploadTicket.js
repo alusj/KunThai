@@ -24,7 +24,10 @@ const EXTENSIONS = {
   "video/quicktime": "mov",
   "video/x-m4v": "m4v",
 };
-const MEDIA_TYPES = { video: "video/", image: "image/", profile: "image/", "profile-cover": "image/", audio: "audio/" };
+// "comment-audio": voice notes on comments (commentService.js). Without it
+// their ticket was refused and they went straight to Supabase, which after
+// the R2 switch left them out of R2.
+const MEDIA_TYPES = { video: "video/", image: "image/", profile: "image/", "profile-cover": "image/", audio: "audio/", "comment-audio": "audio/" };
 
 export class UploadTicketError extends Error {
   constructor(status, code, message) {

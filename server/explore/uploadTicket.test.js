@@ -40,3 +40,11 @@ test("a photo's tiny copy goes in its name, and only a real one", () => {
   assert.equal(plan({ preview: undefined }), "user-1/image-5-ab.jpg");
   assert.equal(plan({ mediaType: "video", contentType: "video/mp4", preview: "YJqGPQw7sFlslqhFafSE" }), "user-1/video-5-ab.mp4");
 });
+
+test("a comment voice note gets a ticket, audio only", () => {
+  assert.deepEqual(planUpload({ userId: "u1", mediaType: "comment-audio", contentType: "audio/mp4", size: 9, now: 1 }), {
+    path: "u1/comment-audio-1.m4a",
+    contentType: "audio/mp4",
+  });
+  assert.throws(() => planUpload({ userId: "u1", mediaType: "comment-audio", contentType: "video/mp4", size: 9 }), UploadTicketError);
+});
