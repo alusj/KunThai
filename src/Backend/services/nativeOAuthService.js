@@ -384,6 +384,15 @@ export async function linkOAuthIdentity(provider) {
     activeProvider = provider;
     devLog("start link", { provider });
 
+    // Google through kunthai.app, as for signing in.
+    if (provider === "google" && googleDirectAvailable({ native: true })) {
+      const { data: current } = await supabase.auth.getSession();
+      const linkUserId = current?.session?.user?.id || "";
+      if (!linkUserId) throw new Error("Could not start account linking. Please try again.");
+      await Browser.open({ url: await prepareGoogleDirectSignIn({ native: true, linkUserId }) });
+      return;
+    }
+
     const { data, error } = await supabase.auth.linkIdentity({
       provider,
       options: {

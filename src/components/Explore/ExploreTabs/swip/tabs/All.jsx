@@ -759,7 +759,7 @@ export default function All({ active = true, standby = false, placeRef, currentU
   }
 
   return (
-    <div className="relative h-full min-h-0 w-full bg-slate-950">
+    <div className="relative h-full min-h-0 w-full bg-black">
       {onReturnToRepost ? (
         <button
           type="button"
@@ -773,7 +773,7 @@ export default function All({ active = true, standby = false, placeRef, currentU
       ) : null}
       <div
         ref={scrollerRef}
-        className={`${OWN_SWIPE ? "kt-swip-still kt-swip-still-ready " : ""}relative h-full min-h-0 w-full min-w-0 snap-y snap-mandatory overflow-y-auto overflow-x-hidden bg-slate-950 scroll-smooth [scrollbar-width:none] [&::-webkit-scrollbar]:hidden`}
+        className={`${OWN_SWIPE ? "kt-swip-still kt-swip-still-ready " : ""}relative h-full min-h-0 w-full min-w-0 snap-y snap-mandatory overflow-y-auto overflow-x-hidden bg-black scroll-smooth [scrollbar-width:none] [&::-webkit-scrollbar]:hidden`}
       onScroll={handleScroll}
       onWheel={handleWheel}
       onTouchStart={handleTouchStart}
@@ -876,7 +876,7 @@ export default function All({ active = true, standby = false, placeRef, currentU
           />
         </SwipPostBoundary>
       ) : (
-        <div className="h-full w-full bg-slate-950" />
+        <div className="h-full w-full bg-black" />
       )}
     </section>
   );
@@ -965,7 +965,7 @@ class SwipPostBoundary extends Component {
   render() {
     if (this.state.failed) {
       return (
-        <div className="flex h-full w-full items-center justify-center bg-slate-950 p-6 text-center">
+        <div className="flex h-full w-full items-center justify-center bg-black p-6 text-center">
           <div className="max-w-xs rounded-2xl border border-white/10 bg-white/10 px-4 py-5 text-white shadow-xl backdrop-blur">
             <p className="text-sm font-black">{translate("swip.couldNotLoad")}</p>
             <p className="mt-2 text-xs font-semibold leading-5 text-white/70">{translate("swip.couldNotLoadMsg")}</p>

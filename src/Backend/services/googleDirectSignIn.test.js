@@ -104,3 +104,56 @@ test("return addresses are read back correctly", () => {
     error: "access_denied",
   });
 });
+
+async function linkReturn({ status = 200, body = {}, signedInAs = "me" } = {}) {
+  globalThis.localStorage = memoryStorage();
+  const url = new URL(await prepareGoogleDirectSignIn({ native: true, clientId: "id", linkUserId: "me" }));
+  const supabase = fakeSupabase();
+  const sessions = [];
+  supabase.auth.getSession = async () => ({ data: { session: signedInAs ? { access_token: "mine", user: { id: signedInAs } } : null } });
+  supabase.auth.setSession = async (session) => { sessions.push(session); return { error: null }; };
+  const sent = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (address, options) => {
+    sent.push({ address, headers: options.headers, body: JSON.parse(options.body) });
+    return new Response(JSON.stringify(body), { status });
+  };
+  try {
+    const result = await finishGoogleDirectSignIn(supabase, { state: url.searchParams.get("state"), idToken: "a.b.c" });
+    return { result, sent, sessions, signIns: supabase.calls.length, hashedNonce: url.searchParams.get("nonce") };
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+}
+
+test("linking Google adds it to the signed-in account and never signs in as someone else", async () => {
+  const done = await linkReturn({ body: { access_token: "new", refresh_token: "r", user: { id: "me" } } });
+  assert.deepEqual(done.result, { status: "success" });
+  assert.equal(done.signIns, 0);
+  assert.match(done.sent[0].address, /\/auth\/v1\/token\?grant_type=id_token$/);
+  assert.equal(done.sent[0].headers.Authorization, "Bearer mine");
+  assert.equal(done.sent[0].body.link_identity, true);
+  assert.equal(done.sent[0].body.id_token, "a.b.c");
+  assert.equal(createHash("sha256").update(done.sent[0].body.nonce).digest("hex"), done.hashedNonce);
+  assert.deepEqual(done.sessions, [{ access_token: "new", refresh_token: "r" }]);
+
+  // Another account's session in the answer is never taken over.
+  assert.equal((await linkReturn({ body: { access_token: "x", refresh_token: "r", user: { id: "other" } } })).sessions.length, 0);
+});
+
+test("linking stops when nobody, or someone else, is signed in by then", async () => {
+  for (const signedInAs of ["", "other"]) {
+    const stopped = await linkReturn({ signedInAs });
+    assert.equal(stopped.result.status, "error");
+    assert.equal(stopped.sent.length, 0);
+    assert.equal(stopped.signIns, 0);
+  }
+});
+
+test("a Google account that is taken is explained; one already linked here is fine", async () => {
+  const taken = await linkReturn({ status: 422, body: { error_code: "identity_already_exists", msg: "Identity is already linked to another user" } });
+  assert.equal(taken.result.status, "error");
+  assert.match(taken.result.message, /already connected to another KunThai account/);
+  const mine = await linkReturn({ status: 422, body: { error_code: "identity_already_exists", msg: "Identity is already linked" } });
+  assert.equal(mine.result.status, "success");
+});

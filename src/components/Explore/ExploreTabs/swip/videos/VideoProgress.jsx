@@ -23,7 +23,7 @@ export default function VideoProgress({ currentTime = 0, duration = 15, onSeek }
 
   return (
     <div className="absolute inset-x-0 bottom-0 z-30 px-4 pb-[calc(var(--kt-safe-area-bottom)+0.5rem)] text-white sm:px-5" onClick={stopVideoToggle} data-gesture-lock="video-scrubber">
-      <div className="mb-1 flex items-center justify-between text-[11px] font-black tabular-nums text-white/90 drop-shadow">
+      <div className="mb-1 flex items-center justify-between text-[11px] font-black tabular-nums text-white/90">
         <span>{formatTime(safeCurrent)}</span>
         <span>{formatTime(safeDuration)}</span>
       </div>

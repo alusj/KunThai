@@ -56,7 +56,7 @@ function RailButton({ active, activeClassName = "text-rose-200", children, label
         {children}
       </span>
       {label !== undefined && label !== "" ? (
-        <span className="max-w-9 truncate text-[9px] font-black leading-none text-white/90 drop-shadow xs:max-w-10 xs:text-[10px]">
+        <span className="max-w-9 truncate text-[9px] font-black leading-none text-white/90 xs:max-w-10 xs:text-[10px]">
           {typeof label === "number" ? <RollingCount value={label} /> : translateUi(label)}
         </span>
       ) : null}
@@ -82,7 +82,7 @@ export default function SwipActionRail({
   const rules = postInteractionRules(post, { isOwner, followsAuthor: true });
   return (
     <div
-      className="absolute bottom-[calc(var(--kt-safe-area-bottom)+7rem)] right-[max(0.5rem,var(--kt-safe-area-right))] z-20 flex flex-col items-center gap-1 rounded-full border border-white/18 bg-black/30 px-1 py-1.5 shadow-xl xs:gap-1.5 xs:px-1.5 xs:py-2 sm:right-5"
+      className="absolute bottom-[calc(var(--kt-safe-area-bottom)+7rem)] right-[max(0.5rem,var(--kt-safe-area-right))] z-20 flex flex-col items-center gap-1 rounded-full border border-white/18 bg-black/30 px-1 py-1.5 xs:gap-1.5 xs:px-1.5 xs:py-2 sm:right-5"
       data-gesture-lock="swip-actions"
     >
       {rules.canLike ? (

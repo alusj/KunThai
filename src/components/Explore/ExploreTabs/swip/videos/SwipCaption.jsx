@@ -11,10 +11,10 @@ import ExpandablePostText from "../../../shared/ExpandablePostText";
 import { getAdvertMeta, getAdvertPhoneHref, getPostTitle, isAdvertPost, normalizeAdvertUrl } from "../../../shared/advertUtils";
 import { t as i18nText } from "../../../../../i18n/index";
 
-// Read more opens at most four lines (leading-7 / leading-6 captions) and the
-// rest scrolls inside the caption, so the video stays visible.
-const EXPANDED_CAPTION = "max-h-28 overflow-y-auto overscroll-contain pr-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden";
-const EXPANDED_CAPTION_ADVERT = "max-h-24 overflow-y-auto overscroll-contain pr-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden";
+// Read more opens at most four lines (22px / 20px captions) and the rest
+// scrolls inside the caption, so the video stays visible.
+const EXPANDED_CAPTION = "max-h-[88px] overflow-y-auto overscroll-contain pr-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden";
+const EXPANDED_CAPTION_ADVERT = "max-h-20 overflow-y-auto overscroll-contain pr-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden";
 
 export default function SwipCaption({ categoryLabel, contextLabel, post, onViewProfile }) {
   const { t } = useI18n();
@@ -35,11 +35,14 @@ export default function SwipCaption({ categoryLabel, contextLabel, post, onViewP
     onViewProfile?.();
   }
 
+  // The text sits straight on the video: no fade or shadow behind it, which
+  // made the bottom of every clip look dark. Lines stay close together so the
+  // text covers as little of the clip as possible.
   return (
-    <div className="absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-slate-950 via-slate-950/55 to-transparent px-4 pb-[calc(var(--kt-safe-area-bottom)+2.75rem)] pt-24 text-white sm:px-5">
-      <div className="min-w-0 max-w-[calc(100%-72px)] space-y-3">
+    <div className="absolute inset-x-0 bottom-0 z-10 px-4 pb-[calc(var(--kt-safe-area-bottom)+2.25rem)] text-white sm:px-5">
+      <div className="min-w-0 max-w-[calc(100%-72px)] space-y-1.5">
         {sharedFrom ? (
-          <div className="flex min-w-0 items-center gap-2 rounded-2xl bg-slate-950/40 px-3 py-2">
+          <div className="flex min-w-0 items-center gap-2">
             <span className="grid h-7 w-7 flex-none place-items-center rounded-full bg-emerald-400/25 text-emerald-200">
               <Repeat2 size={15} />
             </span>
@@ -56,7 +59,7 @@ export default function SwipCaption({ categoryLabel, contextLabel, post, onViewP
           </div>
         ) : null}
         <div className="flex min-w-0 items-center gap-2">
-          <button type="button" onClick={openProfile} className="kt-pressable flex min-w-0 items-center gap-3 rounded-2xl text-left">
+          <button type="button" onClick={openProfile} className="kt-pressable flex min-w-0 items-center gap-2 rounded-2xl text-left">
             <Avatar name={post.author_name} src={post.author_avatar_url} size="sm" />
             <IdentityHeader
               variant="swip"
@@ -70,15 +73,15 @@ export default function SwipCaption({ categoryLabel, contextLabel, post, onViewP
         </div>
 
         {advertPost ? (
-          <div className="space-y-2">
+          <div className="space-y-1.5">
             <p className="text-[11px] font-black uppercase tracking-[0.18em] text-amber-300">{t("swip.sponsored")}</p>
-            <h3 className="kuntai-break text-lg font-black leading-6 text-white">
+            <h3 className="kuntai-break text-lg font-black leading-[22px] text-white">
               {advert.title || t("explore.advertisement")}
             </h3>
             {post.body ? (
               <ExpandablePostText
                 text={post.body}
-                className="text-sm font-bold leading-6"
+                className="text-sm font-bold leading-5"
                 textClassName="text-white/90"
                 controlClassName="text-amber-300"
                 expandedClassName={EXPANDED_CAPTION_ADVERT}
@@ -95,7 +98,7 @@ export default function SwipCaption({ categoryLabel, contextLabel, post, onViewP
                   recordExploreAdvertEvent(post, "click", { surface: "swip" }).catch(() => false);
                 }}
                 onPointerDown={(event) => event.stopPropagation()}
-                className="kt-pressable flex h-11 w-full items-center justify-center rounded-2xl border border-white/30 bg-slate-950/25 px-4 text-sm font-black text-white transition hover:bg-white/10"
+                className="kt-pressable flex h-11 w-full items-center justify-center rounded-2xl border border-white/40 px-4 text-sm font-black text-white transition hover:bg-white/10"
               >
                 {advert.ctaLabel || t("explore.learnMore")}
               </a>
@@ -103,11 +106,11 @@ export default function SwipCaption({ categoryLabel, contextLabel, post, onViewP
           </div>
         ) : (
           <>
-            {postTitle ? <h3 className="kuntai-break text-lg font-black leading-6 text-white">{postTitle}</h3> : null}
+            {postTitle ? <h3 className="kuntai-break text-lg font-black leading-[22px] text-white">{postTitle}</h3> : null}
             {post.body ? (
               <ExpandablePostText
                 text={post.body}
-                className="text-base font-bold leading-7"
+                className="text-base font-bold leading-[22px]"
                 textClassName="text-white/95"
                 controlClassName="text-sky-300"
                 expandedClassName={EXPANDED_CAPTION}
@@ -115,9 +118,9 @@ export default function SwipCaption({ categoryLabel, contextLabel, post, onViewP
             ) : null}
 
             <div className="flex min-w-0 items-center gap-2">
-              <span className="rounded-full bg-slate-950/40 px-3 py-1 text-xs font-black">{contextLabel || i18nText("ui.literals.k7fcd8d44c6f2")}</span>
+              <span className="rounded-full border border-white/40 px-2.5 py-0.5 text-xs font-black">{contextLabel || i18nText("ui.literals.k7fcd8d44c6f2")}</span>
               {categoryLabel ? (
-                <span className="rounded-full bg-slate-950/40 px-3 py-1 text-xs font-black">{categoryLabel}</span>
+                <span className="rounded-full border border-white/40 px-2.5 py-0.5 text-xs font-black">{categoryLabel}</span>
               ) : null}
             </div>
           </>

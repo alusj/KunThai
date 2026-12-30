@@ -9,8 +9,10 @@
 //
 // Off until VITE_GOOGLE_WEB_CLIENT_ID is set (and the server has the client
 // secret). Without it, and on any website other than kunthai.app (previews,
-// localhost), Google keeps using the Supabase flow. Linking Google to an
-// account that is already signed in also keeps the Supabase flow.
+// localhost), Google keeps using the Supabase flow.
+//
+// "Link Google" in Linked accounts takes the same way in the phone app: the
+// token is then added to the account that is signed in (linkGoogleToken).
 //
 // No Supabase import here: supabaseClient.js calls captureGoogleWebReturn()
 // before the client exists, and callers pass the client in.
@@ -88,12 +90,14 @@ export async function prepareGoogleDirectSignIn({
   native,
   prompt = "select_account",
   clientId = readEnvClientId(),
+  // Set when Google is being linked to this signed-in account, not signed in.
+  linkUserId = "",
   now = Date.now(),
 } = {}) {
   const state = `${native ? "n" : "w"}.${randomToken(24)}`;
   const rawNonce = randomToken(32);
   const hashedNonce = await sha256Hex(rawNonce);
-  savePending({ state, rawNonce, startedAt: now });
+  savePending({ state, rawNonce, startedAt: now, ...(linkUserId ? { linkUserId } : {}) });
 
   const params = new URLSearchParams({
     client_id: clientId,
@@ -105,6 +109,42 @@ export async function prepareGoogleDirectSignIn({
     prompt,
   });
   return `${GOOGLE_AUTHORIZE_URL}?${params}`;
+}
+
+// Adds the Google account in the token to the signed-in KunThai account. The
+// installed supabase-js cannot do this with a token, so this sends the same
+// request its newer versions send. `link_identity` makes the server refuse
+// unless someone is signed in: it never opens or creates another account.
+async function linkGoogleToken(supabase, { idToken, nonce, userId }) {
+  const { data } = await supabase.auth.getSession();
+  const session = data?.session;
+  if (!session?.access_token || session.user?.id !== userId) {
+    return { status: "error", message: "Sign in to your KunThai account again, then link Google." };
+  }
+  const response = await fetch(`${import.meta.env?.VITE_SUPABASE_URL || ""}/auth/v1/token?grant_type=id_token`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      apikey: import.meta.env?.VITE_SUPABASE_ANON_KEY || "",
+      Authorization: `Bearer ${session.access_token}`,
+    },
+    body: JSON.stringify({ provider: "google", id_token: idToken, nonce, link_identity: true }),
+  });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const description = body.msg || body.error_description || body.message || "";
+    // Linked to this same account already: what the person wanted.
+    if (/already linked$/i.test(description.trim())) return { status: "success" };
+    return { status: "error", message: describeOAuthFailure({ code: body.error_code || "", description, provider: "google" }) };
+  }
+  // The answer is a fresh session of the same account that lists Google too.
+  // Google is linked by now, so a failure to take it over changes nothing.
+  if (body.user?.id === userId && body.access_token && body.refresh_token) {
+    await supabase.auth
+      .setSession({ access_token: body.access_token, refresh_token: body.refresh_token })
+      .catch(() => null);
+  }
+  return { status: "success" };
 }
 
 // The return carries either an ID token or an error, plus the state.
@@ -122,6 +162,10 @@ export async function finishGoogleDirectSignIn(supabase, { state, idToken, error
       status: cancelled ? "cancelled" : "error",
       message: describeOAuthFailure({ error: error || "server_error", provider: "google" }),
     };
+  }
+
+  if (pending.linkUserId) {
+    return linkGoogleToken(supabase, { idToken, nonce: pending.rawNonce, userId: pending.linkUserId });
   }
 
   const { data, error: authError } = await supabase.auth.signInWithIdToken({

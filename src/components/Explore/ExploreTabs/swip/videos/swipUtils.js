@@ -111,8 +111,7 @@ export function isRenderableSwipPost(post) {
 }
 
 // Tall clips (9:16 and taller, give or take a little) fill the screen; anything
-// wider (3:4, square, 16:9) shows whole over a blurred copy of itself, the way
-// TikTok and Reels show TV-format video.
+// wider (3:4, square, 16:9) shows whole on plain black.
 const SWIP_FILL_MAX_ASPECT = 0.68;
 const swipVideoSizes = new Map();
 

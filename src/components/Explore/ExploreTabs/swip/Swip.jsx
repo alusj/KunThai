@@ -64,7 +64,7 @@ export default function Swip({ active = true, standby = false, placeRef, current
   }, [active]);
 
   return (
-    <div className="flex h-[calc(100dvh-var(--explore-top-chrome-height,57px))] min-h-0 flex-col overflow-hidden bg-slate-950">
+    <div className="flex h-[calc(100dvh-var(--explore-top-chrome-height,57px))] min-h-0 flex-col overflow-hidden bg-black">
       <div className="min-h-0 flex-1 overflow-hidden">
         <All
           active={active}

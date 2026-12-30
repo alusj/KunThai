@@ -33,7 +33,15 @@ code changes. The phone apps need a rebuild to get the new JavaScript.
 
 Still on the Supabase flow: any site other than kunthai.app (previews,
 localhost), the website or app when `VITE_GOOGLE_WEB_CLIENT_ID` is empty,
-and "Link Google" in Linked accounts (supabase-js has no ID-token linking).
+and "Link Google" on the website.
+
+"Link Google" in the phone app (Linked accounts) goes through kunthai.app
+too: the ID token is sent to `/auth/v1/token?grant_type=id_token` with
+`link_identity: true` and the signed-in person's access token, the same
+request newer supabase-js versions send.
+
+Google verified the brand in December 2026: its pages say "KunThai" with the
+logo, on both routes.
 
 ## Turning it on
 

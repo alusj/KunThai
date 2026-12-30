@@ -322,13 +322,11 @@ export default function VideoCard({
   });
   const trackingPostRef = useRef(post);
   const trackingClipDurationRef = useRef(MAX_SWIP_SECONDS);
-  // Phone-format clips fill the screen; wider ones show whole over a blurred
-  // copy of themselves. Decided from the clip's real size once it is known.
+  // Phone-format clips fill the screen; wider ones show whole on plain black
+  // (no blurred copy of the video behind them). Decided from the clip's real size once it is known.
   // Keyed by post so a card reused for another clip does not keep the old fit.
   const [measuredFit, setMeasuredFit] = useState({ postId: "", fit: "" });
   const videoFit = measuredFit.postId === post.id ? measuredFit.fit : getKnownSwipVideoFit(post);
-  const backdropRef = useRef(null);
-  const backdropDrawnAtRef = useRef(0);
   const videoContained = !(fullBleed || fullscreen) || videoFit === "fit";
   const videoFitClass = videoContained ? "object-contain" : "object-cover";
 
@@ -339,27 +337,10 @@ export default function VideoCard({
     setMeasuredFit({ postId: post.id, fit });
   }, [post.id]);
 
-  const drawBackdrop = useCallback((video, force = false) => {
-    const canvas = backdropRef.current;
-    if (!canvas || !video || video.readyState < 2) return;
-    const now = performance.now();
-    if (!force && now - backdropDrawnAtRef.current < 1000) return;
-    backdropDrawnAtRef.current = now;
-    try {
-      canvas.getContext("2d")?.drawImage(video, 0, 0, canvas.width, canvas.height);
-    } catch {
-      // A frame that cannot be drawn leaves the dark backdrop.
-    }
-  }, []);
-
   useEffect(() => {
     // A clip downloaded at startup may already know its size when this mounts.
     readVideoSize(videoRef.current);
   }, [readVideoSize, videoSrc]);
-
-  useEffect(() => {
-    if (videoContained) drawBackdrop(videoRef.current, true);
-  }, [drawBackdrop, videoContained]);
 
   const clipStartRef = useRef(0);
   const clip = useMemo(() => getClipWindow(post, progress.realDuration || 0), [post, progress.realDuration]);
@@ -1453,18 +1434,9 @@ export default function VideoCard({
       onPointerLeave={handlePointerUp}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
-      className="relative h-full w-full min-w-0 select-none overflow-hidden rounded-none border-0 bg-slate-950 shadow-sm"
+      className="relative h-full w-full min-w-0 select-none overflow-hidden rounded-none border-0 bg-black"
       style={{ WebkitTouchCallout: "none" }}
     >
-      {videoContained ? (
-        <canvas
-          ref={backdropRef}
-          width={32}
-          height={32}
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 h-full w-full scale-125 opacity-60 blur-2xl brightness-75"
-        />
-      ) : null}
       <video
         ref={videoRef}
         src={videoSrc}
@@ -1530,36 +1502,27 @@ export default function VideoCard({
           readVideoSize(event.currentTarget);
           updateVideoProgress(event.currentTarget);
         }}
-        onLoadedData={(event) => {
-          setFirstFrameReady(true);
-          drawBackdrop(event.currentTarget, true);
-        }}
-        onSeeked={(event) => drawBackdrop(event.currentTarget, true)}
+        onLoadedData={() => setFirstFrameReady(true)}
         onPlay={(event) => {
           // Paused again before this arrived: it stops no one else.
           if (primingRef.current || event.currentTarget.paused) return;
           pauseOtherExploreMedia(event.currentTarget, { muteVideos: false });
         }}
-        onTimeUpdate={(event) => {
-          if (videoContained) drawBackdrop(event.currentTarget);
-          handleTimeUpdate(event);
-        }}
+        onTimeUpdate={handleTimeUpdate}
         className={`absolute inset-0 h-full w-full ${videoFitClass}`}
       />
       {/* The clip's last picture, only while the app is left and returned to. */}
       <canvas ref={stillRef} width={0} height={0} aria-hidden="true" style={{ display: "none" }} className={`pointer-events-none absolute inset-0 h-full w-full ${videoFitClass}`} />
 
       {mediaError ? (
-        <div className="absolute inset-0 z-[1] flex items-center justify-center bg-slate-950 px-6 text-center">
+        <div className="absolute inset-0 z-[1] flex items-center justify-center bg-black px-6 text-center">
           <p className="max-w-xs text-sm font-bold leading-6 text-white/70">{mediaError}</p>
         </div>
       ) : null}
-      <div className={`absolute inset-0 ${fullscreen ? "bg-transparent" : "bg-slate-950/10"}`} />
+      <div className="absolute inset-0" />
 
       {!firstFrameReady && !mediaError ? (
-        <div className="pointer-events-none absolute inset-0 z-[1] bg-slate-950" aria-hidden="true">
-          <div className="absolute inset-0 animate-pulse bg-gradient-to-b from-slate-900 via-slate-800 to-slate-950" />
-        </div>
+        <div className="pointer-events-none absolute inset-0 z-[1] bg-black" aria-hidden="true" />
       ) : null}
 
       {centreIndicator === "spinner" ? (
