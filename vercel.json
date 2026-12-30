@@ -9,6 +9,9 @@
     { "source": "/api/monime-webhook", "destination": "/api/payments/monime-webhook" },
     { "source": "/api/admin-publish-scheduled", "destination": "/api/cron/admin-publish-scheduled" },
     { "source": "/api/process-business-subscriptions", "destination": "/api/cron/process-business-subscriptions" },
+    { "source": "/about", "destination": "/about.html" },
+    { "source": "/privacy", "destination": "/privacy.html" },
+    { "source": "/terms", "destination": "/terms.html" },
     { "source": "/((?!api/).*)", "destination": "/index.html" }
   ],
   "headers": [

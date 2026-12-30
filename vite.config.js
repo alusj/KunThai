@@ -7,6 +7,7 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { qrcode } from 'vite-plugin-qrcode'
 
+import { publicPages } from './scripts/publicPages.mjs'
 import { splitTranslations } from './scripts/splitTranslations.mjs'
 import { WELCOME_SLIDES } from './src/i18n/welcomeSlides.js'
 
@@ -188,7 +189,8 @@ function inlineWelcome() {
 // https://vite.dev/config/
 export default defineConfig({
   // splitTranslations: the production build's words, one file per language.
-  plugins: [react(), qrcode(), kunthaiDevApi(), splitTranslations(), inlineWelcome()],
+  // publicPages: /about, /privacy and /terms as plain, readable HTML.
+  plugins: [react(), qrcode(), kunthaiDevApi(), splitTranslations(), inlineWelcome(), publicPages()],
   build: {
     chunkSizeWarningLimit: 1100,
     rollupOptions: {
