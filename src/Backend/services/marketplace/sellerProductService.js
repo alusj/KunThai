@@ -15,7 +15,8 @@ import { assertBusinessCapacity, parseBusinessPlanError } from "../businessSubsc
 import { normalizeTierPricing } from "./tierPricingUtils";
 import { optimizeImageFile } from "./imageOptimization";
 import { withClipFragment } from "../media/videoClipUrl";
-import { prepareVideoForUpload } from "../media/nativeVideoCompression";
+import { prepareVideoOnce } from "../media/prepareVideoOnce";
+import { holdEarlyUploads, startEarlyUpload, uploadOnce } from "../media/earlyUpload";
 import { hasBusinessPlans } from "./marketplaceBusinessKinds";
 import { regionSelectionIds } from "../regions/regionModel";
 import { assertPromotionTargeting, normalizeCountrySelection } from "../regions/promotionTargeting";
@@ -297,13 +298,44 @@ async function getCurrentUserId() {
 
 const MAX_PRODUCT_VIDEO_BYTES = 50 * 1024 * 1024;
 
+// Covers and gallery photos are usually already sent, from when they were
+// picked (startProductPhoto).
 async function uploadProductFile(userId, file, folder) {
   if (!file) return "";
+  return uploadOnce(file, `product:${folder}`, () => sendProductFile(userId, file, folder));
+}
 
+// In the app the video is compressed on the phone first (just the trimmed
+// part, 720p at ~1.2 Mbps: mediaProfiles.js "product"); otherwise the original
+// plus the chosen window, as on Explore.
+async function sendProductVideo(userId, file, trimStart, trimEnd) {
+  const prepared = await prepareVideoOnce(file, { trimStart, trimEnd, profile: "product" });
+  const publicUrl = await sendProductFile(userId, prepared.file, "videos");
+  return { publicUrl, trimStart: prepared.trimStart, trimEnd: prepared.trimEnd };
+}
+
+const productVideoKey = (trimStart, trimEnd) => `product:video:${trimStart ?? ""}-${trimEnd ?? ""}`;
+
+// The video's address, with the part of it that plays.
+async function uploadProductVideo(userId, { videoFile, videoTrimStart, videoTrimEnd }) {
+  const sent = await uploadOnce(videoFile, productVideoKey(videoTrimStart, videoTrimEnd), () =>
+    sendProductVideo(userId, videoFile, videoTrimStart, videoTrimEnd));
+  return withClipFragment(sent.publicUrl, sent.trimStart, sent.trimEnd);
+}
+
+// Sent as soon as they are picked, while the listing is still being filled in.
+export const startProductCover = (file) =>
+  startEarlyUpload(file, "product:covers", async () => sendProductFile(await getCurrentUserId(), file, "covers"));
+export const startProductPhoto = (file) =>
+  startEarlyUpload(file, "product:gallery", async () => sendProductFile(await getCurrentUserId(), file, "gallery"));
+export const startProductVideo = (file, trimStart, trimEnd) =>
+  startEarlyUpload(file, productVideoKey(trimStart, trimEnd), async () => sendProductVideo(await getCurrentUserId(), file, trimStart, trimEnd));
+
+async function sendProductFile(userId, file, folder) {
   if (folder === "videos" && file.size > MAX_PRODUCT_VIDEO_BYTES) {
-    throw new Error(
+    throw Object.assign(new Error(
       `Your video is ${(file.size / (1024 * 1024)).toFixed(1)} MB and we are only accepting a video that is less than 50 MB for now. Trim it and try again.`,
-    );
+    ), { code: "MEDIA_TOO_LARGE" });
   }
 
   const uploadFile = await optimizeImageFile(file, "product");
@@ -516,6 +548,7 @@ export async function submitSellerProduct(form, onProgress) {
     await assertBoostCreditsAvailable(business, promotionCredits);
   }
 
+  holdEarlyUploads([form.media.coverImageFile, ...form.media.extraImageFiles, form.media.videoFile]);
   onProgress?.("cover");
   const coverUrl = await uploadProductFile(userId, form.media.coverImageFile, "covers");
 
@@ -530,19 +563,7 @@ export async function submitSellerProduct(form, onProgress) {
 
   if (form.media.videoFile) {
     try {
-      // In the app the video is compressed on the phone first (just the
-      // trimmed part, 720p at ~1.2 Mbps: mediaProfiles.js "product");
-      // otherwise the original plus the chosen window, as on Explore.
-      const prepared = await prepareVideoForUpload(form.media.videoFile, {
-        trimStart: form.media.videoTrimStart,
-        trimEnd: form.media.videoTrimEnd,
-        profile: "product",
-      });
-      videoUrl = withClipFragment(
-        await uploadProductFile(userId, prepared.file, "videos"),
-        prepared.trimStart,
-        prepared.trimEnd,
-      );
+      videoUrl = await uploadProductVideo(userId, form.media);
     } catch (error) {
       videoWarning = error.message || "Video upload failed. Product was saved without video.";
     }
@@ -701,6 +722,7 @@ export async function updateSellerProductListing(product, form, onProgress) {
   let videoUrl = product.videoUrl || null;
   let videoWarning = "";
 
+  holdEarlyUploads([form.media.coverImageFile, ...form.media.extraImageFiles, form.media.videoFile]);
   if (form.media.coverImageFile) {
     onProgress?.("cover");
     coverUrl = await uploadProductFile(userId, form.media.coverImageFile, "covers");
@@ -718,19 +740,7 @@ export async function updateSellerProductListing(product, form, onProgress) {
   if (form.media.videoFile) {
     onProgress?.("video");
     try {
-      // In the app the video is compressed on the phone first (just the
-      // trimmed part, 720p at ~1.2 Mbps: mediaProfiles.js "product");
-      // otherwise the original plus the chosen window, as on Explore.
-      const prepared = await prepareVideoForUpload(form.media.videoFile, {
-        trimStart: form.media.videoTrimStart,
-        trimEnd: form.media.videoTrimEnd,
-        profile: "product",
-      });
-      videoUrl = withClipFragment(
-        await uploadProductFile(userId, prepared.file, "videos"),
-        prepared.trimStart,
-        prepared.trimEnd,
-      );
+      videoUrl = await uploadProductVideo(userId, form.media);
     } catch (error) {
       videoWarning = error.message || "Video upload failed. Product was saved without a new video.";
     }

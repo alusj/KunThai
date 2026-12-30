@@ -7,10 +7,8 @@ import { DIRECTION_CARDS } from "../../../i18n/directionCards";
 import {
   DIRECTION_ATTRIBUTE,
   DIRECTION_CARD_ORDER,
-  DIRECTION_DONE_EVENT,
   DIRECTION_QUIET_ATTRIBUTE,
   DIRECTION_SCOPE_ATTRIBUTE,
-  DIRECTION_SEEN_EVENT,
   DIRECTION_SETTLE_MS,
   HIDE_ALL_DIRECTIONS,
   directionSeenKey,
@@ -91,18 +89,9 @@ export default function DirectionCardHost({ userId, hold = false }) {
     }
     if (changed) {
       writeSeenDirections(browserStorage(), userId, seenRef.current);
-      window.dispatchEvent(new CustomEvent(DIRECTION_SEEN_EVENT, { detail: { ids } }));
     }
     setActive((current) => (current && (seenRef.current.has(current.key) || seenRef.current.has(HIDE_ALL_DIRECTIONS)) ? null : current));
   }, [userId]);
-
-  useEffect(() => {
-    const onDone = (event) => {
-      if (event.detail?.id) markSeen([event.detail.id]);
-    };
-    window.addEventListener(DIRECTION_DONE_EVENT, onDone);
-    return () => window.removeEventListener(DIRECTION_DONE_EVENT, onDone);
-  }, [markSeen]);
 
   useEffect(() => {
     let frame = 0;

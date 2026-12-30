@@ -3,6 +3,8 @@ import { FiArrowLeft, FiCamera, FiCheck, FiPackage, FiX } from "react-icons/fi";
 
 import { useBackSwipeRegistration } from "../../../Backend/hooks/useBackSwipe";
 import { useBrowserBack } from "../../../Backend/hooks/useBrowserBack";
+import { useEarlyUploads } from "../../../Backend/hooks/useEarlyUploads";
+import { startTransportUpload } from "../../services/transportPublicMediaService";
 import { haptics } from "../../../Backend/services/feedbackService";
 import { inlineErrorMessage } from "../../../Backend/services/friendlyErrorService";
 import { t, useI18n } from "../../../i18n";
@@ -50,6 +52,8 @@ export default function DeliverySetupSheet({ open, fleetType, answers, maxLoad, 
   useEffect(() => () => {
     if (photoUrl) URL.revokeObjectURL(photoUrl);
   }, [photoUrl]);
+  // Sent as soon as it is picked, so Save has little left to wait for.
+  useEarlyUploads([[open ? photo : null, (file) => startTransportUpload(file, { label: "delivery_storage_photo" })]]);
 
   useEffect(() => {
     if (!open) return;

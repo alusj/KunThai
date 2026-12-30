@@ -1,11 +1,12 @@
 import { imageSelection } from "../../../Backend/services/media/imageSelection";
+import { useEarlyUploads } from "../../../Backend/hooks/useEarlyUploads";
 // A service provider as a customer sees them: trades, labels, rating, price,
 // area, work photos and reviews. "Request a quote" starts a job request.
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { BadgeCheck, CalendarDays, Camera, ClipboardList, ImagePlus, Languages, Loader2, MapPin, MessageCircle, ShieldCheck, Star, X } from "lucide-react";
 
-import { fetchServiceReviews, removePeopleMarketPhotos, requestServiceJob, serviceTradeLabels, uploadPeopleMarketPhoto } from "../../../Backend/services/marketplace/peopleMarketService";
+import { fetchServiceReviews, peoplePhotoUploads, removePeopleMarketPhotos, requestServiceJob, serviceTradeLabels, uploadPeopleMarketPhoto } from "../../../Backend/services/marketplace/peopleMarketService";
 import { PEOPLE_RULES } from "../../../Backend/services/marketplace/peopleMarketRules";
 import { startPeopleChat } from "../../../Backend/services/marketplace/peopleChat";
 import { guardGuestAction } from "../../../Backend/services/guestModeService";
@@ -41,8 +42,10 @@ export default function ServiceProviderDetail({ provider, onClose, currentUserId
   const [reviews, setReviews] = useState([]);
   const [requestOpen, setRequestOpen] = useState(false);
   const [request, setRequest] = useState({ category: "", description: "", preferredTime: "", areaLabel: "", photos: [] });
-  // Photos of the job stay on the phone until Send (previews only).
+  // Photos of the job go up as soon as they are picked, so the request itself
+  // goes at once; the provider sees them only after Send.
   const photoInputRef = useRef(null);
+  useEarlyUploads(requestOpen ? peoplePhotoUploads(request.photos, "jobs") : []);
   const previewsRef = useRef([]);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");

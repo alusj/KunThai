@@ -39,9 +39,7 @@ import VerificationInviteLinkHost from "./components/Explore/shared/verification
 import RegistrationBackgroundHost from "./components/shared/RegistrationBackgroundHost";
 import BiometricLockGate from "./components/Explore/SocialMenu/security/BiometricLockGate";
 import AppTipsHost from "./components/shared/AppTipsHost";
-import { DIRECTION_DONE_EVENT } from "./components/shared/directionCards/directionCardModel";
-import { YOUR_VOICE_TIP, markSlideKnown } from "./components/shared/newUserTips";
-import { useYourVoiceIntro } from "./components/shared/useYourVoiceIntro";
+import { markSlideKnown } from "./components/shared/newUserTips";
 import OperatorPresenceHost from "./components/transport/OperatorPresenceHost";
 import RecoveryPasswordSheet from "./components/auth/RecoveryPasswordSheet";
 import CampaignPresentationHost from "./components/shared/CampaignPresentationHost";
@@ -1532,7 +1530,7 @@ export default function App() {
         </LazyRouteBoundary>
       </PageTransition>
 
-      <ScreenshotVoicePrompt page={page} userId={guestSession ? "" : userId} createdAt={user?.created_at || ""} />
+      <ScreenshotVoicePrompt page={page} />
       {guestSession ? <GuestGateCard /> : null}
       {!guestSession ? (
         <>
@@ -1568,10 +1566,8 @@ export default function App() {
   );
 }
 
-function ScreenshotVoicePrompt({ page, userId = "", createdAt = "" }) {
+function ScreenshotVoicePrompt({ page }) {
   useUiLocale();
-  // `intro`: brought up by itself to introduce it to a new account, without a
-  // screenshot; it stays until its direction card was read.
   const [prompt, setPrompt] = useState({ open: false, closing: false, capturedAt: 0 });
   const [voiceCardOpen, setVoiceCardOpen] = useState(false);
   const [capturedScreenshot, setCapturedScreenshot] = useState(null);
@@ -1654,15 +1650,6 @@ function ScreenshotVoicePrompt({ page, userId = "", createdAt = "" }) {
     };
   }, []);
 
-  useYourVoiceIntro({
-    userId,
-    createdAt,
-    onIntroduce: () => setPrompt((current) => (current.open ? current : { open: true, closing: false, capturedAt: 0, intro: true })),
-    onSeen: () => {
-      if (prompt.intro) dismiss();
-    },
-  });
-
   const category = page === "marketplace" ? "marketplace" : page === "transport" ? "transport" : "explore";
   const currentScreen = page === "marketplace" ? "UrMall" : page === "transport" ? "Transport" : "Explore";
   const motionClass = prompt.closing ? "kt-toast-collapse-out" : "kt-toast-expand-in";
@@ -1687,13 +1674,6 @@ function ScreenshotVoicePrompt({ page, userId = "", createdAt = "" }) {
 
   async function addToYourVoice() {
     if (attachingScreenshot) return;
-    if (prompt.intro) {
-      setCapturedScreenshot(null);
-      setPrompt({ open: false, closing: false, capturedAt: 0 });
-      setVoiceCardOpen(true);
-      window.dispatchEvent(new CustomEvent(DIRECTION_DONE_EVENT, { detail: { id: YOUR_VOICE_TIP } }));
-      return;
-    }
     setAttachingScreenshot(true);
     window.clearTimeout(hideTimerRef.current);
     window.clearTimeout(closeTimerRef.current);
@@ -1711,7 +1691,6 @@ function ScreenshotVoicePrompt({ page, userId = "", createdAt = "" }) {
 
   function dismiss() {
     setPrompt((current) => ({ ...current, closing: true }));
-    if (prompt.intro) window.dispatchEvent(new CustomEvent(DIRECTION_DONE_EVENT, { detail: { id: YOUR_VOICE_TIP } }));
     window.clearTimeout(closeTimerRef.current);
     closeTimerRef.current = window.setTimeout(() => {
       setPrompt({ open: false, closing: false, capturedAt: 0 });
@@ -1726,7 +1705,6 @@ function ScreenshotVoicePrompt({ page, userId = "", createdAt = "" }) {
           onClick={addToYourVoice}
           disabled={attachingScreenshot}
           aria-busy={attachingScreenshot}
-          data-direction={prompt.intro ? YOUR_VOICE_TIP : undefined}
           className="kt-pressable flex min-w-0 flex-1 items-center gap-3 rounded-[20px] bg-slate-950 px-3 py-3 text-left text-white disabled:opacity-70"
         >
           <span className="grid h-10 w-10 flex-none place-items-center rounded-2xl bg-sky-400 text-slate-950">
@@ -1737,11 +1715,9 @@ function ScreenshotVoicePrompt({ page, userId = "", createdAt = "" }) {
               <HiOutlineLightBulb className="text-base text-sky-200" />
               {i18nText("ui.literals.k8443fc46e9fd")}
             </span>
-            {prompt.intro ? null : (
-              <span className="mt-0.5 block truncate text-xs font-bold text-slate-300">
-                {i18nText("ui.literals.kd47362fc1297")}
-              </span>
-            )}
+            <span className="mt-0.5 block truncate text-xs font-bold text-slate-300">
+              {i18nText("ui.literals.kd47362fc1297")}
+            </span>
           </span>
         </button>
         <button

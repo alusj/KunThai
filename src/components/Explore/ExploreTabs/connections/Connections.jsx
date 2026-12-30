@@ -3,13 +3,15 @@ import { useMemo, useState } from "react";
 import { useExploreConnections } from "../../../../Backend/hooks/useExploreConnections";
 import { useReturnRefresh } from "../../../../Backend/hooks/useReturnRefresh";
 import ConnectionsSummary from "./components/ConnectionsSummary";
+import ContactsIntro from "./contacts/ContactsIntro";
 import Discover from "./discover/Discover";
 import MyCircle from "./myCircle/MyCircle";
 
 import { useLifecycleAudit } from "../../../../Backend/services/lifecycleAudit";
 const CONNECTION_TAB_ORDER = ["mycircle", "followers", "discover"];
 
-export default function Connections({ currentUserId = "", onOpenContacts, onViewProfile, placeRef }) {
+// `active`: the tab is the one in front (a neighbour may be built already).
+export default function Connections({ active = true, currentUserId = "", onOpenContacts, onViewProfile, placeRef }) {
   useLifecycleAudit("section", "Connections");
   // Opens on Suggested: new accounts have no connections yet, and discovery
   // is where most visits start.
@@ -55,6 +57,7 @@ export default function Connections({ currentUserId = "", onOpenContacts, onView
 
   return (
     <div className="w-full space-y-4 px-4 pt-4 sm:px-5 lg:px-8">
+      <ContactsIntro active={active} currentUserId={currentUserId} />
       <ConnectionsSummary
         activeTab={tab}
         counts={counts}

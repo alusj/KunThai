@@ -18,6 +18,7 @@ import { isGuestMode } from "../../../../../Backend/services/guestModeService";
 import { useI18n } from "../../../../../i18n";
 import { readExploreSettings } from "../../../../../Backend/services/explore/preferencesService";
 import { BEFORE_RELEASE_EVENT, MEDIA_BACK_EVENT, isExploreVideoHeld, mediaReleasedForHiding, pauseOtherExploreMedia, playExploreMedia, releaseVideoElement, setVideoSound, stoppedForMicrophone } from "../../../shared/singleMediaPlayback";
+import { CLIP_END_SLACK_SECONDS, knownClipLength } from "../../../shared/clipWindow";
 import ExploreActionDrawer from "../../../shared/ExploreActionDrawer";
 import PostAnalyticsPanel from "../../../shared/PostAnalyticsPanel";
 import RepostComposer from "../../../shared/RepostComposer";
@@ -807,7 +808,7 @@ export default function VideoCard({
   function updateVideoProgress(video) {
     if (!video) return;
 
-    const realDuration = Number.isFinite(video.duration) ? video.duration : 0;
+    const realDuration = knownClipLength(video);
     const nextClip = getClipWindow(post, realDuration);
 
     // A seek on its way is not repeated (each one drops buffered data).
@@ -822,20 +823,34 @@ export default function VideoCard({
     });
   }
 
+  // The clip reached its end: again from its start.
+  function startClipOver(video, nextClip, realDuration) {
+    markPlaybackLoopCompleted();
+    video.currentTime = nextClip.start;
+    // Loop only the clip on screen; one left behind stops here.
+    if (activeRef.current) video.play().catch(() => {});
+    else video.pause();
+    setProgress({ currentTime: 0, duration: nextClip.duration, realDuration });
+  }
+
+  // The file ran out before the last time update: some phones never report
+  // the final moment, and the clip then stood still on its last picture.
+  function handleEnded(event) {
+    if (primingRef.current) return;
+    const video = event.currentTarget;
+    const realDuration = knownClipLength(video);
+    startClipOver(video, getClipWindow(post, realDuration), realDuration);
+  }
+
   function handleTimeUpdate(event) {
     if (primingRef.current) return;
     const video = event.currentTarget;
-    const realDuration = Number.isFinite(video.duration) ? video.duration : 0;
+    const realDuration = knownClipLength(video);
     const nextClip = getClipWindow(post, realDuration);
     trackPlaybackProgress(video, nextClip);
 
-    if (video.currentTime >= nextClip.end) {
-      markPlaybackLoopCompleted();
-      video.currentTime = nextClip.start;
-      // Loop only the clip on screen; one left behind stops here.
-      if (activeRef.current) video.play().catch(() => {});
-      else video.pause();
-      setProgress({ currentTime: 0, duration: nextClip.duration, realDuration });
+    if (video.currentTime >= nextClip.end - CLIP_END_SLACK_SECONDS) {
+      startClipOver(video, nextClip, realDuration);
       return;
     }
 
@@ -856,7 +871,7 @@ export default function VideoCard({
     const video = videoRef.current;
     if (!video || !Number.isFinite(nextTime)) return;
 
-    const realDuration = Number.isFinite(video.duration) ? video.duration : 0;
+    const realDuration = knownClipLength(video);
     const nextClip = getClipWindow(post, realDuration);
     const clampedRelative = Math.min(Math.max(nextTime, 0), nextClip.duration);
 
@@ -1224,9 +1239,9 @@ export default function VideoCard({
   // Autoplay never waits for a touch: while this clip is on screen with
   // autoplay on, a pause nobody asked for (the app returning from the
   // background, a play() the browser dropped while loading, an interrupted
-  // start) is retried at once on return and then every 0.7 s. A pause the
-  // person tapped, an open sheet or menu, and a voice comment holding the
-  // video are left alone.
+  // start) is retried at once: a quarter of a second after it stops, on
+  // return, and then every 0.7 s. A pause the person tapped, an open sheet or
+  // menu, and a voice comment holding the video are left alone.
   useEffect(() => {
     if (!active) return undefined;
     const video = videoRef.current;
@@ -1243,7 +1258,7 @@ export default function VideoCard({
       if (actionMenuOpen || quickDeckOpen || repostOpen || settingsOpen) return false;
       if (!readExploreSettings().video.autoplay) return false;
       if (isExploreVideoHeld(video)) return false;
-      return video.paused && !video.ended;
+      return video.paused || video.ended;
     }
 
     // Sound running on while the picture stands still (iPhone, mostly as iOS
@@ -1262,6 +1277,7 @@ export default function VideoCard({
     let lastShown = null;
     let lastRecoveryAt = 0;
     let recoveryStep = 0;
+    let standingAt = { time: -1, at: 0 };
     const noteFrame = (now, metadata) => {
       lastShown = { at: performance.now(), mediaTime: Number(metadata?.mediaTime) || video.currentTime };
       if (recoveryStep) {
@@ -1286,6 +1302,7 @@ export default function VideoCard({
         && document.visibilityState === "visible" && !primingRef.current && !covered;
       if (!playing) {
         restartCount();
+        standingAt = { time: -1, at: performance.now() };
         return;
       }
       const time = video.currentTime;
@@ -1294,9 +1311,13 @@ export default function VideoCard({
         return;
       }
       const now = performance.now();
+      // The clip says it is playing, has what it needs, and does not move.
+      if (time !== standingAt.time) standingAt = { time, at: now };
+      const standing = now - standingAt.at > FROZEN_AFTER_S * 1000;
       const frozen = time - lastShown.mediaTime > FROZEN_AFTER_S && now - lastShown.at > FROZEN_AFTER_S * 1000;
-      if (!frozen || now - lastRecoveryAt < 2000) return;
+      if (!(frozen || standing) || now - lastRecoveryAt < 2000) return;
       lastRecoveryAt = now;
+      standingAt = { time, at: now };
       recoveryStep = recoveryStep ? 2 : 1;
       recordLifecycle("swip-frozen", "restart", `step ${recoveryStep} at ${time.toFixed(1)} s`);
       logSwipPlayback("picture stood still while the sound ran: restarted", { post_id: post.id, step: recoveryStep });
@@ -1319,6 +1340,22 @@ export default function VideoCard({
       else restartFrozenPicture();
     }
 
+    // Stopped by itself: started again a quarter of a second later (long
+    // enough for a tap, or the phone being locked, to be known as the
+    // reason), at most every second and a half. The check below does the rest.
+    let stoppedTimer = 0;
+    let lastQuickStart = -Infinity;
+    const onStopped = () => {
+      if (performance.now() - lastQuickStart < 1500) return;
+      window.clearTimeout(stoppedTimer);
+      stoppedTimer = window.setTimeout(() => {
+        if (!shouldResume()) return;
+        lastQuickStart = performance.now();
+        requestActivePlayback();
+      }, 250);
+    };
+    video.addEventListener("pause", onStopped);
+
     const timer = window.setInterval(resumeIfStuck, 700);
     const onVisible = () => {
       if (document.visibilityState === "visible") window.setTimeout(resumeIfStuck, 60);
@@ -1328,6 +1365,8 @@ export default function VideoCard({
     window.addEventListener("focus", onVisible);
     return () => {
       window.clearInterval(timer);
+      window.clearTimeout(stoppedTimer);
+      video.removeEventListener("pause", onStopped);
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("pageshow", onVisible);
       window.removeEventListener("focus", onVisible);
@@ -1509,6 +1548,7 @@ export default function VideoCard({
           pauseOtherExploreMedia(event.currentTarget, { muteVideos: false });
         }}
         onTimeUpdate={handleTimeUpdate}
+        onEnded={handleEnded}
         className={`absolute inset-0 h-full w-full ${videoFitClass}`}
       />
       {/* The clip's last picture, only while the app is left and returned to. */}

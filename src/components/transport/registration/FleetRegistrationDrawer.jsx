@@ -26,6 +26,7 @@ import {
   getOperatorDraft,
   saveOperatorAccount,
   saveOperatorDraft,
+  isPublicOperatorUpload,
 } from "../../services/transportOperatorAccountService";
 import { getOnboardingProfile } from "../../../Backend/services/onboardingService";
 import {
@@ -54,6 +55,8 @@ import { t as i18nText } from "../../../i18n/index";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../../i18n/index.js";
 import { inlineErrorMessage } from "../../../Backend/services/friendlyErrorService";
 import usePhoneInUse from "../../../Backend/hooks/usePhoneInUse";
+import { useEarlyUploads } from "../../../Backend/hooks/useEarlyUploads";
+import { transportEarlyUploads } from "../../services/transportPublicMediaService";
 import { isPhoneInUseError } from "../../../Backend/services/phoneOwnershipService";
 import DeferredVerificationNotice from "../../shared/DeferredVerificationNotice";
 import { useRegistrationRecoveryNotice, useRegistrationTask } from "../../../Backend/hooks/useRegistrationTask";
@@ -391,6 +394,10 @@ export default function FleetRegistrationDrawer({ onClose, onCancelRegistration,
       safetyLabel: () => t("urride.fleetReg.yesContinue"),
     },
   }), { enabled: !finishing });
+
+  // Photos and documents go up while the rest is filled in, so Submit has
+  // little left to wait for.
+  useEarlyUploads(transportEarlyUploads(uploads, isPublicOperatorUpload));
 
   const markUpload = (field, file) => {
     setUploads((current) => ({

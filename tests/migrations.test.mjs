@@ -220,3 +220,174 @@ test("store purchases record their amount source and keep test credits apart", a
     await db.close();
   }
 });
+
+test("proof sent with a name change stays private and is deleted after the answer", async () => {
+  const db = new PGlite();
+  const ME = "00000000-0000-4000-8000-00000000000a";
+  const OTHER = "00000000-0000-4000-8000-00000000000b";
+  const as = async (user, sql, { identity = false } = {}) => {
+    await db.exec(`select set_config('test.uid', '${user}', false), set_config('test.identity', '${identity}', false); set role authenticated;`);
+    try { return (await db.query(sql)).rows; } finally { await db.exec("reset role"); }
+  };
+  const put = (user, name, type = "image/jpeg") => as(user, `insert into storage.objects (bucket_id, name, metadata)
+    values ('explore-verification-evidence', '${name}', '{"mimetype":"${type}","size":"1234"}')`);
+  try {
+    await db.exec(`
+      create role anon; create role authenticated; create role service_role;
+      create schema auth; create schema storage; create schema net; create schema vault; create schema extensions;
+      create table auth.users (id uuid primary key, raw_user_meta_data jsonb);
+      insert into auth.users(id) values ('${ME}'), ('${OTHER}');
+      create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('test.uid', true), '')::uuid $$;
+      create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text, name text unique, metadata jsonb, created_at timestamptz default now());
+      alter table storage.objects enable row level security;
+      create function storage.foldername(name text) returns text[] language sql immutable as $$ select (string_to_array(name, '/'))[1:cardinality(string_to_array(name, '/')) - 1] $$;
+      grant usage on schema auth, storage to authenticated;
+      grant all on storage.objects to authenticated;
+      create policy "own folder" on storage.objects for select to authenticated using ((storage.foldername(name))[1] = auth.uid()::text);
+      create table vault.decrypted_secrets (name text, decrypted_secret text);
+      insert into vault.decrypted_secrets values ('kunthai_explore_purge_secret', 's');
+      create table net.calls (url text);
+      create function net.http_post(url text, body jsonb, headers jsonb) returns bigint language sql as $$ insert into net.calls values (url); select 1::bigint $$;
+      create table explore_profiles (user_id uuid primary key, display_name text, username text, avatar_url text);
+      create table explore_verification_credentials (user_id uuid, status text, expires_at timestamptz);
+      insert into explore_verification_credentials values ('${ME}', 'active', null);
+      create table explore_verification_applications (user_id uuid, status text, legal_name text, decided_at timestamptz);
+      create table explore_verification_evidence (id uuid primary key default gen_random_uuid(), storage_bucket text, storage_path text, status text, purge_after timestamptz, purged_at timestamptz);
+      create table explore_posts (user_id uuid, actor_type text, author_name text, author_avatar_url text);
+      create table explore_post_comments (user_id uuid, actor_type text, author_name text, author_avatar_url text);
+      create function explore_verification_notify(uuid, text, text, text, text, jsonb default null, text default null) returns void language sql as $$ select $$;
+      create function explore_verification_log(uuid, text, text, uuid, uuid, uuid, uuid, text, boolean default false, jsonb default null) returns void language sql as $$ select $$;
+      create function explore_verification_require(text) returns uuid language sql as $$ select auth.uid() $$;
+      create function explore_verification_staff_name(uuid) returns text language sql as $$ select 'Officer'::text $$;
+      create function admin_has_permission(p text, area text) returns boolean language sql stable as $$ select case when p like '%review_identity' then current_setting('test.identity', true) = 'true' else true end $$;
+      create function admin_log_action(text, text, text, uuid, text, text, jsonb, jsonb, jsonb) returns void language sql as $$ select $$;
+      create function kunthai_public_user_id_from_uuid(uuid) returns text language sql as $$ select 'KTU'::text $$;
+      insert into explore_profiles values ('${ME}', 'Hawa Conteh', 'hawa', ''), ('${OTHER}', 'Musa Kargbo', 'musa', '');
+      grant select, update on explore_profiles to authenticated;
+    `);
+    const files = ["20261223170000_explore_verified_name_changes.sql", "20270110093700_explore_name_change_proof.sql"];
+    for (const file of [...files, files[1]]) await db.exec(readFileSync(new URL(file, directory), "utf8"));
+
+    // Only a verified person, only into their own name-change folder.
+    await assert.rejects(put(OTHER, `${OTHER}/name-change/a.jpg`), /row-level security/);
+    await assert.rejects(put(ME, `${OTHER}/name-change/a.jpg`), /row-level security/);
+    await assert.rejects(put(ME, `${ME}/elsewhere/a.jpg`), /row-level security/);
+    for (const name of ["a.jpg", "b.pdf", "c.jpg", "unsent.jpg"]) await put(ME, `${ME}/name-change/${name}`, name.endsWith("pdf") ? "application/pdf" : "image/jpeg");
+    await put(ME, `${ME}/name-change/x.html`, "text/html");
+
+    // Nothing to attach to before the name is asked for.
+    const send = (...names) => as(ME, `select explore_name_change_proof(array[${names.map((n) => `'${n.includes("/") ? n : `${ME}/name-change/${n}`}'`).join(",")}]) as n`);
+    await assert.rejects(send("a.jpg"), /No name change is waiting/);
+    await as(ME, `update explore_profiles set display_name = 'Mariama Bangura' where user_id = '${ME}'`);
+    await assert.rejects(send("missing.jpg"), /did not arrive/);
+    await assert.rejects(send("x.html"), /photo or a PDF/);
+    await assert.rejects(send(`${OTHER}/name-change/a.jpg`), /not yours/);
+    await assert.rejects(send("a.jpg", "b.pdf", "c.jpg"), /up to 2/);
+    assert.deepEqual(await send("a.jpg", "b.pdf"), [{ n: 2 }]);
+    assert.deepEqual(await send("a.jpg"), [{ n: 2 }]);
+    assert.equal((await as(ME, "select explore_my_name_change() as c"))[0].c.proofCount, 2);
+    await assert.rejects(as(ME, "select * from explore_name_change_proof"), /permission denied/);
+
+    // Sent files stay; one that was not sent can be taken off again.
+    const gone = await as(ME, `delete from storage.objects where name in ('${ME}/name-change/a.jpg', '${ME}/name-change/x.html') returning name`);
+    assert.deepEqual(gone, [{ name: `${ME}/name-change/x.html` }]);
+
+    // Officers: the files only with the identity permission.
+    const list = async (identity) => (await as(OTHER, "select admin_explore_verification_name_changes('pending') as l", { identity }))[0].l.rows[0];
+    const seen = await list(true);
+    assert.equal(seen.proofCount, 2);
+    assert.deepEqual(seen.proof.map((f) => [f.mimeType, f.sizeBytes, f.status]).sort(), [["application/pdf", 1234, "active"], ["image/jpeg", 1234, "active"]]);
+    assert.deepEqual([(await list(false)).proofCount, (await list(false)).proof], [2, []]);
+    const visible = (identity) => as(OTHER, `select name from storage.objects where name like '${ME}/%'`, { identity });
+    assert.equal((await visible(true)).length, 2);
+    assert.equal((await visible(false)).length, 0);
+
+    // Kept 30 days after the answer, then deleted; never-sent files after 2 days.
+    const due = async () => (await db.query("select storage_path as p from explore_verification_evidence_due_for_purge()")).rows.map((r) => r.p.split("/").pop()).sort();
+    await as(OTHER, `select admin_explore_verification_decide_name('${seen.id}', 'approve', '')`, { identity: true });
+    assert.deepEqual(await due(), []);
+    await db.exec("select explore_verification_request_purge()");
+    assert.equal((await db.query("select * from net.calls")).rows.length, 0);
+    await db.exec("update storage.objects set created_at = now() - interval '3 days'; update explore_name_change_proof set purge_after = purge_after - interval '31 days'");
+    assert.deepEqual(await due(), ["a.jpg", "b.pdf", "c.jpg", "unsent.jpg"]);
+    await db.exec("select explore_verification_request_purge()");
+    assert.equal((await db.query("select * from net.calls")).rows.length, 1);
+    const ids = (await db.query("select id from explore_verification_evidence_due_for_purge()")).rows.map((r) => r.id);
+    await db.exec("delete from storage.objects");
+    assert.deepEqual((await db.query(`select explore_verification_mark_evidence_purged(array[${ids.map((id) => `'${id}'`).join(",")}]::uuid[]) as n`)).rows, [{ n: 2 }]);
+    assert.deepEqual(await due(), []);
+    const after = (await as(OTHER, "select admin_explore_verification_name_changes('decided') as l", { identity: true }))[0].l.rows[0];
+    assert.deepEqual(after.proof.map((f) => [f.status, f.storagePath]), [["purged", ""], ["purged", ""]]);
+
+    // A cancelled request gives its files up the next night.
+    await put(ME, `${ME}/name-change/d.jpg`);
+    await as(ME, `update explore_profiles set display_name = 'Zainab Turay' where user_id = '${ME}'`);
+    await send("d.jpg");
+    await as(ME, "select explore_cancel_name_change()");
+    assert.deepEqual(await due(), ["d.jpg"]);
+  } finally {
+    await db.close();
+  }
+});
+
+test("a reaction is a like with an emoji: own row only, same rules, counted once", async () => {
+  const db = new PGlite();
+  const ME = "00000000-0000-4000-8000-00000000000a";
+  const OTHER = "00000000-0000-4000-8000-00000000000b";
+  const OPEN = "00000000-0000-4000-8000-0000000000c1";
+  const CLOSED = "00000000-0000-4000-8000-0000000000c2";
+  const as = async (user, sql) => {
+    await db.exec(`select set_config('test.uid', '${user}', false); set role authenticated;`);
+    try { return (await db.query(sql)).rows; } finally { await db.exec("reset role"); }
+  };
+  try {
+    // The table, its policies and its guard as they are on the live database.
+    await db.exec(`
+      create role anon; create role authenticated;
+      create schema auth;
+      create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('test.uid', true), '')::uuid $$;
+      grant usage on schema auth to authenticated;
+      create table explore_posts (id uuid primary key, user_id uuid, likes_disabled boolean default false, like_count_hidden boolean default false, likes_count integer default 0);
+      create table explore_post_likes (id uuid primary key default gen_random_uuid(), post_id uuid references explore_posts(id), user_id uuid, created_at timestamptz default now(), unique (post_id, user_id));
+      alter table explore_post_likes enable row level security;
+      create policy "Post likes are readable" on explore_post_likes for select using (true);
+      create policy "Users manage own likes" on explore_post_likes using (auth.uid() = user_id) with check (auth.uid() = user_id);
+      create function explore_guard_post_interaction() returns trigger language plpgsql security definer as $$ begin
+        if (select likes_disabled from explore_posts where id = new.post_id) then raise exception 'KT_LIKES_DISABLED' using errcode = '42501'; end if;
+        return new; end $$;
+      create trigger explore_likes_guard_controls before insert on explore_post_likes for each row execute function explore_guard_post_interaction();
+      create function count_likes() returns trigger language plpgsql security definer as $$ begin
+        update explore_posts set likes_count = (select count(*) from explore_post_likes where post_id = coalesce(new.post_id, old.post_id)) where id = coalesce(new.post_id, old.post_id);
+        return null; end $$;
+      create trigger explore_likes_sync_counts after insert or delete on explore_post_likes for each row execute function count_likes();
+      grant select on explore_posts to authenticated;
+      grant select, insert, delete, update on explore_post_likes to authenticated;
+      insert into explore_posts(id, user_id) values ('${OPEN}', '${OTHER}'), ('${CLOSED}', '${OTHER}');
+      insert into explore_post_likes(post_id, user_id) values ('${OPEN}', '${OTHER}'), ('${CLOSED}', '${ME}');
+      update explore_posts set likes_disabled = true where id = '${CLOSED}';
+    `);
+    const file = readFileSync(new URL("20270111093700_explore_reactions.sql", directory), "utf8");
+    for (let round = 0; round < 2; round += 1) await db.exec(`begin; ${file} commit;`);
+    const of = async (user) => (await db.query(`select reaction from explore_post_likes where post_id = '${OPEN}' and user_id = '${user}'`)).rows[0]?.reaction;
+    const count = async () => (await db.query(`select likes_count from explore_posts where id = '${OPEN}'`)).rows[0].likes_count;
+
+    // Likes from before, and from older versions of the app, are plain likes.
+    assert.equal(await of(OTHER), "like");
+    await as(ME, `insert into explore_post_likes(post_id, user_id) values ('${OPEN}', '${ME}') on conflict (post_id, user_id) do nothing`);
+    assert.equal(await of(ME), "like");
+    assert.equal(await count(), 2);
+
+    // Another emoji changes the row, not the count; other people's stay.
+    assert.equal((await as(ME, `update explore_post_likes set reaction = 'love' where post_id = '${OPEN}' and user_id = '${ME}' and reaction <> 'love' returning post_id`)).length, 1);
+    assert.equal((await as(ME, `update explore_post_likes set reaction = 'fire' where post_id = '${OPEN}' and user_id = '${OTHER}' returning post_id`)).length, 0);
+    assert.deepEqual([await of(ME), await of(OTHER), await count()], ["love", "like", 2]);
+    await assert.rejects(as(ME, `update explore_post_likes set reaction = 'angry' where user_id = '${ME}' and post_id = '${OPEN}'`), /explore_post_likes_reaction_check/);
+
+    // Likes off: no new emoji either.
+    await assert.rejects(as(ME, `update explore_post_likes set reaction = 'love' where post_id = '${CLOSED}' and user_id = '${ME}'`), /KT_LIKES_DISABLED/);
+    await as(ME, `delete from explore_post_likes where post_id = '${OPEN}' and user_id = '${ME}'`);
+    assert.equal(await count(), 1);
+  } finally {
+    await db.close();
+  }
+});

@@ -2471,6 +2471,7 @@ export default function Explore({ active = true, mainSlide = null, onNavigateMai
       style={getExploreTabPanelStyle("Connections")}
     >
       {exploreTabBuilt("Connections") ? <MemoConnections
+        active={active && activeTab === "Connections" && !anyExploreOverlayVisible}
         placeRef={connectionsPlaceRef}
         currentUserId={profile.userId}
         onOpenContacts={openContactsFromTab}

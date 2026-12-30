@@ -9,6 +9,7 @@ import * as tus from "tus-js-client";
 import { EXPLORE_MEDIA_BUCKET } from "./constants";
 import { optimizeImageFile } from "../marketplace/imageOptimization";
 import { apiUrl } from "../../lib/apiUrl";
+import { startEarlyUpload, uploadOnce } from "../media/earlyUpload";
 import {
   UPLOAD_STALL_MS,
   directUploadWatchdogAction,
@@ -485,10 +486,26 @@ async function uploadMediaFileDirect(file, filePath, options = {}, ticket = null
 
 export async function uploadProfileImage(value, type, userId) {
   if (!(value instanceof Blob)) return uploadMediaDataUrl(value, type, userId);
-  const file = await optimizeImageFile(value, profileFor(type));
-  const url = await uploadMediaFile(file, type, userId);
+  // Usually already sent, from when it was picked (startProfileImage).
+  const { url, file } = await uploadOnce(value, `explore:${type}`, () => sendProfileImage(value, type, userId));
   rememberLocalProfilePhoto(type, url, file);
   return url;
+}
+
+async function sendProfileImage(value, type, userId) {
+  const file = await optimizeImageFile(value, profileFor(type));
+  return { url: await uploadMediaFile(file, type, userId), file };
+}
+
+// A profile or Space picture, sent while the rest is still being filled in.
+// type: "profile" | "profile-cover".
+export function startProfileImage(value, type) {
+  return startEarlyUpload(value, `explore:${type}`, async () => {
+    const { data } = await supabase.auth.getSession();
+    const userId = data?.session?.user?.id;
+    if (!userId) throw new Error("No active session.");
+    return sendProfileImage(value, type, userId);
+  });
 }
 
 // Photo settings per Explore upload kind (mediaProfiles.js); "" for kinds

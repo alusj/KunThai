@@ -14,10 +14,12 @@ import {
 import {
   currentCareUserId,
   createUserCareFeedback,
+  startCareAttachment,
   fetchUserCareFeedback,
   validateUserCareAttachment,
 } from "../../../../Backend/services/explore/userCareService";
 import { showToast } from "../../../../Backend/services/toastService";
+import { useEarlyUploads } from "../../../../Backend/hooks/useEarlyUploads";
 import SocialScreenHeader from "../shared/SocialScreenHeader";
 import CancelRegistrationButton from "../../../shared/CancelRegistrationButton";
 import { clearVoiceDraft, readVoiceDraft, writeVoiceDraft } from "../../../../Backend/services/explore/yourVoiceDraft";
@@ -65,6 +67,11 @@ export default function YourVoiceScreen({ hideHeader = false, initialDraft = nul
   const [currentScreen, setCurrentScreen] = useState("Explore / Your Voice");
   const [screenshot, setScreenshot] = useState(null);
   const [voiceNote, setVoiceNote] = useState(null);
+  // Sent as soon as they are added, so Send has little left to wait for.
+  useEarlyUploads([
+    [screenshot, (file) => startCareAttachment(file, "image")],
+    [voiceNote, (file) => startCareAttachment(file, "audio")],
+  ]);
   const [feedbackItems, setFeedbackItems] = useState([]);
   const [feedback, setFeedback] = useState("");
   const [loading, setLoading] = useState(true);

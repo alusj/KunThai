@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 
 import DirectionCardHost from "./directionCards/DirectionCardHost";
 import SlideHint from "./SlideHint";
+import YourVoiceCard from "./yourVoiceCard/YourVoiceCard";
+import { useYourVoiceCard } from "./yourVoiceCard/useYourVoiceCard";
 import { mainScreenIsCalm, markSlideKnown, needsSlideHint } from "./newUserTips";
 
 const CHECK_MS = 300;
@@ -18,7 +20,8 @@ function browserStorage() {
 }
 
 // Everything KunThai points out by itself, one at a time: a new account first
-// sees that the screens slide, then the tips on the buttons (direction cards).
+// sees that the screens slide. The second time the app is opened everyone is
+// shown the Your Voice card. Then the tips on the buttons (direction cards).
 export default function AppTipsHost({ userId, createdAt = "", mainScreenInFront = false }) {
   // "" (nothing to show), "waiting" or "open".
   const [slideHint, setSlideHint] = useState("");
@@ -41,6 +44,9 @@ export default function AppTipsHost({ userId, createdAt = "", mainScreenInFront 
     return () => window.clearInterval(timer);
   }, [createdAt, mainScreenInFront, slideHint, userId]);
 
+  const slideHintFirst = slideHint === "open" || (slideHint === "waiting" && mainScreenInFront);
+  const voiceCard = useYourVoiceCard({ userId, ready: mainScreenInFront && !slideHintFirst });
+
   const closeSlideHint = useCallback(() => {
     markSlideKnown(browserStorage(), userId);
     setSlideHint("");
@@ -48,8 +54,9 @@ export default function AppTipsHost({ userId, createdAt = "", mainScreenInFront 
 
   return (
     <>
-      <DirectionCardHost userId={userId} hold={slideHint === "open" || (slideHint === "waiting" && mainScreenInFront)} />
+      <DirectionCardHost userId={userId} hold={slideHintFirst || voiceCard.open || (voiceCard.waiting && mainScreenInFront)} />
       {slideHint === "open" ? <SlideHint onDone={closeSlideHint} /> : null}
+      {voiceCard.open ? <YourVoiceCard onDone={voiceCard.done} /> : null}
     </>
   );
 }

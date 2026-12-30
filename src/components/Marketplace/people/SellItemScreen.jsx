@@ -1,4 +1,5 @@
 import { imageSelection } from "../../../Backend/services/media/imageSelection";
+import { useEarlyUploads } from "../../../Backend/hooks/useEarlyUploads";
 // "Sell an item" — one screen, no business needed. Also edits a listing.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Camera, CheckCircle2, ImagePlus, MapPin, Share2, X } from "lucide-react";
@@ -6,6 +7,7 @@ import { Camera, CheckCircle2, ImagePlus, MapPin, Share2, X } from "lucide-react
 import {
   activeCurrencyCode,
   createPeopleListing,
+  peoplePhotoUploads,
   removePeopleMarketPhotos,
   updatePeopleListing,
   uploadPeopleMarketPhoto,
@@ -70,6 +72,8 @@ export default function SellItemScreen({ open, onClose, listing = null, onOpenMy
   const [shareOpen, setShareOpen] = useState(false);
   const fileRef = useRef(null);
   const previewsRef = useRef([]);
+  // Sent as soon as they are picked, so Publish has little left to wait for.
+  useEarlyUploads(open ? peoplePhotoUploads(draft.photos, "people") : []);
 
   useEffect(() => {
     if (!open) return;

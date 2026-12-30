@@ -3,6 +3,8 @@ import { useEffect, useState } from "react";
 
 import {
   readRegisteredBusiness,
+  startBusinessBanner,
+  startBusinessLogo,
   updateRegisteredBusinessProfile,
 } from "../../../../../../../../../Backend/services/marketplace/sellerRegistrationService";
 import { useI18n, t } from "../../../../../../../../../i18n";
@@ -12,6 +14,7 @@ import { uiText as translateUi, useI18n as useUiLocale } from "../../../../../..
 import { inlineErrorMessage } from "../../../../../../../../../Backend/services/friendlyErrorService";
 import { verificationStatusLabel } from "../../../../../../../../../Backend/services/marketplace/verificationStatusLabel";
 import { validateContactFields, whatsappToSave } from "../../settingsContact";
+import { useEarlyUploads } from "../../../../../../../../../Backend/hooks/useEarlyUploads";
 import { usePickedPhoto } from "../../../../../../../../../Backend/hooks/usePickedPhoto";
 import usePhoneInUse from "../../../../../../../../../Backend/hooks/usePhoneInUse";
 import Photo from "../../../../../../../../shared/Photo";
@@ -56,6 +59,8 @@ export default function EditProfile({ onBack }) {
   const [error, setError] = useState("");
   const pickedLogo = usePickedPhoto(form.logoFile);
   const pickedBanner = usePickedPhoto(form.bannerFile);
+  // Sent as soon as they are picked, so Save has little left to wait for.
+  useEarlyUploads([[form.logoFile, startBusinessLogo], [form.bannerFile, startBusinessBanner]]);
   const logoSrc = pickedLogo || resizedImageUrl(business?.identity?.logoUrl || "", { width: 288, quality: 70 });
   const bannerSrc = pickedBanner || resizedImageUrl(business?.identity?.bannerUrl || "", { width: 900, quality: 70 });
 

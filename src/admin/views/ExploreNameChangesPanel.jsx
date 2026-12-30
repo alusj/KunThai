@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
-import { ArrowRight, LoaderCircle } from "lucide-react";
+import { ArrowRight, FileText, ImageIcon, LoaderCircle, X } from "lucide-react";
 
 import { formatDateTime, formatRelativeTime } from "../adminConfig";
-import { decideExploreNameChange, getExploreNameChanges } from "../exploreVerificationAdminService";
-import { NAME_FILTERS, NAME_REASON_LABELS, NAME_STATUS_LABELS } from "../exploreVerificationRules";
+import { decideExploreNameChange, exploreEvidenceUrl, getExploreNameChanges } from "../exploreVerificationAdminService";
+import { NAME_FILTERS, NAME_REASON_LABELS, NAME_STATUS_LABELS, formatBytes } from "../exploreVerificationRules";
 import { Avatar } from "./ExploreDirectVerificationPanel";
 import { inlineErrorMessage } from "../../Backend/services/friendlyErrorService";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../i18n/index.js";
@@ -19,6 +19,62 @@ const STATUS_TONES = {
 };
 
 const DONE = { approve: "Approved. The new name is live.", decline: "Declined. The person was told why.", undo: "The earlier name is back." };
+
+// Photos or PDFs the person added. Only officers who may open identity
+// documents get the files; the others see how many there are.
+function ProofFiles({ row }) {
+  useUiLocale();
+  const [opening, setOpening] = useState("");
+  const [photo, setPhoto] = useState(null);
+  const [error, setError] = useState("");
+  const files = row.proof || [];
+  if (!row.proofCount) return null;
+
+  async function open(file) {
+    setOpening(file.id);
+    setError("");
+    try {
+      const url = await exploreEvidenceUrl(file.storagePath);
+      if (String(file.mimeType).startsWith("image/")) setPhoto({ id: file.id, url });
+      else window.open(url, "_blank", "noopener,noreferrer");
+    } catch (problem) {
+      setError(inlineErrorMessage(problem, "This file could not be opened."));
+    } finally {
+      setOpening("");
+    }
+  }
+
+  return (
+    <div className="mt-3" data-name-proof-files>
+      <p className="text-xs font-bold text-zinc-600">{translateUi("Proof sent with the name")}</p>
+      {files.length ? (
+        <ul className="mt-1.5 space-y-1.5">
+          {files.map((file) => {
+            const Icon = String(file.mimeType).startsWith("image/") ? ImageIcon : FileText;
+            return (
+              <li key={file.id} className="flex items-center gap-3 rounded-md border border-zinc-200 px-3 py-2">
+                <Icon size={16} className="flex-none text-zinc-400" />
+                <span className="min-w-0 flex-1 truncate text-[11px] font-semibold text-zinc-600">{String(file.mimeType).split("/")[1]?.toUpperCase()} · {formatBytes(file.sizeBytes)}</span>
+                {file.status === "active" && file.storagePath ? (
+                  <button type="button" disabled={opening === file.id} onClick={() => open(file)} className="flex-none rounded-md border border-zinc-200 px-3 py-1.5 text-xs font-black text-zinc-800 hover:bg-zinc-50 disabled:opacity-50">
+                    {opening === file.id ? <LoaderCircle size={14} className="animate-spin" /> : translateUi("Open")}
+                  </button>
+                ) : <span className="flex-none text-[11px] font-bold text-zinc-400">{translateUi("Deleted after the retention period")}</span>}
+              </li>
+            );
+          })}
+        </ul>
+      ) : <p className="mt-0.5 text-xs font-semibold text-zinc-500">{row.proofCount} · {translateUi("No access")}</p>}
+      {photo ? (
+        <figure className="relative mt-2 inline-block">
+          <img src={photo.url} alt={translateUi("Proof sent with the name")} referrerPolicy="no-referrer" className="max-h-96 max-w-full rounded-md bg-zinc-100 object-contain" />
+          <button type="button" onClick={() => setPhoto(null)} aria-label={translateUi("Close")} className="absolute end-2 top-2 grid h-8 w-8 place-items-center rounded-full bg-zinc-950/80 text-white"><X size={16} /></button>
+        </figure>
+      ) : null}
+      {error ? <p role="alert" className="mt-1 text-xs font-bold text-red-700">{translateUi(error)}</p> : null}
+    </div>
+  );
+}
 
 function NameRow({ row, onChanged }) {
   useUiLocale();
@@ -79,6 +135,7 @@ function NameRow({ row, onChanged }) {
               <figcaption className="text-xs font-bold text-zinc-600">{translateUi("New photo sent with the name")}</figcaption>
             </figure>
           ) : null}
+          <ProofFiles row={row} />
           {row.decidedAt ? <p className="mt-2 text-[11px] font-bold text-zinc-400">{row.decidedBy} · {formatDateTime(row.decidedAt)}</p> : null}
           {error ? <p role="alert" className="mt-2 text-xs font-bold text-red-700">{translateUi(error)}</p> : null}
 

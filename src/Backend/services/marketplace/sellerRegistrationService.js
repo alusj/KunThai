@@ -6,6 +6,7 @@ import { parsePublicMediaUrl } from "../../lib/publicMediaUrl.js";
 import { withPreviewCode } from "../../lib/photoPreviewModel";
 import { rememberLocalProfilePhoto } from "../../lib/localProfilePhotos";
 import { prepareMedia } from "../media/prepareMedia";
+import { startEarlyUpload, uploadOnce } from "../media/earlyUpload";
 import { assertCanCreateBusinessType } from "./businessTypeCapacityService";
 import { canonicalBusinessType } from "./businessTypePolicy";
 import {
@@ -151,8 +152,8 @@ async function getCurrentUserId() {
   return data.user.id;
 }
 
-async function uploadBusinessFile(userId, picked, folder) {
-  if (!picked) return "";
+// Resolves with the address and the file as it was sent.
+async function sendBusinessFile(userId, picked, folder) {
   // Logos and banners are resized like product photos (see-through logos
   // stay see-through) and lose their location: this bucket is public.
   const file = await prepareMedia(picked, folder === "documents" ? "document" : "product");
@@ -171,12 +172,25 @@ async function uploadBusinessFile(userId, picked, folder) {
     throw new Error(error?.message || "Unable to upload business file.");
   }
   uploadSmallCopy("marketplace-business-media", path, file, publicUrl);
-
-  const data = { publicUrl };
-  // The logo and cover just uploaded are shown from the phone, not downloaded.
-  if (folder === "logos" || folder === "banners") rememberLocalProfilePhoto(`shop-${folder}`, data.publicUrl, file);
-  return data.publicUrl;
+  return { publicUrl, file };
 }
+
+async function uploadBusinessFile(userId, picked, folder) {
+  if (!picked) return "";
+  // Usually already sent, from when it was picked (startBusinessPicture).
+  const { publicUrl, file } = await uploadOnce(picked, `business:${folder}`, () => sendBusinessFile(userId, picked, folder));
+  // The logo and cover just uploaded are shown from the phone, not downloaded.
+  if (folder === "logos" || folder === "banners") rememberLocalProfilePhoto(`shop-${folder}`, publicUrl, file);
+  return publicUrl;
+}
+
+// Sent as soon as they are picked, while the form is still being filled in.
+export const startBusinessLogo = (file) =>
+  startEarlyUpload(file, "business:logos", async () => sendBusinessFile(await getCurrentUserId(), file, "logos"));
+export const startBusinessBanner = (file) =>
+  startEarlyUpload(file, "business:banners", async () => sendBusinessFile(await getCurrentUserId(), file, "banners"));
+export const startBusinessDocument = (file) =>
+  startEarlyUpload(file, "business:document", async () => sendBusinessDocument(await getCurrentUserId(), file));
 
 // Identity and registration documents go to the private documents bucket and
 // are referenced by path: only the owner and KunThai admins (signed links) can
@@ -186,6 +200,10 @@ export const BUSINESS_DOCUMENTS_BUCKET = "marketplace-business-documents";
 
 async function uploadBusinessDocument(userId, picked) {
   if (!picked) return null;
+  return uploadOnce(picked, "business:document", () => sendBusinessDocument(userId, picked));
+}
+
+async function sendBusinessDocument(userId, picked) {
   // Photos of documents are kept sharp enough to read (PDFs pass untouched).
   const file = await prepareMedia(picked, "document");
   const extension = file.name.split(".").pop() || "bin";
@@ -197,7 +215,7 @@ async function uploadBusinessDocument(userId, picked) {
   });
   if (!error) return { bucket: BUSINESS_DOCUMENTS_BUCKET, path, url: "" };
   if (/bucket not found/i.test(String(error.message || ""))) {
-    return { bucket: "", path: "", url: await uploadBusinessFile(userId, file, "documents") };
+    return { bucket: "", path: "", url: (await sendBusinessFile(userId, file, "documents")).publicUrl };
   }
   throw new Error(error.message || "Unable to upload business file.");
 }

@@ -18,6 +18,7 @@ import {
   getTransportUploadFile,
   getTransportUploadName,
   getTransportUploadUrl,
+  holdTransportUploads,
   toStoredTransportUpload,
   uploadTransportPublicImage,
   uploadTransportVerificationDocument,
@@ -421,7 +422,14 @@ function normalizeUploadDocumentEntries(uploads = {}) {
     .filter(Boolean);
 }
 
+// The vehicle's photos and the operator's own picture are shown to passengers;
+// everything else is a private document.
+export function isPublicOperatorUpload(key = "") {
+  return key.startsWith("fleet-") || URRIDE_OPERATOR_PHOTO_KEYS.has(key);
+}
+
 async function prepareOperatorPublicMedia(userId, uploads = {}, onUploaded) {
+  holdTransportUploads(uploads);
   const nextUploads = {};
   const fleetPhotos = [];
   let operatorPhotoUrl = "";

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { HiHandThumbUp, HiOutlineHandThumbUp } from "react-icons/hi2";
+import { reactionInfo } from "../../../Backend/services/explore/reactions";
 import "../../shared/feedbackMotion.css";
 
 const SPARK_ANGLES = [0, 45, 90, 135, 180, 225, 270, 315];
@@ -19,28 +20,33 @@ function Sparks() {
 
 // The like button's thumb: an outline until liked, then filled. Liking it
 // pops the thumb and throws a small ring of sparks; unliking settles it back
-// quietly. A post that arrives already liked is drawn still.
-export function LikeGlyph({ liked }) {
+// quietly. A post that arrives already liked is drawn still. With a reaction
+// other than the plain like, its emoji stands in the thumb's place.
+export function LikeGlyph({ liked, reaction = "" }) {
   const [motion, setMotion] = useState(null);
-  const previous = useRef(liked);
+  const shown = liked ? reaction || "like" : "";
+  const previous = useRef(shown);
 
   useEffect(() => {
-    if (previous.current === liked) return undefined;
-    previous.current = liked;
+    if (previous.current === shown) return undefined;
+    previous.current = shown;
     const id = Date.now();
-    setMotion({ id, rising: liked });
+    setMotion({ id, rising: Boolean(shown) });
     const timer = window.setTimeout(() => {
       setMotion((current) => (current?.id === id ? null : current));
     }, SPARKS_MS);
     return () => window.clearTimeout(timer);
-  }, [liked]);
+  }, [shown]);
 
   const Icon = liked ? HiHandThumbUp : HiOutlineHandThumbUp;
+  const emoji = shown && shown !== "like" ? reactionInfo(shown).emoji : "";
   const iconClass = motion ? (motion.rising ? "kt-like-glyph__pop" : "kt-like-glyph__settle") : undefined;
 
   return (
     <span className="kt-like-glyph">
-      <Icon key={motion ? `icon-${motion.id}` : "icon"} className={iconClass} aria-hidden="true" />
+      {emoji
+        ? <span key={motion ? `icon-${motion.id}` : "icon"} className={`leading-none ${iconClass || ""}`} aria-hidden="true">{emoji}</span>
+        : <Icon key={motion ? `icon-${motion.id}` : "icon"} className={iconClass} aria-hidden="true" />}
       {motion?.rising ? <Sparks key={`sparks-${motion.id}`} /> : null}
     </span>
   );

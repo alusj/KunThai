@@ -50,6 +50,7 @@ export function notifyProfileUploadProblems(updated = {}, { t }) {
 // with it), which waits for an officer. Returns the inline message or "".
 export function notifyNameSentForApproval(updated = {}, { t }) {
   if (!updated.pendingName) return "";
-  showToast(t("nameChange.sentToast"), "success");
+  if (updated.nameProofFailed) showToast(t("nameChange.proofFailed"), "danger");
+  else showToast(t("nameChange.sentToast"), "success");
   return t("nameChange.sentMsg");
 }

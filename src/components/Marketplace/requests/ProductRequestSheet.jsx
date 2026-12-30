@@ -7,9 +7,10 @@ import { Camera, CheckCircle2, Send, X } from "lucide-react";
 import DialCodeInput from "../../shared/DialCodeInput";
 import { FieldLabel, InlineError, PeopleSheet, inputClass, primaryButtonClass, secondaryButtonClass } from "../people/peopleUi";
 import { BUSINESS_CATEGORIES } from "../../../Backend/services/marketplace/sellerRegistrationService";
-import { fetchMyDefaultServicePhone } from "../../../Backend/services/marketplace/peopleMarketService";
+import { fetchMyDefaultServicePhone, peoplePhotoUploads } from "../../../Backend/services/marketplace/peopleMarketService";
+import { useEarlyUploads } from "../../../Backend/hooks/useEarlyUploads";
 import { createProductRequest } from "../../../Backend/services/marketplace/productRequestService";
-import { validateProductRequestDraft } from "../../../Backend/services/marketplace/productRequestRules.js";
+import { PRODUCT_REQUEST_RULES, validateProductRequestDraft } from "../../../Backend/services/marketplace/productRequestRules.js";
 import { ensureBuyerLocation, readCachedBuyerLocation } from "../../../Backend/utils/buyerLocationContext";
 import { getCountryPhoneHint, validateInternationalPhone } from "../../../data/globalCountryProfiles";
 import { inlineErrorMessage } from "../../../Backend/services/friendlyErrorService";
@@ -27,6 +28,8 @@ export default function ProductRequestSheet({ open, prefill = null, onClose, onO
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(null);
   const photoRef = useRef(null);
+  // Sent as soon as it is picked, so the request itself goes at once.
+  useEarlyUploads(open && !sent ? peoplePhotoUploads([{ file: draft.photoFile }], PRODUCT_REQUEST_RULES.photoFolder) : []);
 
   // A fresh form each time it opens, with the search words or the product
   // filled in, and the phone the person signed up with.

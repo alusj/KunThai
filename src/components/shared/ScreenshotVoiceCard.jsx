@@ -9,7 +9,8 @@ import {
   HiOutlineXMark,
 } from "react-icons/hi2";
 
-import { createUserCareFeedback, validateUserCareAttachment } from "../../Backend/services/explore/userCareService";
+import { createUserCareFeedback, startCareAttachment, validateUserCareAttachment } from "../../Backend/services/explore/userCareService";
+import { useEarlyUploads } from "../../Backend/hooks/useEarlyUploads";
 import { t as i18nText } from "../../i18n/index";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../i18n/index.js";
 import { inlineErrorMessage } from "../../Backend/services/friendlyErrorService";
@@ -45,6 +46,11 @@ export default function ScreenshotVoiceCard({ category, currentScreen, initialSc
   const [screenshot, setScreenshot] = useState(() => initialScreenshot);
   const [screenshotPreview, setScreenshotPreview] = useState("");
   const [voiceNote, setVoiceNote] = useState(null);
+  // Sent as soon as they are added, so Send has little left to wait for.
+  useEarlyUploads([
+    [screenshot, (file) => startCareAttachment(file, "image")],
+    [voiceNote, (file) => startCareAttachment(file, "audio")],
+  ]);
   const [recording, setRecording] = useState(false);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
   const [feedback, setFeedback] = useState("");

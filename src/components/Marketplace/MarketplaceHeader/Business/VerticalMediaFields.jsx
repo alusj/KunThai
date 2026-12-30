@@ -10,6 +10,8 @@ import {
   REQUIRED_EXTRA_IMAGE_COUNT,
   validateVerticalVideo,
 } from "../../../../Backend/services/marketplace/verticalMediaValidation";
+import { verticalMediaUploads } from "../../../../Backend/services/marketplace/marketplaceVerticalService";
+import { useEarlyUploads } from "../../../../Backend/hooks/useEarlyUploads";
 import VideoTrimmerScreen from "../../../shared/VideoTrimmerScreen";
 import { canCompressVideosNatively } from "../../../../Backend/services/media/nativeVideoCompression";
 import { useI18n, t } from "../../../../i18n";
@@ -31,6 +33,8 @@ export default function VerticalMediaFields({ media, setMedia, accent = "emerald
   const savedCount = media.id ? (media.image_urls || []).slice(noun === "property" ? 1 : 0).filter(Boolean).length : 0;
   const galleryCount = savedCount + extraImages.length;
   const extrasFull = galleryCount >= MAX_EXTRA_IMAGE_COUNT;
+  // Sent while the rest is filled in, so Add has little left to wait for.
+  useEarlyUploads(verticalMediaUploads(noun, media));
 
   async function chooseVideo(file) {
     if (!file) return;

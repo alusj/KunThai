@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { HIDE_ALL_DIRECTIONS, writeSeenDirections } from "./directionCards/directionCardModel.js";
-import { isNewAccount, markSlideKnown, needsSlideHint, needsYourVoiceIntro } from "./newUserTips.js";
+import { isNewAccount, markSlideKnown, needsSlideHint } from "./newUserTips.js";
 
 const now = Date.parse("2026-12-25T12:00:00Z");
 const fresh = "2026-12-24T12:00:00Z";
@@ -31,18 +31,8 @@ test("the slide hint comes once, on a touch screen, for each account", () => {
   assert.equal(ask("b"), true);
 });
 
-test("Your Voice introduces itself once, only where screenshots are noticed", () => {
-  const storage = memoryStorage();
-  const ask = (screenshots = true) => needsYourVoiceIntro({ storage, userId: "a", createdAt: fresh, screenshots, now });
-  assert.equal(ask(false), false);
-  assert.equal(ask(), true);
-  writeSeenDirections(storage, "a", new Set(["your-voice"]));
-  assert.equal(ask(), false);
-});
-
-test("Hide all tips keeps both away", () => {
+test("Hide all tips keeps it away", () => {
   const storage = memoryStorage();
   writeSeenDirections(storage, "a", new Set([HIDE_ALL_DIRECTIONS]));
   assert.equal(needsSlideHint({ storage, userId: "a", createdAt: fresh, touch: true, now }), false);
-  assert.equal(needsYourVoiceIntro({ storage, userId: "a", createdAt: fresh, screenshots: true, now }), false);
 });

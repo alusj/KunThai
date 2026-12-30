@@ -203,7 +203,7 @@ function ProfileSwipViewer({ posts, startIndex, feed, currentUserId, isOwner, on
                   isOwner={isOwner}
                   liked={feed.likedPosts.has(post.id)}
                   saved={feed.savedPosts.has(post.id)}
-                  onLike={() => feed.toggleLike(post.id)}
+                  onLike={(reaction) => feed.toggleLike(post.id, reaction)}
                   onSave={() => feed.toggleSave(post.id)}
                   onComment={(delta) => feed.bumpCommentCount(post.id, delta)}
                   onDelete={() => {

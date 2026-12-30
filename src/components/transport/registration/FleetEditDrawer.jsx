@@ -17,7 +17,7 @@ import useOperatorDocumentsOnFile from "./useOperatorDocumentsOnFile";
 
 import AppBackTab from "../../shared/AppBackTab";
 import { ScreenSlideTransition } from "../../shared/motion";
-import { saveOperatorAccount } from "../../services/transportOperatorAccountService";
+import { isPublicOperatorUpload, saveOperatorAccount } from "../../services/transportOperatorAccountService";
 import {
   formatCountryMoney,
   getCountryPhoneHint,
@@ -38,6 +38,8 @@ import { t as i18nText } from "../../../i18n/index";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../../i18n/index.js";
 import { inlineErrorMessage } from "../../../Backend/services/friendlyErrorService";
 import usePhoneInUse from "../../../Backend/hooks/usePhoneInUse";
+import { useEarlyUploads } from "../../../Backend/hooks/useEarlyUploads";
+import { transportEarlyUploads } from "../../services/transportPublicMediaService";
 import { needsDeliverySetup } from "../../services/deliverySetup";
 import DeliverySetupSheet from "../operator/DeliverySetupSheet";
 import { useAiScreen } from "../../../Backend/services/ai/aiScreenContext";
@@ -131,6 +133,8 @@ export default function FleetEditDrawer({ account, onBack, onSaved }) {
   const update = (field, value) => setForm((current) => ({ ...current, [field]: value }));
   const updateAnswer = (key, value) => setAnswers((current) => ({ ...current, [key]: value }));
   const markUpload = (key, file) => setUploads((current) => ({ ...current, [key]: file }));
+  // Sent as soon as they are picked, so Save changes has little to wait for.
+  useEarlyUploads(transportEarlyUploads(uploads, isPublicOperatorUpload));
 
   // KAI can see and fill this editor like the registration (same fields,
   // never photos or documents); the person still saves each section.

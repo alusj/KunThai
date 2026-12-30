@@ -5,6 +5,7 @@ import { announceConnectionTrouble } from "../services/networkService";
 import supabase from "../lib/supabaseClient";
 import { refreshPostsInPlace } from "../services/explore/refreshPostsInPlace.js";
 import { withHeldPosts } from "../services/explore/steadyOrder.js";
+import { forgetMyReactions, holdMyReaction, moveReaction, reactionKey, readMyReaction, replaceMyReactions, setMyReaction } from "../services/explore/reactions.js";
 import { markOwnArrival } from "../services/explore/ownPostArrival.js";
 import {
   EXPLORE_CACHE_EVENT,
@@ -341,6 +342,7 @@ function feedMemoryKey(scope) {
 export function clearFeedMemory(nextUserId = "") {
   FEED_MEMORY.clear();
   FEED_LOADED.clear();
+  forgetMyReactions();
   feedMemoryUserId = nextUserId || "";
   try {
     ["feed", "connections", "swip"].forEach((feedScope) => localStorage.removeItem(getPostsStorageKey(feedScope)));
@@ -482,6 +484,7 @@ export function prefetchExploreFeed(scope = "feed") {
       .map((post) => applyCurrentProfileToPost(post, currentProfile));
     const likedPosts = buildRemoteReactionSet(reactions.likes);
     const savedPosts = buildRemoteReactionSet(reactions.saves);
+    replaceMyReactions(reactions.reactions);
     writeFeedMemory(scope, {
       posts,
       likedPosts,
@@ -748,6 +751,7 @@ export function useExploreFeed(scope = "feed", { heldIds } = {}) {
       const nextLikedPosts = buildRemoteReactionSet(reactions.likes);
       const nextSavedPosts = buildRemoteReactionSet(reactions.saves);
 
+      replaceMyReactions(reactions.reactions);
       setLikedPosts(nextLikedPosts);
       setSavedPosts(nextSavedPosts);
       writeStoredSet(LIKE_STORAGE_KEY, nextLikedPosts);
@@ -827,6 +831,7 @@ export function useExploreFeed(scope = "feed", { heldIds } = {}) {
       const nextSavedPosts = buildRemoteReactionSet(reactions.saves);
       likedPostsRef.current = nextLikedPosts;
       savedPostsRef.current = nextSavedPosts;
+      replaceMyReactions(reactions.reactions);
       setLikedPosts(nextLikedPosts);
       setSavedPosts(nextSavedPosts);
       writeStoredSet(LIKE_STORAGE_KEY, nextLikedPosts);
@@ -1091,6 +1096,7 @@ export function useExploreFeed(scope = "feed", { heldIds } = {}) {
             const reactions = await fetchCurrentUserReactions();
             const nextLikedPosts = buildRemoteReactionSet(reactions.likes);
             const nextSavedPosts = buildRemoteReactionSet(reactions.saves);
+            replaceMyReactions(reactions.reactions);
             setLikedPosts(nextLikedPosts);
             setSavedPosts(nextSavedPosts);
             writeStoredSet(LIKE_STORAGE_KEY, nextLikedPosts);
@@ -1191,6 +1197,7 @@ export function useExploreFeed(scope = "feed", { heldIds } = {}) {
                 likes_count: stored.likes_count ?? post.likes_count,
                 comments_count: stored.comments_count ?? post.comments_count,
                 saves_count: stored.saves_count ?? post.saves_count,
+                reactions: stored.reactions ?? post.reactions,
               }
             : post
         )));
@@ -1378,6 +1385,8 @@ export function useExploreFeed(scope = "feed", { heldIds } = {}) {
   // backend. Counts are never written from the client — database triggers keep
   // explore_posts counts accurate — so interleaved requests can no longer push
   // a stale total that overshoots the real one.
+  // What is wanted and what the server has are kept as one word each: "" for
+  // off, "save", or the emoji of the like ("like", "love", ...).
   function getReactionTools(type) {
     return type === "like"
       ? { stateSetter: setLikedPosts, stateRef: likedPostsRef, storageKey: LIKE_STORAGE_KEY, countKey: "likes_count" }
@@ -1405,12 +1414,27 @@ export function useExploreFeed(scope = "feed", { heldIds } = {}) {
     window.dispatchEvent(new CustomEvent(EXPLORE_CACHE_EVENT, { detail: { key: storageKey, type: `${type}-state` } }));
   }
 
-  function applyReactionCountDelta(postId, type, delta) {
-    if (!delta) return;
+  function reactionValue(postId, type) {
+    if (!getReactionTools(type).stateRef.current.has(postId)) return "";
+    return type === "like" ? readMyReaction(postId) : type;
+  }
+
+  // Draws the change from one word to the other: the button, the count and
+  // the emojis of the post.
+  function applyReactionValue(postId, type, before, after) {
+    if (type === "like" && after) setMyReaction(postId, after);
+    if (Boolean(before) !== Boolean(after)) applyReactionState(postId, type, Boolean(after));
+    const delta = (after ? 1 : 0) - (before ? 1 : 0);
     const { countKey } = getReactionTools(type);
     setPosts((current) => {
       const nextPosts = current.map((post) => (
-        post.id === postId ? { ...post, [countKey]: Math.max(0, (post[countKey] ?? 0) + delta) } : post
+        post.id === postId
+          ? {
+              ...post,
+              [countKey]: Math.max(0, (post[countKey] ?? 0) + delta),
+              ...(type === "like" ? { reactions: moveReaction(post.reactions, before, after) } : {}),
+            }
+          : post
       ));
       writeStoredPosts(scope, nextPosts);
       window.dispatchEvent(new CustomEvent(EXPLORE_CACHE_EVENT, { detail: { scope, postId, type: `${type}-count` } }));
@@ -1418,19 +1442,20 @@ export function useExploreFeed(scope = "feed", { heldIds } = {}) {
     });
   }
 
-  function toggleReaction(postId, type) {
+  // chosen: the emoji picked by holding Like. It puts the like on, or changes
+  // the emoji of one that is there; a plain tap switches it on or off.
+  function toggleReaction(postId, type, chosen = "") {
     haptics.light("explore");
 
-    const { stateRef } = getReactionTools(type);
-    const currentlyActive = stateRef.current.has(postId);
-    const nextActive = !currentlyActive;
-
-    applyReactionState(postId, type, nextActive);
-    applyReactionCountDelta(postId, type, nextActive ? 1 : -1);
+    const before = reactionValue(postId, type);
+    const after = chosen || (before ? "" : type);
+    if (before === after) return;
+    if (type === "like") holdMyReaction(postId, true);
+    applyReactionValue(postId, type, before, after);
 
     const key = `${type}:${postId}`;
-    const entry = pendingReactionRef.current.get(key) || { desired: currentlyActive, synced: currentlyActive, running: false };
-    entry.desired = nextActive;
+    const entry = pendingReactionRef.current.get(key) || { desired: before, synced: before, running: false };
+    entry.desired = after;
     pendingReactionRef.current.set(key, entry);
     runReactionSync(key, postId, type);
   }
@@ -1445,7 +1470,7 @@ export function useExploreFeed(scope = "feed", { heldIds } = {}) {
     try {
       while (entry.desired !== entry.synced) {
         const target = entry.desired;
-        const syncResult = await syncExploreReaction(postId, type, target);
+        const syncResult = await syncExploreReaction(postId, type, type === "like" ? target : Boolean(target));
         entry.synced = target;
 
         if (target && syncResult?.changed !== false) {
@@ -1460,16 +1485,17 @@ export function useExploreFeed(scope = "feed", { heldIds } = {}) {
 
       entry.running = false;
       pendingReactionRef.current.delete(key);
+      if (type === "like") holdMyReaction(postId, false);
       refreshPostCounts([postId]);
     } catch (err) {
-      const uiActive = getReactionTools(type).stateRef.current.has(postId);
+      const shown = reactionValue(postId, type);
       entry.desired = entry.synced;
       entry.running = false;
       pendingReactionRef.current.delete(key);
+      if (type === "like") holdMyReaction(postId, false);
 
-      if (uiActive !== entry.synced) {
-        applyReactionState(postId, type, entry.synced);
-        applyReactionCountDelta(postId, type, entry.synced ? 1 : -1);
+      if (shown !== entry.synced) {
+        applyReactionValue(postId, type, shown, entry.synced);
         window.dispatchEvent(new CustomEvent(EXPLORE_CACHE_EVENT, { detail: { scope, postId, type: `${type}-rollback` } }));
       }
 
@@ -1741,9 +1767,9 @@ export function useExploreFeed(scope = "feed", { heldIds } = {}) {
       if (guardGuestAction("publish", guestGateTarget)) return Promise.resolve(false);
       return submitPost(...args);
     },
-    toggleLike(postId) {
+    toggleLike(postId, reaction) {
       if (guardGuestAction("like", guestGateTarget)) return false;
-      return toggleReaction(postId, "like");
+      return toggleReaction(postId, "like", reactionKey(reaction));
     },
     toggleSave(postId) {
       if (guardGuestAction("save", guestGateTarget)) return false;

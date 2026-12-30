@@ -11,6 +11,7 @@ import { t } from "../../../i18n/index.js";
 import { isMissingTable } from "../explore/errors";
 import { isNetworkError } from "../friendlyErrorService";
 import { optimizeImageFile } from "./imageOptimization";
+import { startEarlyUpload, uploadOnce } from "../media/earlyUpload";
 import { serviceSkills } from "./otherSkills.js";
 import { LIVE_LISTING_STATUSES, OTHER_SKILL_KEY, PEOPLE_MAX_SERVICE_TRADES, PEOPLE_RULES, normalizeServiceSummary, peopleErrorKey } from "./peopleMarketRules.js";
 
@@ -59,6 +60,15 @@ export function activeCurrencyCode() {
 // ---------------------------------------------------------------------------
 export async function uploadPeopleMarketPhoto(file, folder = "people") {
   if (!file) return "";
+  // Usually already sent, from when it was picked (peoplePhotoUploads).
+  return uploadOnce(file, `people:${folder}`, () => sendPeopleMarketPhoto(file, folder));
+}
+
+// The entries for useEarlyUploads of a form's photos ([{ file }]).
+export const peoplePhotoUploads = (photos = [], folder = "people") =>
+  photos.map((photo) => [photo?.file, (file) => startEarlyUpload(file, `people:${folder}`, () => sendPeopleMarketPhoto(file, folder))]);
+
+async function sendPeopleMarketPhoto(file, folder) {
   const userId = await currentUserId();
   const optimized = await optimizeImageFile(file, folder === "services" ? "post" : "product");
   const extension = (optimized.name?.split(".").pop() || "jpg").replace(/[^a-z0-9]/gi, "").slice(0, 5) || "jpg";

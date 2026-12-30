@@ -11,9 +11,12 @@ import { PROFILE_IDENTITY_TYPE, SPACE_IDENTITY_TYPE, getPostIdentity, normalizeI
 import { getPostSurface, orderPostsByIds, postBelongsToSurface } from "./profilePostsModel";
 import { normalizeSpaceResponsibilities } from "./spaceService";
 import { shouldUseLegacyMentionInsert } from "./mentionFallback.js";
+import { selectLikes } from "./likeRows";
+import { moveReaction, reactionKey } from "./reactions";
 import { postControlColumns } from "./postControls";
 import { hydrateLiveReposts } from "./postControlsService";
 import { isKaiAssisted } from "../ai/kaiLabel.js";
+import { startEarlyUpload, uploadOnce } from "../media/earlyUpload";
 
 const MAX_SWIP_SECONDS = 15;
 const SPACE_POSTING_ROLES = new Set(["owner", "administrator", "moderator", "editor", "customer_support"]);
@@ -147,8 +150,26 @@ export async function uploadExploreVideoForReview(file, onProgress, onResume) {
     throw new Error("No active session.");
   }
 
-  return uploadMediaFile(file, "video", userId, { onProgress, onResume });
+  // Usually already sent (or on its way), from when the clip was ready
+  // (startPostVideo).
+  return uploadOnce(file, "post:video", (report) => uploadMediaFile(file, "video", userId, { onProgress: report, onResume }), { onProgress });
 }
+
+// A post's photo and clip go up while the caption is still being written.
+async function earlyMediaUpload(file, mediaType, report) {
+  const userId = await getSessionUserId();
+  if (!userId) throw new Error("No active session.");
+  return uploadMediaFile(file, mediaType, userId, { onProgress: report });
+}
+
+export const startPostImage = (file) => startEarlyUpload(file, "post:image", () => earlyMediaUpload(file, "image"));
+// A voice post's recording (a data: address).
+export const startPostAudio = (audio) => startEarlyUpload(audio, "post:audio", async () => {
+  const userId = await getSessionUserId();
+  if (!userId) throw new Error("No active session.");
+  return uploadMediaDataUrl(audio, "audio", userId);
+});
+export const startPostVideo = (file) => startEarlyUpload(file, "post:video", (report) => earlyMediaUpload(file, "video", report));
 
 export async function removeExploreVideoUpload(videoUrl) {
   await removeUploadedMediaUrl(videoUrl);
@@ -484,12 +505,12 @@ export async function fetchExplorePostCounts(postIds = []) {
   }
 
   const [likesResult, commentsResult, savesResult] = await Promise.all([
-    supabase.from("explore_post_likes").select("post_id").in("post_id", ids),
+    selectLikes((columns) => supabase.from("explore_post_likes").select(columns).in("post_id", ids)),
     supabase.from("explore_post_comments").select("post_id").in("post_id", ids),
     supabase.from("explore_post_saves").select("post_id").in("post_id", ids),
   ]);
 
-  const counts = new Map(ids.map((id) => [id, { likes_count: 0, comments_count: 0, saves_count: 0 }]));
+  const counts = new Map(ids.map((id) => [id, { likes_count: 0, comments_count: 0, saves_count: 0, reactions: {} }]));
 
   function applyRows(result, key) {
     if (result.error) {
@@ -508,6 +529,10 @@ export async function fetchExplorePostCounts(postIds = []) {
   applyRows(likesResult, "likes_count");
   applyRows(commentsResult, "comments_count");
   applyRows(savesResult, "saves_count");
+  (likesResult.data || []).forEach((row) => {
+    const current = counts.get(row.post_id);
+    if (current) current.reactions = moveReaction(current.reactions, "", reactionKey(row.reaction) || "like");
+  });
 
   return counts;
 }
@@ -622,13 +647,15 @@ export async function createExplorePost(input, scope = "feed") {
     }
 
     const imageUrl = payload.image_file
-      ? await uploadMediaFile(payload.image_file, "image", user.id)
+      ? await uploadOnce(payload.image_file, "post:image", () => uploadMediaFile(payload.image_file, "image", user.id))
       : payload.image_url
         ? await uploadMediaDataUrl(payload.image_url, "image", user.id)
         : "";
-    const audioUrl = payload.audio_url ? await uploadMediaDataUrl(payload.audio_url, "audio", user.id) : "";
+    const audioUrl = payload.audio_url
+      ? await uploadOnce(payload.audio_url, "post:audio", () => uploadMediaDataUrl(payload.audio_url, "audio", user.id))
+      : "";
     const videoUrl = payload.video_file
-      ? await uploadMediaFile(payload.video_file, "video", user.id)
+      ? await uploadOnce(payload.video_file, "post:video", () => uploadMediaFile(payload.video_file, "video", user.id))
       : payload.video_url
         ? await uploadMediaDataUrl(payload.video_url, "video", user.id)
         : "";

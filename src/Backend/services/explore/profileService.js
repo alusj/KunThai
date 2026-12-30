@@ -1,5 +1,6 @@
 import supabase from "../../lib/supabaseClient";
 import { heldNameChange, sendNameChangeReason } from "./nameChangeService";
+import { sendNameChangeProof } from "./nameChangeProof";
 import { isMissingColumn, isMissingTable } from "./errors";
 import {
   isInlineImageUrl,
@@ -234,7 +235,7 @@ async function readStoredProfileRow(userId) {
 // `unchanged` names the fields the person did not touch ("displayName",
 // "avatarUrl"): they keep what the server has now, which an officer may have
 // approved while this screen was open.
-export async function updateExploreProfile({ unchanged = [], nameReason = "", ...patch }) {
+export async function updateExploreProfile({ unchanged = [], nameReason = "", nameProof = [], ...patch }) {
   const user = await getAuthUser();
 
   if (!user) {
@@ -308,6 +309,10 @@ export async function updateExploreProfile({ unchanged = [], nameReason = "", ..
     updated.avatarUrl = held.avatarUrl;
     // The request itself is saved; without its reason the profile form asks again.
     if (nameReason) await sendNameChangeReason(nameReason).catch(() => {});
+    // The same for its proof.
+    if (nameProof.length) {
+      await sendNameChangeProof(nameProof).catch(() => { updated.nameProofFailed = true; });
+    }
   }
 
   const authData = {

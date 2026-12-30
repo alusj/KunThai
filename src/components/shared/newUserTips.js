@@ -1,11 +1,10 @@
 import { HIDE_ALL_DIRECTIONS, readSeenDirections } from "./directionCards/directionCardModel.js";
 
 // What a new account is shown once, by itself: that the main screens slide
-// under the finger, and where to reach us (Your Voice). Tips that point at a
-// button of a screen are direction cards and are shown to everyone once.
+// under the finger. Tips that point at a button of a screen are direction
+// cards and are shown to everyone once, like the Your Voice card.
 
 export const NEW_ACCOUNT_DAYS = 14;
-export const YOUR_VOICE_TIP = "your-voice";
 const SLIDE_KEY = "kunthai.slideHint.v1:";
 
 export function isNewAccount(createdAt, now = Date.now()) {
@@ -30,14 +29,6 @@ export function needsSlideHint({ storage, userId, createdAt, touch, now = Date.n
     return false;
   }
   return !readSeenDirections(storage, userId).has(HIDE_ALL_DIRECTIONS);
-}
-
-// `screenshots`: only where a screenshot really brings the button up (the
-// iPhone and Android apps); a phone's browser is never told about one.
-export function needsYourVoiceIntro({ storage, userId, createdAt, screenshots, now = Date.now() }) {
-  if (!userId || !screenshots || !isNewAccount(createdAt, now)) return false;
-  const seen = readSeenDirections(storage, userId);
-  return !seen.has(HIDE_ALL_DIRECTIONS) && !seen.has(YOUR_VOICE_TIP);
 }
 
 // One of the main screens is in front with nothing on it: no sheet, tip,

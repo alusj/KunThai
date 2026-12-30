@@ -27,7 +27,6 @@ export const DIRECTION_CARDS = {
       "urride-auto-hours": ["Your hours, on automatic", "Tap the arrow to choose when you go online and offline each day. KunThai switches for you and lets you know."],
       "visibility-credits": ["Reach more people", "Visibility credits put your posts, products and services in front of more people. Tap here to earn, buy or send them."],
       "app-slide": ["Slide to move around", "Swipe left or right with one finger to go from one screen to the next."],
-      "your-voice": ["Stuck, or have an idea?", "Take a screenshot on any screen and this button appears. Tap it to report a problem or share your idea with us."],
     },
   },
   fr: {
@@ -56,7 +55,6 @@ export const DIRECTION_CARDS = {
       "urride-auto-hours": ["Vos horaires, en automatique", "Touchez la flèche pour choisir quand vous êtes en ligne et hors ligne chaque jour. KunThai s'en charge et vous prévient."],
       "visibility-credits": ["Touchez plus de monde", "Les crédits de visibilité montrent vos publications, produits et services à plus de personnes. Touchez ici pour en gagner, en acheter ou en envoyer."],
       "app-slide": ["Glissez pour vous déplacer", "Balayez vers la gauche ou la droite avec un doigt pour passer d'un écran à l'autre."],
-      "your-voice": ["Bloqué, ou une idée ?", "Faites une capture d'écran sur n'importe quel écran et ce bouton apparaît. Touchez-le pour signaler un problème ou partager votre idée."],
     },
   },
   es: {
@@ -85,7 +83,6 @@ export const DIRECTION_CARDS = {
       "urride-auto-hours": ["Tu horario, en automático", "Toca la flecha para elegir cuándo te conectas y te desconectas cada día. KunThai lo hace por ti y te avisa."],
       "visibility-credits": ["Llega a más personas", "Los créditos de visibilidad muestran tus publicaciones, productos y servicios a más personas. Toca aquí para ganar, comprar o enviar créditos."],
       "app-slide": ["Desliza para moverte", "Desliza a la izquierda o a la derecha con un dedo para pasar de una pantalla a otra."],
-      "your-voice": ["¿Atascado o con una idea?", "Haz una captura de pantalla en cualquier pantalla y aparecerá este botón. Tócalo para informar de un problema o compartir tu idea."],
     },
   },
   ar: {
@@ -114,7 +111,6 @@ export const DIRECTION_CARDS = {
       "urride-auto-hours": ["ساعاتك، تلقائيًا", "اضغط على السهم لاختيار وقت الاتصال وعدم الاتصال كل يوم. يتولى KunThai التبديل عنك ويخبرك."],
       "visibility-credits": ["اوصل إلى مزيد من الناس", "يعرض رصيد الظهور منشوراتك ومنتجاتك وخدماتك لعدد أكبر من الناس. اضغط هنا لكسبه أو شرائه أو إرساله."],
       "app-slide": ["اسحب للتنقل", "اسحب بإصبع واحد إلى اليسار أو اليمين للانتقال من شاشة إلى أخرى."],
-      "your-voice": ["واجهت مشكلة أو لديك فكرة؟", "التقط لقطة شاشة في أي شاشة وسيظهر هذا الزر. اضغط عليه للإبلاغ عن مشكلة أو مشاركة فكرتك معنا."],
     },
   },
   zh: {
@@ -143,7 +139,6 @@ export const DIRECTION_CARDS = {
       "urride-auto-hours": ["让上线时间自动运行", "点按箭头，选择每天上线和下线的时间。KunThai 会自动切换并通知您。"],
       "visibility-credits": ["让更多人看到您", "曝光积分会把您的帖子、商品和服务展示给更多人。点按此处赚取、购买或赠送积分。"],
       "app-slide": ["滑动即可切换", "用一根手指向左或向右滑动，即可切换到下一个页面。"],
-      "your-voice": ["遇到问题，或有好想法？", "在任意页面截屏，此按钮就会出现。点按它即可反馈问题或分享您的想法。"],
     },
   },
 
@@ -211,7 +206,6 @@ export const DIRECTION_CARDS = {
       "urride-auto-hours": ["Seus horários, no automático", "Toque na seta para escolher quando ficar online e offline a cada dia. O KunThai faz isso por você e avisa."],
       "visibility-credits": ["Alcance mais pessoas", "Os créditos de visibilidade mostram suas publicações, produtos e serviços a mais pessoas. Toque aqui para ganhar, comprar ou enviar créditos."],
       "app-slide": ["Deslize para navegar", "Deslize para a esquerda ou para a direita com um dedo para passar de uma tela a outra."],
-      "your-voice": ["Com dificuldade ou com uma ideia?", "Faça uma captura em qualquer tela e este botão aparece. Toque nele para relatar um problema ou compartilhar sua ideia."]
     }
   },
 
@@ -279,7 +273,6 @@ export const DIRECTION_CARDS = {
       "urride-auto-hours": ["आपका समय, अपने आप", "तीर पर टैप करके चुनें कि हर दिन आप कब ऑनलाइन और ऑफ़लाइन हों। KunThai खुद बदलता है और आपको बताता है।"],
       "visibility-credits": ["ज़्यादा लोगों तक पहुँचें", "विज़िबिलिटी क्रेडिट आपकी पोस्ट, उत्पाद और सेवाएँ ज़्यादा लोगों को दिखाते हैं। क्रेडिट कमाने, खरीदने या भेजने के लिए यहाँ टैप करें।"],
       "app-slide": ["स्लाइड करके आगे बढ़ें", "एक स्क्रीन से दूसरी पर जाने के लिए एक उँगली से बाएँ या दाएँ स्वाइप करें।"],
-      "your-voice": ["अटक गए, या कोई विचार है?", "किसी भी स्क्रीन पर स्क्रीनशॉट लें और यह बटन दिखेगा। समस्या बताने या अपना विचार साझा करने के लिए इस पर टैप करें।"]
     }
   },
 
@@ -347,7 +340,6 @@ export const DIRECTION_CARDS = {
       "urride-auto-hours": ["আপনার সময়, স্বয়ংক্রিয়ভাবে", "তীর চিহ্নে ট্যাপ করে বেছে নিন প্রতিদিন কখন অনলাইন ও অফলাইন হবেন। KunThai নিজেই বদলে দেয় এবং আপনাকে জানায়।"],
       "visibility-credits": ["আরও মানুষের কাছে পৌঁছান", "ভিজিবিলিটি ক্রেডিট আপনার পোস্ট, পণ্য ও সেবা আরও মানুষকে দেখায়। ক্রেডিট অর্জন করতে, কিনতে বা পাঠাতে এখানে ট্যাপ করুন।"],
       "app-slide": ["স্লাইড করে ঘুরে দেখুন", "এক স্ক্রিন থেকে অন্য স্ক্রিনে যেতে এক আঙুলে বাঁয়ে বা ডানে সোয়াইপ করুন।"],
-      "your-voice": ["আটকে গেছেন, নাকি কোনো ভাবনা আছে?", "যেকোনো স্ক্রিনে স্ক্রিনশট নিলেই এই বোতামটি দেখা যাবে। সমস্যা জানাতে বা আপনার ভাবনা শেয়ার করতে এতে ট্যাপ করুন।"]
     }
   },
 
@@ -415,7 +407,6 @@ export const DIRECTION_CARDS = {
       "urride-auto-hours": ["Jam Anda, otomatis", "Ketuk panah untuk memilih kapan Anda online dan offline setiap hari. KunThai mengaturnya dan memberi tahu Anda."],
       "visibility-credits": ["Jangkau lebih banyak orang", "Kredit Visibilitas menampilkan postingan, produk, dan layanan Anda ke lebih banyak orang. Ketuk di sini untuk mendapatkan, membeli, atau mengirimnya."],
       "app-slide": ["Geser untuk berpindah", "Usap ke kiri atau ke kanan dengan satu jari untuk pindah dari satu layar ke layar lain."],
-      "your-voice": ["Ada kendala, atau punya ide?", "Ambil tangkapan layar di layar mana pun dan tombol ini muncul. Ketuk untuk melaporkan masalah atau membagikan ide Anda."]
     }
   },
 
@@ -483,7 +474,6 @@ export const DIRECTION_CARDS = {
       "urride-auto-hours": ["آپ کے اوقات، خودکار", "تیر پر ٹیپ کر کے چنیں کہ ہر روز آپ کب آن لائن اور آف لائن ہوں۔ KunThai خود بدلتا ہے اور آپ کو بتاتا ہے۔"],
       "visibility-credits": ["زیادہ لوگوں تک پہنچیں", "ویزیبلٹی کریڈٹس آپ کی پوسٹس، مصنوعات اور خدمات زیادہ لوگوں کو دکھاتے ہیں۔ کریڈٹس کمانے، خریدنے یا بھیجنے کے لیے یہاں ٹیپ کریں۔"],
       "app-slide": ["سلائیڈ کر کے آگے بڑھیں", "ایک اسکرین سے دوسری پر جانے کے لیے ایک انگلی سے بائیں یا دائیں سوائپ کریں۔"],
-      "your-voice": ["مشکل میں ہیں، یا کوئی خیال ہے؟", "کسی بھی اسکرین پر اسکرین شاٹ لیں تو یہ بٹن ظاہر ہوگا۔ مسئلہ بتانے یا اپنا خیال بھیجنے کے لیے اس پر ٹیپ کریں۔"]
     }
   },
 
@@ -551,7 +541,6 @@ export const DIRECTION_CARDS = {
       "urride-auto-hours": ["Ваши часы — автоматически", "Нажмите стрелку и выберите, когда каждый день быть онлайн и офлайн. KunThai переключит сам и сообщит вам."],
       "visibility-credits": ["Охватите больше людей", "Кредиты видимости показывают ваши публикации, товары и услуги большему числу людей. Нажмите здесь, чтобы заработать, купить или отправить их."],
       "app-slide": ["Листайте экраны пальцем", "Проведите одним пальцем влево или вправо, чтобы перейти с одного экрана на другой."],
-      "your-voice": ["Что-то не получается или есть идея?", "Сделайте снимок экрана в любом месте приложения, и появится эта кнопка. Нажмите её, чтобы сообщить о проблеме или поделиться идеей."]
     }
   },
 
@@ -620,7 +609,6 @@ export const DIRECTION_CARDS = {
       "urride-auto-hours": ["オンライン時間を自動に", "矢印をタップして、毎日のオンラインとオフラインの時間を選べます。KunThaiが自動で切り替えてお知らせします。"],
       "visibility-credits": ["もっと多くの人に届ける", "表示クレジットを使うと、投稿・商品・サービスがより多くの人に表示されます。獲得、購入、送付はここをタップ。"],
       "app-slide": ["スライドして移動", "指1本で左右にスワイプすると、次の画面へ移動できます。"],
-      "your-voice": ["お困りですか？アイデアがありますか？", "どの画面でもスクリーンショットを撮ると、このボタンが表示されます。タップして問題の報告やアイデアをお送りください。"]
     }
   },
 
@@ -688,7 +676,6 @@ export const DIRECTION_CARDS = {
       "urride-auto-hours": ["तुमची वेळ, आपोआप", "दररोज केव्हा ऑनलाइन आणि ऑफलाइन व्हायचे ते निवडण्यासाठी बाणावर टॅप करा. KunThai स्वतः बदलते आणि तुम्हाला कळवते."],
       "visibility-credits": ["अधिक लोकांपर्यंत पोहोचा", "व्हिजिबिलिटी क्रेडिट तुमच्या पोस्ट, उत्पादने आणि सेवा अधिक लोकांना दाखवतात. क्रेडिट मिळवण्यासाठी, विकत घेण्यासाठी किंवा पाठवण्यासाठी येथे टॅप करा."],
       "app-slide": ["स्लाइड करून पुढे जा", "एका स्क्रीनवरून दुसऱ्या स्क्रीनवर जाण्यासाठी एका बोटाने डावीकडे किंवा उजवीकडे स्वाइप करा."],
-      "your-voice": ["अडकलात, की काही कल्पना आहे?", "कोणत्याही स्क्रीनवर स्क्रीनशॉट घ्या आणि हे बटण दिसेल. समस्या कळवण्यासाठी किंवा तुमची कल्पना सांगण्यासाठी त्यावर टॅप करा."]
     }
   },
 
@@ -756,7 +743,6 @@ export const DIRECTION_CARDS = {
       "urride-auto-hours": ["Giờ của bạn, tự động", "Chạm mũi tên để chọn giờ trực tuyến và ngoại tuyến mỗi ngày. KunThai tự chuyển và báo cho bạn."],
       "visibility-credits": ["Tiếp cận nhiều người hơn", "Tín dụng hiển thị đưa bài viết, sản phẩm và dịch vụ của bạn đến nhiều người hơn. Chạm vào đây để kiếm, mua hoặc gửi tín dụng."],
       "app-slide": ["Vuốt để di chuyển", "Dùng một ngón tay vuốt sang trái hoặc phải để chuyển từ màn hình này sang màn hình khác."],
-      "your-voice": ["Gặp khó khăn hay có ý tưởng?", "Chụp màn hình ở bất kỳ đâu và nút này sẽ hiện ra. Chạm vào để báo sự cố hoặc chia sẻ ý tưởng của bạn."]
     }
   },
 
@@ -824,7 +810,6 @@ export const DIRECTION_CARDS = {
       "urride-auto-hours": ["Ihre Zeiten, ganz automatisch", "Tippen Sie auf den Pfeil und wählen Sie, wann Sie jeden Tag online und offline gehen. KunThai schaltet für Sie um und sagt Ihnen Bescheid."],
       "visibility-credits": ["Erreichen Sie mehr Menschen", "Sichtbarkeits-Credits zeigen Ihre Beiträge, Produkte und Dienste mehr Menschen. Tippen Sie hier, um sie zu verdienen, zu kaufen oder zu senden."],
       "app-slide": ["Wischen, um zu wechseln", "Wischen Sie mit einem Finger nach links oder rechts, um von einem Bildschirm zum nächsten zu kommen."],
-      "your-voice": ["Kommen Sie nicht weiter oder haben Sie eine Idee?", "Machen Sie auf einem beliebigen Bildschirm einen Screenshot und diese Schaltfläche erscheint. Tippen Sie darauf, um ein Problem zu melden oder Ihre Idee zu teilen."]
     }
   },
 };

@@ -8,7 +8,9 @@ import { fetchRecommendedPeople } from "./explore/recommendationService";
 import { fetchExploreSpacesForDiscovery } from "./explore/spaceService";
 import { PROFILE_IDENTITY_TYPE, SPACE_IDENTITY_TYPE, getIdentityKey } from "./explore/identityService";
 import { mergeExploreDiscoveryItems } from "./explore/connectionDirectoryModels";
+import { saveLike, selectLikes } from "./explore/likeRows";
 import { dropGoneNotices, isWithdrawnNotice } from "./explore/reactionNotices";
+import { reactionKey } from "./explore/reactions";
 import { isGuestMode } from "./guestModeService";
 import { platformRowBelongsInInbox } from "./campaigns/campaignDeliveryService";
 import {
@@ -25,6 +27,9 @@ export {
   isExplorePostVisibleInFeed,
   MAX_EXPLORE_VIDEO_BYTES,
   removeExploreVideoUpload,
+  startPostAudio,
+  startPostImage,
+  startPostVideo,
   reportExplorePost,
   uploadExploreVideoForReview,
   updateExplorePost,
@@ -335,11 +340,11 @@ export async function fetchCurrentUserReactions() {
   const userId = await getCurrentUserId();
 
   if (!userId) {
-    return { likes: [], saves: [] };
+    return { likes: [], saves: [], reactions: {} };
   }
 
   const [likesResult, savesResult] = await Promise.all([
-    supabase.from("explore_post_likes").select("post_id").eq("user_id", userId),
+    selectLikes((columns) => supabase.from("explore_post_likes").select(columns).eq("user_id", userId)),
     supabase.from("explore_post_saves").select("post_id").eq("user_id", userId),
   ]);
 
@@ -354,6 +359,10 @@ export async function fetchCurrentUserReactions() {
   return {
     likes: (likesResult.data || []).map((item) => item.post_id).filter(Boolean),
     saves: (savesResult.data || []).map((item) => item.post_id).filter(Boolean),
+    // Which emoji, for the likes that are more than a plain thumb.
+    reactions: Object.fromEntries((likesResult.data || [])
+      .filter((item) => item.post_id && item.reaction && item.reaction !== "like")
+      .map((item) => [item.post_id, item.reaction])),
   };
 }
 
@@ -599,6 +608,7 @@ export async function markAllExploreNotificationsRead() {
   return [...(data || []).map(normalizeNotification), ...platformData];
 }
 
+// active: false takes it back; true, or the emoji of a like, puts it on.
 export async function syncExploreReaction(postId, reactionType, active) {
   const userId = await getCurrentUserId();
 
@@ -609,10 +619,16 @@ export async function syncExploreReaction(postId, reactionType, active) {
   const tableName = reactionType === "like" ? "explore_post_likes" : "explore_post_saves";
 
   if (active) {
-    const { data, error } = await supabase
+    const row = { post_id: postId, user_id: userId };
+    const insert = (values) => supabase
       .from(tableName)
-      .upsert({ post_id: postId, user_id: userId }, { onConflict: "post_id,user_id", ignoreDuplicates: true })
+      .upsert(values, { onConflict: "post_id,user_id", ignoreDuplicates: true })
       .select("post_id");
+    const reaction = reactionType === "like" ? reactionKey(active) : "";
+    const { data, error } = reaction
+      ? await saveLike(reaction, (extra) => insert({ ...row, ...extra }), (extra) => supabase
+          .from(tableName).update(extra).eq("post_id", postId).eq("user_id", userId).neq("reaction", reaction).select("post_id"))
+      : await insert(row);
 
     if (error && !isMissingTable(error)) {
       if (error.code === "23505") {

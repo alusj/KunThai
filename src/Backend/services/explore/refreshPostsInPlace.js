@@ -15,7 +15,7 @@ export function refreshPostsInPlace(current, freshPosts, isSyncing = () => false
       recommendation_score: post.recommendation_score ?? update.recommendation_score,
       score: post.score ?? update.score,
       recommendation_surface: post.recommendation_surface ?? update.recommendation_surface,
-      ...(isSyncing(post.id) ? { likes_count: post.likes_count, saves_count: post.saves_count } : {}),
+      ...(isSyncing(post.id) ? { likes_count: post.likes_count, saves_count: post.saves_count, reactions: post.reactions } : {}),
     };
     const same = Object.keys(merged).every((key) => (
       merged[key] === post[key]

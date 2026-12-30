@@ -1,6 +1,7 @@
 import { optimizeImageFile } from "../../../Backend/services/marketplace/imageOptimization";
 import { serviceSkills } from "../../../Backend/services/marketplace/otherSkills";
 import { imageSelection } from "../../../Backend/services/media/imageSelection";
+import { useEarlyUploads } from "../../../Backend/hooks/useEarlyUploads";
 // "Offer a service": a Service profile on the person's own account. No business
 // needed; an admin checks the ID document before the profile goes live.
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -28,6 +29,7 @@ import {
   fetchServiceCategories,
   fetchMyDefaultServicePhone,
   fetchServicesAreaSummary,
+  peoplePhotoUploads,
   removePeopleMarketPhotos,
   removeServiceDocument,
   saveMyServiceProfile,
@@ -142,6 +144,9 @@ export default function ServiceProfileScreen({ open, onClose, onOpenJobs }) {
     const urls = previews.current;
     return () => urls.forEach((url) => URL.revokeObjectURL(url));
   }, []);
+  // Work photos go up as soon as they are picked, so Save has little left to
+  // wait for.
+  useEarlyUploads(open && editing ? peoplePhotoUploads(draft.portfolio, "services") : []);
   // The "Photos of your work" field, scrolled to from "Add photos".
   const portfolioSectionRef = useRef(null);
   const [uploading, setUploading] = useState("");
@@ -570,7 +575,6 @@ export default function ServiceProfileScreen({ open, onClose, onOpenJobs }) {
 
                 <section className="rounded-2xl border border-gray-200 bg-white p-3">
                   <p className="flex items-center gap-2 text-sm font-black text-gray-950"><ShieldCheck size={16} className="text-emerald-700" /> {t("urmallPeople.service.idTitle")}</p>
-                  <p className="mt-1 text-xs font-semibold leading-5 text-gray-500">{t("urmallPeople.service.idBody")}</p>
                   <DocumentList documents={documents.filter((doc) => doc.kind === "id")} onRemove={async (doc) => { await removeServiceDocument(doc.id).catch(() => {}); setDocuments((current) => current.filter((item) => item.id !== doc.id)); }} />
                   <div role="status" aria-live="polite">
                     {uploading === "id" ? (
@@ -588,6 +592,7 @@ export default function ServiceProfileScreen({ open, onClose, onOpenJobs }) {
                       <Upload size={16} /> {t("urmallPeople.service.uploadId")}
                     </button>
                   ) : null}
+                  <p className="mt-2 text-xs font-semibold leading-5 text-gray-500">{t("urmallPeople.service.idBody")}</p>
                   <input ref={idRef} disabled={busy || Boolean(idDocument)} type="file" accept="image/*,application/pdf" className="hidden" onChange={(event) => { addDocument(event.target.files?.[0], "id"); event.target.value = ""; }} />
                 </section>
 

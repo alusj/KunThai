@@ -2,19 +2,22 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { BadgeCheck } from "lucide-react";
 
 import { checkNameChange, nameReasonReady } from "../../../../Backend/services/explore/nameChangeService";
+import { holdNameProof } from "../../../../Backend/services/explore/nameChangeProof";
 import { useI18n } from "../../../../i18n";
 import CenteredModal from "../../../shared/CenteredModal";
+import NameProofField from "./NameProofField";
 import NameReasonField from "./NameReasonField";
 
 // Verified accounts: a different name waits for an officer. The person is told
-// why before saving, and gives a reason.
+// why before saving, gives a reason, and may add proof.
 
-// confirmName resolves to { reason } when saving may go on (the name is instant,
+// confirmName resolves to { reason, proof } when saving may go on (the name is instant,
 // or the person sends it for approval with a reason), or null to keep the name.
 export function useNameChangeGate(currentName) {
   const { t } = useI18n();
   const [question, setQuestion] = useState(null);
   const [reason, setReason] = useState("");
+  const [proof, setProof] = useState([]);
   const answerRef = useRef(null);
 
   const answer = useCallback((value) => {
@@ -26,15 +29,21 @@ export function useNameChangeGate(currentName) {
 
   const confirmName = useCallback(async (nextName, withPhoto) => {
     const name = String(nextName || "").trim();
-    if (!name || name === String(currentName || "").trim()) return { reason: "" };
+    if (!name || name === String(currentName || "").trim()) return { reason: "", proof: [] };
     const check = await checkNameChange(name).catch(() => null);
-    if (!check?.needsApproval) return { reason: "" };
+    if (!check?.needsApproval) return { reason: "", proof: [] };
     return new Promise((resolve) => {
       answerRef.current = resolve;
       setReason("");
+      setProof([]);
       setQuestion({ ...check, name, withPhoto });
     });
   }, [currentName]);
+
+  function send() {
+    holdNameProof(proof);
+    answer({ reason: reason.trim(), proof });
+  }
 
   const dialog = (
     <CenteredModal open={Boolean(question)} onClose={() => answer(null)} dismissOnBackdrop={false} maxWidth="max-w-sm" labelledBy="kt-name-change-title">
@@ -50,9 +59,10 @@ export function useNameChangeGate(currentName) {
             <p className="mt-2 text-sm leading-5 text-slate-500">{t(question.withPhoto ? "nameChange.meanwhilePhoto" : "nameChange.meanwhile")}</p>
           )}
           {question.declined ? null : <NameReasonField value={reason} onChange={setReason} />}
+          {question.declined ? null : <NameProofField files={proof} onChange={setProof} />}
           <div className="mt-5 space-y-2">
             {question.declined ? null : (
-              <button type="button" disabled={!nameReasonReady(reason)} onClick={() => answer({ reason: reason.trim() })} className="min-h-12 w-full rounded-2xl bg-slate-950 px-4 py-2 text-sm font-black text-white disabled:bg-slate-300">{t("nameChange.send")}</button>
+              <button type="button" disabled={!nameReasonReady(reason)} onClick={send} className="min-h-12 w-full rounded-2xl bg-slate-950 px-4 py-2 text-sm font-black text-white disabled:bg-slate-300">{t("nameChange.send")}</button>
             )}
             <button type="button" onClick={() => answer(null)} className="min-h-12 w-full rounded-2xl bg-slate-100 px-4 py-2 text-sm font-black text-slate-800">{t("nameChange.keep")}</button>
           </div>

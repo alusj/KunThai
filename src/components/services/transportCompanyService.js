@@ -13,6 +13,7 @@ import {
   getTransportUploadFile,
   getTransportUploadName,
   getTransportUploadUrl,
+  holdTransportUploads,
   toStoredTransportUpload,
   uploadTransportPublicImage,
   uploadTransportVerificationDocument,
@@ -501,6 +502,9 @@ function normalizeFleet(fleet = {}, index = 0) {
   };
 }
 
+// A fleet's photos are shown to passengers; its other files are private.
+export const isPublicFleetUpload = (key = "") => key.startsWith("Fleet image -");
+
 async function prepareCompanyFleetPublicMedia(fleets = [], ownerUserId, onUploaded) {
   const prepared = [];
 
@@ -508,7 +512,7 @@ async function prepareCompanyFleetPublicMedia(fleets = [], ownerUserId, onUpload
     const documents = {};
     const publicFleetPhotos = [];
     for (const [key, value] of Object.entries(fleet.documents || {})) {
-      const isFleetImage = key.startsWith("Fleet image -");
+      const isFleetImage = isPublicFleetUpload(key);
       const file = getTransportUploadFile(value);
       let publicUrl = getTransportUploadUrl(value);
 
@@ -1644,6 +1648,7 @@ export async function saveTransportCompanyAccount(account, { onProgress } = {}) 
     ...normalized.fleets.flatMap((fleet) => Object.values(fleet.documents || {})),
   ].filter((value) => getTransportUploadFile(value)).length;
   let uploadsDone = 0;
+  holdTransportUploads(normalized.documents, ...(normalized.fleets || []).map((fleet) => fleet.documents));
   const countUpload = () => report({ stage: "uploading", done: ++uploadsDone, total: uploadTotal });
   if (uploadTotal) report({ stage: "uploading", done: 0, total: uploadTotal });
   normalized = {

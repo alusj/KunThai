@@ -13,6 +13,8 @@ import { useI18n } from "../../../../i18n";
 import ProfileEditForm from "./ProfileEditForm";
 import ProfileHeaderCard from "./ProfileHeaderCard";
 import { useProfilePhotoPreview } from "./useProfilePhotoPreview";
+import { useEarlyUploads } from "../../../../Backend/hooks/useEarlyUploads";
+import { startProfileImage } from "../../../../Backend/services/explore/mediaService";
 import MyRegionCard from "../../../shared/regions/MyRegionCard";
 
 export default function ProfileEditScreen({
@@ -30,6 +32,11 @@ export default function ProfileEditScreen({
   const [feedback, setFeedback] = useState("");
   const [shareOpen, setShareOpen] = useState(false);
   const displayedValues = useProfilePhotoPreview(values);
+  // Sent as soon as they are picked, so Save has little left to wait for.
+  useEarlyUploads([
+    [values.avatarUrl, (file) => startProfileImage(file, "profile")],
+    [values.coverUrl, (file) => startProfileImage(file, "profile-cover")],
+  ]);
   const shareTarget = profileShareTarget(displayedValues);
   const fileInputRef = useRef(null);
   const coverInputRef = useRef(null);
@@ -55,7 +62,7 @@ export default function ProfileEditScreen({
     let next = values;
     try {
       setSaving(true);
-      const nameAnswer = isSpace ? { reason: "" } : await confirmName(values.displayName, values.avatarUrl !== profile?.avatarUrl);
+      const nameAnswer = isSpace ? { reason: "", proof: [] } : await confirmName(values.displayName, values.avatarUrl !== profile?.avatarUrl);
       if (!nameAnswer) {
         // The current name stays; any other edit is still saved.
         const kept = { ...values, displayName: profile?.displayName || "" };
@@ -71,6 +78,7 @@ export default function ProfileEditScreen({
           userId: currentUserId || values.userId || authProfile?.userId || "",
           unchanged: unchangedFields(next, profile),
           nameReason: nameAnswer?.reason || "",
+          nameProof: nameAnswer?.proof || [],
         });
       dirtyRef.current = false;
       setValues(updated);

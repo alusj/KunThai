@@ -14,11 +14,15 @@ import {
   calculateReadinessScore,
   readRegisteredBusiness,
   readUsedBusinessKinds,
+  startBusinessBanner,
+  startBusinessDocument,
+  startBusinessLogo,
   submitSellerRegistration,
   updateRegisteredBusinessProfile,
 } from "../services/marketplace/sellerRegistrationService";
 import { getOnboardingProfile } from "../services/onboardingService";
 import usePhoneInUse from "./usePhoneInUse";
+import { useEarlyUploads } from "./useEarlyUploads";
 import { isPhoneInUseError } from "../services/phoneOwnershipService";
 import {
   getActiveCountryProfile,
@@ -263,6 +267,14 @@ export function useSellerRegistration({ mode = "create", onComplete } = {}) {
   const [loadingExisting, setLoadingExisting] = useState(editing);
   const [draftStatus, setDraftStatus] = useState(draft?.savedAt ? `Draft saved ${new Date(draft.savedAt).toLocaleString()}` : "");
   const [usedBusinessKinds, setUsedBusinessKinds] = useState([]);
+
+  // The logo, cover and documents go up while the rest is filled in, so
+  // Submit has little left to wait for.
+  useEarlyUploads([
+    [form.identity.logoFile, startBusinessLogo],
+    [form.identity.bannerFile, startBusinessBanner],
+    ...Object.values(form.trustPayout).map((value) => [value, startBusinessDocument]),
+  ]);
 
   const readinessScore = useMemo(() => calculateReadinessScore(form), [form]);
   // Business phone: the person's own number is fine; another account's is not.

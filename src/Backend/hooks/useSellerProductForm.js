@@ -5,9 +5,13 @@ import { beginListingUpload } from "../services/marketplace/listingUploadActivit
 import {
   INITIAL_PRODUCT_FORM,
   fetchProductFormOptions,
+  startProductCover,
+  startProductPhoto,
+  startProductVideo,
   submitSellerProduct,
   updateSellerProductListing,
 } from "../services/marketplace/sellerProductService";
+import { useEarlyUploads } from "./useEarlyUploads";
 import { haptics, sounds } from "../services/feedbackService";
 import { showToast } from "../services/toastService";
 import {
@@ -154,6 +158,15 @@ export function useSellerProductForm({ onComplete, mode = "create", product = nu
       active = false;
     };
   }, [product, mode]);
+
+  // The photos and video go up while the seller fills in the rest, so
+  // Publish has little left to wait for.
+  const { coverImageFile, extraImageFiles, videoFile, videoTrimStart, videoTrimEnd } = form.media;
+  useEarlyUploads([
+    [coverImageFile, startProductCover],
+    ...(extraImageFiles || []).map((file) => [file, startProductPhoto]),
+    [videoFile, (file) => startProductVideo(file, videoTrimStart, videoTrimEnd), `${videoTrimStart ?? ""}-${videoTrimEnd ?? ""}`],
+  ]);
 
   // Auto-save the create-flow draft as the seller fills it in.
   useEffect(() => {

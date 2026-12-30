@@ -28,6 +28,7 @@ import {
   lookupTransportOperatorByKunThaiId,
   saveTransportCompanyAccount,
   saveTransportCompanyDraft,
+  isPublicFleetUpload,
 } from "../../services/transportCompanyService";
 import RegistrationSteps from "../../shared/RegistrationSteps";
 import AppBackTab from "../../shared/AppBackTab";
@@ -68,6 +69,8 @@ import { buildCompanyRegistrationAiContext } from "./companyRegistrationAi";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../../i18n/index.js";
 import { inlineErrorMessage } from "../../../Backend/services/friendlyErrorService";
 import usePhoneInUse from "../../../Backend/hooks/usePhoneInUse";
+import { useEarlyUploads } from "../../../Backend/hooks/useEarlyUploads";
+import { transportEarlyUploads } from "../../services/transportPublicMediaService";
 import { isPhoneInUseError, phoneInUseMessage } from "../../../Backend/services/phoneOwnershipService";
 import DeferredVerificationNotice from "../../shared/DeferredVerificationNotice";
 import { useRegistrationRecoveryNotice, useRegistrationTask } from "../../../Backend/hooks/useRegistrationTask";
@@ -593,6 +596,13 @@ export default function CompanyRegistrationScreen({ existingCompany = null, focu
     clearFieldError(field);
     clearStatus();
   }
+
+  // Every photo and document goes up while the rest is filled in, so Submit
+  // has little left to wait for.
+  useEarlyUploads([
+    ...transportEarlyUploads(form.documents),
+    ...fleets.flatMap((fleet) => transportEarlyUploads(fleet.documents, isPublicFleetUpload)),
+  ]);
 
   // The picked file itself is kept so it is uploaded on submit; a cancelled
   // picker (no file) leaves the field as it was.

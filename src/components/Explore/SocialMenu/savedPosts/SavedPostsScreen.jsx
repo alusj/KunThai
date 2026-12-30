@@ -119,7 +119,7 @@ export default function SavedPostsScreen({ currentUserId, hideHeader = false }) 
                       liked={actions.likedPosts.has(post.id)}
                       saved
                       isOwner={isOwner}
-                      onLike={() => actions.toggleLike(post.id)}
+                      onLike={(reaction) => actions.toggleLike(post.id, reaction)}
                       onSave={() => unsave(post.id)}
                       onComment={(delta) => actions.bumpCommentCount(post.id, typeof delta === "number" ? delta : 1)}
                       onDelete={() => actions.deletePost(post.id)}
@@ -133,7 +133,7 @@ export default function SavedPostsScreen({ currentUserId, hideHeader = false }) 
                       liked={actions.likedPosts.has(post.id)}
                       saved
                       isOwner={isOwner}
-                      onLike={() => actions.toggleLike(post.id)}
+                      onLike={(reaction) => actions.toggleLike(post.id, reaction)}
                       onSave={() => unsave(post.id)}
                       onCommentCountChange={(delta) => actions.bumpCommentCount(post.id, delta)}
                       onEdit={(body) => actions.editPost(post.id, body)}

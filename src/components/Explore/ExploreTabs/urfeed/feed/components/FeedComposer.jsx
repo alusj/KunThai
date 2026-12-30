@@ -25,6 +25,9 @@ import {
   MAX_EXPLORE_VIDEO_BYTES,
   SPACE_IDENTITY_TYPE,
   removeExploreVideoUpload,
+  startPostAudio,
+  startPostImage,
+  startPostVideo,
   uploadExploreVideoForReview,
 } from "../../../../../../Backend/services/exploreService";
 import { guardGuestAction } from "../../../../../../Backend/services/guestModeService";
@@ -41,6 +44,8 @@ import { formatVideoMb } from "../../../../../../Backend/services/media/videoTri
 import { canCompressVideosNatively } from "../../../../../../Backend/services/media/nativeVideoCompression";
 import { prepareClipForUpload } from "../../../../../../Backend/services/media/clipPreparation";
 import { beginHeavyUpload } from "../../../../../../Backend/services/uploadActivity";
+import { holdEarlyUploads } from "../../../../../../Backend/services/media/earlyUpload";
+import { useEarlyUploads } from "../../../../../../Backend/hooks/useEarlyUploads";
 import { optimizeImageFile } from "../../../../../../Backend/services/marketplace/imageOptimization";
 import useBodyScrollLock from "../../../../../shared/useBodyScrollLock";
 import { getAdvertObjectiveRequirement, hasAdvertCoordinates } from "../../../../shared/advertUtils";
@@ -486,6 +491,16 @@ export default function FeedComposer({ profile, creating, onSubmit }) {
     videoPrepRef.current = null;
     setVideoCheck(null);
   }, [videoPreview]);
+  // The photo and clip exactly as they will be posted, once they are ready:
+  // they go up while the caption is still being written.
+  const [readyImageFile, setReadyImageFile] = useState(null);
+  const [readyVideoFile, setReadyVideoFile] = useState(null);
+  useEarlyUploads([
+    [imagePreview ? readyImageFile : null, startPostImage],
+    [videoPreview ? readyVideoFile : null, startPostVideo],
+    // Not a recording left in an unfinished draft while the composer is shut.
+    [open ? audioPreview : null, startPostAudio],
+  ]);
   const voicePhotosInputRef = useRef(null);
   const textareaRef = useRef(null);
   const returnedFromAreaRef = useRef(false);
@@ -1047,8 +1062,10 @@ export default function FeedComposer({ profile, creating, onSubmit }) {
     const id = videoPrepIdRef.current + 1;
     videoPrepIdRef.current = id;
     const seconds = Math.max(0.5, clipEnd - clipStart);
+    setReadyVideoFile(null);
     if (!canCompressVideosNatively()) {
       videoPrepRef.current = null;
+      if (file.size <= MAX_EXPLORE_VIDEO_BYTES) setReadyVideoFile(file);
       setVideoCheck({ status: file.size > MAX_EXPLORE_VIDEO_BYTES ? "too-large" : "ready", bytes: file.size, seconds });
       return;
     }
@@ -1081,7 +1098,10 @@ export default function FeedComposer({ profile, creating, onSubmit }) {
         bytes,
         seconds: prepared.compressed && prepared.durationSeconds ? prepared.durationSeconds : seconds,
       });
-      if (!tooLarge) return;
+      if (!tooLarge) {
+        setReadyVideoFile(prepared.compressed ? prepared.file : file);
+        return;
+      }
       const reason = String(prepared.error || "").slice(0, 140);
       setFeedback(prepared.outputBytes
         ? i18nText("videoScreening.tooLarge", { size: formatVideoMb(bytes), limit: MAX_EXPLORE_VIDEO_MB })
@@ -1147,6 +1167,7 @@ export default function FeedComposer({ profile, creating, onSubmit }) {
     if (provisional) {
       videoPrepIdRef.current += 1;
       videoPrepRef.current = null;
+      setReadyVideoFile(null);
       setVideoCheck({ status: "checking", bytes: 0, seconds: 0 });
     } else {
       screenVideoClip(file, clipStart, clipEnd);
@@ -1170,9 +1191,11 @@ export default function FeedComposer({ profile, creating, onSubmit }) {
       return { blobUrl, nextPreview, uploadFile };
     })();
     imagePrepRef.current = prep;
+    setReadyImageFile(null);
     prep.then(({ nextPreview, uploadFile }) => {
       if (imagePrepRef.current !== prep) return;
       originalImageFileRef.current = uploadFile;
+      setReadyImageFile(uploadFile);
       setImagePreview((current) => (current === blobUrl ? nextPreview : current));
       setMediaMeta((current) => ({ ...current, imageName: uploadFile.name, imageType: uploadFile.type, imageSize: uploadFile.size }));
     }).catch((prepError) => {
@@ -2129,6 +2152,8 @@ export default function FeedComposer({ profile, creating, onSubmit }) {
         post_controls: isAdvertMode ? null : postControls,
       };
 
+      // Posting goes on after this screen has closed.
+      holdEarlyUploads([postDraft.image_file, readyVideoFile, postDraft.audio_url]);
       setFeedback("");
       setPostingStage("preparing");
       setPostingProgress(5);

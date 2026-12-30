@@ -311,6 +311,8 @@ const preview = {
   nameChanges: [
     { id: "n1", userId: "user-1", publicUserId: "KTU-7F31-90C2-AB10", username: "mohamed", displayName: "Mohamed Kamara", avatarUrl: "", approvedName: "Mohamed Kamara",
       oldName: "Mohamed Kamara", newName: "Freetown Bank Support", newAvatarUrl: "", legalName: "Mohamed Sorie Kamara", status: "pending", reason: "reserved_word", userReason: "I now manage the help page for the bank.",
+      proofCount: 2, proof: [{ id: "p1", storagePath: "preview", mimeType: "image/jpeg", sizeBytes: 412000, status: "active", createdAt: daysAgo(1) },
+        { id: "p2", storagePath: "preview", mimeType: "application/pdf", sizeBytes: 188000, status: "active", createdAt: daysAgo(1) }],
       note: "", decidedBy: "", createdAt: daysAgo(1), decidedAt: null, canDecide: true, canUndo: false },
     { id: "n2", userId: "u22", publicUserId: "KTU-1C0D-77EE-AB12", username: "kemoh", displayName: "Kemoh Sessay", avatarUrl: "", approvedName: "Kemoh Sesay",
       oldName: "Kemoh Sesay", newName: "Kemoh Sessay", newAvatarUrl: "", legalName: "", status: "instant", reason: "spelling",

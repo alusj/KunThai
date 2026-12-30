@@ -48,7 +48,7 @@ export default function Discover({ connectionState, currentUserId, onOpenContact
   if (!items.length) {
     return (
       <>
-        <ImportContactsCard currentUserId={currentUserId} onOpenContacts={onOpenContacts} />
+        <ImportContactsCard currentUserId={currentUserId} onOpenContacts={onOpenContacts} onViewProfile={onViewProfile} />
         <EmptyState title={i18nText("ui.literals.k274b8df4761d")} message={i18nText("ui.literals.k523bcdc17445")} />
       </>
     );
@@ -56,7 +56,7 @@ export default function Discover({ connectionState, currentUserId, onOpenContact
 
   return (
     <>
-      <ImportContactsCard currentUserId={currentUserId} onOpenContacts={onOpenContacts} />
+      <ImportContactsCard currentUserId={currentUserId} onOpenContacts={onOpenContacts} onViewProfile={onViewProfile} />
       <div className="mb-3 flex justify-end">
         <SuggestionFilterMenu value={filter} onChange={changeFilter} />
       </div>

@@ -1,20 +1,18 @@
 import { useEffect, useState } from "react";
-import { HiCheck, HiOutlineArrowPath, HiOutlineCog6Tooth, HiOutlineDevicePhoneMobile, HiOutlineLockClosed, HiOutlineUserGroup } from "react-icons/hi2";
+import { HiOutlineArrowPath, HiOutlineCog6Tooth, HiOutlineDevicePhoneMobile, HiOutlineLockClosed, HiOutlineUserGroup } from "react-icons/hi2";
 
 import { checkContactsAgain, findMyContacts, findPastedNumbers, useContactsOnKunThai } from "../../../../../Backend/hooks/useContactsOnKunThai";
-import { useExploreFollows } from "../../../../../Backend/hooks/useExploreFollows";
 import { parsePastedNumbers } from "../../../../../Backend/services/explore/contactMatching";
+import { saveContactsAnswer } from "../../../../../Backend/services/explore/contactsConsent";
 import { chooseMoreContacts, openContactsSettings } from "../../../../../Backend/services/explore/contactsService";
-import { isIdentityFollowed } from "../../../../../Backend/services/explore/followState";
 import { guardGuestAction } from "../../../../../Backend/services/guestModeService";
-import { showToast } from "../../../../../Backend/services/toastService";
 import { getActiveCountryProfile } from "../../../../../data/globalCountryProfiles";
 import { useI18n } from "../../../../../i18n";
 import { CountryPickerButton } from "../../../../shared/PhoneCountryField";
-import Avatar from "../../../shared/Avatar";
 import EmptyState from "../../../shared/EmptyState";
 import ErrorState from "../../../shared/ErrorState";
-import UserVerificationBadge from "../../../shared/verification/UserVerificationBadge";
+import ContactRow from "./ContactRow";
+import { useConnectContact } from "./useConnectContact";
 
 // "Your contacts on KunThai": everybody in the phone's address book who has an
 // account, each shown the way they are saved in the phone beside the account
@@ -22,8 +20,7 @@ import UserVerificationBadge from "../../../shared/verification/UserVerification
 export default function ContactsScreen({ currentUserId, onViewProfile }) {
   const { t } = useI18n();
   const { access, failed, people, refreshing, status, total } = useContactsOnKunThai(currentUserId);
-  const { followedUsers, toggleFollow } = useExploreFollows(currentUserId);
-  const [connecting, setConnecting] = useState(() => new Set());
+  const { connect, isConnected, isConnecting } = useConnectContact(currentUserId);
 
   // Contacts switched on in the phone's Settings: carry on without another tap.
   useEffect(() => {
@@ -37,26 +34,13 @@ export default function ContactsScreen({ currentUserId, onViewProfile }) {
 
   function start() {
     if (guardGuestAction("follow", "profile")) return;
+    saveContactsAnswer(window.localStorage, currentUserId, "yes");
     findMyContacts(currentUserId);
   }
 
   async function addMore() {
     await chooseMoreContacts().catch(() => {});
     findMyContacts(currentUserId);
-  }
-
-  async function connect(person) {
-    if (connecting.has(person.userId)) return;
-    setConnecting((current) => new Set(current).add(person.userId));
-    try {
-      if (await toggleFollow({ identityType: "profile", identityId: person.userId })) showToast("You're now connected", "success");
-    } finally {
-      setConnecting((current) => {
-        const next = new Set(current);
-        next.delete(person.userId);
-        return next;
-      });
-    }
   }
 
   // Grouped by how things stood when the contacts were checked, so a row does
@@ -112,8 +96,8 @@ export default function ContactsScreen({ currentUserId, onViewProfile }) {
                 {group.people.map((person) => (
                   <ContactRow
                     key={person.userId}
-                    busy={connecting.has(person.userId)}
-                    connected={isIdentityFollowed(followedUsers, { identityType: "profile", identityId: person.userId })}
+                    busy={isConnecting(person)}
+                    connected={isConnected(person)}
                     onConnect={() => connect(person)}
                     onOpen={() => onViewProfile?.({ userId: person.userId, displayName: person.displayName, username: person.username, avatarUrl: person.avatarUrl })}
                     person={person}
@@ -149,51 +133,6 @@ export default function ContactsScreen({ currentUserId, onViewProfile }) {
         <span>{t("importContacts.privacy")}</span>
       </p>
     </div>
-  );
-}
-
-function ContactRow({ busy, connected, onConnect, onOpen, person }) {
-  const { t } = useI18n();
-  const account = person.displayName || person.username || person.publicUserId;
-  const savedAs = person.contactName || account;
-  const sameName = savedAs.trim().toLowerCase() === account.trim().toLowerCase();
-  const handle = person.username ? `@${person.username}` : person.publicUserId;
-
-  return (
-    <li className="flex items-center gap-3 pr-3 sm:pr-4">
-      <button type="button" onClick={onOpen} className="flex min-w-0 flex-1 items-center gap-3 py-3 pl-3 text-left sm:py-4 sm:pl-4">
-        <Avatar name={account} src={person.avatarUrl} size="lg" />
-        <span className="min-w-0 flex-1">
-          <span className="flex min-w-0 items-center gap-1">
-            <span dir="auto" className="line-clamp-2 min-w-0 break-words text-base font-black leading-5 text-slate-950">{savedAs}</span>
-            {sameName ? <UserVerificationBadge userId={person.userId} fallbackVerified={person.verified} interactive={false} /> : null}
-          </span>
-          {sameName ? null : (
-            <span className="mt-0.5 flex min-w-0 items-center gap-1">
-              <span dir="auto" className="line-clamp-2 min-w-0 break-words text-sm font-bold leading-5 text-sky-700">{account}</span>
-              <UserVerificationBadge userId={person.userId} fallbackVerified={person.verified} interactive={false} />
-            </span>
-          )}
-          {handle && handle !== account ? <span className="block truncate text-xs font-semibold leading-5 text-slate-500">{handle}</span> : null}
-          <span dir="ltr" className="block truncate text-xs font-semibold leading-5 text-slate-500 rtl:text-right">{person.contactValue}</span>
-        </span>
-      </button>
-      {/* Both take the same place, so nothing in the list moves after a tap. */}
-      <span className="grid flex-none items-center justify-items-center">
-        <span className={`col-start-1 row-start-1 inline-flex items-center gap-1 text-xs font-black text-slate-600 ${connected ? "" : "invisible"}`}>
-          <HiCheck className="text-sm" />
-          {t("connections.connected")}
-        </span>
-        <button
-          type="button"
-          onClick={onConnect}
-          disabled={busy}
-          className={`kt-pressable col-start-1 row-start-1 h-10 w-full rounded-full bg-slate-950 px-4 text-xs font-black text-white disabled:opacity-60 ${connected ? "invisible" : ""}`}
-        >
-          {t("ui.literals.kb65463cb6a42")}
-        </button>
-      </span>
-    </li>
   );
 }
 

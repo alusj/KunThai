@@ -1,0 +1,344 @@
+/* The card that shows what a screenshot does in KunThai. One run: the flash,
+   the button, the finger, the form; then again. */
+
+.kt-yv-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 1445;
+  display: grid;
+  place-items: center;
+  padding: calc(var(--kt-safe-area-top) + 16px) 20px calc(var(--kt-safe-area-bottom) + 16px);
+  overflow-y: auto;
+  background: rgb(2 20 16 / 0.62);
+  animation: kt-yv-fade 260ms ease both;
+}
+
+.kt-yv-card {
+  width: min(100%, 340px);
+  padding: 14px 14px 16px;
+  border-radius: 28px;
+  background: #fff;
+  color: #0f172a;
+  text-align: center;
+  outline: none;
+  box-shadow: 0 30px 60px -20px rgb(0 0 0 / 0.55);
+  animation: kt-yv-rise 420ms cubic-bezier(0.2, 0.9, 0.3, 1.08) both;
+}
+
+.kt-yv-card h2 {
+  margin-top: 16px;
+  font-size: 19px;
+  font-weight: 900;
+  line-height: 1.25;
+}
+
+.kt-yv-card > p {
+  margin: 6px 4px 0;
+  color: #475569;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+.kt-yv-card > button {
+  width: 100%;
+  margin-top: 16px;
+  padding: 14px 20px;
+  border-radius: 18px;
+  background: #020617;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 900;
+  opacity: 0;
+  transform: translateY(8px);
+  transition: opacity 260ms ease, transform 320ms cubic-bezier(0.2, 0.9, 0.3, 1.1);
+}
+
+.kt-yv-card > button[data-ready] {
+  opacity: 1;
+  transform: none;
+}
+
+/* ---- The little phone ------------------------------------------------- */
+
+.kt-yv-stage {
+  position: relative;
+  height: 216px;
+  overflow: hidden;
+  border-radius: 20px;
+  background: #e3efea;
+  direction: ltr;
+}
+
+.kt-yv-phone {
+  position: absolute;
+  left: 50%;
+  top: 18px;
+  width: 158px;
+  height: 230px;
+  margin-left: -79px;
+  padding: 14px 10px;
+  overflow: hidden;
+  border-radius: 22px;
+  background: #05231c;
+  box-shadow: 0 0 0 4px #03170f, 0 18px 30px -14px rgb(3 23 15 / 0.55);
+  animation: kt-yv-shutter var(--run) ease infinite;
+}
+
+.kt-yv-post {
+  height: 86px;
+  margin-bottom: 9px;
+  padding: 8px;
+  border-radius: 12px;
+  background: #11493b;
+}
+
+.kt-yv-post i {
+  display: block;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #2f7a65;
+}
+
+.kt-yv-post b {
+  display: block;
+  height: 40px;
+  margin-top: 7px;
+  border-radius: 7px;
+  background: #1c5f4e;
+}
+
+.kt-yv-flash {
+  position: absolute;
+  inset: 0;
+  background: #fff;
+  opacity: 0;
+  animation: kt-yv-flash var(--run) linear infinite;
+}
+
+.kt-yv-pill {
+  position: absolute;
+  left: 9px;
+  right: 9px;
+  top: 82px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px;
+  border: 3px solid #fff;
+  border-radius: 14px;
+  background: #020617;
+  color: #fff;
+  animation: kt-yv-pill var(--run) cubic-bezier(0.2, 0.9, 0.3, 1) infinite both;
+}
+
+.kt-yv-pill span {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 8px;
+  background: #38bdf8;
+  color: #020617;
+}
+
+.kt-yv-pill em {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.kt-yv-pill em svg {
+  flex: none;
+  color: #bae6fd;
+}
+
+.kt-yv-form {
+  position: absolute;
+  left: 9px;
+  right: 9px;
+  top: 58px;
+  padding: 10px;
+  border-radius: 14px;
+  background: #fff;
+  animation: kt-yv-form var(--run) cubic-bezier(0.2, 0.9, 0.3, 1.1) infinite both;
+}
+
+.kt-yv-form u {
+  display: block;
+  width: 54px;
+  height: 7px;
+  border-radius: 4px;
+  background: #0f172a;
+}
+
+.kt-yv-form div {
+  display: flex;
+  gap: 7px;
+  margin-top: 9px;
+}
+
+.kt-yv-form div i {
+  flex: none;
+  width: 24px;
+  height: 38px;
+  border: 2px solid #38bdf8;
+  border-radius: 6px;
+  background: #11493b;
+}
+
+.kt-yv-form div p {
+  flex: 1;
+  margin: 0;
+  padding: 7px;
+  border-radius: 8px;
+  background: #f1f5f9;
+}
+
+.kt-yv-form div b {
+  display: block;
+  height: 5px;
+  border-radius: 3px;
+  background: #94a3b8;
+  transform-origin: left;
+  animation: kt-yv-type var(--run) linear infinite both;
+}
+
+.kt-yv-form div b + b {
+  width: 62%;
+  margin-top: 6px;
+  animation-name: kt-yv-type-late;
+}
+
+.kt-yv-form s {
+  display: block;
+  height: 15px;
+  margin-top: 9px;
+  border-radius: 8px;
+  background: #020617;
+}
+
+.kt-yv-finger {
+  position: absolute;
+  left: 50%;
+  top: 126px;
+  margin-left: 14px;
+  color: #0f172a;
+  animation: kt-yv-finger var(--run) cubic-bezier(0.3, 0, 0.2, 1) infinite both;
+}
+
+.kt-yv-finger svg {
+  display: block;
+  fill: #fff;
+  filter: drop-shadow(0 3px 6px rgb(0 0 0 / 0.35));
+}
+
+.kt-yv-finger::before {
+  content: "";
+  position: absolute;
+  left: -9px;
+  top: -13px;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: rgb(56 189 248 / 0.55);
+  opacity: 0;
+  animation: kt-yv-ring var(--run) ease-out infinite;
+}
+
+html.dark .kt-yv-card {
+  background: #0f172a;
+  color: #f8fafc;
+}
+
+html.dark .kt-yv-card > p {
+  color: #cbd5e1;
+}
+
+html.dark .kt-yv-card > button {
+  background: #f8fafc;
+  color: #020617;
+}
+
+html.dark .kt-yv-stage {
+  background: #1e3a33;
+}
+
+@keyframes kt-yv-fade { from { opacity: 0; } }
+
+@keyframes kt-yv-rise { from { opacity: 0; transform: translateY(24px) scale(0.94); } }
+
+@keyframes kt-yv-shutter {
+  0%, 11% { transform: none; }
+  15% { transform: scale(0.965); }
+  24%, 100% { transform: none; }
+}
+
+@keyframes kt-yv-flash {
+  0%, 11% { opacity: 0; }
+  13.5% { opacity: 0.96; }
+  25%, 100% { opacity: 0; }
+}
+
+@keyframes kt-yv-pill {
+  0%, 27% { opacity: 0; transform: translateY(-12px) scale(0.8); }
+  36%, 53% { opacity: 1; transform: none; }
+  56% { opacity: 1; transform: scale(0.94); }
+  60% { opacity: 1; transform: none; }
+  66%, 100% { opacity: 0; transform: scale(0.96); }
+}
+
+@keyframes kt-yv-finger {
+  0%, 40% { opacity: 0; transform: translate(46px, 60px); }
+  51% { opacity: 1; transform: none; }
+  56% { opacity: 1; transform: scale(0.86); }
+  61% { opacity: 1; transform: none; }
+  70%, 100% { opacity: 0; transform: translate(30px, 46px); }
+}
+
+@keyframes kt-yv-ring {
+  0%, 55% { opacity: 0; transform: scale(0.3); }
+  57% { opacity: 1; }
+  67%, 100% { opacity: 0; transform: scale(1.5); }
+}
+
+@keyframes kt-yv-form {
+  0%, 62% { opacity: 0; transform: translateY(70px); }
+  71%, 95% { opacity: 1; transform: none; }
+  100% { opacity: 0; transform: none; }
+}
+
+@keyframes kt-yv-type {
+  0%, 73% { transform: scaleX(0); }
+  81%, 100% { transform: none; }
+}
+
+@keyframes kt-yv-type-late {
+  0%, 81% { transform: scaleX(0); }
+  87%, 100% { transform: none; }
+}
+
+/* Without motion: the button after a screenshot, with the finger on it. */
+@media (prefers-reduced-motion: reduce) {
+  .kt-yv-layer,
+  .kt-yv-card,
+  .kt-yv-phone,
+  .kt-yv-pill,
+  .kt-yv-finger {
+    animation: none;
+  }
+
+  .kt-yv-flash,
+  .kt-yv-form,
+  .kt-yv-finger::before {
+    display: none;
+  }
+}

@@ -4,6 +4,26 @@
 
 export const MAX_CLIP_SECONDS = 15;
 
+// How close to its end a clip counts as finished. A player stops a hair short
+// of the length it gives, so waiting for the exact end could wait for ever.
+export const CLIP_END_SLACK_SECONDS = 0.02;
+
+const lengthsSeen = new WeakMap();
+
+// The clip's real length, remembered per player. An iPhone short of video
+// decoders gives a finished clip a length of almost nothing (0.000009 s): the
+// window then shrank to nothing and the clip stood still on its first picture
+// for good. A length only ever grows for the same file, so the longest is it.
+export function knownClipLength(video) {
+  if (!video) return 0;
+  const source = video.currentSrc || video.src || "";
+  const now = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
+  const seen = lengthsSeen.get(video);
+  const length = seen?.source === source ? Math.max(seen.length, now) : now;
+  if (length && length !== seen?.length) lengthsSeen.set(video, { source, length });
+  return length;
+}
+
 // { start, end } inside the real duration (when known), at most `maxSeconds`
 // long and at least half a second.
 export function clipWindow(rawStart, rawEnd, duration = 0, maxSeconds = MAX_CLIP_SECONDS) {
@@ -27,7 +47,7 @@ export function postClipRange(post) {
 
 // Video element handlers that keep playback inside the window and loop it.
 export function clipWindowHandlers(rawStart, rawEnd, maxSeconds = MAX_CLIP_SECONDS) {
-  const windowFor = (video) => clipWindow(rawStart, rawEnd, video?.duration, maxSeconds);
+  const windowFor = (video) => clipWindow(rawStart, rawEnd, knownClipLength(video), maxSeconds);
   return {
     onLoadedMetadata: (event) => {
       const video = event.currentTarget;

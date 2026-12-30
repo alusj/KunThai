@@ -2,9 +2,11 @@ import { useEffect, useState } from "react";
 import { Clock3, LoaderCircle } from "lucide-react";
 
 import { cancelNameChange, fetchMyNameChange, nameReasonReady, sendNameChangeReason } from "../../../../Backend/services/explore/nameChangeService";
+import { sendNameChangeProof } from "../../../../Backend/services/explore/nameChangeProof";
 import { shortErrorToast } from "../../../../Backend/services/friendlyErrorService";
 import { showToast } from "../../../../Backend/services/toastService";
 import { useI18n } from "../../../../i18n";
+import NameProofField from "./NameProofField";
 import NameReasonField from "./NameReasonField";
 
 // The name waiting for an officer (or just declined), above the profile form.
@@ -13,6 +15,7 @@ export default function NameChangeNotice({ version = "" }) {
   const [change, setChange] = useState(null);
   const [busy, setBusy] = useState(false);
   const [reason, setReason] = useState("");
+  const [proof, setProof] = useState([]);
 
   useEffect(() => {
     let alive = true;
@@ -25,6 +28,9 @@ export default function NameChangeNotice({ version = "" }) {
 
   // Sent from an older app version, or the connection dropped after saving.
   const needsReason = pending && !change.userReason;
+  // `proofCount` is missing until the server knows about proof.
+  const proofCount = Number(change.proofCount || 0);
+  const canAddProof = pending && change.proofCount === 0;
 
   async function sendReason() {
     setBusy(true);
@@ -33,6 +39,19 @@ export default function NameChangeNotice({ version = "" }) {
       setChange((current) => ({ ...current, userReason: reason.trim() }));
     } catch (error) {
       showToast(shortErrorToast(error, t("nameChange.reasonFailed")), "danger");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function sendProof() {
+    setBusy(true);
+    try {
+      const proofSent = await sendNameChangeProof(proof);
+      setProof([]);
+      setChange((current) => ({ ...current, proofCount: proofSent }));
+    } catch (error) {
+      showToast(shortErrorToast(error, t("nameChange.proofFailed")), "danger");
     } finally {
       setBusy(false);
     }
@@ -62,6 +81,13 @@ export default function NameChangeNotice({ version = "" }) {
           <>
             <NameReasonField value={reason} onChange={setReason} />
             <button type="button" onClick={sendReason} disabled={busy || !nameReasonReady(reason)} className="mt-2 min-h-11 w-full rounded-2xl bg-slate-950 px-4 text-sm font-black text-white disabled:bg-slate-300">{t("nameChange.reasonSend")}</button>
+          </>
+        ) : null}
+        {proofCount ? <p className="mt-0.5 text-xs font-semibold leading-5 opacity-80">{t("nameChange.proofSent", { count: proofCount })}</p> : null}
+        {canAddProof ? (
+          <>
+            <NameProofField files={proof} onChange={setProof} />
+            {proof.length ? <button type="button" onClick={sendProof} disabled={busy} className="mt-2 min-h-11 w-full rounded-2xl bg-slate-950 px-4 text-sm font-black text-white disabled:bg-slate-300">{t("nameChange.proofSend")}</button> : null}
           </>
         ) : null}
         {pending ? (

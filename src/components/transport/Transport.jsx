@@ -27,6 +27,8 @@ import TransportRegistrationTypeScreen from "./registration/TransportRegistratio
 import { latestSavedRegistration } from "../services/transportRegistrationResume";
 import { getOperatorDraft } from "../services/transportOperatorAccountService";
 import { getTransportCompanyDraft } from "../services/transportCompanyService";
+import { transportEarlyUploads } from "../services/transportPublicMediaService";
+import { useEarlyUploads } from "../../Backend/hooks/useEarlyUploads";
 import VerificationDetailsModal from "./verification/VerificationDetailsModal";
 import PassengerLiveTripHeaderCard from "./live/PassengerLiveTripHeaderCard";
 import OperatorHomeRequests from "./live/OperatorHomeRequests";
@@ -2455,6 +2457,9 @@ function OperatorInviteDocumentsScreen({ invite, onBack, onFile = NO_DOCUMENTS_O
   // A document KunThai already holds is shown as received and not asked for.
   const receivedField = (field) => Boolean(onFile.byRequirement?.[field.requirementKey]);
   const requiredDocuments = operatorInviteDocumentFields.filter((field) => !field.optional && !receivedField(field));
+
+  // Sent as soon as they are picked, so Submit has little left to wait for.
+  useEarlyUploads(transportEarlyUploads(documents, (key) => key === "operatorPhoto"));
 
   function markDocument(field, file) {
     setDocuments((current) => ({

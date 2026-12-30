@@ -14,6 +14,9 @@ import { t as i18nText } from "../../../../i18n/index";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../../../i18n/index.js";
 import { inlineErrorMessage } from "../../../../Backend/services/friendlyErrorService";
 import { optimizeImageFile } from "../../../../Backend/services/marketplace/imageOptimization";
+import { useProfilePhotoPreview } from "../profile/useProfilePhotoPreview";
+import { useEarlyUploads } from "../../../../Backend/hooks/useEarlyUploads";
+import { startProfileImage } from "../../../../Backend/services/explore/mediaService";
 import PhoneCountryField from "../../../shared/PhoneCountryField";
 import usePhoneInUse from "../../../../Backend/hooks/usePhoneInUse";
 import { isPhoneInUseError } from "../../../../Backend/services/phoneOwnershipService";
@@ -47,20 +50,19 @@ function normalizeWebsite(value) {
   return /^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `https://${text}`;
 }
 
-function fileToDataUrl(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ""));
-    reader.onerror = () => reject(new Error("Unable to read image."));
-    reader.readAsDataURL(file);
-  });
-}
-
 export default function SpaceCreateScreen({ hideHeader = false, onCreated }) {
   useUiLocale();
   // Creating the Space gets a button spinner and a success vibration.
   useActionFeedbackScope();
   const [form, setForm] = useState(INITIAL_FORM);
+  // The pictures stay files: shown from the phone, and sent as soon as they
+  // are picked, so Create has little left to wait for.
+  const shown = useProfilePhotoPreview(form);
+  const coverPicked = form.coverUrl instanceof Blob && Boolean(shown.coverUrl);
+  useEarlyUploads([
+    [form.avatarUrl, (file) => startProfileImage(file, "profile")],
+    [form.coverUrl, (file) => startProfileImage(file, "profile-cover")],
+  ]);
   // Contact phone country: the person's own country until they pick another.
   const [phoneCountry, setPhoneCountry] = useState(() => getActiveCountryProfile());
   const [fieldErrors, setFieldErrors] = useState({});
@@ -134,9 +136,9 @@ export default function SpaceCreateScreen({ hideHeader = false, onCreated }) {
     const file = event.target.files?.[0];
     if (!file) return;
     try {
-      // Phone photos are several MB: shrink before they become a data URL and
-      // an upload, so a big photo never stalls or fails Space creation.
-      updateField(field, await fileToDataUrl(await optimizeImageFile(file, field === "coverUrl" ? "cover" : "avatar")));
+      // Phone photos are several MB: shrink first, so a big photo never stalls
+      // or fails Space creation.
+      updateField(field, await optimizeImageFile(file, field === "coverUrl" ? "cover" : "avatar"));
     } catch (error) {
       setFeedback(inlineErrorMessage(error, i18nText("ui.literals.k46fb4c1c6a09")));
     } finally {
@@ -186,10 +188,10 @@ export default function SpaceCreateScreen({ hideHeader = false, onCreated }) {
 
       <form ref={formRef} onSubmit={submitSpace} noValidate className="rounded-[28px] border border-slate-200 bg-white p-5 shadow-sm">
         <div
-          className={`relative mb-5 h-32 overflow-hidden rounded-[24px] border border-slate-200 bg-slate-100 ${form.coverUrl?.startsWith("data:") ? "" : "kt-cover-empty"}`}
+          className={`relative mb-5 h-32 overflow-hidden rounded-[24px] border border-slate-200 bg-slate-100 ${coverPicked ? "" : "kt-cover-empty"}`}
           style={{
-            backgroundImage: form.coverUrl?.startsWith("data:")
-              ? `linear-gradient(120deg, rgba(15,23,42,0.10), rgba(255,255,255,0.12)), url("${form.coverUrl}")`
+            backgroundImage: coverPicked
+              ? `linear-gradient(120deg, rgba(15,23,42,0.10), rgba(255,255,255,0.12)), url("${shown.coverUrl}")`
               : "linear-gradient(120deg, #dff4ff 0%, #ffffff 52%, #eef2f7 100%)",
             backgroundSize: "cover",
             backgroundPosition: "center",
@@ -209,7 +211,7 @@ export default function SpaceCreateScreen({ hideHeader = false, onCreated }) {
             className="absolute bottom-3 left-3 rounded-full bg-white p-1 shadow-sm ring-4 ring-white/80"
             aria-label={i18nText("ui.literals.k3259c1700363")}
           >
-            <Avatar name={form.name || "Space"} src={form.avatarUrl} size="lg" />
+            <Avatar name={form.name || "Space"} src={shown.avatarUrl} size="lg" />
           </button>
           <input ref={avatarInputRef} type="file" accept="image/*" onChange={(event) => pickImage(event, "avatarUrl")} className="hidden" />
           <input ref={coverInputRef} type="file" accept="image/*" onChange={(event) => pickImage(event, "coverUrl")} className="hidden" />

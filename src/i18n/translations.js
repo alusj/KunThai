@@ -87,6 +87,8 @@ import { REGIONS } from "./regions";
 import { ADDRESS_BOOK } from "./addressBook";
 import { EXPLORE_VERIFICATION } from "./exploreVerification";
 import { NAME_CHANGE } from "./nameChange";
+import { REACTION_WORDS } from "./reactions";
+import { YOUR_VOICE_CARD } from "./yourVoiceCard";
 import { CONTACTS_IMPORT } from "./contactsImport";
 import { BADGE_REMOVAL } from "./badgeRemoval";
 import { PROFILE_PICTURES } from "./profilePictures";
@@ -60211,6 +60213,18 @@ for (const [locale, section] of Object.entries(EXPLORE_VERIFICATION)) {
 for (const [locale, section] of Object.entries(NAME_CHANGE)) {
   if (TRANSLATIONS[locale]) {
     TRANSLATIONS[locale].nameChange = section;
+  }
+}
+
+for (const [locale, section] of Object.entries(YOUR_VOICE_CARD)) {
+  if (TRANSLATIONS[locale]) {
+    TRANSLATIONS[locale].yourVoiceCard = section;
+  }
+}
+
+for (const [locale, section] of Object.entries(REACTION_WORDS)) {
+  if (TRANSLATIONS[locale]) {
+    TRANSLATIONS[locale].reactions = section;
   }
 }
 

@@ -13,9 +13,10 @@ import { getActiveCountryProfile } from "../../../data/globalCountryProfiles";
 import { uiText } from "../../../i18n/index.js";
 import { MAX_EXTRA_IMAGE_COUNT, MAX_VERTICAL_VIDEO_BYTES, validateVerticalMediaPackage } from "./verticalMediaValidation";
 import { withClipFragment } from "../media/videoClipUrl";
-import { prepareVideoForUpload } from "../media/nativeVideoCompression";
+import { prepareVideoOnce } from "../media/prepareVideoOnce";
+import { holdEarlyUploads, startEarlyUpload, uploadOnce } from "../media/earlyUpload";
 import { assertBusinessCapacity, parseBusinessPlanError } from "../businessSubscriptionService";
-import { invalidateRegisteredBusinessesCache } from "./sellerRegistrationService";
+import { invalidateRegisteredBusinessesCache, readCachedActiveRegisteredBusinessId } from "./sellerRegistrationService";
 import { regionSelectionIds } from "../regions/regionModel";
 import { selectRegionScopedPromotions } from "../regions/regionService";
 import { isPromotionLive } from "./productPromotionState";
@@ -73,8 +74,40 @@ function throwOrEmpty(error, message) {
   throw new Error(error.message || message);
 }
 
+// Where each kind of listing keeps its media.
+const VERTICAL_MEDIA_FOLDERS = {
+  meal: { cover: "restaurant-menu/covers", gallery: "restaurant-menu/gallery", video: "restaurant-menu/videos" },
+  hotel: { cover: "hotel-gallery/covers", gallery: "hotel-gallery/images", video: "hotel-gallery/videos" },
+  property: { cover: "properties/covers", gallery: "properties/gallery", video: "properties/videos" },
+};
+
+const verticalVideoKey = (folder, trimStart, trimEnd) => `vertical:${folder}:${trimStart ?? ""}-${trimEnd ?? ""}`;
+
+// The cover, gallery photos and video of a meal, hotel or property, sent as
+// soon as they are picked while the listing is still being filled in.
+// `media` is the form (cover, extra photos, video and its chosen part);
+// returns the entries for useEarlyUploads.
+export function verticalMediaUploads(noun, media = {}) {
+  const folders = VERTICAL_MEDIA_FOLDERS[noun];
+  if (!folders) return [];
+  const businessId = readCachedActiveRegisteredBusinessId() || "listing";
+  const photo = (folder) => (file) =>
+    startEarlyUpload(file, `vertical:${folder}`, () => sendMarketplaceVerticalImage(file, businessId, folder));
+  const { videoFile, videoTrimStart, videoTrimEnd } = media;
+  return [
+    [media.coverImageFile, photo(folders.cover)],
+    ...Array.from(media.extraImageFiles || []).map((file) => [file, photo(folders.gallery)]),
+    [videoFile, (file) => startEarlyUpload(file, verticalVideoKey(folders.video, videoTrimStart, videoTrimEnd), () =>
+      sendVerticalClip(file, businessId, folders.video, videoTrimStart, videoTrimEnd)), `${videoTrimStart ?? ""}-${videoTrimEnd ?? ""}`],
+  ];
+}
+
 export async function uploadMarketplaceVerticalImage(file, businessId, folder = "verticals") {
   if (!file) return "";
+  return uploadOnce(file, `vertical:${folder}`, () => sendMarketplaceVerticalImage(file, businessId, folder));
+}
+
+async function sendMarketplaceVerticalImage(file, businessId, folder) {
   const { data: userData, error: userError } = await supabase.auth.getUser();
   if (userError || !userData?.user?.id) throw new Error("Sign in before uploading business images.");
   // Downscale + re-encode before upload to keep Storage and Egress down.
@@ -104,10 +137,23 @@ export async function uploadMarketplaceVerticalVideo(file, businessId, folder = 
   }
 }
 
+// In the app the video is compressed on the phone first (just the trimmed
+// part, 720p at ~1.2 Mbps); otherwise the original plus the chosen window, as
+// on Explore.
+async function sendVerticalClip(file, businessId, folder, trimStart, trimEnd) {
+  const prepared = await prepareVideoOnce(file, { trimStart, trimEnd, maxBytes: MAX_VERTICAL_VIDEO_BYTES, profile: "product" });
+  if (Number(prepared.file?.size || 0) >= MAX_VERTICAL_VIDEO_BYTES) {
+    throw Object.assign(new Error("This video could not be made small enough to add. Trim a shorter part and try again."), { code: "MEDIA_TOO_LARGE" });
+  }
+  const publicUrl = await uploadMarketplaceVerticalVideo(prepared.file, businessId, folder);
+  return { publicUrl, trimStart: prepared.trimStart, trimEnd: prepared.trimEnd };
+}
+
 // Uploads what the seller picked and keeps the rest of the listing's current
 // media (`existing`): a new gallery photo or video added while editing no
 // longer wipes the cover, the other photos or the video.
 async function uploadVerticalMediaPackage(businessId, input, folders, onProgress, existing = {}) {
+  holdEarlyUploads([input.coverImageFile, ...Array.from(input.extraImageFiles || []), input.videoFile]);
   onProgress?.("cover");
   const coverUrl = input.coverImageFile
     ? await uploadMarketplaceVerticalImage(input.coverImageFile, businessId, folders.cover)
@@ -119,16 +165,12 @@ async function uploadVerticalMediaPackage(businessId, input, folders, onProgress
     extraUrls.push(await uploadMarketplaceVerticalImage(file, businessId, folders.gallery));
   }
   onProgress?.("video");
-  // In the app the video is compressed on the phone first (just the trimmed
-  // part, 720p at ~1.2 Mbps); otherwise the original plus the chosen
-  // window, as on Explore.
   let videoUrl = existing.video || "";
   if (input.videoFile) {
-    const prepared = await prepareVideoForUpload(input.videoFile, { trimStart: input.videoTrimStart, trimEnd: input.videoTrimEnd, maxBytes: MAX_VERTICAL_VIDEO_BYTES, profile: "product" });
-    if (Number(prepared.file?.size || 0) >= MAX_VERTICAL_VIDEO_BYTES) {
-      throw new Error("This video could not be made small enough to add. Trim a shorter part and try again.");
-    }
-    videoUrl = withClipFragment(await uploadMarketplaceVerticalVideo(prepared.file, businessId, folders.video), prepared.trimStart, prepared.trimEnd);
+    const { videoFile, videoTrimStart, videoTrimEnd } = input;
+    const sent = await uploadOnce(videoFile, verticalVideoKey(folders.video, videoTrimStart, videoTrimEnd), () =>
+      sendVerticalClip(videoFile, businessId, folders.video, videoTrimStart, videoTrimEnd));
+    videoUrl = withClipFragment(sent.publicUrl, sent.trimStart, sent.trimEnd);
   }
   return [coverUrl, extraUrls, videoUrl];
 }
@@ -177,7 +219,7 @@ export async function saveRestaurantMenuItem(businessId, input = {}, onProgress)
   const existingMeal = { cover: input.image_url || "", gallery: input.image_urls || [], video: input.video_url || "" };
   if (!input.id || hasNewMedia) await validateVerticalMediaPackage({ ...input, coverImageUrl: input.coverImageUrl || existingMeal.cover });
   const [imageUrl, imageUrls, videoUrl] = hasNewMedia || !input.id
-    ? await uploadVerticalMediaPackage(businessId, input, { cover: "restaurant-menu/covers", gallery: "restaurant-menu/gallery", video: "restaurant-menu/videos" }, onProgress, input.id ? existingMeal : {})
+    ? await uploadVerticalMediaPackage(businessId, input, VERTICAL_MEDIA_FOLDERS.meal, onProgress, input.id ? existingMeal : {})
     : [input.image_url || "", input.image_urls || [], input.video_url || ""];
   onProgress?.("save");
   const payload = {
@@ -237,7 +279,7 @@ export async function fetchHotelWorkspace(businessId) {
 export async function saveHotelMediaPackage(businessId, input = {}, onProgress) {
   onProgress?.("prepare");
   await validateVerticalMediaPackage(input);
-  const [coverUrl, extraUrls, videoUrl] = await uploadVerticalMediaPackage(businessId, input, { cover: "hotel-gallery/covers", gallery: "hotel-gallery/images", video: "hotel-gallery/videos" }, onProgress);
+  const [coverUrl, extraUrls, videoUrl] = await uploadVerticalMediaPackage(businessId, input, VERTICAL_MEDIA_FOLDERS.hotel, onProgress);
   onProgress?.("save");
   const rows = [coverUrl, ...extraUrls].map((imageUrl, index) => ({
     business_id: businessId,
@@ -318,7 +360,7 @@ export async function savePropertyListing(businessId, input = {}, onProgress) {
   const existingProperty = { cover: input.image_urls?.[0] || "", gallery: input.image_urls?.slice(1) || [], video: input.video_url || "" };
   if (!input.id || hasNewMedia) await validateVerticalMediaPackage({ ...input, coverImageUrl: input.coverImageUrl || existingProperty.cover });
   const [coverUrl, extraUrls, videoUrl] = hasNewMedia || !input.id
-    ? await uploadVerticalMediaPackage(businessId, input, { cover: "properties/covers", gallery: "properties/gallery", video: "properties/videos" }, onProgress, input.id ? existingProperty : {})
+    ? await uploadVerticalMediaPackage(businessId, input, VERTICAL_MEDIA_FOLDERS.property, onProgress, input.id ? existingProperty : {})
     : [input.image_urls?.[0] || "", input.image_urls?.slice(1) || [], input.video_url || ""];
   onProgress?.("save");
   const imageUrls = [coverUrl, ...extraUrls];

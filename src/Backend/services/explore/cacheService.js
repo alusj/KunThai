@@ -1,6 +1,7 @@
 export const POSTS_STORAGE_PREFIX = "explore-posts";
 export const LIKE_STORAGE_KEY = "explore-liked-posts";
 export const SAVE_STORAGE_KEY = "explore-saved-posts";
+export const MY_REACTIONS_STORAGE_KEY = "explore-my-reactions";
 export const HIDE_STORAGE_KEY = "explore-hidden-posts";
 export const EXPLORE_CACHE_EVENT = "explore-cache-updated";
 const MAX_STORED_POSTS = 50;

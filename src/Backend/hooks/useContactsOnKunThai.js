@@ -13,6 +13,9 @@ const EMPTY = Object.freeze({ userId: "", status: "idle", access: "", people: []
 
 let state = EMPTY;
 let run = 0;
+let checkedAt = 0;
+// A visit to Connections checks again by itself after this long.
+const RECHECK_MS = 30 * 60 * 1000;
 const listeners = new Set();
 
 function set(next) {
@@ -37,7 +40,9 @@ async function find(userId, load) {
   set({ ...(before ? {} : EMPTY), userId, status: before ? "ready" : "reading", refreshing: true, failed: false });
   try {
     const result = await load();
-    if (mine === run) set({ ...result, refreshing: false });
+    if (mine !== run) return;
+    checkedAt = Date.now();
+    set({ ...result, refreshing: false });
   } catch (error) {
     if (mine !== run) return;
     // The browser's list closed without choosing anybody.
@@ -67,6 +72,13 @@ export function findMyContacts(userId) {
       people: await findPeopleOnKunThai(book),
     };
   });
+}
+
+// A later visit to Connections, for people who already said yes.
+export function refreshMyContacts(userId) {
+  const mine = state.userId === userId;
+  if (mine && (state.refreshing || (state.status === "ready" && Date.now() - checkedAt < RECHECK_MS))) return;
+  findMyContacts(userId);
 }
 
 // Numbers typed or pasted in a browser that cannot read contacts.

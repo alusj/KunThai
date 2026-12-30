@@ -2,6 +2,7 @@ import { requireCountryFeature } from "../../../data/globalFeatureAvailability.j
 import supabase from "../../lib/supabaseClient";
 import { isMissingTable } from "./errors";
 import { prepareMedia } from "../media/prepareMedia";
+import { startEarlyUpload, uploadOnce } from "../media/earlyUpload";
 
 const USER_CARE_TABLE = "user_care_feedback";
 const VOICE_BUCKET = "user-care-voice-notes";
@@ -83,6 +84,25 @@ async function uploadAttachment(bucket, path, file) {
   return path;
 }
 
+// A screenshot or voice note, usually already sent from when it was added
+// (startCareAttachment). Resolves with { bucket, path }.
+async function sendCareAttachment(userId, picked, kind) {
+  // A screenshot is resized and loses its location before it is sent.
+  const file = kind === "image" ? await prepareMedia(picked, "care") : picked;
+  const problem = validateUserCareAttachment(file, kind);
+  if (problem) throw Object.assign(new Error(problem), { code: "MEDIA_TOO_LARGE" });
+  const bucket = kind === "image" ? SCREENSHOT_BUCKET : VOICE_BUCKET;
+  const path = `user-care/${userId}/${createFeedbackId()}.${extensionFor(file, kind === "image" ? "png" : "webm")}`;
+  await uploadAttachment(bucket, path, file);
+  return { bucket, path };
+}
+
+export const startCareAttachment = (file, kind) => startEarlyUpload(file, `care:${kind}`, async () => {
+  const userId = await currentCareUserId();
+  if (!userId) throw new Error("Sign in to send feedback to KunThai.");
+  return sendCareAttachment(userId, file, kind);
+});
+
 async function removeAttachments(items = []) {
   await Promise.all(items.map(({ bucket, path }) => supabase.storage.from(bucket).remove([path]).catch(() => null)));
 }
@@ -120,14 +140,11 @@ export async function createUserCareFeedback(input = {}) {
   if (input.screenshot || input.voiceNote) requireCountryFeature("media_uploads");
   const title = String(input.title || "").trim().slice(0, 120);
   const message = String(input.message || "").trim().slice(0, 2000);
-  // Resized and without its location before it is checked and sent.
-  const screenshot = input.screenshot ? await prepareMedia(input.screenshot, "care") : null;
+  const screenshot = input.screenshot || null;
   const voiceNote = input.voiceNote || null;
 
   if (!title) throw new Error("Add a title for your feedback.");
   if (!message && !screenshot && !voiceNote) throw new Error("Add a message, screenshot, or voice note.");
-  const screenshotError = validateUserCareAttachment(screenshot, "image");
-  if (screenshotError) throw new Error(screenshotError);
   const voiceError = validateUserCareAttachment(voiceNote, "audio");
   if (voiceError) throw new Error(voiceError);
 
@@ -138,14 +155,14 @@ export async function createUserCareFeedback(input = {}) {
     let screenshotPath = "";
     let voiceNotePath = "";
     if (screenshot) {
-      screenshotPath = `user-care/${user.id}/${feedbackId}.${extensionFor(screenshot, "png")}`;
-      await uploadAttachment(SCREENSHOT_BUCKET, screenshotPath, screenshot);
-      uploaded.push({ bucket: SCREENSHOT_BUCKET, path: screenshotPath });
+      const sent = await uploadOnce(screenshot, "care:image", () => sendCareAttachment(user.id, screenshot, "image"));
+      screenshotPath = sent.path;
+      uploaded.push(sent);
     }
     if (voiceNote) {
-      voiceNotePath = `user-care/${user.id}/${feedbackId}.${extensionFor(voiceNote, "webm")}`;
-      await uploadAttachment(VOICE_BUCKET, voiceNotePath, voiceNote);
-      uploaded.push({ bucket: VOICE_BUCKET, path: voiceNotePath });
+      const sent = await uploadOnce(voiceNote, "care:audio", () => sendCareAttachment(user.id, voiceNote, "audio"));
+      voiceNotePath = sent.path;
+      uploaded.push(sent);
     }
 
     const payload = {

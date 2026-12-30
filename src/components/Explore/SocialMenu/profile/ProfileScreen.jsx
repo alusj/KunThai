@@ -211,7 +211,7 @@ export default function ProfileScreen({
     if (changes) setValues(nextValues);
     try {
       setSaving(true);
-      const nameAnswer = isSpace ? { reason: "" } : await confirmName(nextValues.displayName, nextValues.avatarUrl !== profile?.avatarUrl);
+      const nameAnswer = isSpace ? { reason: "", proof: [] } : await confirmName(nextValues.displayName, nextValues.avatarUrl !== profile?.avatarUrl);
       if (!nameAnswer) {
         // The current name stays; any other edit is still saved.
         const nameOnly = onlyNameEdited(nextValues, profile);
@@ -227,6 +227,7 @@ export default function ProfileScreen({
           userId: currentUserId || nextValues.userId || authProfile?.userId || "",
           unchanged: unchangedFields(nextValues, profile),
           nameReason: nameAnswer?.reason || "",
+          nameProof: nameAnswer?.proof || [],
         });
       setValues(updated);
       onProfileUpdate?.(updated);

@@ -1,3 +1,5 @@
+import { moveReaction, reactionKey, readMyReaction } from "../../../../Backend/services/explore/reactions.js";
+
 // Like/save/comment for a server list: the shared feed hook keeps the account's
 // reaction state and syncs it; the list's own counts move with it.
 export function buildListActions(list, reactions) {
@@ -7,9 +9,17 @@ export function buildListActions(list, reactions) {
   return {
     likedPosts: reactions.likedPosts,
     savedPosts: reactions.savedPosts,
-    toggleLike(postId) {
-      bump(postId, "likes_count", reactions.likedPosts.has(postId) ? -1 : 1);
-      reactions.toggleLike(postId);
+    // reaction: the emoji chosen by holding Like; a plain tap has none.
+    toggleLike(postId, reaction) {
+      const chosen = reactionKey(reaction);
+      const liked = reactions.likedPosts.has(postId);
+      const before = liked ? readMyReaction(postId) : "";
+      const after = chosen || (liked ? "" : "like");
+      if (reactions.toggleLike(postId, chosen) === false) return;
+      list.patchPost(postId, (post) => ({
+        likes_count: Math.max(0, Number(post.likes_count || 0) + (after ? 1 : 0) - (before ? 1 : 0)),
+        reactions: moveReaction(post.reactions, before, after),
+      }));
     },
     toggleSave(postId) {
       bump(postId, "saves_count", reactions.savedPosts.has(postId) ? -1 : 1);

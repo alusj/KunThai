@@ -86,7 +86,7 @@ export default function ProfilePostList({
             liked={actions.likedPosts.has(post.id)}
             saved={actions.savedPosts.has(post.id)}
             isOwner={canManage(post)}
-            onLike={() => actions.toggleLike(post.id)}
+            onLike={(reaction) => actions.toggleLike(post.id, reaction)}
             onSave={() => actions.toggleSave(post.id)}
             onComment={(delta) => actions.bumpCommentCount(post.id, typeof delta === "number" ? delta : 1)}
             onDelete={() => actions.deletePost(post.id)}
@@ -102,7 +102,7 @@ export default function ProfilePostList({
             onFollow={toggleFollow ? () => togglePostAuthorFollow(post, { followedUsers, toggleFollow, connectedText: t("feed.connectedToast") }) : undefined}
             liked={actions.likedPosts.has(post.id)}
             saved={actions.savedPosts.has(post.id)}
-            onLike={() => actions.toggleLike(post.id)}
+            onLike={(reaction) => actions.toggleLike(post.id, reaction)}
             onSave={() => actions.toggleSave(post.id)}
             onCommentCountChange={(delta) => actions.bumpCommentCount(post.id, delta)}
             onEdit={(body) => actions.editPost(post.id, body)}

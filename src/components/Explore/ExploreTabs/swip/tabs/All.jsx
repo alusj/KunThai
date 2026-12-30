@@ -837,9 +837,9 @@ export default function All({ active = true, standby = false, placeRef, currentU
             liked={feed.likedPosts.has(post.id)}
             saved={feed.savedPosts.has(post.id)}
             isOwner={Boolean(currentUserId && post.user_id === currentUserId)}
-            onLike={() => {
+            onLike={(reaction) => {
               ensureInFeed(post.id);
-              feed.toggleLike(post.id);
+              feed.toggleLike(post.id, reaction);
             }}
             onSave={() => {
               ensureInFeed(post.id);
