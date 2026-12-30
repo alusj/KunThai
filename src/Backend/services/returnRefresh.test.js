@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  createOwedRefresh,
   isPersonBusy,
   onReturnRefresh,
   returnSurface,
+  runQuietRefresh,
   runReturnRefresh,
   setExploreTabInFront,
   showsReturnSkeleton,
@@ -80,4 +82,48 @@ test("Swip never shows the skeleton; the other main screens do", () => {
   for (const surface of ["UrFeed", "Connections", "marketplace", "transport"]) assert.equal(showsReturnSkeleton(surface), true);
   assert.equal(showsReturnSkeleton(""), false);
   setExploreTabInFront("");
+});
+
+// Back with no internet, UrFeed, Connections and UrRide kept their old lists
+// after it returned (the user, 2026-12-30).
+test("the internet back: the three sections refresh, never moving what is on screen", async () => {
+  const done = [];
+  const off = ["UrFeed", "Connections", "transport", "marketplace"].map((surface) => (
+    onReturnRefresh(surface, async ({ covered }) => { done.push(`${surface} ${covered()}`); })
+  ));
+  off.push(onReturnRefresh("UrFeed", () => { throw new Error("broken"); }));
+  await runQuietRefresh();
+  assert.deepEqual(done, ["UrFeed false", "Connections false", "transport false"]);
+  off.forEach((stop) => stop());
+});
+
+test("a refresh missed for want of internet is made once, when it is back", () => {
+  const owed = createOwedRefresh({ afterMs: 300, now: () => 0 });
+  const back = { online: true, visible: true };
+  assert.equal(owed.collect(back), false);
+  owed.owe();
+  assert.equal(owed.collect({ online: false, visible: true }), false);
+  assert.equal(owed.collect({ online: true, visible: false }), false);
+  assert.equal(owed.collect(back), true);
+  assert.equal(owed.collect(back), false);
+  owed.owe();
+  owed.clear();
+  assert.equal(owed.collect(back), false);
+});
+
+test("a long time open with no internet counts too; internet that comes and goes does not", () => {
+  let time = 1000;
+  const owed = createOwedRefresh({ afterMs: 300, now: () => time });
+  const back = { online: true, visible: true };
+  for (let i = 0; i < 5; i += 1) {
+    owed.wentOffline();
+    time += 200;
+    assert.equal(owed.collect(back), false);
+  }
+  owed.wentOffline();
+  time += 200;
+  owed.wentOffline();
+  time += 150;
+  assert.equal(owed.collect(back), true);
+  assert.equal(owed.collect(back), false);
 });

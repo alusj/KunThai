@@ -951,8 +951,9 @@ export function useExploreFeed(scope = "feed", { heldIds } = {}) {
       load({ force: true, background: true });
     }
 
-    // Just after: back after a few minutes, the refresh under the skeleton
-    // (returnRefresh.js) goes first, and the same list is not asked for twice.
+    // Just after: back after a few minutes, or with the internet back, the
+    // refresh of returnRefresh.js goes first, and the same list is not asked
+    // for twice.
     function refreshOnReturn() {
       window.clearTimeout(returnTimer);
       returnTimer = window.setTimeout(refreshSilently, 60);
@@ -964,7 +965,7 @@ export function useExploreFeed(scope = "feed", { heldIds } = {}) {
 
     function handleOnline() {
       lastLoadAttemptRef.current = 0;
-      refreshSilently();
+      refreshOnReturn();
     }
 
     // Going offline is announced by the global network toast, not the feed.

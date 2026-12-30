@@ -52,6 +52,11 @@ export function postVoiceSnapshot(postId) {
   return state.postId === postId ? state : IDLE;
 }
 
+/** Where a post is now, or where it goes on from when it plays again. */
+export function postVoicePlace(postId) {
+  return state.postId === postId ? state.current : positions.get(postId) || 0;
+}
+
 export function lockedVoiceSnapshot() {
   return state.locked ? state : IDLE;
 }
@@ -140,7 +145,9 @@ function ensureAudio() {
 async function start(post, { byItself = false } = {}) {
   const element = ensureAudio();
   if (!element || !post?.src) return;
-  const from = positions.get(post.id) || 0;
+  const reached = positions.get(post.id) || 0;
+  // Slid to its very end before playing: play then means from the beginning.
+  const from = post.seconds && reached >= post.seconds - 0.3 ? 0 : reached;
   if (state.postId !== post.id) {
     element.pause();
     state = { ...IDLE, postId: post.id, post, duration: Number(post.seconds) || 0, current: from };
@@ -278,13 +285,16 @@ export function togglePostVoice(post) {
   start(post);
 }
 
+/** The handle was put somewhere: it goes on from there, now or when it plays. */
 export function seekPostVoice(post, seconds) {
   positions.set(post.id, seconds);
   heard.delete(post.id);
-  if (state.postId !== post.id) return false;
-  audio.currentTime = seconds;
-  update({ current: seconds });
-  return true;
+  if (state.postId === post.id) {
+    audio.currentTime = seconds;
+    update({ current: seconds });
+  } else {
+    update({}); // Its card moves the handle there.
+  }
 }
 
 /** The padlock: keep this post playing everywhere, or let it follow the scroll again. */

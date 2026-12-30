@@ -804,6 +804,7 @@ html.dark .kt-address-accuracy-caution .kt-address-caution-details {
   --kt-voice-played: #0f172a;
   --kt-voice-rest: #cbd5e1;
   --kt-voice-time: #64748b;
+  --kt-voice-knob-ring: #ffffff;
 }
 .kt-voice-dark {
   --kt-voice-button-bg: #ffffff;
@@ -811,6 +812,7 @@ html.dark .kt-address-accuracy-caution .kt-address-caution-details {
   --kt-voice-played: #ffffff;
   --kt-voice-rest: rgb(255 255 255 / 0.35);
   --kt-voice-time: rgb(255 255 255 / 0.72);
+  --kt-voice-knob-ring: #0f172a;
 }
 .kt-voice-emerald {
   --kt-voice-button-bg: #ffffff;
@@ -818,6 +820,7 @@ html.dark .kt-address-accuracy-caution .kt-address-caution-details {
   --kt-voice-played: #ffffff;
   --kt-voice-rest: rgb(255 255 255 / 0.42);
   --kt-voice-time: rgb(255 255 255 / 0.82);
+  --kt-voice-knob-ring: #047857;
 }
 html.dark .kt-voice-light {
   --kt-voice-button-bg: #e2e8f0;
@@ -825,6 +828,7 @@ html.dark .kt-voice-light {
   --kt-voice-played: #e2e8f0;
   --kt-voice-rest: #475569;
   --kt-voice-time: #94a3b8;
+  --kt-voice-knob-ring: #0f172a;
 }
 .kt-voice-button {
   background-color: var(--kt-voice-button-bg);
@@ -835,6 +839,45 @@ html.dark .kt-voice-light {
 }
 .kt-voice-bar[data-played="true"] {
   background-color: var(--kt-voice-played);
+}
+/* The bars slide with a finger (useVoiceSlider.js); up and down still scrolls
+   the page. The touch area is taller than the bars. */
+.kt-voice-track {
+  touch-action: pan-y;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.kt-voice-track::before {
+  content: "";
+  position: absolute;
+  inset: -6px -8px;
+}
+.kt-voice-knob {
+  position: absolute;
+  top: 50%;
+  left: calc(var(--kt-voice-at, 0) * (100% - 16px));
+  width: 16px;
+  height: 16px;
+  margin-top: -8px;
+  border-radius: 9999px;
+  background-color: var(--kt-voice-played);
+  box-shadow: 0 0 0 2px var(--kt-voice-knob-ring), 0 1px 4px rgb(15 23 42 / 0.35);
+  pointer-events: none;
+  transition: transform 140ms ease-out;
+}
+/* The player tells its place four times a second: the handle glides between. */
+.kt-voice-track[data-playing="true"]:not([data-sliding="true"]) .kt-voice-knob {
+  transition: transform 140ms ease-out, left 260ms linear;
+}
+.kt-voice-track[data-sliding="true"] .kt-voice-knob {
+  transform: scale(1.3);
+}
+@media (prefers-reduced-motion: reduce) {
+  .kt-voice-track .kt-voice-knob,
+  .kt-voice-track[data-playing="true"]:not([data-sliding="true"]) .kt-voice-knob {
+    transition: none;
+  }
 }
 .kt-voice-time {
   color: var(--kt-voice-time);

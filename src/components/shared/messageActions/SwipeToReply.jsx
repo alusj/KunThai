@@ -49,6 +49,8 @@ export default function SwipeToReply({ children, disabled = false, onReply, clas
   const handlers = disabled ? {} : {
     onPointerDown(event) {
       if (event.pointerType === "mouse") return;
+      // A voice note's handle and bars slide with the finger themselves.
+      if (event.target.closest?.("[role='slider']")) return;
       const backScope = event.currentTarget.closest("[data-back-swipe-right-edge]");
       if (backScope && backScope.getBoundingClientRect().right - event.clientX <= Number(backScope.dataset.backSwipeRightEdge)) return;
       gestureRef.current = { id: event.pointerId, x: event.clientX, y: event.clientY, horizontal: false, decided: false };

@@ -19,7 +19,12 @@ export default function Connections({ currentUserId = "", onOpenContacts, onView
   const followers = useExploreConnections("followers", currentUserId, placeRef);
   const discover = useExploreConnections("discover", currentUserId, placeRef);
 
-  useReturnRefresh("Connections", () => Promise.all([circle.reload(), followers.reload(), discover.reload()]));
+  // Under the skeleton the lists are simply the new ones; without it (the
+  // internet came back, or a slow answer) nobody on the screen moves.
+  useReturnRefresh("Connections", ({ covered }) => {
+    const keepPlace = () => !covered();
+    return Promise.all([circle, followers, discover].map((list) => list.reload({ keepPlace })));
+  });
 
   const counts = useMemo(
     () => ({

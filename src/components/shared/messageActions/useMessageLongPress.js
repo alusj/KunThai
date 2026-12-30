@@ -86,7 +86,8 @@ export function useMessageLongPress(onLongPress, { disabled = false } = {}) {
       onPointerMove(event) {
         const start = startRef.current;
         if (!start) return;
-        if (Math.abs(event.clientX - start.x) > MOVE_TOLERANCE_PX || Math.abs(event.clientY - start.y) > MOVE_TOLERANCE_PX) clear();
+        // A voice note being slid is not being held, however slowly.
+        if (event.nativeEvent?.ktVoiceSlide || Math.abs(event.clientX - start.x) > MOVE_TOLERANCE_PX || Math.abs(event.clientY - start.y) > MOVE_TOLERANCE_PX) clear();
       },
       onPointerUp: lift,
       onPointerCancel: lift,

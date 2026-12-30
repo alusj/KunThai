@@ -4,6 +4,7 @@ import { useI18n } from "../../../i18n";
 import VoiceNotePlayer, { VoiceNoteFace, VoiceSpeedButton } from "./VoiceNotePlayer";
 import { voiceWaveform } from "./voiceNoteModel";
 import {
+  postVoicePlace,
   postVoiceRate,
   postVoiceSnapshot,
   postVoiceUnplayable,
@@ -24,8 +25,8 @@ export default function PostVoiceNote({ autoplay = false, post, preload = "metad
   const { id, src, seconds, name, avatarUrl } = voicePostOf(post);
   const voicePost = useMemo(() => ({ id, src, seconds, name, avatarUrl }), [avatarUrl, id, name, seconds, src]);
   const voice = useSyncExternalStore(subscribePostVoice, () => postVoiceSnapshot(id));
+  const place = useSyncExternalStore(subscribePostVoice, () => postVoicePlace(id));
   const [rate, setRate] = useState(() => postVoiceRate(id));
-  const [seekedTo, setSeekedTo] = useState(0);
   const bars = useMemo(() => voiceWaveform(id, 30), [id]);
   // Old recordings some phones cannot play this way keep their own player.
   const ownPlayer = postVoiceUnplayable(id, src);
@@ -52,13 +53,12 @@ export default function PostVoiceNote({ autoplay = false, post, preload = "metad
         <VoiceNoteFace
           bars={bars}
           busy={!src}
-          current={voice.postId ? voice.current : seekedTo}
+          current={place}
           duration={voice.duration || seconds}
           fluid
-          onSeek={(target) => { if (!seekPostVoice(voicePost, target)) setSeekedTo(target); }}
+          onSeek={(target) => seekPostVoice(voicePost, target)}
           onToggle={(event) => {
             event?.stopPropagation();
-            setSeekedTo(0);
             togglePostVoice(voicePost);
           }}
           playing={voice.playing}

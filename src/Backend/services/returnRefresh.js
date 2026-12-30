@@ -6,7 +6,11 @@
 // useReturnRefresh hook) under the name of the screen it is on:
 //   "UrFeed", "Connections"      two of Explore's tabs
 //   "marketplace", "transport"   UrMall's and UrRide's own screens
-// Swip never shows one (the user's rule, 2026-12-29): the clip that was on
+//
+// With no internet there is nothing new to get: the refresh is owed, and made
+// quietly once the internet is back (createOwedRefresh, runQuietRefresh).
+//
+// Swip never shows the skeleton (the user's rule, 2026-12-29): the clip that was on
 // plays on at once, and new clips come in behind it (useExploreFeed's quiet
 // refresh, steadyOrder.js).
 
@@ -66,4 +70,46 @@ export async function runReturnRefresh(surface, { minMs = RETURN_SKELETON_MIN_MS
   const work = Array.from(refreshers.get(surface) || [], async (refresh) => refresh(context));
   await Promise.all([pause(minMs), Promise.race([Promise.allSettled(work), pause(maxMs)])]);
   over = true;
+}
+
+// The sections that used to keep their old lists when the internet came back.
+// (UrMall's products and Swip's clips already ask again by themselves.)
+export const QUIET_SURFACES = ["UrFeed", "Connections", "transport"];
+
+// The same refresh with no skeleton: `covered()` is false from the start, so a
+// list keeps what is on the screen where it is and takes the new behind it.
+export async function runQuietRefresh(surfaces = QUIET_SURFACES) {
+  const context = { covered: () => false };
+  const work = surfaces.flatMap((surface) => Array.from(refreshers.get(surface) || [], async (refresh) => refresh(context)));
+  await Promise.allSettled(work);
+}
+
+// Remembers a refresh that could not be made for want of internet: KunThai was
+// opened again after `afterMs` with none, or was open without it that long.
+// A connection that only drops for a moment owes nothing, so poor internet
+// that comes and goes does not refresh again and again.
+export function createOwedRefresh({ afterMs, now = Date.now }) {
+  let owed = false;
+  let offlineSince = 0;
+  return {
+    owe() {
+      owed = true;
+    },
+    wentOffline() {
+      offlineSince ||= now();
+    },
+    // Everything was just refreshed another way.
+    clear() {
+      owed = false;
+      offlineSince = 0;
+    },
+    // Asked when the internet or KunThai is back: true once, when it is time.
+    collect({ online, visible }) {
+      if (!online || !visible) return false;
+      const due = owed || (offlineSince > 0 && now() - offlineSince >= afterMs);
+      owed = false;
+      offlineSince = 0;
+      return due;
+    },
+  };
 }

@@ -5,6 +5,7 @@ import { t as i18nText } from "../../i18n/index";
 
 import { fetchExploreConnections } from "../services/exploreService";
 import { keepConnections, readKeptConnections } from "../services/explore/keptConnections";
+import { peopleInPlace, peopleOnScreen } from "../services/explore/peopleInPlace";
 import { getIdentityKey, normalizeIdentityTarget } from "../services/exploreService";
 import { blockExploreIdentity, fetchBlockedIdentityKeys, unblockExploreIdentity } from "../services/explore/safetyService";
 import { GUEST_MODE_CHANGED_EVENT, isGuestMode } from "../services/guestModeService";
@@ -129,7 +130,10 @@ export function useExploreConnections(kind, currentUserId = "", placeRef) {
 
     const force = Boolean(options.force);
     const currentCache = readConnectionsMemory(cacheKey, kind, currentUserId);
-    const hasCachedItems = Boolean(currentCache?.items?.length || items.length);
+    // A list that has answered before stays as it is meanwhile, also when it
+    // is empty: its number never turns back into a loading shape.
+    const answered = shownRef.current.key === cacheKey && shownRef.current.savedAt > 0;
+    const hasCachedItems = Boolean(currentCache?.items?.length || items.length || answered);
     const fresh = currentCache?.items?.length && Date.now() - currentCache.savedAt < CONNECTIONS_MEMORY_TTL;
 
     if (fresh && !force) {
@@ -149,7 +153,13 @@ export function useExploreConnections(kind, currentUserId = "", placeRef) {
 
     try {
       setError("");
-      showLive(await fetchExploreConnections(kind, currentUserId));
+      const nextItems = await fetchExploreConnections(kind, currentUserId);
+      if (options.keepPlace?.()) {
+        const seen = peopleOnScreen();
+        showLive((current) => peopleInPlace(current, nextItems, seen, (item) => getConnectionIdentity(item).key));
+      } else {
+        showLive(nextItems);
+      }
     } catch (err) {
       setError(hasCachedItems ? "" : inlineErrorMessage(err, "Unable to load connections."));
     } finally {
@@ -380,7 +390,9 @@ export function useExploreConnections(kind, currentUserId = "", placeRef) {
     refreshing,
     isRefreshing: refreshing,
     error,
-    reload: () => load({ force: true }),
+    // keepPlace(): asked when the list arrives. True: the people on the
+    // screen stay where they are (peopleInPlace.js).
+    reload: ({ keepPlace } = {}) => load({ force: true, keepPlace }),
     followUser,
     blockUser,
     removeUser,

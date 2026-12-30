@@ -3,6 +3,7 @@ import { Loader2, Mic, Pause, Play } from "lucide-react";
 
 import { useI18n } from "../../../i18n";
 import { duckExploreVideos, releaseExploreVideoDuck, voiceCommentAudioHandlers } from "../../Explore/shared/singleMediaPlayback";
+import { useVoiceSlider } from "./useVoiceSlider";
 import { formatVoiceTime, voiceWaveform } from "./voiceNoteModel";
 import { onVoiceAudioReset, onVoiceCaptureStart, prepareVoicePlayback } from "./voiceAudioSession";
 
@@ -51,7 +52,8 @@ export function VoiceSpeedButton({ rate = 1, onChange, className = "" }) {
 }
 
 /**
- * What a voice note looks like: play button, waveform (tap to seek) and time.
+ * What a voice note looks like: play button, waveform with a round handle (tap
+ * or slide it to another moment, useVoiceSlider.js) and time.
  * The sound itself belongs to whoever draws it: VoiceNotePlayer below, or the
  * shared player for voice posts (PostVoiceNote).
  */
@@ -59,14 +61,10 @@ export function VoiceNoteFace({ bars, busy = false, children = null, className =
   const { t } = useI18n();
   const toneClass = `kt-voice kt-voice-${TONES.has(tone) ? tone : "light"}`;
   const progress = duration ? Math.min(1, current / duration) : 0;
-  const shownTime = playing || current > 0 ? formatVoiceTime(current) : formatVoiceTime(duration);
-
-  function seek(event) {
-    event.stopPropagation();
-    if (!duration) return;
-    const rect = event.currentTarget.getBoundingClientRect();
-    onSeek?.(Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width)) * duration);
-  }
+  const { trackRef, sliding, shown, handlers } = useVoiceSlider({ progress, duration, onSeek });
+  const shownTime = sliding
+    ? `${formatVoiceTime(shown * duration)} / ${formatVoiceTime(duration)}`
+    : formatVoiceTime(playing || current > 0 ? current : duration);
 
   return (
     <div
@@ -91,26 +89,33 @@ export function VoiceNoteFace({ bars, busy = false, children = null, className =
         )}
       </button>
       <div className="min-w-0 flex-1">
+        {/* Left to right in every language, like the time it stands for. */}
         <div
-          className="flex h-8 cursor-pointer items-center gap-[2px]"
-          onClick={seek}
+          ref={trackRef}
+          dir="ltr"
+          className="kt-voice-track relative flex h-8 cursor-pointer items-center gap-[2px]"
+          data-sliding={sliding ? "true" : undefined}
+          data-playing={playing ? "true" : undefined}
+          {...handlers}
           role="slider"
           tabIndex={-1}
           aria-label={t("voiceNotes.voiceNote")}
           aria-valuemin={0}
           aria-valuemax={Math.round(duration) || 0}
-          aria-valuenow={Math.round(current)}
+          aria-valuenow={Math.round(shown * duration)}
+          aria-valuetext={formatVoiceTime(shown * duration)}
         >
           {bars.map((height, index) => (
             <span
               key={index}
               className="kt-voice-bar w-[3px] flex-1 rounded-full transition-colors"
-              data-played={(index + 0.5) / bars.length <= progress ? "true" : "false"}
+              data-played={(index + 0.5) / bars.length <= shown ? "true" : "false"}
               style={{ height: `${Math.round(height * 100)}%` }}
             />
           ))}
+          {duration ? <span aria-hidden="true" className="kt-voice-knob" style={{ "--kt-voice-at": shown }} /> : null}
         </div>
-        <p className="kt-voice-time mt-0.5 text-[11px] font-bold tabular-nums">{shownTime}</p>
+        <p dir="ltr" className="kt-voice-time mt-0.5 rtl:text-right text-[11px] font-bold tabular-nums">{shownTime}</p>
       </div>
       {children}
     </div>
@@ -119,7 +124,7 @@ export function VoiceNoteFace({ bars, busy = false, children = null, className =
 
 /**
  * The voice note bubble content used by every chat: a play button, a waveform
- * that fills as it plays (tap or drag it to seek), and the time. It fixes what
+ * that fills as it plays (tap it or slide its handle), and the time. It fixes what
  * the bare <audio> control could not: recordings without a stored duration,
  * taps reaching the message menu, and WebM notes on phones that cannot play
  * them (decoded through Web Audio where possible, otherwise "Open file").
@@ -136,10 +141,13 @@ export default function VoiceNotePlayer({ src = "", seed = "", durationHint = 0,
   const [failed, setFailed] = useState(false);
   const [decoding, setDecoding] = useState(false);
   const rateRef = useRef(rate);
+  // Where the handle was put before the sound was loaded.
+  const wantedRef = useRef(null);
 
   useEffect(() => {
     setPlaying(false);
     setCurrent(0);
+    wantedRef.current = null;
     setFailed(false);
     setDuration(Number(durationHint) || 0);
     fallbackRef.current?.stop?.();
@@ -214,7 +222,7 @@ export default function VoiceNotePlayer({ src = "", seed = "", durationHint = 0,
     const restore = () => {
       audio.removeEventListener("timeupdate", restore);
       if (Number.isFinite(audio.duration) && audio.duration > 0) setDuration(audio.duration);
-      audio.currentTime = 0;
+      audio.currentTime = wantedRef.current ?? 0;
     };
     audio.addEventListener("timeupdate", restore);
     try {
@@ -315,7 +323,8 @@ export default function VoiceNotePlayer({ src = "", seed = "", durationHint = 0,
       await audio.play();
     } catch (error) {
       if (error?.name === "NotAllowedError") return;
-      playThroughWebAudio(0).catch(() => setFailed(true));
+      // From where the handle was put, if it was moved first.
+      playThroughWebAudio(current).catch(() => setFailed(true));
     }
   }, [current, failed, playThroughWebAudio, playing, src]);
 
@@ -325,7 +334,10 @@ export default function VoiceNotePlayer({ src = "", seed = "", durationHint = 0,
       if (playing) playThroughWebAudio(target).catch(() => setFailed(true));
       return;
     }
-    if (audioRef.current) audioRef.current.currentTime = target;
+    const audio = audioRef.current;
+    if (!audio) return;
+    wantedRef.current = audio.readyState ? null : target;
+    audio.currentTime = target;
   }, [playThroughWebAudio, playing]);
 
   const busy = loading || decoding || (!src && !failed);
@@ -378,6 +390,11 @@ export default function VoiceNotePlayer({ src = "", seed = "", durationHint = 0,
           onPlay={(event) => {
             setPlaying(true);
             voiceCommentAudioHandlers.onPlay(event);
+          }}
+          onPlaying={(event) => {
+            const wanted = wantedRef.current;
+            wantedRef.current = null;
+            if (wanted !== null && Math.abs(event.currentTarget.currentTime - wanted) > 0.5) event.currentTarget.currentTime = wanted;
           }}
           onPause={(event) => {
             setPlaying(false);

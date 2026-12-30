@@ -76,8 +76,8 @@ import {
 } from "./Backend/services/screenshotCaptureService";
 import { readDefaultMainPage } from "./Backend/services/mainDashboardPreference";
 import { setFeedScrollTarget } from "./Backend/services/explore/feedMountHint";
-import { resolveResumeDashboard, shouldRefreshOnReturn, shouldResetToDashboard } from "./Backend/services/dashboardResume";
-import { isPersonBusy, returnSurface, runReturnRefresh, showsReturnSkeleton } from "./Backend/services/returnRefresh";
+import { REFRESH_ON_RETURN_AFTER_MS, resolveResumeDashboard, shouldRefreshOnReturn, shouldResetToDashboard } from "./Backend/services/dashboardResume";
+import { createOwedRefresh, isPersonBusy, returnSurface, runQuietRefresh, runReturnRefresh, showsReturnSkeleton } from "./Backend/services/returnRefresh";
 import { peekInitialExploreTab } from "./Backend/hooks/useExploreNavigation";
 import { clearBrowserBackStack } from "./Backend/hooks/useBrowserBack";
 import { lazyWithRetry } from "./Backend/utils/lazyWithRetry";
@@ -365,11 +365,15 @@ export default function App() {
   const returnCoverIdRef = useRef(0);
   const startReturnRefreshRef = useRef(null);
   const endReturnRefreshRef = useRef(null);
+  // A refresh there was no internet for: made quietly once it is back.
+  const [owedRefresh] = useState(() => createOwedRefresh({ afterMs: REFRESH_ON_RETURN_AFTER_MS }));
   startReturnRefreshRef.current = (openedSurface = "") => {
     const surface = openedSurface || returnSurface({ page, innerScreenOpen: bottomTabsHiddenRef.current });
     // Swip plays on at once; something is open over the screen, half typed, or
     // there is no internet to get anything new with: it stays as it was left.
+    if (navigator.onLine === false) owedRefresh.owe();
     if (!showsReturnSkeleton(surface) || leavingPage || navigator.onLine === false || isPersonBusy()) return;
+    owedRefresh.clear();
     returnCoverIdRef.current += 1;
     const id = returnCoverIdRef.current;
     const startedAt = Date.now();
@@ -728,6 +732,21 @@ export default function App() {
     markReturningUserActivity(userId, now);
 
     let backgroundedAt = 0;
+    let quietTimer = 0;
+
+    // The internet is back (or KunThai is, with it): UrFeed, Connections and
+    // UrRide bring in what they missed, with no skeleton and without moving
+    // what is on the screen. A moment later, so it goes after everything else
+    // that listens for the connection.
+    function refreshIfOwed() {
+      window.clearTimeout(quietTimer);
+      quietTimer = window.setTimeout(() => {
+        if (!owedRefresh.collect({ online: navigator.onLine !== false, visible: !document.hidden })) return;
+        recordLifecycle("quiet-refresh", "internet back");
+        runQuietRefresh();
+      }, 0);
+    }
+    if (navigator.onLine === false) owedRefresh.wentOffline();
 
     function markAway() {
       backgroundedAt = Date.now();
@@ -757,15 +776,22 @@ export default function App() {
       // No logo intro on return: the KunThai splash is only for a fresh start.
       markReturningUserActivity(userId, returnedAt);
       backgroundedAt = 0;
+      if (navigator.onLine === false) owedRefresh.wentOffline();
+      else refreshIfOwed();
     }
 
     document.addEventListener("visibilitychange", handleVisibilityChange);
     window.addEventListener("pagehide", markAway);
+    window.addEventListener("offline", owedRefresh.wentOffline);
+    window.addEventListener("online", refreshIfOwed);
     return () => {
+      window.clearTimeout(quietTimer);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       window.removeEventListener("pagehide", markAway);
+      window.removeEventListener("offline", owedRefresh.wentOffline);
+      window.removeEventListener("online", refreshIfOwed);
     };
-  }, [guestSession, onboardingComplete, twoFactorPassed, userId]);
+  }, [guestSession, onboardingComplete, owedRefresh, twoFactorPassed, userId]);
 
   useEffect(() => {
     captureVisibilityInviteFromLocation();
