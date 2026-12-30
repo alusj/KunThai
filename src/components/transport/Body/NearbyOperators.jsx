@@ -32,6 +32,7 @@ import RentalCatalogue from "../rentals/RentalCatalogue";
 import SaveOperatorButton from "../SaveOperatorButton";
 import { t as i18nText } from "../../../i18n/index";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../../i18n/index.js";
+import { useReturnRefresh } from "../../../Backend/hooks/useReturnRefresh";
 import { inlineErrorMessage } from "../../../Backend/services/friendlyErrorService";
 import GrowLocalShareCard from "../../shared/GrowLocalShareCard";
 import LocationAccuracyNote from "../shared/LocationAccuracyNote";
@@ -131,6 +132,17 @@ export default function NearbyOperators({
   const freshPositionRef = useRef(false);
   const [refreshKey, setRefreshKey] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
+  // The list request on its way, so a refresh can wait for it.
+  const listRequestRef = useRef(null);
+
+  // Back after a few minutes: the operators and where they are now.
+  useReturnRefresh("transport", async () => {
+    positionRef.current = { value: null, at: 0 };
+    schedulerRef.current?.requestNow?.();
+    setRefreshKey((value) => value + 1);
+    await new Promise((resolve) => window.setTimeout(resolve, 60));
+    await listRequestRef.current;
+  });
 
   useEffect(() => {
     categoryRef.current = category;
@@ -169,7 +181,7 @@ export default function NearbyOperators({
     }
     setError("");
 
-    fetchTransportFleets({ mode: filters?.mode || "topRated", fleetType: filters?.fleetType || null, includeOffline: false })
+    listRequestRef.current = fetchTransportFleets({ mode: filters?.mode || "topRated", fleetType: filters?.fleetType || null, includeOffline: false })
       .then((items) => {
         if (alive) {
           if (!items.length && hasExistingOperators && typeof navigator !== "undefined" && !navigator.onLine) {

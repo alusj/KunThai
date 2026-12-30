@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { readExploreSettings } from "../services/explore/preferencesService";
 import { EXPLORE_TAB_ORDER, readInitialExploreNavigation, writeExploreNavigation } from "../services/explore/navigationService";
-import { nextMenuStack } from "../services/explore/menuStack.js";
+import { nextMenuStack, previousMenuStack } from "../services/explore/menuStack.js";
 
 /**
  * The tab Explore will open on, read without starting the session (no side
@@ -79,7 +79,7 @@ export function useExploreNavigation(menuScreens) {
       },
       goBackMenuScreen() {
         setNavigation((current) => {
-          const nextStack = current.menuStack.slice(0, -1);
+          const nextStack = previousMenuStack(current.menuStack);
           if (!nextStack.length) {
             restoreScrollPosition();
           } else {

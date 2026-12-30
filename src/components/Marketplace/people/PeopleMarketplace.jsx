@@ -6,6 +6,7 @@ import { Plus, UserRound } from "lucide-react";
 
 import { PEOPLE_LISTINGS_CHANGED_EVENT, fetchPeopleListings } from "../../../Backend/services/marketplace/peopleMarketService";
 import { keepPeopleList, peopleListKey, recallPeopleList } from "../../../Backend/services/marketplace/peopleListCache.js";
+import { onReturnRefresh } from "../../../Backend/services/returnRefresh";
 import { getActiveCountryProfile } from "../../../data/globalCountryProfiles";
 import { PEOPLE_CATEGORIES } from "../../../Backend/services/marketplace/peopleMarketRules.js";
 import { useI18n } from "../../../i18n";
@@ -48,10 +49,12 @@ function usePeopleListings({ search = "", category = "" } = {}) {
     }
     load();
     const refresh = () => load(true);
+    const offReturn = onReturnRefresh("marketplace", refresh);
     window.addEventListener(PEOPLE_LISTINGS_CHANGED_EVENT, refresh);
     window.addEventListener("marketplace-products-updated", refresh);
     return () => {
       alive = false;
+      offReturn();
       window.removeEventListener(PEOPLE_LISTINGS_CHANGED_EVENT, refresh);
       window.removeEventListener("marketplace-products-updated", refresh);
     };

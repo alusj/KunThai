@@ -6,6 +6,7 @@ import {
   fetchSharedMarketplaceListing,
   subscribeMarketplaceVerticalDiscovery,
 } from "../../Backend/services/marketplace/marketplaceVerticalService";
+import { useReturnRefresh } from "../../Backend/hooks/useReturnRefresh";
 import { resizedImageUrl } from "../../Backend/lib/imageProxy";
 import { showToast } from "../../Backend/services/toastService";
 import { useI18n, t } from "../../i18n";
@@ -209,6 +210,8 @@ export default function VerticalMarketplace({ mode = "all", onSelect, priorityTy
       setLoading(false);
     }
   }, []);
+
+  useReturnRefresh("marketplace", loadCatalog);
 
   useEffect(() => {
     let active = true;

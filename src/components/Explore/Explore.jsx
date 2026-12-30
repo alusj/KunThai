@@ -7,6 +7,7 @@ import { useBackSwipe } from "../../Backend/hooks/useBackSwipe";
 import { useBrowserBack } from "../../Backend/hooks/useBrowserBack";
 import { canStartNavigationGesture, navigationGesturesLocked } from "../../Backend/services/gestureArbitration";
 import { useExploreNavigation } from "../../Backend/hooks/useExploreNavigation";
+import { SPACE_ONLY_SCREENS } from "../../Backend/services/explore/menuStack.js";
 import { EXPLORE_TAB_ORDER } from "../../Backend/services/explore/navigationService";
 import { useHasMyVerification } from "../../Backend/hooks/useHasMyVerification";
 import { useScrollHidden } from "../../Backend/hooks/useScrollHidden";
@@ -104,6 +105,7 @@ import { NAV_TRANSITION_MS } from "../shared/navigationMotion";
 import { haptics } from "../../Backend/services/feedbackService";
 
 import { useLifecycleAudit } from "../../Backend/services/lifecycleAudit";
+import { setExploreTabInFront } from "../../Backend/services/returnRefresh";
 // The three tabs only re-render when their own props change. Opening a menu
 // screen (Messages, a profile) re-renders Explore several times during the
 // slide, and re-rendering the whole feed each time stalled it for ~80 ms per
@@ -177,6 +179,8 @@ export default function Explore({ active = true, mainSlide = null, onNavigateMai
   // first render instead of the personal profile flashing first.
   const [spaceProfiles, setSpaceProfiles] = useState(() => readCachedExploreSpaces(user?.id || ""));
   const [activeIdentity, setActiveIdentity] = useState(() => readActiveExploreIdentity());
+  // Goes up with every Space created, answered, left or deleted here (loadMySpaces).
+  const mySpacesVersionRef = useRef(0);
   const [profileLoading, setProfileLoading] = useState(true);
   const [profileError, setProfileError] = useState("");
   const [profileFetched, setProfileFetched] = useState(false);
@@ -320,6 +324,16 @@ export default function Explore({ active = true, mainSlide = null, onNavigateMai
   const profile = activeSpaceProfile || personalProfile;
   const currentUserId = user?.id || personalProfile?.userId || "";
   const profileExists = !authLoading && Boolean(user?.id && profile);
+
+  // Back after a few minutes (returnRefresh.js): the tab in front refreshes
+  // under its skeleton, unless something is open over it.
+  const tabInFront = active && !anyExploreOverlayVisible && !activeMenuScreen && !composerVisible && !leavingTab
+    ? activeTab
+    : "";
+  useEffect(() => {
+    setExploreTabInFront(tabInFront);
+    return () => setExploreTabInFront("");
+  }, [tabInFront]);
 
   // UrFeed follows this itself (flagStore.js): passed as a prop, every tab
   // switch and every menu screen redrew all of the feed's posts.
@@ -800,9 +814,20 @@ export default function Explore({ active = true, mainSlide = null, onNavigateMai
   // Space identity against them. A failed load keeps what is on screen and
   // the saved Space: only a successful answer that no longer lists the Space
   // (or still lists it as an invitation) switches back to the personal profile.
-  const loadMySpaces = useCallback(({ isAlive = () => true } = {}) => fetchMyExploreSpaces()
-    .then((spaces) => {
-      if (!isAlive()) return;
+  //
+  // A list asked for before a Space was created, deleted or left here can
+  // answer after it. That old list is never used (it dropped a new Space the
+  // moment it was made, or brought a deleted one back): the list is read again.
+  const loadMySpaces = useCallback(({ isAlive = () => true } = {}) => {
+    const load = () => {
+      const version = mySpacesVersionRef.current;
+      return fetchMyExploreSpaces().then((spaces) => {
+        if (!isAlive()) return undefined;
+        return version === mySpacesVersionRef.current ? applyMySpaces(spaces) : load();
+      });
+    };
+
+    function applyMySpaces(spaces) {
       setSpaceProfiles((current) => (spaces || []).map((space) => {
         const latest = current.find((entry) => entry.spaceId === space.spaceId);
         return isNewerProfileVersion(latest, space)
@@ -822,11 +847,21 @@ export default function Explore({ active = true, mainSlide = null, onNavigateMai
       } else {
         setActiveIdentity(savedIdentity);
       }
-    })
-    .catch(() => {
+    }
+
+    return load().catch(() => {
       if (!isAlive()) return;
       setActiveIdentity(readActiveExploreIdentity());
-    }), []);
+    });
+  }, []);
+
+  // The Space in use is gone (deleted, left, or its team removed this person)
+  // with its dashboard open: carry on with the personal profile.
+  useEffect(() => {
+    if (activeMenuScreen === "SpaceDashboard" && activeIdentity?.type !== "space") {
+      exploreNav.openMenuScreen("Profile", { without: SPACE_ONLY_SCREENS });
+    }
+  }, [activeIdentity?.type, activeMenuScreen, exploreNav]);
 
   // A Space invitation (or an answer to one) arrives as a platform
   // notification; reload the Space list then and when the app comes back, so
@@ -1111,12 +1146,14 @@ export default function Explore({ active = true, mainSlide = null, onNavigateMai
     writeActiveExploreIdentity(identity);
     if (options.openProfile) {
       // Wrapper: no duplicate push when "Switch back" is pressed on Profile.
-      openMenuScreen("Profile");
+      // The Space's own screens never wait behind the personal profile.
+      openMenuScreen("Profile", { without: SPACE_ONLY_SCREENS });
     }
   }
 
   function handleSpaceCreated(space) {
     if (!space?.spaceId) return;
+    mySpacesVersionRef.current += 1;
     setSpaceProfiles((current) => {
       const next = [space, ...current.filter((item) => item.spaceId !== space.spaceId)];
       return next;
@@ -1125,6 +1162,7 @@ export default function Explore({ active = true, mainSlide = null, onNavigateMai
   }
 
   function handleSpaceInviteResponse(originalSpace, result, accepted) {
+    mySpacesVersionRef.current += 1;
     if (!accepted) {
       setSpaceProfiles((current) => current.filter((space) => space.membershipId !== originalSpace?.membershipId));
       return;
@@ -1150,6 +1188,7 @@ export default function Explore({ active = true, mainSlide = null, onNavigateMai
   }
 
   function handleSpaceDashboardRemoved(removedSpace) {
+    mySpacesVersionRef.current += 1;
     if (removedSpace?.spaceId) {
       setSpaceProfiles((current) => current.filter((space) => space.spaceId !== removedSpace.spaceId));
     }

@@ -1924,6 +1924,11 @@ export default function NearbyAreaMap({
   // post's location) rather than following the viewer. While active, the
   // viewer's own GPS must not steal the camera.
   const viewTargetActiveRef = useRef(false);
+  // What the place view's camera has taken in: { at, mine, live }.
+  const viewTargetFrameRef = useRef({ at: 0, mine: false, live: false });
+  // When a finger last moved the map. (lastUserPanAtRef also counts the
+  // camera's own moves, at their end.)
+  const mapTouchedAtRef = useRef(0);
   const pinSelectionActiveRef = useRef(pinSelectionActive);
   const viewTargetMarkerRef = useRef(null);
   // Tracks whether the marker is currently snapped to the route line, so the
@@ -2759,6 +2764,7 @@ export default function NearbyAreaMap({
       if (!event?.originalEvent) return;
       if (userInteractionIdleTimerRef.current) window.clearTimeout(userInteractionIdleTimerRef.current);
       isUserInteractingRef.current = true;
+      mapTouchedAtRef.current = performance.now();
       // A manual pan means the traveller wants to look around: release the
       // centre-lock until they tap recenter. Zoom/rotate/pitch keep following.
       if (event.type === "dragstart") followLockRef.current = false;
@@ -3173,9 +3179,38 @@ export default function NearbyAreaMap({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once per request key.
   }, [focusBoundsRequest?.key]);
 
-  // Place-view: centre and pin a tapped location (e.g. a UrFeed post's
-  // location) instead of following the viewer. The viewer's GPS keeps updating
-  // the user marker/position, but the camera stays on the pinned place.
+  // The pinned place and the viewer together on the map, however far apart
+  // (the user's rule for every map); the place alone while nothing is known
+  // of where the viewer is.
+  function frameViewTarget(map, point) {
+    const known = userLocationRef.current && userLocationRef.current !== DEFAULT_CENTER ? toMapPoint(userLocationRef.current) : null;
+    viewTargetFrameRef.current = { at: performance.now(), mine: Boolean(known), live: Boolean(known) && hasLiveDeviceFixRef.current };
+    const both = known && safeFitBounds(map, boundsAroundPoints([point, known]), {
+      padding: { top: 150, bottom: 190, left: 70, right: 70 },
+      maxZoom: 17,
+      // No frames are drawn before the style is in: go there at once.
+      duration: isMapStyleReady(map) ? 900 : 0,
+      essential: true,
+    });
+    if (!both) safeMapCall(map, "flyTo", { center: [point.lng, point.lat], zoom: 15.5, essential: true });
+  }
+
+  // The viewer's position arrived (or replaced the last known one) after the
+  // place was shown: take them in too, unless they have moved the map since.
+  useEffect(() => {
+    const map = mapRef.current;
+    const point = toMapPoint(viewTarget);
+    const frame = viewTargetFrameRef.current;
+    if (!map || !point || !viewTargetActiveRef.current || !frame.at || !userLocation || userLocation === DEFAULT_CENTER) return;
+    if (mapTouchedAtRef.current > frame.at) return;
+    if (frame.mine && (frame.live || !hasLiveDeviceFixRef.current)) return;
+    frameViewTarget(map, point);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs as the viewer's position arrives.
+  }, [userLocation]);
+
+  // Place-view: pin a tapped location (e.g. a UrFeed post's location) and
+  // show it with the viewer instead of following the viewer. The viewer's GPS
+  // keeps updating the user marker, but the camera stays on the two.
   useEffect(() => {
     const map = mapRef.current;
     const point = toMapPoint(viewTarget);
@@ -3198,7 +3233,7 @@ export default function NearbyAreaMap({
       .setLngLat([point.lng, point.lat])
       .addTo(map);
 
-    safeMapCall(map, "flyTo", { center: [point.lng, point.lat], zoom: 15.5, essential: true });
+    frameViewTarget(map, point);
 
     return () => {
       viewTargetMarkerRef.current?.remove();
@@ -3549,6 +3584,18 @@ export default function NearbyAreaMap({
         routePlan: hasOperatorRoutePlan,
       });
       setNavigationSnap("half");
+      // No line between them, but both places are still shown.
+      const from = toMapPoint(smoothedPositionRef.current || userLocationRef.current);
+      const to = toMapPoint(operatorDropoff || selectedLocation);
+      if (from && to && !isSustainedMovement(movingStreakRef.current)) {
+        followLockRef.current = false;
+        routePreviewHoldRef.current = true;
+        safeFitBounds(mapRef.current, boundsAroundPoints([from, to, operatorPickup]), {
+          padding: { top: 140, bottom: 230, left: 70, right: 70 },
+          maxZoom: 17,
+          duration: 700,
+        });
+      }
       const routeMessage = inlineErrorMessage(error, t("urride.areaMap.routeErrorFallback"));
       setRouteError(routeMessage);
       // An empty message means the connection was lost, which the global

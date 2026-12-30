@@ -21,6 +21,7 @@ import { browseCatalogKey, readBrowseCatalogSnapshot, writeBrowseCatalogSnapshot
 import { showToast } from "../../../Backend/services/toastService";
 import { useI18n } from "../../../i18n";
 import { consumeSellerAreaViewReturn } from "../../../Backend/services/marketplace/navigationHandoffService";
+import { useReturnRefresh } from "../../../Backend/hooks/useReturnRefresh";
 import { useSilentRefresh } from "../../../Backend/hooks/useSilentRefresh";
 import { openPublicCodeResult } from "../../../Backend/services/publicCodeService";
 import PullToRefresh from "../../shared/PullToRefresh";
@@ -151,6 +152,7 @@ export default function Browse({ activeTab = "new", onProductModeChange, onClose
   );
 
   useSilentRefresh(() => loadProductsRef.current?.(), { intervalMs: 60000 });
+  useReturnRefresh("marketplace", () => loadProductsRef.current?.());
 
   function openCodeResult(result) {
     if (result.kind === "urmall") {

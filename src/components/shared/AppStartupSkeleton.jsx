@@ -184,9 +184,30 @@ function SwipStartupShell() {
   );
 }
 
-function ExploreSkeleton() {
+// People to follow: the three counts, then rows of accounts.
+function ConnectionsShell() {
+  return (
+    <main className="space-y-4 px-4 pb-28 pt-6 sm:px-5" data-loading-region="explore-connections">
+      <div className="grid grid-cols-3 gap-2">
+        {[0, 1, 2].map((item) => <SkeletonBlock key={item} className="h-16 rounded-[20px]" />)}
+      </div>
+      {[0, 1, 2, 3, 4, 5].map((item) => (
+        <div key={item} className="flex items-center gap-3 rounded-[24px] border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+          <SkeletonBlock className="h-12 w-12 shrink-0 rounded-full" />
+          <div className="flex-1 space-y-2">
+            <SkeletonBlock className="h-3.5 w-2/5 rounded-full" />
+            <SkeletonBlock className="h-2.5 w-3/5 rounded-full" />
+          </div>
+          <SkeletonBlock className="h-9 w-20 shrink-0 rounded-full" />
+        </div>
+      ))}
+    </main>
+  );
+}
+
+function ExploreSkeleton({ tab = "" }) {
   useUiLocale();
-  const activeTab = peekInitialExploreTab();
+  const activeTab = tab || peekInitialExploreTab();
   if (activeTab === "Swip") {
     return (
       <>
@@ -200,12 +221,12 @@ function ExploreSkeleton() {
     <>
       <ExploreHeaderShell />
       <ExploreTabsShell activeTab={activeTab} />
-      <main className="pb-28 pt-1">
+      {tab === "Connections" ? <ConnectionsShell /> : <main className="pb-28 pt-1">
         <ExploreComposerShell />
         <div className="mt-4 space-y-4 px-4 sm:px-5" data-loading-region="explore-posts">
           {[0, 1, 2].map((item) => <FeedCardSkeleton key={item} mediaHeight={item === 1 ? "h-36" : "h-44"} />)}
         </div>
-      </main>
+      </main>}
     </>
   );
 }
@@ -290,8 +311,9 @@ function BottomShell({ activePage }) {
 }
 
 // Explore's or UrMall's outline alone, without the page around it.
-export function MainScreenSkeleton({ page = "explore", marketplaceSub = "" }) {
-  if (page !== "marketplace") return <ExploreSkeleton />;
+// `exploreTab`: the tab to outline, when it is known.
+export function MainScreenSkeleton({ page = "explore", marketplaceSub = "", exploreTab = "" }) {
+  if (page !== "marketplace") return <ExploreSkeleton tab={exploreTab} />;
   return marketplaceSub === "business" ? <MarketplaceSellerSkeleton /> : <MarketplaceBuyerSkeleton />;
 }
 

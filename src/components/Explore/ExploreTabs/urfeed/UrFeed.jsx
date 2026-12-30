@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { useExploreFeed } from "../../../../Backend/hooks/useExploreFeed";
+import { useReturnRefresh } from "../../../../Backend/hooks/useReturnRefresh";
 import { paceExploreAdvertPosts } from "../../../../Backend/services/exploreService";
 import { urFeedOrder } from "../../../../Backend/services/explore/steadyOrder";
 import PullToRefresh from "../../../shared/PullToRefresh";
@@ -99,6 +100,14 @@ export default function UrFeed({ activeStore = ALWAYS_ON_SHOW, focusRequest = nu
     urFeedOrder.reset();
     setRefreshCount((count) => count + 1);
   }
+  // Back after a few minutes: the same new list, under the skeleton. Should it
+  // come after the skeleton has gone, the posts being read stay in place.
+  useReturnRefresh("UrFeed", async ({ covered }) => {
+    await Promise.all([feed.reload(), circleFeed.reload()]);
+    if (!covered()) return;
+    urFeedOrder.reset();
+    setRefreshCount((count) => count + 1);
+  });
   const posts = useMemo(
     () => {
       const combined = [

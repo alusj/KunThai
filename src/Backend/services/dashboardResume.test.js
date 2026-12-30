@@ -8,6 +8,8 @@ import {
   LONG_AWAY_MINUTES,
   onDashboardResumeHoldChange,
   resolveResumeDashboard,
+  SHORT_AWAY_MINUTES,
+  shouldRefreshOnReturn,
   shouldResetToDashboard,
 } from "./dashboardResume.js";
 
@@ -20,6 +22,15 @@ test("30 minutes or more in the background resets to a dashboard; less keeps the
   assert.equal(shouldResetToDashboard(30 * MINUTE, { held: false }), true);
   assert.equal(shouldResetToDashboard(3 * 60 * MINUTE, { held: false }), true);
   assert.equal(shouldResetToDashboard(Number.NaN, { held: false }), false);
+});
+
+test("5 minutes or more away refreshes the main screen; less leaves it alone", () => {
+  assert.equal(SHORT_AWAY_MINUTES, 5);
+  assert.equal(shouldRefreshOnReturn(4 * MINUTE, { held: false }), false);
+  assert.equal(shouldRefreshOnReturn(5 * MINUTE, { held: false }), true);
+  assert.equal(shouldRefreshOnReturn(29 * MINUTE, { held: false }), true);
+  assert.equal(shouldRefreshOnReturn(10 * MINUTE, { held: true }), false);
+  assert.equal(shouldRefreshOnReturn(Number.NaN, { held: false }), false);
 });
 
 test("live trips and navigation hold the reset off until they end", () => {

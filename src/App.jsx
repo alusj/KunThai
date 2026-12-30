@@ -1,10 +1,11 @@
 import { Suspense, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from "react";
+import { flushSync } from "react-dom";
 import { HiOutlineCamera, HiOutlineLightBulb, HiOutlineXMark } from "react-icons/hi2";
 
 import { useAuth } from "./Backend/hooks/useAuth";
 import { nativeLaunchWaitsForContent, notifyNativeAppReady, setNativeReturning, setNativeSignedIn } from "./Backend/services/nativeLaunch";
 import { waitForLaunchContent } from "./Backend/services/launchContentWait";
-import { MAIN_SCREEN_MOUNTED_EVENT, screenHasMounted } from "./Backend/services/lifecycleAudit";
+import { MAIN_SCREEN_MOUNTED_EVENT, recordLifecycle, screenHasMounted } from "./Backend/services/lifecycleAudit";
 import { installProfileAppLinks, openSharedProfile, parseProfileLinkHash, PROFILE_LINK_EVENT, takePendingProfileLink } from "./Backend/services/profileShareService";
 import { NAV_TRANSITION_MS } from "./components/shared/navigationMotion";
 import { isLikelySignedIn, urlCarriesSignIn } from "./Backend/services/startupSession";
@@ -75,12 +76,15 @@ import {
 } from "./Backend/services/screenshotCaptureService";
 import { readDefaultMainPage } from "./Backend/services/mainDashboardPreference";
 import { setFeedScrollTarget } from "./Backend/services/explore/feedMountHint";
-import { resolveResumeDashboard, shouldResetToDashboard } from "./Backend/services/dashboardResume";
+import { resolveResumeDashboard, shouldRefreshOnReturn, shouldResetToDashboard } from "./Backend/services/dashboardResume";
+import { isPersonBusy, returnSurface, runReturnRefresh, showsReturnSkeleton } from "./Backend/services/returnRefresh";
+import { peekInitialExploreTab } from "./Backend/hooks/useExploreNavigation";
 import { clearBrowserBackStack } from "./Backend/hooks/useBrowserBack";
 import { lazyWithRetry } from "./Backend/utils/lazyWithRetry";
 import LazyRouteBoundary from "./components/shared/LazyRouteBoundary";
 import AppStartupSkeleton from "./components/shared/AppStartupSkeleton";
 import MainSlidePreview from "./components/shared/MainSlidePreview";
+import ReturnRefreshCover from "./components/shared/ReturnRefreshCover";
 import { mainSlideTarget } from "./components/shared/mainSlideModel";
 import { useMainScreenSlide } from "./components/shared/useMainScreenSlide";
 import supabase from "./Backend/lib/supabaseClient";
@@ -353,7 +357,49 @@ export default function App() {
     setMainPageDirection("forward");
     setPage(target);
     setDashboardResumeKey((current) => current + 1);
+    return target === "explore" ? peekInitialExploreTab() : target;
   };
+  // The skeleton while the main screen in front refreshes, back after a few
+  // minutes away (returnRefresh.js): { id, surface, leaving }.
+  const [returnCover, setReturnCover] = useState(null);
+  const returnCoverIdRef = useRef(0);
+  const startReturnRefreshRef = useRef(null);
+  const endReturnRefreshRef = useRef(null);
+  startReturnRefreshRef.current = (openedSurface = "") => {
+    const surface = openedSurface || returnSurface({ page, innerScreenOpen: bottomTabsHiddenRef.current });
+    // Swip plays on at once; something is open over the screen, half typed, or
+    // there is no internet to get anything new with: it stays as it was left.
+    if (!showsReturnSkeleton(surface) || leavingPage || navigator.onLine === false || isPersonBusy()) return;
+    returnCoverIdRef.current += 1;
+    const id = returnCoverIdRef.current;
+    const startedAt = Date.now();
+    // Drawn now, before the old content is seen again.
+    flushSync(() => setReturnCover({ id, surface }));
+    window.scrollTo({ top: 0, behavior: "instant" });
+    // A dashboard opened anew has to be built before it can refresh.
+    window.setTimeout(async () => {
+      await runReturnRefresh(surface);
+      if (returnCoverIdRef.current !== id) return;
+      recordLifecycle("return-refresh", surface, `${Date.now() - startedAt} ms`);
+      endReturnRefreshRef.current?.();
+    }, openedSurface ? 80 : 0);
+  };
+  endReturnRefreshRef.current = () => {
+    returnCoverIdRef.current += 1;
+    setReturnCover((current) => (current ? { ...current, leaving: true } : null));
+  };
+  useEffect(() => {
+    if (!returnCover?.leaving) return undefined;
+    const timer = window.setTimeout(() => setReturnCover(null), 220);
+    return () => window.clearTimeout(timer);
+  }, [returnCover]);
+  // Another main screen chosen meanwhile: the skeleton belonged to the last.
+  const returnCoverPage = returnCover
+    ? ["marketplace", "transport"].includes(returnCover.surface) ? returnCover.surface : "explore"
+    : "";
+  useEffect(() => {
+    if (returnCoverPage && returnCoverPage !== page) endReturnRefreshRef.current?.();
+  }, [page, returnCoverPage]);
   const appGestureRef = useRef(null);
   const mainPanelRefs = useRef({});
   const mainSlideTokenRef = useRef(null);
@@ -695,13 +741,18 @@ export default function App() {
       }
 
       const returnedAt = Date.now();
+      const awayMs = backgroundedAt ? returnedAt - backgroundedAt : 0;
       // Away a long time (dashboardResume.js, 30 minutes): open the
-      // preferred dashboard with a clean Back stack. Shorter interruptions
-      // keep the current screen. Live trips and navigation hold this off.
-      // In the iOS / Android app the native side starts KunThai fresh under
-      // one splash instead (longAwayRestart.js), so this is for the web only.
-      if (backgroundedAt && !window.__ktNativeQuietReload && shouldResetToDashboard(returnedAt - backgroundedAt)) {
-        resetToDashboardRef.current?.();
+      // preferred dashboard with a clean Back stack. Live trips and
+      // navigation hold this off. In the iOS / Android app the native side
+      // starts KunThai fresh under one splash instead (longAwayRestart.js),
+      // so this is for the web only.
+      if (!window.__ktNativeQuietReload && shouldResetToDashboard(awayMs)) {
+        startReturnRefreshRef.current?.(resetToDashboardRef.current?.());
+      } else if (shouldRefreshOnReturn(awayMs)) {
+        // Away a few minutes (5): the main screen in front shows its skeleton
+        // while it gets everything new. No logo. Shorter breaks carry on.
+        startReturnRefreshRef.current?.();
       }
       // No logo intro on return: the KunThai splash is only for a fresh start.
       markReturningUserActivity(userId, returnedAt);
@@ -910,11 +961,12 @@ export default function App() {
     };
   }, [onboardingComplete, page, twoFactorPassed, userId]);
 
-  // The seller dashboard's own data goes ahead of Explore's and the badges'.
-  const sellerInFront = page === "marketplace" && marketplaceNav.sub === "business";
+  // The seller dashboard's own data goes ahead of Explore's and the badges',
+  // and so do the operators near the person while UrRide is in front.
+  const screenInFront = page === "marketplace" && marketplaceNav.sub === "business" ? "seller" : page === "transport" ? "transport" : "";
   useLayoutEffect(() => {
-    setScreenInFront(sellerInFront ? "seller" : "");
-  }, [sellerInFront]);
+    setScreenInFront(screenInFront);
+  }, [screenInFront]);
 
   useEffect(() => {
     try {
@@ -1448,6 +1500,7 @@ export default function App() {
           <div ref={mainSpacerRef} aria-hidden="true" />
           <MainSlidePreview ref={slidePreviewRef} marketplaceSub={marketplaceNav.sub || ""} />
           {areaViewCover ? <div className="fixed inset-0 z-[1399] bg-slate-950" aria-hidden="true" /> : null}
+          {returnCover ? <ReturnRefreshCover surface={returnCover.surface} leaving={returnCover.leaving} /> : null}
           <BottomTabs badges={tabBadges} forceHidden={bottomTabsHidden} page={tabPage} setPage={changePage} />
         </Suspense>
         </LazyRouteBoundary>

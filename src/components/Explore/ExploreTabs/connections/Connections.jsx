@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 
 import { useExploreConnections } from "../../../../Backend/hooks/useExploreConnections";
+import { useReturnRefresh } from "../../../../Backend/hooks/useReturnRefresh";
 import ConnectionsSummary from "./components/ConnectionsSummary";
 import Discover from "./discover/Discover";
 import MyCircle from "./myCircle/MyCircle";
@@ -17,6 +18,8 @@ export default function Connections({ currentUserId = "", onOpenContacts, onView
   const circle = useExploreConnections("mycircle", currentUserId, placeRef);
   const followers = useExploreConnections("followers", currentUserId, placeRef);
   const discover = useExploreConnections("discover", currentUserId, placeRef);
+
+  useReturnRefresh("Connections", () => Promise.all([circle.reload(), followers.reload(), discover.reload()]));
 
   const counts = useMemo(
     () => ({

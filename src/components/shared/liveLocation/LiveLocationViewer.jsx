@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useBackToClose } from "../../../Backend/hooks/useBrowserBack";
+import { Capacitor } from "@capacitor/core";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { FiCrosshair, FiNavigation, FiStopCircle, FiX } from "react-icons/fi";
@@ -11,6 +12,7 @@ import { showToast } from "../../../Backend/services/toastService";
 import { copyMessageText } from "../messageActions/messageActionDom";
 import { distanceInMeters } from "../../services/operatorLocationPolicy";
 import { isShareLive, stopLiveShare, watchLiveShare, watchOperatorTrack } from "../../services/liveLocationShareService";
+import { watchViewerPosition } from "../../services/viewerPosition";
 
 const MAPTILER_KEY = import.meta.env.VITE_MAPTILER_KEY;
 const MAP_STYLE = MAPTILER_KEY
@@ -157,11 +159,18 @@ export default function LiveLocationViewer({ open, onClose, onRoute, title = "",
   const targetRef = useRef(null);
   const meRef = useRef(null);
   const followRef = useRef(true);
+  // Until the map's style is in (a slow connection), MapLibre draws no frames
+  // and an animated move never happens: jump there instead.
+  const mapReadyRef = useRef(false);
   const targetLookupRef = useRef(null);
   const meLookupRef = useRef(null);
   const [target, setTarget] = useState(null);
   const [share, setShare] = useState(null);
+  // { lat, lng, live }: live is false for the last known place, shown until
+  // the phone says where it is now.
   const [me, setMe] = useState(null);
+  const [meProblem, setMeProblem] = useState("");
+  const viewerRef = useRef(null);
   const [now, setNow] = useState(() => Date.now());
   const [loaded, setLoaded] = useState(false);
   const [level, setLevel] = useState(() => labelLevel(13));
@@ -214,13 +223,19 @@ export default function LiveLocationViewer({ open, onClose, onRoute, title = "",
   // travel time: the device's speed reading when it has one, otherwise
   // distance over time between fixes, smoothed.
   useEffect(() => {
-    if (!open || typeof navigator === "undefined" || !navigator.geolocation) return undefined;
+    if (!open) return undefined;
     setEtaSpeed(null);
+    setMeProblem("");
     let previous = null;
     let smoothed = 0;
-    const id = navigator.geolocation.watchPosition(
-      (position) => {
-        const point = { lat: position.coords.latitude, lng: position.coords.longitude };
+    const viewer = watchViewerPosition({
+      onProblem: setMeProblem,
+      onPosition: ({ lat, lng, live, position }) => {
+        const point = { lat, lng };
+        if (!position) {
+          setMe({ ...point, live });
+          return;
+        }
         const at = Number(position.timestamp) || Date.now();
         const reported = position.coords.speed;
         const derived = previous ? distanceInMeters(previous.point, point) / Math.max((at - previous.at) / 1000, 0.5) : 0;
@@ -234,13 +249,27 @@ export default function LiveLocationViewer({ open, onClose, onRoute, title = "",
           const next = Math.round(Math.max(smoothed, MOTION.minEtaSpeedMps) * 10) / 10;
           setEtaSpeed((current) => (current === next ? current : next));
         }
-        setMe(point);
+        setMe({ ...point, live });
       },
-      () => {},
-      { enableHighAccuracy: true, maximumAge: 5000, timeout: 30_000 },
-    );
-    return () => navigator.geolocation.clearWatch(id);
+    });
+    viewerRef.current = viewer;
+    return () => {
+      viewerRef.current = null;
+      viewer.stop();
+      setMe(null);
+    };
   }, [open]);
+
+  // Location is off for KunThai: only the phone's own settings turn it on
+  // again. Anywhere else, or when it was only not found, look once more.
+  async function findMe() {
+    if (meProblem === "denied" && Capacitor.isNativePlatform()) {
+      const { openOperatorLocationSettings } = await import("../../services/operatorLiveLocationService");
+      await openOperatorLocationSettings();
+      return;
+    }
+    viewerRef.current?.retry();
+  }
 
   useEffect(() => {
     if (!open) return undefined;
@@ -279,11 +308,15 @@ export default function LiveLocationViewer({ open, onClose, onRoute, title = "",
       map.resize();
       if (followRef.current) frameMap(false);
     };
-    map.on("load", settle);
+    map.on("load", () => {
+      mapReadyRef.current = true;
+      settle();
+    });
     const resizeTimer = window.setTimeout(settle, 350);
     mapRef.current = map;
     return () => {
       window.clearTimeout(resizeTimer);
+      mapReadyRef.current = false;
       targetMarker.current = null;
       meMarker.current = null;
       targetPin.current = null;
@@ -294,9 +327,11 @@ export default function LiveLocationViewer({ open, onClose, onRoute, title = "",
   }, [open]);
 
   // Frame the watched pin and this phone's pin together, however far apart
-  // (another country included); only the watched pin until this phone's
-  // position is known. Close together it stops at street level.
-  function frameMap(animate) {
+  // (another country included); only the watched pin when nothing at all is
+  // known of where this phone is. Close together it goes in far enough for
+  // the two pins to stand apart.
+  function frameMap(moving) {
+    const animate = moving && mapReadyRef.current;
     const map = mapRef.current;
     const watched = targetRef.current;
     const mine = meRef.current;
@@ -322,7 +357,7 @@ export default function LiveLocationViewer({ open, onClose, onRoute, title = "",
       left: Math.round(Math.min(110, width * 0.3)),
       right: Math.round(Math.min(110, width * 0.3)),
     };
-    map.fitBounds(bounds, { padding, maxZoom: 16, duration: animate ? 900 : 0 });
+    map.fitBounds(bounds, { padding, maxZoom: 17.5, duration: animate ? 900 : 0 });
   }
 
   async function copyCoordinates(point) {
@@ -354,9 +389,13 @@ export default function LiveLocationViewer({ open, onClose, onRoute, title = "",
       // This phone's position just arrived: widen to show both pins.
       if (followRef.current) frameMap(true);
     } else {
+      const was = meMarker.current.getLngLat();
       meMarker.current.setLngLat([me.lng, me.lat]);
-      if (followRef.current && targetRef.current && !map.getBounds().contains([me.lng, me.lat])) frameMap(true);
+      // Out of view, or the real position after the last known place.
+      const jumped = distanceInMeters({ lat: was.lat, lng: was.lng }, me) > 500;
+      if (followRef.current && targetRef.current && (jumped || !map.getBounds().contains([me.lng, me.lat]))) frameMap(true);
     }
+    mePin.current.root.classList.toggle("kt-live-me-last", !me.live);
   }, [me]);
 
   // The address behind each pin, in the app's language: once, then again
@@ -403,14 +442,15 @@ export default function LiveLocationViewer({ open, onClose, onRoute, title = "",
     if (isMine) {
       if (mePin.current) mePin.current.label.hidden = true;
     } else {
-      paintPin(mePin.current, { name: t("liveSharing.you"), parts: meParts, point: me, level });
+      paintPin(mePin.current, { name: me?.live === false ? t("liveSharing.youLast") : t("liveSharing.you"), parts: me?.live === false ? null : meParts, point: me?.live === false ? null : me, level });
     }
   }, [watchedName, targetParts, meParts, target, me, level, isMine]);
 
   if (!open || !source) return null;
 
   const ended = source.kind === "share" && share && !isShareLive(share, now);
-  const metres = target && me ? distanceInMeters(me, target) : NaN;
+  // Never a distance from where the person only used to be.
+  const metres = target && me?.live ? distanceInMeters(me, target) : NaN;
   // No travel time to another country or across a long distance: a road ETA
   // there means nothing ("about 26358 min"). Just the distance.
   const otherCountry = Boolean(targetParts?.country && meParts?.country && targetParts.country !== meParts.country);
@@ -475,6 +515,7 @@ export default function LiveLocationViewer({ open, onClose, onRoute, title = "",
       <div className="fixed inset-0 z-[1650] flex flex-col bg-slate-950" role="dialog" aria-modal="true" aria-label={title} data-direction="live-location-viewer">
         <style>{`
           .kt-live-target { width: 22px; height: 22px; border-radius: 9999px; background: #10b981; border: 3px solid #fff; box-shadow: 0 0 0 0 rgba(16,185,129,.6); animation: kt-live-pulse 1.8s infinite; }
+          .kt-live-me.kt-live-me-last { background: #94a3b8; }
           .kt-live-me { width: 16px; height: 16px; border-radius: 9999px; background: #2563eb; border: 3px solid #fff; box-shadow: 0 1px 6px rgba(0,0,0,.35); }
           @keyframes kt-live-pulse { 0% { box-shadow: 0 0 0 0 rgba(16,185,129,.55); } 70% { box-shadow: 0 0 0 18px rgba(16,185,129,0); } 100% { box-shadow: 0 0 0 0 rgba(16,185,129,0); } }
           .kt-live-label { position: absolute; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; max-width: 210px; padding: 3px 9px; border: 0; border-radius: 10px; background: rgba(255,255,255,.97); box-shadow: 0 1px 6px rgba(15,23,42,.3); color: #0f172a; font: inherit; font-size: 12px; font-weight: 900; line-height: 1.3; white-space: nowrap; cursor: pointer; }
@@ -499,7 +540,7 @@ export default function LiveLocationViewer({ open, onClose, onRoute, title = "",
           }
         `}</style>
         <header className="flex items-center gap-3 bg-white px-3 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] shadow-sm">
-          <button type="button" onClick={onClose} aria-label={t("liveSharing.close")} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-700">
+          <button type="button" onClick={onClose} aria-label={t("liveSharing.close")} className="kt-glass kt-touchable flex h-11 w-11 shrink-0 items-center justify-center text-slate-800">
             <FiX size={18} />
           </button>
           <div className="min-w-0 flex-1">
@@ -514,7 +555,7 @@ export default function LiveLocationViewer({ open, onClose, onRoute, title = "",
               relative, which collapses an absolute class to zero height. */}
           <div ref={mapNode} style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }} />
           {target ? (
-            <button type="button" onClick={recenter} aria-label={me ? t("liveSharing.showBoth") : t("liveSharing.recenter")} className="absolute right-3 top-3 flex h-11 w-11 items-center justify-center rounded-full bg-white text-slate-800 shadow-lg">
+            <button type="button" onClick={recenter} aria-label={me ? t("liveSharing.showBoth") : t("liveSharing.recenter")} className="kt-glass kt-glass-float kt-touchable absolute right-3 top-3 flex h-11 w-11 items-center justify-center text-slate-800">
               <FiCrosshair size={18} />
             </button>
           ) : null}
@@ -528,7 +569,16 @@ export default function LiveLocationViewer({ open, onClose, onRoute, title = "",
           {target ? (
             <p className="text-sm font-black text-slate-900">
               {!Number.isFinite(metres)
-                ? t("liveSharing.locatingYou")
+                ? meProblem
+                  ? (
+                    <span className="flex items-center justify-between gap-3">
+                      <span className="min-w-0">{meProblem === "denied" ? t("liveSharing.locationOff") : t("liveSharing.locationNotFound")}</span>
+                      <button type="button" onClick={findMe} className="h-9 shrink-0 rounded-full border border-emerald-600 px-4 text-xs font-black text-emerald-700">
+                        {meProblem === "denied" && Capacitor.isNativePlatform() ? t("liveSharing.turnOnLocation") : t("liveSharing.tryAgain")}
+                      </button>
+                    </span>
+                  )
+                  : t("liveSharing.locatingYou")
                 : showEta
                   ? t("liveSharing.awayFromYou", { distance: distanceText(metres), eta: eta || 1 })
                   : t("liveSharing.distanceFromYou", { distance: distanceText(metres) })}

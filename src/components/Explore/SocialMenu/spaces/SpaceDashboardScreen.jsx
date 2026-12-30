@@ -55,8 +55,9 @@ const INVITE_INITIAL = {
   responsibilities: normalizeSpaceResponsibilities({}, "moderator"),
 };
 
-function canManageTeam(space = {}) {
-  return space.memberRole === "owner" || space.memberRole === "administrator" || Boolean(space.responsibilities?.canManageTeam);
+// `space` is null while no Space is in use (a default value would not cover null).
+function canManageTeam(space) {
+  return space?.memberRole === "owner" || space?.memberRole === "administrator" || Boolean(space?.responsibilities?.canManageTeam);
 }
 
 export default function SpaceDashboardScreen({
@@ -68,9 +69,14 @@ export default function SpaceDashboardScreen({
   onSpaceUpdated,
   onSwitchProfile,
   personalProfile,
-  space,
+  space: currentSpace,
 }) {
   useUiLocale();
+  // Deleting, leaving or switching back ends the Space while this screen is
+  // still sliding away: it keeps showing that Space until it is gone.
+  const [lastSpace, setLastSpace] = useState(currentSpace || null);
+  if (currentSpace && currentSpace !== lastSpace) setLastSpace(currentSpace);
+  const space = currentSpace || lastSpace;
   // Saving actions here get a button spinner and a success vibration.
   useActionFeedbackScope();
   const [members, setMembers] = useState([]);

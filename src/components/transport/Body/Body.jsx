@@ -16,6 +16,7 @@ import {
   fetchActiveTripCount,
   fetchSavedOperatorCount,
 } from "../../services/passengerTransportService";
+import { onReturnRefresh } from "../../../Backend/services/returnRefresh";
 import { t } from "../../../i18n";
 import { getActiveCountryProfile } from "../../../data/globalCountryProfiles";
 import {
@@ -120,6 +121,7 @@ export default function Body({
 
     loadSummary();
 
+    const offReturn = onReturnRefresh("transport", loadSummary);
     const unsubscribe = subscribeToFleetUpdates((fleets) => {
       commitSummary((current) => ({
         ...current,
@@ -133,6 +135,7 @@ export default function Body({
 
     return () => {
       alive = false;
+      offReturn();
       unsubscribe?.();
       window.removeEventListener("transport-trip-updated", refreshPassengerCounts);
       window.removeEventListener("transport-booking-created", refreshPassengerCounts);

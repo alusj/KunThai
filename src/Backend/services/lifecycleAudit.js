@@ -8,7 +8,9 @@ import { useEffect } from "react";
 //   section-skeleton a feed had nothing saved and showed its loading cards
 //   section-first-posts  its first posts replaced those cards (note: how long
 //                    the cards were up)
-// plus resume (back from the background) with how long it was away.
+// plus resume (back from the background) with how long it was away, and
+// return-refresh (the main screen refreshed under its skeleton: 5 minutes or
+// more away) with how long the skeleton was up.
 //
 // Each event is one console line ("[kt-life] ...", visible in Xcode / the
 // device console / logcat) and the last 200 are kept on the phone;

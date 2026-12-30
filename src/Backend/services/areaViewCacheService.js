@@ -35,6 +35,7 @@ export function readAreaViewCache(options = {}) {
 
   return {
     position,
+    positionSavedAt: position ? Number(cache.positionSavedAt) || 0 : 0,
     locations: dataUsable && Array.isArray(cache.locations) ? cache.locations : [],
     operators: dataUsable && Array.isArray(cache.operators) ? cache.operators : [],
     reports: dataUsable && Array.isArray(cache.reports) ? cache.reports : [],

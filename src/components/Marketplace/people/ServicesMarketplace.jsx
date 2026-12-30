@@ -9,6 +9,7 @@ import { BadgeCheck, ChevronRight, MapPin, Star, Wrench } from "lucide-react";
 import { fetchServiceCategories, fetchServicesAreaSummary, fetchServicesNear, SERVICE_PROFILE_CHANGED_EVENT, serviceTradeLabels } from "../../../Backend/services/marketplace/peopleMarketService";
 import { visibleServiceCategories } from "../../../Backend/services/marketplace/peopleMarketRules.js";
 import { keepPeopleList, peopleListKey, recallPeopleList } from "../../../Backend/services/marketplace/peopleListCache.js";
+import { onReturnRefresh } from "../../../Backend/services/returnRefresh";
 import { getActiveCountryProfile } from "../../../data/globalCountryProfiles";
 import { ensureBuyerLocation, useBuyerLocation } from "../../../Backend/utils/buyerLocationContext";
 import { resizedImageUrl } from "../../../Backend/lib/imageProxy";
@@ -72,9 +73,11 @@ function useServicesNear(category = "") {
     }
     load();
     const refresh = () => load(true);
+    const offReturn = onReturnRefresh("marketplace", refresh);
     window.addEventListener(SERVICE_PROFILE_CHANGED_EVENT, refresh);
     return () => {
       alive = false;
+      offReturn();
       window.removeEventListener(SERVICE_PROFILE_CHANGED_EVENT, refresh);
     };
   }, [category, key, latitude, longitude]);

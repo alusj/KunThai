@@ -133,3 +133,12 @@ test("UrRide's live cards and their steps always go first", () => {
   assert.equal(requestPriority(`${API}/rest/v1/transport_company_members?select=*`), "normal");
   assert.equal(requestPriority(`${API}/rest/v1/rpc/transport_available_operators_nearby`, { method: "POST" }), "normal");
 });
+
+test("what the front screen waits for goes first: own adverts in the feed, operators near you in UrRide", () => {
+  const nearby = `${API}/rest/v1/rpc/transport_available_operators_nearby`;
+  assert.equal(requestPriority(`${API}/rest/v1/explore_ad_campaigns?select=*`), "high");
+  assert.equal(requestPriority(nearby, { method: "POST" }), "normal");
+  setScreenInFront("transport");
+  assert.equal(requestPriority(nearby, { method: "POST" }), "high");
+  setScreenInFront("");
+});

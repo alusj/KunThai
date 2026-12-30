@@ -3,7 +3,8 @@
 import "./Backend/services/deviceAccountStart.js";
 import { Component, Suspense } from 'react'
 // First: counts this page load and every resume (lifecycleAudit.js).
-import "./Backend/services/lifecycleAudit.js";
+import { recordLifecycle } from "./Backend/services/lifecycleAudit.js";
+import { claimAutoRestart, restartApp } from "./Backend/services/appRestart.js";
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.jsx'
@@ -160,7 +161,7 @@ function RootApplication() {
 class AppErrorBoundary extends Component {
   constructor(props) {
     super(props);
-    this.state = { failed: false, message: "" };
+    this.state = { failed: false, message: "", restarting: false };
   }
 
   static getDerivedStateFromError(error) {
@@ -169,8 +170,21 @@ class AppErrorBoundary extends Component {
 
   componentDidCatch(error) {
     console.error("[KunThai] App render failed", error);
+    // Kept on the phone (lifecycleAudit.js), to find out later what failed.
+    recordLifecycle("crash", "app", String(error?.message || error || "").slice(0, 200));
     // Never hidden behind the welcome opening the start page drew.
     releaseBootIntro(window);
+    // KunThai starts again by itself; the card is only for when that did not
+    // help (or a part of the app could not be downloaded).
+    if (!this.isChunkLoadFailure() && this.canLoadPage() && claimAutoRestart({ pathname: window.location.pathname })) {
+      this.setState({ restarting: true });
+      restartApp();
+    }
+  }
+
+  // The phone apps carry their own pages; a browser needs a connection.
+  canLoadPage() {
+    return Capacitor.isNativePlatform() || navigator.onLine !== false;
   }
 
   componentDidMount() {
@@ -182,7 +196,7 @@ class AppErrorBoundary extends Component {
   }
 
   handleOnline = () => {
-    if (this.state.failed && !this.isChunkLoadFailure()) {
+    if (this.state.failed && !this.state.restarting && !this.isChunkLoadFailure()) {
       this.setState({ failed: false, message: "" });
     }
   };
@@ -196,10 +210,14 @@ class AppErrorBoundary extends Component {
   };
 
   reload = () => {
-    window.location.reload();
+    this.setState({ restarting: true });
+    restartApp();
   };
 
   render() {
+    if (this.state.restarting) {
+      return <div className="min-h-screen bg-slate-100" aria-busy="true" />;
+    }
     if (this.state.failed) {
       const chunkFailure = this.isChunkLoadFailure();
       return (

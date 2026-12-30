@@ -1263,6 +1263,26 @@
   will-change: transform;
 }
 
+/* The skeleton on coming back after a few minutes: over the page and its
+   header (z 30 to 40), under the bottom tabs (z 50). */
+.kt-return-cover {
+  position: fixed;
+  z-index: 49;
+  inset: 0;
+  overflow: hidden;
+  background: #f1f5f9;
+  transition: opacity 200ms ease-out;
+}
+
+.dark .kt-return-cover {
+  background: #020617;
+}
+
+.kt-return-cover[data-leaving] {
+  opacity: 0;
+  pointer-events: none;
+}
+
 .kt-startup-shimmer {
   position: relative;
   overflow: hidden;

@@ -11,7 +11,7 @@ import {
 } from "./accountCache.js";
 import { applySettingsPatch, hasServerSettings, mergeSettings } from "./preferencesModel.js";
 import { shouldUseLegacyMentionInsert } from "./mentionFallback.js";
-import { nextMenuStack } from "./menuStack.js";
+import { nextMenuStack, previousMenuStack, SPACE_ONLY_SCREENS } from "./menuStack.js";
 import { clearExploreScreenStack, readInitialExploreNavigation, writeExploreNavigation } from "./navigationService.js";
 import { shouldRelockAfterBackground } from "../biometricService.js";
 import { reauthenticationChannel, validateNewPassword } from "../accountSecurityRules.js";
@@ -113,6 +113,22 @@ test("opening a screen already in the stack goes back to it", () => {
   const same = ["Menu", "Privacy"];
   assert.equal(nextMenuStack(same, "Privacy"), same);
   assert.deepEqual(nextMenuStack(["Profile"], "Settings", { fromMenu: true }), ["Profile", "Menu", "Settings"]);
+});
+
+test("a deleted Space's screens never wait behind the personal profile", () => {
+  const without = SPACE_ONLY_SCREENS;
+  assert.deepEqual(nextMenuStack(["Menu", "Profile", "CreateSpace", "SpaceDashboard"], "Profile", { without }), ["Menu", "Profile"]);
+  assert.deepEqual(nextMenuStack(["CreateSpace", "SpaceDashboard"], "Profile", { without }), ["Profile"]);
+  assert.deepEqual(nextMenuStack(["SpaceDashboard"], "Profile", { without }), ["Profile"]);
+  const same = ["Menu", "Profile"];
+  assert.equal(nextMenuStack(same, "Profile", { without }), same);
+});
+
+test("Back from a new Space's dashboard skips the form that made it", () => {
+  assert.deepEqual(previousMenuStack(["Menu", "Profile", "CreateSpace", "SpaceDashboard"]), ["Menu", "Profile"]);
+  assert.deepEqual(previousMenuStack(["Profile", "SpaceDashboard"]), ["Profile"]);
+  assert.deepEqual(previousMenuStack(["Menu", "CreateSpace"]), ["Menu"]);
+  assert.deepEqual(previousMenuStack([]), []);
 });
 
 test("biometric lock returns after more than a minute away", () => {

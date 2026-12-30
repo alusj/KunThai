@@ -1,14 +1,14 @@
 import { Capacitor } from "@capacitor/core";
 
+import { FRESH_START_PARAM } from "./appRestart";
 import { recordLifecycle } from "./lifecycleAudit";
 
 // A short break never reloads KunThai: it carries on where it was. After a
 // long time away (dashboardResume.js LONG_AWAY_MINUTES) the phone apps show
-// the splash once and start fresh on the start page with this marker
-// (longAwayRestart.js), which starts like a cold launch: sessionStorage is
-// cleared, so no old tab or inner screen comes back. The native apps also
-// reload a page iOS or Android cleared in the background.
-const FRESH_START_PARAM = "ktFresh";
+// the splash once and start fresh on the start page with a marker
+// (FRESH_START_PARAM, longAwayRestart.js), which starts like a cold launch:
+// sessionStorage is cleared, so no old tab or inner screen comes back. The
+// native apps also reload a page iOS or Android cleared in the background.
 
 export function consumeFreshStart() {
   if (typeof window === "undefined") return false;

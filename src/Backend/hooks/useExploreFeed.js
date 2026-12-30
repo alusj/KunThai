@@ -942,6 +942,8 @@ export function useExploreFeed(scope = "feed", { heldIds } = {}) {
   }, [scope]);
 
   useEffect(() => {
+    let returnTimer = 0;
+
     function refreshSilently() {
       if (typeof navigator !== "undefined" && navigator.onLine === false) return;
       if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
@@ -949,8 +951,15 @@ export function useExploreFeed(scope = "feed", { heldIds } = {}) {
       load({ force: true, background: true });
     }
 
+    // Just after: back after a few minutes, the refresh under the skeleton
+    // (returnRefresh.js) goes first, and the same list is not asked for twice.
+    function refreshOnReturn() {
+      window.clearTimeout(returnTimer);
+      returnTimer = window.setTimeout(refreshSilently, 60);
+    }
+
     function handleVisibilityChange() {
-      if (document.visibilityState === "visible") refreshSilently();
+      if (document.visibilityState === "visible") refreshOnReturn();
     }
 
     function handleOnline() {
@@ -961,13 +970,14 @@ export function useExploreFeed(scope = "feed", { heldIds } = {}) {
     // Going offline is announced by the global network toast, not the feed.
     const refreshTimer = window.setInterval(refreshSilently, FEED_BACKGROUND_REFRESH_MS);
     window.addEventListener("online", handleOnline);
-    window.addEventListener("focus", refreshSilently);
+    window.addEventListener("focus", refreshOnReturn);
     document.addEventListener("visibilitychange", handleVisibilityChange);
 
     return () => {
       window.clearInterval(refreshTimer);
+      window.clearTimeout(returnTimer);
       window.removeEventListener("online", handleOnline);
-      window.removeEventListener("focus", refreshSilently);
+      window.removeEventListener("focus", refreshOnReturn);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
     // The refresh worker intentionally tracks only this feed scope.

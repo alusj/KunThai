@@ -18,6 +18,10 @@ export const MAX_IN_FLIGHT = 6;
 const FIRST_SCREEN_PATHS = [
   /\/rest\/v1\/rpc\/get_recommended_(feed|swip)(_v2)?(\?|$)/,
   /\/rest\/v1\/rpc\/get_recommended_explore_ads(\?|$)/,
+  // The person's own adverts are put in the feed before it is shown: behind
+  // settings and push reads this one request kept the skeleton up for 2 s more
+  // on a Galaxy A06 (2026-12-29).
+  /\/rest\/v1\/explore_ad_campaigns(\?|$)/,
   /\/rest\/v1\/explore_posts(\?|$)/,
   /\/rest\/v1\/explore_post_likes(\?|$)/,
   /\/rest\/v1\/explore_post_saves(\?|$)/,
@@ -53,6 +57,8 @@ const URRIDE_LIVE_PATHS = [
   /\/rest\/v1\/transport_trips\?(?=.*[?&](passenger_id|fleet_id)=eq\.)(?=.*[?&]status=in\.)/,
   /\/rest\/v1\/rpc\/(transport_my_parcels|transport_parcel_[a-z_]+|get_transport_trip_operator_contacts|transport_broadcast_booking_status|expand_transport_broadcast_booking|accept_transport_broadcast_request|cancel_transport_broadcast_booking|create_transport_delivery_booking|mark_transport_trip_on_the_way)(\?|$)/,
 ];
+// UrRide's own first screen: the operators near the person.
+const URRIDE_HOME_PATH = /\/rest\/v1\/rpc\/transport_available_operators_nearby(\?|$)/;
 const LIVE_READS_MS = 3000;
 let liveReadsUntil = 0;
 
@@ -64,7 +70,8 @@ export function hurryLiveReads(ms = LIVE_READS_MS) {
 }
 
 // The screen being looked at, set by App.jsx. Explore's reads go first unless
-// it is the seller dashboard ("seller").
+// it is the seller dashboard ("seller"); UrRide's operators join them while
+// UrRide is in front ("transport").
 let screenInFront = "";
 
 export function setScreenInFront(screen) {
@@ -91,6 +98,7 @@ export function requestPriority(input, init = {}) {
   const method = requestMethod(input, init);
   const firstPaths = screenInFront === "seller" ? SELLER_DASHBOARD_PATHS : FIRST_SCREEN_PATHS;
   if (firstPaths.some((pattern) => pattern.test(url))) return "high";
+  if (screenInFront === "transport" && URRIDE_HOME_PATH.test(url)) return "high";
   if (URRIDE_LIVE_PATHS.some((pattern) => pattern.test(url))) return "high";
   if (Date.now() < liveReadsUntil && LIVE_READ_PATHS.some((pattern) => pattern.test(url))) return "high";
   if (["PATCH", "PUT", "DELETE"].includes(method)) return "high";
