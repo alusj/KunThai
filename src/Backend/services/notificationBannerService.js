@@ -13,12 +13,14 @@ import { showToast } from "./toastService";
 export const BANNER_EVENT = "kuntai-notification-banner";
 export const BANNER_DISMISS_EVENT = "kuntai-notification-banner-dismiss";
 export const OPEN_EXPLORE_SCREEN_EVENT = "kuntai-open-explore-screen";
+export const OPEN_EXPLORE_SPACE_EVENT = "kuntai-open-explore-space";
 export const OPEN_MARKETPLACE_SCREEN_EVENT = "kuntai-open-marketplace-screen";
 
 const activeContexts = new Set();
 // contextKey -> when its last banner was shown (for push de-duplication).
 const recentBanners = new Map();
 let pendingExploreScreen = "";
+let pendingExploreSpace = null;
 let pendingMarketplaceRequest = null;
 
 export function runNotificationAction(action) {
@@ -68,6 +70,11 @@ export function wasBannerShownRecently(prefixes = [], withinMs = 10_000) {
   return false;
 }
 
+/** News of this kind was just told in a banner with another context key. */
+export function markBannerShown(key) {
+  if (key) recentBanners.set(key, Date.now());
+}
+
 // The live update and the push about one thing carry the same words, and
 // either can arrive first (the live update waits for its details to load).
 // The second one is not shown. A push may cut a long body shorter, so only
@@ -93,7 +100,9 @@ export function dismissNotificationBanner(contextKey) {
 
 // persistent: stays until it is opened, closed, or dismissed by its context,
 // for news that needs an answer. onDismiss runs when the person closes it.
-export function showNotificationBanner({ title, body, avatarUrl = "", tone = "message", contextKey = "", onOpen = null, openLabel = "Open", persistent = false, onDismiss = null }) {
+// switches: opening it goes to another account of the person (a Space), shown
+// as a Switch button.
+export function showNotificationBanner({ title, body, avatarUrl = "", tone = "message", contextKey = "", onOpen = null, openLabel = "Open", switches = false, persistent = false, onDismiss = null }) {
   if (!title && !body) return false;
   if (readExploreSettings().feedbackFx.banners === false) return false;
   if (isBannerContextActive(contextKey)) return false;
@@ -117,6 +126,7 @@ export function showNotificationBanner({ title, body, avatarUrl = "", tone = "me
         contextKey,
         onOpen: typeof onOpen === "function" ? onOpen : null,
         openLabel,
+        switches: switches === true,
         persistent: persistent === true,
         onDismiss: typeof onDismiss === "function" ? onDismiss : null,
       },
@@ -138,6 +148,23 @@ export function consumePendingExploreScreen() {
   const screen = pendingExploreScreen;
   pendingExploreScreen = "";
   return screen;
+}
+
+// Switch in a Space's banner: use the app as that Space, on this screen. Kept
+// until Explore has the person's Spaces (it may still be opening).
+export function requestExploreSpace(spaceId, screen = "Activity") {
+  if (!spaceId) return;
+  pendingExploreSpace = { spaceId, screen };
+  window.dispatchEvent(new CustomEvent("kuntai-return-main-page", { detail: { page: "explore" } }));
+  window.dispatchEvent(new CustomEvent(OPEN_EXPLORE_SPACE_EVENT));
+}
+
+export function takePendingExploreSpace(spaces = []) {
+  const target = pendingExploreSpace;
+  const space = target ? spaces.find((item) => item.spaceId === target.spaceId && item.membershipStatus !== "pending") : null;
+  if (!space) return null;
+  pendingExploreSpace = null;
+  return { space, screen: target.screen };
 }
 
 // Marketplace deep-link: a cross-service banner (e.g. a new UrMall message

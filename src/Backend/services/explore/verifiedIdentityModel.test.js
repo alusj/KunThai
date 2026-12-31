@@ -9,6 +9,7 @@ import {
   headerLines,
   isVerifiableUserId,
   normalizeIdentityRow,
+  hasAnyBadge,
 } from "./verifiedIdentityModel.js";
 
 const professional = normalizeIdentityRow({
@@ -79,4 +80,18 @@ test("the sign beside the lines: a flag for Government, a picture for the others
   assert.equal(identityEmblem({ category: "business", countryIso: "GH", emblemPath: "" }), null);
   assert.equal(identityEmblem({ category: "standard", emblemPath: "a/b.jpg" }), null);
   assert.equal(identityEmblem(), null);
+});
+
+test("the Contributor badge never changes whether an account shows as verified", () => {
+  const onlyContributor = normalizeIdentityRow({ contributor: true });
+  assert.equal(onlyContributor.contributor, true);
+  assert.equal(badgeCategory(onlyContributor), null);
+  assert.equal(badgeCategory(onlyContributor, true), "standard");
+  const both = normalizeIdentityRow({ badge_category: "standard", standard_active: true, contributor: true });
+  assert.equal(badgeCategory(both), "standard");
+  assert.equal(normalizeIdentityRow({ badge_category: "standard", standard_active: true }).contributor, false);
+  // Hidden by the person themself: they keep any blue tick they had.
+  const hidden = normalizeIdentityRow({ contributor: false, contributor_hidden: true });
+  assert.deepEqual([hidden.contributor, hidden.contributorHidden, badgeCategory(hidden), badgeCategory(hidden, true)], [false, true, null, "standard"]);
+  assert.deepEqual([hasAnyBadge(hidden), hasAnyBadge(normalizeIdentityRow({})), hasAnyBadge(null)], [true, false, false]);
 });

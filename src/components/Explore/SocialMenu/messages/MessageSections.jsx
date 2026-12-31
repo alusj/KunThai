@@ -100,7 +100,7 @@ export function MessageSectionScreen({ section: key, conversations = [], current
   return (
     <section className={`flex h-full min-h-0 flex-col bg-slate-50 ${className}`} data-back-swipe-scope>
       <div className="flex min-w-0 shrink-0 items-center gap-3 border-b border-slate-200 bg-white px-4 py-3">
-        <AppBackTab onBack={onBack} label={t("urmallPeople.inbox.backToMessages")} historyKey={`explore-messages-${key}`} />
+        <AppBackTab onBack={onBack} label={t("urmallPeople.inbox.backToMessages")} historyKey={`explore-messages-${key}`} transientLayer />
         <span className={`grid h-9 w-9 flex-none place-items-center rounded-xl text-white ${section.tone}`}>
           <Icon size={17} aria-hidden="true" />
         </span>

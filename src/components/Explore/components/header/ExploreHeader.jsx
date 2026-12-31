@@ -20,11 +20,13 @@ import { useExploreMessageStatus } from "../../../../Backend/hooks/useExploreMes
 import {
   EXPLORE_NOTIFICATION_SEEN_SCOPE,
   EXPLORE_MESSAGE_SEEN_SCOPE,
-  getUnseenNotificationCount,
   markNotificationScopeVisited,
   markNotificationsSeen,
+  readNotificationScopeVisitedAt,
   subscribeNotificationSeen,
+  unseenNotifications,
 } from "../../../../Backend/services/notificationSeenStore";
+import { spaceNewsBesides } from "../../../../Backend/services/explore/spaceNoticesModel";
 import { isFeatureAvailable } from "../../../../data/globalFeatureAvailability";
 import { useI18n } from "../../../../i18n";
 import PremiumHeader, { PremiumHeaderButton } from "../../../shared/PremiumHeader";
@@ -35,8 +37,9 @@ import SearchOverlay from "./search/SearchOverlay";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../../../i18n/index.js";
 
 const CREATE_MENU_EXIT_MS = 280;
+const NO_NEWS = [];
 
-export default function ExploreHeader({ currentProfile, onAlertsClick, onNavigate, onCreateSelect, onSearchResult, onOverlayChange, spaceActivityTotal = 0 }) {
+export default function ExploreHeader({ currentProfile, onAlertsClick, onNavigate, onCreateSelect, onSearchResult, onOverlayChange, spaceActivityTotal = 0, spaceNews = NO_NEWS }) {
   const { t } = useI18n();
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchInitialQuery, setSearchInitialQuery] = useState("");
@@ -109,14 +112,16 @@ export default function ExploreHeader({ currentProfile, onAlertsClick, onNavigat
 
   useEffect(() => {
     function refreshBadge() {
-      setBellBadgeCount(getUnseenNotificationCount(EXPLORE_NOTIFICATION_SEEN_SCOPE, notifications));
+      const unseen = unseenNotifications(EXPLORE_NOTIFICATION_SEEN_SCOPE, notifications);
+      // News of a Space the person runs shows there too, one card for a Space.
+      setBellBadgeCount(unseen.length + spaceNewsBesides(spaceNews, unseen, readNotificationScopeVisitedAt(EXPLORE_NOTIFICATION_SEEN_SCOPE)));
     }
 
     refreshBadge();
     return subscribeNotificationSeen((event) => {
       if (event.detail?.scope === EXPLORE_NOTIFICATION_SEEN_SCOPE || event.detail?.scope === "*") refreshBadge();
     });
-  }, [notifications]);
+  }, [notifications, spaceNews]);
 
   function closeCreateMenu(afterClose) {
     if (!createOpen && !createClosing) {

@@ -5,13 +5,13 @@ import { saveLike, selectLikes } from "./likeRows.js";
 import {
   REACTIONS,
   forgetMyReactions,
-  holdMyReaction,
   moveReaction,
   reactionKey,
   readMyReaction,
   replaceMyReactions,
   setMyReaction,
   topReactions,
+  usedReactions,
 } from "./reactions.js";
 import { aimAt, fanLayout } from "../../../components/Explore/shared/reactions/fanLayout.js";
 
@@ -21,7 +21,7 @@ test("only the six reactions are accepted; a click event is not one", () => {
   for (const value of ["angry", "", null, { type: "click" }, true]) assert.equal(reactionKey(value), "");
 });
 
-test("a post's emojis follow each change, and plain likes show none", () => {
+test("a post's emojis follow each change, and each shows once", () => {
   let counts = moveReaction(undefined, "", "like");
   assert.deepEqual(counts, { like: 1 });
   assert.deepEqual(topReactions(counts), []);
@@ -29,24 +29,24 @@ test("a post's emojis follow each change, and plain likes show none", () => {
   assert.deepEqual(counts, { love: 1 });
   assert.equal(moveReaction(counts, "love", "love"), counts);
   assert.deepEqual(moveReaction(counts, "love", ""), {});
-  assert.deepEqual(topReactions({ like: 9, love: 1, fire: 4, funny: 4, respect: 1 }), ["like", "funny", "fire"]);
+  // The button wears the person's own emoji, or the thumb: never both places.
+  const many = { like: 9, love: 1, fire: 4, funny: 4, respect: 1 };
+  assert.deepEqual(topReactions(many), ["funny", "fire", "love"]);
+  assert.deepEqual(topReactions(many, "like"), ["funny", "fire", "love"]);
+  assert.deepEqual(topReactions(many, "fire"), ["like", "funny", "love"]);
+  assert.deepEqual(topReactions({ well_done: 3 }, "well_done"), []);
+  assert.deepEqual(usedReactions(many).map((item) => `${item.key} ${item.count}`), ["like 9", "funny 4", "fire 4", "love 1", "respect 1"]);
   assert.deepEqual(topReactions(undefined), []);
 });
 
-test("the person's own emoji is not put back while a change is being sent", () => {
+test("the person's own emojis are kept for every screen that shows the post", () => {
   forgetMyReactions();
   replaceMyReactions({ a: "love", b: "fire", c: "like", d: "angry" });
   assert.deepEqual(["a", "b", "c", "d"].map(readMyReaction), ["love", "fire", "like", "like"]);
-  holdMyReaction("a", true);
   setMyReaction("a", "funny");
+  assert.deepEqual(["a", "b"].map(readMyReaction), ["funny", "fire"]);
   replaceMyReactions({ a: "love" });
-  assert.deepEqual(["a", "b"].map(readMyReaction), ["funny", "like"]);
-  setMyReaction("a", "like");
-  replaceMyReactions({ a: "love" });
-  assert.equal(readMyReaction("a"), "like");
-  holdMyReaction("a", false);
-  replaceMyReactions({ a: "love" });
-  assert.equal(readMyReaction("a"), "love");
+  assert.deepEqual(["a", "b"].map(readMyReaction), ["love", "like"]);
   forgetMyReactions();
   assert.equal(readMyReaction("a"), "like");
 });

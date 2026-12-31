@@ -64,7 +64,6 @@ import VoiceCapsuleRecorder from "../composer/VoiceCapsuleRecorder";
 import {
   clearDraft,
   extractVideoFramesFromDataUrl,
-  fileToDataUrl,
   getVideoDuration,
   MAX_VIDEO_SECONDS,
   parseTags,
@@ -94,7 +93,7 @@ import { kaiTextStillUsed, recordKaiInsert } from "../../../../../../Backend/ser
 import { KAI_POST_EVENT } from "../../../../../../Backend/services/ai/kaiPostHandOff";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../../../../../i18n/index.js";
 import { rememberPostedVideoFile, waitForPostedVideoPlaying } from "../../../../../../Backend/services/explore/postedVideoPlayback";
-import { openVoiceMicrophone } from "../../../../../shared/voice/voiceAudioSession";
+import { useVoiceRecorder } from "../../../../../shared/voice/useVoiceRecorder";
 
 const LARGE_VIDEO_BACKGROUND_REVIEW_BYTES = 24 * 1024 * 1024;
 const LARGE_VIDEO_INITIAL_REVIEW_TIMEOUT_MS = 18_000;
@@ -420,10 +419,6 @@ export default function FeedComposer({ profile, creating, onSubmit }) {
   const [audioPreview, setAudioPreview] = useState(draft.audio_url || "");
   const [audioDuration, setAudioDuration] = useState(draft.audio_duration_seconds || null);
   const [privacy, setPrivacy] = useState(draft.post_privacy || privacySettings.defaultPostPrivacy || "public");
-  const [isRecording, setIsRecording] = useState(false);
-  const [recordingPaused, setRecordingPaused] = useState(false);
-  const [recordingSeconds, setRecordingSeconds] = useState(0);
-  const [recordingStream, setRecordingStream] = useState(null);
   const [mediaMode, setMediaMode] = useState("image");
   const [attachmentMode, setAttachmentMode] = useState(() => (
     draft.video_url ? "video" : draft.image_url ? "image" : "text"
@@ -509,14 +504,10 @@ export default function FeedComposer({ profile, creating, onSubmit }) {
   const mediaPanelRef = useRef(null);
   const voiceCapsuleRef = useRef(null);
   const composerScrollRef = useRef(null);
-  const recorderRef = useRef(null);
-  const chunksRef = useRef([]);
   const trimRequestRef = useRef(0);
   // One id for the whole posting session, and whether the person cancelled it.
   const postingSessionIdRef = useRef("");
   const postingCancelledRef = useRef(false);
-  const recordingTimerRef = useRef(null);
-  const discardRecordingRef = useRef(false);
   const trimmedVideoMetaRef = useRef(null);
   const originalVideoFileRef = useRef(null);
   // The full picked video a clip was trimmed from (the clip itself when it was
@@ -677,12 +668,6 @@ export default function FeedComposer({ profile, creating, onSubmit }) {
         window.clearTimeout(composerCloseTimerRef.current);
       }
 
-      if (recorderRef.current?.stream) {
-        recorderRef.current.stream.getTracks().forEach((track) => track.stop());
-      }
-
-      stopRecordingTimer();
-
       if (pendingVideoUrl) {
         URL.revokeObjectURL(pendingVideoUrl);
       }
@@ -798,22 +783,9 @@ export default function FeedComposer({ profile, creating, onSubmit }) {
     };
   }, [mentionPickerOpen, mentionQuery]);
 
-  function startRecordingTimer() {
-    window.clearInterval(recordingTimerRef.current);
-    recordingTimerRef.current = window.setInterval(() => {
-      setRecordingSeconds((current) => current + 1);
-    }, 1000);
-  }
-
-  function stopRecordingTimer() {
-    window.clearInterval(recordingTimerRef.current);
-    recordingTimerRef.current = null;
-  }
-
   function clearAudioState() {
     setAudioPreview("");
     setAudioDuration(null);
-    setRecordingSeconds(0);
     setMediaMeta((current) => ({
       ...current,
       audioName: "",
@@ -822,38 +794,30 @@ export default function FeedComposer({ profile, creating, onSubmit }) {
     }));
   }
 
-  function pauseVoiceRecording() {
-    if (recorderRef.current?.state === "recording") {
-      recorderRef.current.pause();
-      setRecordingPaused(true);
-      stopRecordingTimer();
-    }
-  }
-
-  function resumeVoiceRecording() {
-    if (recorderRef.current?.state === "paused") {
-      recorderRef.current.resume();
-      setRecordingPaused(false);
-      startRecordingTimer();
-    }
-  }
+  const voice = useVoiceRecorder({
+    module: "explore",
+    maxSeconds: Infinity,
+    onRecorded: ({ dataUrl, mimeType, blob, seconds }) => {
+      setAudioPreview(dataUrl);
+      setAudioDuration(seconds);
+      setMediaMeta((current) => ({
+        ...current,
+        audioName: mimeType === "audio/mp4" ? "voice-note.m4a" : "voice-note.webm",
+        audioType: mimeType,
+        audioSize: blob.size,
+      }));
+      setFeedback("");
+    },
+    onError: (message, error, reason) => {
+      if (reason === "blocked") setFeedback(inlineErrorMessage(error, i18nText("ui.literals.k6080e69708d6")));
+      else if (reason === "short") setFeedback(message);
+      else setFeedback(error ? inlineErrorMessage(error, i18nText("ui.literals.k1c586584698d")) : i18nText("ui.literals.k7182e1db5d3a"));
+    },
+  });
+  const isRecording = voice.recording;
 
   function cancelVoiceRecording() {
-    discardRecordingRef.current = true;
-    stopRecordingTimer();
-
-    if (recorderRef.current?.state === "recording" || recorderRef.current?.state === "paused") {
-      haptics.recordStop("explore");
-      recorderRef.current.stop();
-    }
-
-    recorderRef.current?.stream?.getTracks?.().forEach((track) => track.stop());
-    recorderRef.current = null;
-    chunksRef.current = [];
-
-    setRecordingStream(null);
-    setIsRecording(false);
-    setRecordingPaused(false);
+    voice.discard();
     clearAudioState();
     setFeedback("");
   }
@@ -1380,7 +1344,7 @@ export default function FeedComposer({ profile, creating, onSubmit }) {
     setTrimError("");
   }
 
-  async function handleAudioClick() {
+  function handleAudioClick() {
     showComposer();
     setAttachmentMode("voice");
 
@@ -1389,85 +1353,8 @@ export default function FeedComposer({ profile, creating, onSubmit }) {
       return;
     }
 
-    if (isRecording) {
-      discardRecordingRef.current = false;
-      stopRecordingTimer();
-      setRecordingPaused(false);
-      haptics.recordStop("explore");
-      recorderRef.current?.stop();
-      return;
-    }
-
-    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
-      setFeedback(i18nText("ui.literals.k7182e1db5d3a"));
-      return;
-    }
-
-    let stream = null;
-    try {
-      stream = await openVoiceMicrophone({ audio: true });
-      const recorder = new MediaRecorder(stream);
-
-      discardRecordingRef.current = false;
-      chunksRef.current = [];
-      recorderRef.current = recorder;
-
-      recorder.ondataavailable = (event) => {
-        if (event.data?.size) {
-          chunksRef.current.push(event.data);
-        }
-      };
-
-      recorder.onstop = async () => {
-        try {
-          if (discardRecordingRef.current) {
-            discardRecordingRef.current = false;
-            chunksRef.current = [];
-            setFeedback("");
-            return;
-          }
-
-          const blob = new Blob(chunksRef.current, { type: recorder.mimeType || "audio/webm" });
-          const nextPreview = await fileToDataUrl(new File([blob], "voice-note.webm", { type: blob.type }));
-          const seconds = Math.max(1, recordingSeconds || Math.round(blob.size / 16000));
-
-          setAudioPreview(nextPreview);
-          setAudioDuration(seconds);
-          setMediaMeta((current) => ({
-            ...current,
-            audioName: "voice-note.webm",
-            audioType: blob.type,
-            audioSize: blob.size,
-          }));
-          setFeedback("");
-        } catch (error) {
-          setFeedback(inlineErrorMessage(error, i18nText("ui.literals.k1c586584698d")));
-        } finally {
-          setIsRecording(false);
-          setRecordingPaused(false);
-          setRecordingStream(null);
-          stopRecordingTimer();
-          stream.getTracks().forEach((track) => track.stop());
-        }
-      };
-
-      recorder.start();
-      setRecordingStream(stream);
-      setIsRecording(true);
-      setRecordingPaused(false);
-      setRecordingSeconds(0);
-      startRecordingTimer();
-      // The live capsule shows the recording state; no status text needed.
-      setFeedback("");
-      haptics.recordStart("explore");
-    } catch (error) {
-      // A microphone opened for a recorder that never started is let go too.
-      if (recorderRef.current?.state !== "recording") stream?.getTracks?.().forEach((track) => track.stop());
-      setFeedback(inlineErrorMessage(error, i18nText("ui.literals.k6080e69708d6")));
-      setIsRecording(false);
-      setRecordingPaused(false);
-      stopRecordingTimer();
-    }
+    setFeedback("");
+    voice.toggle();
   }
 
   function appendComposerToken(prefix, rawValue) {
@@ -1995,9 +1882,6 @@ export default function FeedComposer({ profile, creating, onSubmit }) {
     setPrimaryTopicSlug("");
     setPostControls(normalizePostControls());
     setAdvancedOpen(false);
-    setRecordingPaused(false);
-    setRecordingSeconds(0);
-    stopRecordingTimer();
     setPrivacy(privacySettings.defaultPostPrivacy || "public");
     clearDraft();
   }
@@ -3076,14 +2960,15 @@ if (!isMobileVideoDevice) {
                 <div ref={voiceCapsuleRef}>
                   <VoiceCapsuleRecorder
                     isRecording={isRecording}
-                    isPaused={recordingPaused}
-                    stream={recordingStream}
-                    duration={recordingSeconds || audioDuration || 0}
+                    isPaused={voice.paused}
+                    isStarting={voice.starting}
+                    stream={voice.stream}
+                    duration={isRecording ? voice.seconds : audioDuration || 0}
                     audioPreview={audioPreview}
                     onStart={handleAudioClick}
                     onStop={handleAudioClick}
-                    onPause={pauseVoiceRecording}
-                    onResume={resumeVoiceRecording}
+                    onPause={voice.pause}
+                    onResume={voice.resume}
                     onCancel={cancelVoiceRecording}
                   />
                 </div>
@@ -3164,7 +3049,6 @@ if (!isMobileVideoDevice) {
                   onRemoveAudio={() => {
                     setAudioPreview("");
                     setAudioDuration(null);
-                    setRecordingSeconds(0);
                     setMediaMeta((current) => ({ ...current, audioName: "", audioType: "", audioSize: 0 }));
                     setFeedback("");
                   }}

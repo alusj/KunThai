@@ -1,9 +1,10 @@
+import { keepCounted } from "./postCounts.js";
+
 // Fresh details for the posts already listed: same posts, same order. A post
-// keeps its place (its ranking fields) and, while one of the person's own
-// likes or saves is still being sent, its counts. Posts with nothing new keep
-// their identity, so their cards are not drawn again; with nothing new at
-// all the same list comes back.
-export function refreshPostsInPlace(current, freshPosts, isSyncing = () => false) {
+// keeps its place (its ranking fields). Posts with nothing new keep their
+// identity, so their cards are not drawn again; with nothing new at all the
+// same list comes back.
+export function refreshPostsInPlace(current, freshPosts) {
   const fresh = new Map((freshPosts || []).filter((post) => post?.id).map((post) => [post.id, post]));
   let changed = false;
   const next = current.map((post) => {
@@ -15,7 +16,7 @@ export function refreshPostsInPlace(current, freshPosts, isSyncing = () => false
       recommendation_score: post.recommendation_score ?? update.recommendation_score,
       score: post.score ?? update.score,
       recommendation_surface: post.recommendation_surface ?? update.recommendation_surface,
-      ...(isSyncing(post.id) ? { likes_count: post.likes_count, saves_count: post.saves_count, reactions: post.reactions } : {}),
+      ...keepCounted(post, update),
     };
     const same = Object.keys(merged).every((key) => (
       merged[key] === post[key]

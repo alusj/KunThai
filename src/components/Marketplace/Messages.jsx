@@ -559,7 +559,7 @@ export default function Messages({ active = true, initialConversationId = "", on
       : screenAction === "pop"
         ? "kt-explore-stack-leave-right"
         : "translate-x-0";
-    const canSend = Boolean(draft.trim() || attachment) && !sending && !voice.recording;
+    const canSend = Boolean(draft.trim() || attachment) && !sending && !voice.recording && !voice.saving;
 
     return (
       <section className={`kt-conversation-screen absolute inset-0 z-10 flex flex-col bg-gray-50 ${panelClass}`} data-back-swipe-scope>
@@ -654,6 +654,7 @@ export default function Messages({ active = true, initialConversationId = "", on
               <LiveRecordingStrip
                 stream={voice.stream}
                 seconds={voice.seconds}
+                starting={voice.starting}
                 label={t("voiceNotes.recording")}
                 onCancel={() => voice.discard()}
                 cancelLabel={t("voiceNotes.discard")}

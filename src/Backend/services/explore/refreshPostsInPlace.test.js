@@ -29,8 +29,11 @@ test("nothing new returns the same list", () => {
   assert.equal(refreshPostsInPlace(listed, []), listed);
 });
 
-test("counts of a like still being sent are kept", () => {
-  const next = refreshPostsInPlace(listed, [{ id: "a", likes_count: 40, saves_count: 4, body: "edited" }], (id) => id === "a");
-  assert.equal(next[0].likes_count, 1);
-  assert.equal(next[0].body, "edited");
+test("a plain row does not replace numbers that say whose likes they hold", () => {
+  const counted = [{ id: "a", likes_count: 3, reactions: { fire: 3 }, my_reaction: "fire", my_save: false }];
+  const row = { id: "a", likes_count: 40, body: "edited" };
+  const next = refreshPostsInPlace(counted, [row]);
+  assert.deepEqual([next[0].likes_count, next[0].reactions, next[0].body], [3, { fire: 3 }, "edited"]);
+  assert.equal(refreshPostsInPlace(counted, [{ ...row, my_reaction: "" }])[0].likes_count, 40);
+  assert.equal(refreshPostsInPlace(listed, [row])[0].likes_count, 40);
 });

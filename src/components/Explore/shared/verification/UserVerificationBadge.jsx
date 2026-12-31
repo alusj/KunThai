@@ -1,5 +1,5 @@
 import useVerifiedIdentity from "../../../../Backend/hooks/useVerifiedIdentity";
-import { badgeCategory, headerLines } from "../../../../Backend/services/explore/verifiedIdentityModel";
+import { badgeCategory, hasVerification, headerLines } from "../../../../Backend/services/explore/verifiedIdentityModel";
 import { LinesWithEmblem } from "./IdentityEmblem";
 import VerificationBadge from "./VerificationBadge";
 
@@ -13,7 +13,7 @@ export default function UserVerificationBadge({ userId = "", fallbackVerified = 
   const identity = useVerifiedIdentity(userId);
   const category = badgeCategory(identity, fallbackVerified);
   if (!category) return null;
-  return <VerificationBadge category={category} userId={identity ? userId : ""} size={size} interactive={interactive && Boolean(identity)} className={className} />;
+  return <VerificationBadge category={category} userId={hasVerification(identity) ? userId : ""} size={size} interactive={interactive && hasVerification(identity)} className={className} />;
 }
 
 // Position and institution on two lines, for the profile header and search

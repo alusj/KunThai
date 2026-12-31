@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { HiOutlineTrash } from "react-icons/hi2";
 
+import { t } from "../../../i18n/index";
+
 import "./liveRecording.css";
 
 const SAMPLE_INTERVAL_MS = 60;
@@ -114,19 +116,26 @@ export function LiveWaveform({ stream, bars = 28, paused = false, tone = "rose",
 }
 
 // Compact live-recording pill that replaces a composer's text input while the
-// mic is open: pulsing red dot, running clock, live waveform, discard.
-export function LiveRecordingStrip({ stream, seconds = 0, paused = false, label, onCancel, cancelLabel, className = "" }) {
+// mic is open: pulsing red dot, running clock, live waveform, discard. While
+// `starting` the microphone is still opening: nothing is recorded yet, so the
+// dot is grey and the clock stands still.
+export function LiveRecordingStrip({ stream, seconds = 0, paused = false, starting = false, label, onCancel, cancelLabel, className = "" }) {
   return (
     <div
       role="status"
       aria-live="polite"
-      aria-label={label}
+      aria-label={starting ? t("voiceNotes.starting") : label}
       data-paused={paused ? "true" : "false"}
+      data-starting={starting ? "true" : "false"}
       className={`kt-rec-strip flex h-11 min-w-0 flex-1 items-center gap-2.5 rounded-2xl pl-3.5 pr-1.5 text-white ${className}`}
     >
       <span className="kt-rec-dot" />
       <span className="kt-rec-time flex-none text-sm font-black">{formatRecordingClock(seconds)}</span>
-      <LiveWaveform stream={stream} paused={paused} className="h-6 min-w-0 flex-1" />
+      {starting ? (
+        <span className="kt-rec-starting min-w-0 flex-1 truncate text-xs font-bold">{t("voiceNotes.starting")}</span>
+      ) : (
+        <LiveWaveform stream={stream} paused={paused} className="h-6 min-w-0 flex-1" />
+      )}
       {onCancel ? (
         <button
           type="button"

@@ -317,7 +317,7 @@ export default function ConversationScreen({
     <section className="kt-conversation-screen flex min-w-0 flex-col bg-slate-50" data-back-swipe-scope>
       <div className="kt-chat-top bg-white">
       <div className="flex min-w-0 items-center gap-3 border-b border-slate-200 px-4 py-3">
-        <AppBackTab onBack={onBack} label={i18nText("ui.literals.k0050d622ebf2")} historyKey="explore-conversation" />
+        <AppBackTab onBack={onBack} label={i18nText("ui.literals.k0050d622ebf2")} historyKey="explore-conversation" transientLayer />
         <button
           type="button"
           onClick={openPeerProfile}

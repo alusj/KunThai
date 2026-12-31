@@ -5,6 +5,8 @@
 // header still asks the server, and the live answer replaces the copy (a
 // revoked badge disappears as soon as that answer arrives).
 
+import { hasAnyBadge } from "./verifiedIdentityModel.js";
+
 export const VERIFIED_IDENTITY_STORE_KEY = "kunthai.verifiedIdentities.v1";
 export const STORE_MAX_ENTRIES = 400;
 export const STORE_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
@@ -18,10 +20,10 @@ function defaultStorage() {
 }
 
 function validValue(value) {
-  return Boolean(value && typeof value === "object" && value.category);
+  return typeof value === "object" && hasAnyBadge(value);
 }
 
-// -> Map(userId -> { value, savedAt }) of verified identities only.
+// -> Map(userId -> { value, savedAt }) of people with a badge only.
 export function readStoredIdentities({ storage = defaultStorage(), now = Date.now() } = {}) {
   const result = new Map();
   if (!storage) return result;

@@ -1,6 +1,7 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 
-import { useExploreNotifications } from "../../../../Backend/hooks/useExploreNotifications";
+import { normalizeNotification, useExploreNotifications } from "../../../../Backend/hooks/useExploreNotifications";
+import { fetchSpaceNotices } from "../../../../Backend/services/explore/spaceNotices";
 import { useI18n } from "../../../../i18n";
 import EmptyState from "../../shared/EmptyState";
 import ErrorState from "../../shared/ErrorState";
@@ -8,12 +9,27 @@ import NotificationsList from "../../ExploreTabs/notification/list/Notifications
 import SocialScreenHeader from "../shared/SocialScreenHeader";
 import { t as i18nText } from "../../../../i18n/index";
 import { uiText as translateUi } from "../../../../i18n/index.js";
-import { filterActivityForIdentity } from "./activityIdentity";
+import { filterActivityForIdentity, withTeamNotices } from "./activityIdentity";
 
 export default function ActivityScreen({ currentUserId = "", hideHeader = false, onOpenNotification, spaceId = "", spaceName = "" }) {
   const { t } = useI18n();
   const { notifications, error, hasMore, loadMore, loading, loadingMore, markRead, retry } = useExploreNotifications(currentUserId);
-  const visible = useMemo(() => filterActivityForIdentity(notifications, spaceId), [notifications, spaceId]);
+  // What was written to a teammate who posted for the Space, for those who may know.
+  const [team, setTeam] = useState({ spaceId: "", items: [] });
+  useEffect(() => {
+    if (!spaceId) return undefined;
+    let alive = true;
+    fetchSpaceNotices(spaceId).then((rows) => {
+      if (alive) setTeam({ spaceId, items: rows.filter((row) => row.user_id !== currentUserId).map((row) => normalizeNotification({ ...row, read: true })) });
+    });
+    return () => {
+      alive = false;
+    };
+  }, [currentUserId, notifications, spaceId]);
+  const visible = useMemo(
+    () => withTeamNotices(filterActivityForIdentity(notifications, spaceId), team.spaceId === spaceId ? team.items : []),
+    [notifications, spaceId, team],
+  );
 
   function openNotification(item) {
     const groupedItems = Array.isArray(item.groupedItems) ? item.groupedItems : [item];

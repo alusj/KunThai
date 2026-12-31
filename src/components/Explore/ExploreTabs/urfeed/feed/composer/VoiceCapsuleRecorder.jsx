@@ -16,6 +16,7 @@ function formatTime(seconds = 0) {
 export default function VoiceCapsuleRecorder({
   isRecording,
   isPaused,
+  isStarting = false,
   stream,
   duration,
   audioPreview,
@@ -36,7 +37,7 @@ export default function VoiceCapsuleRecorder({
             {i18nText("ui.literals.k0eed5d69e607")}
           </p>
           <h3 className="mt-1 text-base font-black">
-            {isRecording ? t("explore.recordingVoice") : audioPreview ? t("explore.voiceReady") : t("explore.recordVoiceThought")}
+            {isStarting ? t("voiceNotes.starting") : isRecording ? t("explore.recordingVoice") : audioPreview ? t("explore.voiceReady") : t("explore.recordVoiceThought")}
           </h3>
         </div>
 
@@ -46,9 +47,9 @@ export default function VoiceCapsuleRecorder({
       </div>
 
       {isRecording ? (
-        <div data-paused={isPaused ? "true" : "false"} className="kt-rec-strip mt-5 flex h-16 items-center gap-3 rounded-3xl px-4">
+        <div data-paused={isPaused ? "true" : "false"} data-starting={isStarting ? "true" : "false"} className="kt-rec-strip mt-5 flex h-16 items-center gap-3 rounded-3xl px-4">
           <span className="kt-rec-dot" />
-          <LiveWaveform stream={stream} paused={isPaused} bars={36} className="h-11 min-w-0 flex-1" />
+          {isStarting ? null : <LiveWaveform stream={stream} paused={isPaused} bars={36} className="h-11 min-w-0 flex-1" />}
         </div>
       ) : (
         <div className="mt-5 flex h-16 items-center gap-1.5 rounded-3xl bg-white/10 px-4 py-3">
@@ -105,7 +106,8 @@ export default function VoiceCapsuleRecorder({
           <button
             type="button"
             onClick={isPaused ? onResume : onPause}
-            className="h-12 rounded-2xl bg-white/10 text-xl text-white"
+            disabled={isStarting}
+            className="grid h-12 place-items-center rounded-2xl bg-white/10 text-xl text-white disabled:opacity-30"
           >
             {isPaused ? <HiOutlinePlay /> : <HiOutlinePause />}
           </button>
@@ -114,7 +116,7 @@ export default function VoiceCapsuleRecorder({
             type="button"
             onClick={onCancel}
             disabled={!audioPreview}
-            className="h-12 rounded-2xl bg-white/10 text-xl text-white disabled:opacity-30"
+            className="grid h-12 place-items-center rounded-2xl bg-white/10 text-xl text-white disabled:opacity-30"
           >
             <HiOutlineTrash />
           </button>

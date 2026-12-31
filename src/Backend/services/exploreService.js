@@ -337,10 +337,12 @@ async function getCurrentUserId() {
 }
 
 export async function fetchCurrentUserReactions() {
+  // When this was asked: withOwnReactions tells old news by it.
+  const askedAt = Date.now();
   const userId = await getCurrentUserId();
 
   if (!userId) {
-    return { likes: [], saves: [], reactions: {} };
+    return { likes: [], saves: [], reactions: {}, askedAt };
   }
 
   const [likesResult, savesResult] = await Promise.all([
@@ -363,6 +365,7 @@ export async function fetchCurrentUserReactions() {
     reactions: Object.fromEntries((likesResult.data || [])
       .filter((item) => item.post_id && item.reaction && item.reaction !== "like")
       .map((item) => [item.post_id, item.reaction])),
+    askedAt,
   };
 }
 

@@ -138,8 +138,8 @@ export default function FeedPost({
     ...((String(post.body || "").match(/@[a-z0-9_]+/gi) || []).map((mention) => mention.slice(1))),
   ].filter(Boolean).map((mention) => String(mention).replace(/^@/, "").toLowerCase())));
 
-  useBrowserBack(commentsOpen, () => setCommentsOpen(false), `comments-${post.id}`);
-  useBrowserBack(optionsOpen, () => closeOptions(), `post-options-${post.id}`);
+  useBrowserBack(commentsOpen, () => setCommentsOpen(false), `comments-${post.id}`, { transient: true });
+  useBrowserBack(optionsOpen, () => closeOptions(), `post-options-${post.id}`, { transient: true });
 
   useEffect(() => () => window.clearTimeout(optionsTimerRef.current), []);
   const likeBurstTimerRef = useRef(null);
@@ -462,11 +462,13 @@ export default function FeedPost({
 
       <PostActions
         post={post}
+        currentUserId={currentUserId}
         isOwner={isOwner}
         liked={liked}
         onLike={onLike}
         onComment={() => setCommentsOpen((current) => !current)}
         onShare={() => runAction(shareAndNotify)}
+        onViewProfile={onViewProfile}
         voiceShown={!contentGated && !advertPost}
       />
 

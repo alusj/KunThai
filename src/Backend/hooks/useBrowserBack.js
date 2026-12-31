@@ -30,8 +30,7 @@ function currentEntryIsClosedTransient(state = window.history.state) {
 let backOnItsWay = false;
 const waitingSteps = new Set();
 // A box answering Back that closes the screen it stands on as well (the first
-// page of a form leaving the form): one more step back, after this one. Any
-// other second call is a double tap on the arrow, and counts once.
+// page of a form leaving the form): one more step back, after this one.
 let answeringBack = false;
 let oneMoreBack = false;
 
@@ -82,11 +81,15 @@ function handleSharedPopState(event) {
   if (!exitedLayerKey || exitedLayerKey === currentBrowserLayerKey) return;
 
   const exitedLayer = Array.from(browserBackLayers).find((entry) => entry.stateKey === exitedLayerKey);
-  if (!exitedLayer || exitedLayer.handled) return;
-  exitedLayer.handled = true;
+  if (exitedLayer) answerBack(exitedLayer);
+}
+
+function answerBack(layer) {
+  if (layer.handled) return;
+  layer.handled = true;
   answeringBack = true;
   try {
-    exitedLayer.onBackRef.current?.();
+    layer.onBackRef.current?.();
   } finally {
     answeringBack = false;
   }
@@ -121,6 +124,7 @@ export function openBackLayer({ key = "kuntai-layer", onBackRef, transient = fal
     const state = {
       kuntaiBackLayer: stateKey,
       kuntaiBackDepth: takeOver ? readLayerDepth() : readLayerDepth() + 1,
+      kuntaiBackBelow: takeOver ? window.history.state.kuntaiBackBelow : readLayerKey(),
       ...(transient ? { kuntaiBackTransient: true } : {}),
     };
     if (takeOver) window.history.replaceState(state, "", window.location.href);
@@ -131,8 +135,23 @@ export function openBackLayer({ key = "kuntai-layer", onBackRef, transient = fal
   else addStep();
 
   const goBack = () => {
-    if (readLayerKey() === stateKey) goBackOneStep();
-    else onBackRef.current?.();
+    if (readLayerKey() !== stateKey) {
+      // Called by the box standing on it, which is closing: this step goes
+      // after that one, and Back reaches it then.
+      if (answeringBack && backOnItsWay && window.history.state?.kuntaiBackBelow === stateKey) oneMoreBack = true;
+      else onBackRef.current?.();
+      return;
+    }
+    if (entry.handled) {
+      // A double tap on the arrow counts once.
+      if (!backOnItsWay) onBackRef.current?.();
+      return;
+    }
+    // Closed at once: the history follows by itself. An iPhone takes up to half
+    // a second for that while a screen is still loading, and the arrow seemed
+    // stuck until then.
+    goBackOneStep();
+    answerBack(entry);
   };
   if (swipe) entry.box = { swipe, goBack };
 

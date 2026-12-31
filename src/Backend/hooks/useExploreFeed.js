@@ -5,7 +5,9 @@ import { announceConnectionTrouble } from "../services/networkService";
 import supabase from "../lib/supabaseClient";
 import { refreshPostsInPlace } from "../services/explore/refreshPostsInPlace.js";
 import { withHeldPosts } from "../services/explore/steadyOrder.js";
-import { forgetMyReactions, holdMyReaction, moveReaction, reactionKey, readMyReaction, replaceMyReactions, setMyReaction } from "../services/explore/reactions.js";
+import { forgetMyReactions, reactionKey, readMyReaction, replaceMyReactions, setMyReaction } from "../services/explore/reactions.js";
+import { forgetOwnReactions, noteOwnReaction, settleOwnReaction, withOwnReactions } from "../services/explore/ownReactions.js";
+import { keepCounted, rememberCounted, shownReactions } from "../services/explore/postCounts.js";
 import { markOwnArrival } from "../services/explore/ownPostArrival.js";
 import {
   EXPLORE_CACHE_EVENT,
@@ -98,6 +100,10 @@ function logExploreFeed(event, detail = {}) {
   }
 }
 
+function hasOtherCounts(post, row) {
+  return Boolean(post && row) && ["likes_count", "saves_count"].some((key) => Number(post[key] || 0) !== Number(row[key] || 0));
+}
+
 function mergePosts(remotePosts, localPosts) {
   const merged = new Map();
 
@@ -107,7 +113,7 @@ function mergePosts(remotePosts, localPosts) {
     }
 
     const existing = merged.get(post.id);
-    merged.set(post.id, existing ? { ...existing, ...post } : post);
+    merged.set(post.id, existing ? { ...existing, ...post, ...keepCounted(existing, post) } : post);
   });
 
   return Array.from(merged.values()).sort((a, b) => {
@@ -343,6 +349,7 @@ export function clearFeedMemory(nextUserId = "") {
   FEED_MEMORY.clear();
   FEED_LOADED.clear();
   forgetMyReactions();
+  forgetOwnReactions();
   feedMemoryUserId = nextUserId || "";
   try {
     ["feed", "connections", "swip"].forEach((feedScope) => localStorage.removeItem(getPostsStorageKey(feedScope)));
@@ -394,6 +401,7 @@ const FEED_BACKGROUND_REFRESH_MS = 90_000;
 const FEED_FOCUS_REFRESH_GAP_MS = 20_000;
 // A first load that failed with nothing to show tries again by itself, sooner
 // at first, so the loading cards never stay up for good.
+const COUNT_REFRESH_WAIT_MS = 1_200;
 const FEED_EMPTY_RETRY_DELAYS_MS = [4_000, 10_000, 20_000, 40_000];
 const NETWORK_TOAST_DEDUP_MS = 4_000;
 let lastFeedFailureToastAt = 0;
@@ -439,10 +447,6 @@ function writeFeedMemory(scope, patch) {
   FEED_MEMORY.set(key, { ...current, ...patch, savedAt: Date.now() });
 }
 
-function buildRemoteReactionSet(remoteIds = []) {
-  return new Set(Array.isArray(remoteIds) ? remoteIds.filter(Boolean) : []);
-}
-
 // First pages fetched before any feed hook mounted (Swip at app start, behind
 // the splash), keyed like FEED_MEMORY. A hook mounting meanwhile waits for it
 // instead of asking for the same page again.
@@ -482,9 +486,8 @@ export function prefetchExploreFeed(scope = "feed") {
       .filter((post) => postBelongsInScope(post, scope))
       .filter(isLocallyVisiblePost)
       .map((post) => applyCurrentProfileToPost(post, currentProfile));
-    const likedPosts = buildRemoteReactionSet(reactions.likes);
-    const savedPosts = buildRemoteReactionSet(reactions.saves);
-    replaceMyReactions(reactions.reactions);
+    const { likes: likedPosts, saves: savedPosts, reactions: emojis } = withOwnReactions(reactions);
+    replaceMyReactions(emojis);
     writeFeedMemory(scope, {
       posts,
       likedPosts,
@@ -539,6 +542,7 @@ export function useExploreFeed(scope = "feed", { heldIds } = {}) {
   const activeLoadRef = useRef(null);
   // key `${type}:${postId}` -> { desired, synced, running } reaction sync state.
   const pendingReactionRef = useRef(new Map());
+  const countRefreshRef = useRef({ rows: new Map(), timer: 0 });
   const nextPageRef = useRef(nextPage);
   const pageRequestRef = useRef(null);
   const emptyRetryTimerRef = useRef(0);
@@ -748,18 +752,11 @@ export function useExploreFeed(scope = "feed", { heldIds } = {}) {
       if (!keepInPlace || nextPageRef.current === undefined) saveNextPage(page.next);
       setCurrentUserId(currentProfile?.id || "");
 
-      const nextLikedPosts = buildRemoteReactionSet(reactions.likes);
-      const nextSavedPosts = buildRemoteReactionSet(reactions.saves);
-
-      replaceMyReactions(reactions.reactions);
-      setLikedPosts(nextLikedPosts);
-      setSavedPosts(nextSavedPosts);
-      writeStoredSet(LIKE_STORAGE_KEY, nextLikedPosts);
-      writeStoredSet(SAVE_STORAGE_KEY, nextSavedPosts);
+      showOwnReactions(reactions);
 
       setPosts((current) => {
         if (keepInPlace && current.length) {
-          const refreshed = refreshPostsInPlace(current, nextPosts, hasPendingReactionSync);
+          const refreshed = refreshPostsInPlace(current, nextPosts);
           if (refreshed !== current) writeStoredPosts(scope, refreshed);
           return refreshed;
         }
@@ -824,18 +821,22 @@ export function useExploreFeed(scope = "feed", { heldIds } = {}) {
     }
   }
 
+  // What the server says this account likes and saves, with what they have
+  // tapped since it was asked.
+  function showOwnReactions(remote) {
+    const { likes, saves, reactions } = withOwnReactions(remote);
+    likedPostsRef.current = likes;
+    savedPostsRef.current = saves;
+    replaceMyReactions(reactions);
+    setLikedPosts(likes);
+    setSavedPosts(saves);
+    writeStoredSet(LIKE_STORAGE_KEY, likes);
+    writeStoredSet(SAVE_STORAGE_KEY, saves);
+  }
+
   async function refreshCurrentReactions() {
     try {
-      const reactions = await fetchCurrentUserReactions();
-      const nextLikedPosts = buildRemoteReactionSet(reactions.likes);
-      const nextSavedPosts = buildRemoteReactionSet(reactions.saves);
-      likedPostsRef.current = nextLikedPosts;
-      savedPostsRef.current = nextSavedPosts;
-      replaceMyReactions(reactions.reactions);
-      setLikedPosts(nextLikedPosts);
-      setSavedPosts(nextSavedPosts);
-      writeStoredSet(LIKE_STORAGE_KEY, nextLikedPosts);
-      writeStoredSet(SAVE_STORAGE_KEY, nextSavedPosts);
+      showOwnReactions(await fetchCurrentUserReactions());
     } catch {
       // Keep local reaction state if the network is unavailable.
     }
@@ -894,27 +895,38 @@ export function useExploreFeed(scope = "feed", { heldIds } = {}) {
       setPosts((current) => {
         const nextPosts = current.map((post) => {
           const count = counts.get(post.id);
-          // A post with an unsettled like/save toggle keeps its optimistic
-          // counts; the sync worker refreshes it again once it settles.
-          if (!count || hasPendingReactionSync(post.id)) {
-            return post;
-          }
-          return { ...post, ...count };
+          return count ? { ...post, ...count } : post;
         });
         writeStoredPosts(scope, nextPosts);
         return nextPosts;
       });
     } catch {
-      // Keep optimistic counts if the exact count lookup is unavailable.
+      // The numbers stay as they are until the next refresh.
     }
   }
 
+  // The row of a post on show has other numbers: somebody liked or saved it.
+  // They are asked for a moment later, together with any other post's, unless
+  // they have come by then (this person's own like brings them itself).
+  function refreshPostCountsSoon(row) {
+    const waiting = countRefreshRef.current;
+    waiting.rows.set(row.id, row);
+    window.clearTimeout(waiting.timer);
+    waiting.timer = window.setTimeout(() => {
+      const ids = postsRef.current.filter((post) => hasOtherCounts(post, waiting.rows.get(post.id))).map((post) => post.id);
+      waiting.rows.clear();
+      refreshPostCounts(ids);
+    }, COUNT_REFRESH_WAIT_MS);
+  }
+
   useEffect(() => {
+    const countRefresh = countRefreshRef.current;
     load();
     return () => {
       loadIdRef.current += 1;
       pageRequestRef.current = null;
       window.clearTimeout(emptyRetryTimerRef.current);
+      window.clearTimeout(countRefresh.timer);
     };
     // load captures feed scope/cache refs intentionally; scope is the reload trigger.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1045,18 +1057,18 @@ export function useExploreFeed(scope = "feed", { heldIds } = {}) {
             return;
           }
 
+          const shown = postsRef.current.find((post) => post.id === nextPost.id);
+          if (hasOtherCounts(shown, nextPost)) refreshPostCountsSoon(nextPost);
+
           setPosts((current) => {
   const belongsInScope = postBelongsInScope(nextPost, scope);
-  // Keep the optimistic like/save counts while this user's own toggle is
-  // still syncing, otherwise the realtime snapshot rolls the number back
-  // for a beat and rapid taps compound into a wrong total.
   const existing = current.find((post) => post.id === nextPost.id);
   // Realtime rows are the raw table snapshot — they carry no computed
   // recommendation score. Merging the row on its own drops the score for this
   // post, so mergePosts re-sorts it to a different slot and the card the reader
   // just tapped visibly jumps up/down or scrolls out of view. Preserve the
-  // existing ranking fields (and the optimistic counts of an in-flight toggle)
-  // so a like/save/comment update refreshes the card in place.
+  // existing ranking fields so an update refreshes the card in place. Nor does
+  // the row say whose likes it counts: its numbers are asked for (below).
   const incoming = existing
     ? {
         ...existing,
@@ -1064,9 +1076,7 @@ export function useExploreFeed(scope = "feed", { heldIds } = {}) {
         recommendation_score: existing.recommendation_score ?? nextPost.recommendation_score,
         score: existing.score ?? nextPost.score,
         recommendation_surface: existing.recommendation_surface ?? nextPost.recommendation_surface,
-        ...(hasPendingReactionSync(nextPost.id)
-          ? { likes_count: existing.likes_count, saves_count: existing.saves_count }
-          : {}),
+        ...keepCounted(existing, nextPost),
       }
     : nextPost;
   const withoutUpdatedPost = current.filter((post) => post.id !== nextPost.id);
@@ -1079,6 +1089,8 @@ export function useExploreFeed(scope = "feed", { heldIds } = {}) {
 });
       },
     });
+    // refreshPostCountsSoon reads refs only.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scope]);
 
   useEffect(() => {
@@ -1092,18 +1104,7 @@ export function useExploreFeed(scope = "feed", { heldIds } = {}) {
 
       unsubscribe = subscribeToCurrentUserReactions(data.user.id, {
         async onChange() {
-          try {
-            const reactions = await fetchCurrentUserReactions();
-            const nextLikedPosts = buildRemoteReactionSet(reactions.likes);
-            const nextSavedPosts = buildRemoteReactionSet(reactions.saves);
-            replaceMyReactions(reactions.reactions);
-            setLikedPosts(nextLikedPosts);
-            setSavedPosts(nextSavedPosts);
-            writeStoredSet(LIKE_STORAGE_KEY, nextLikedPosts);
-            writeStoredSet(SAVE_STORAGE_KEY, nextSavedPosts);
-          } catch {
-            // Keep optimistic state if a realtime refresh fails.
-          }
+          await refreshCurrentReactions();
         },
       });
     });
@@ -1112,6 +1113,8 @@ export function useExploreFeed(scope = "feed", { heldIds } = {}) {
       active = false;
       unsubscribe();
     };
+    // refreshCurrentReactions reads refs and sets state only.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -1155,7 +1158,7 @@ export function useExploreFeed(scope = "feed", { heldIds } = {}) {
       const stored = readStoredPosts(scope).filter((post) => postBelongsInScope(post, scope)).filter(isLocallyVisiblePost);
       setPosts((current) => {
         if (!current.length) return stored;
-        const refreshed = refreshPostsInPlace(current, stored, hasPendingReactionSync);
+        const refreshed = refreshPostsInPlace(current, stored);
         const added = postId && !current.some((post) => post.id === postId) ? stored.find((post) => post.id === postId) : null;
         return added ? mergePosts([added], refreshed) : refreshed;
       });
@@ -1184,6 +1187,9 @@ export function useExploreFeed(scope = "feed", { heldIds } = {}) {
         setPosts((current) => (current.some((post) => post.id === detail.postId) ? current.filter((post) => post.id !== detail.postId) : current));
         return;
       }
+      // Liked or saved on another list of this screen.
+      if (detail.type === "like-state" && detail.source !== pendingReactionRef) setLikedPosts(readStoredSet(LIKE_STORAGE_KEY));
+      if (detail.type === "save-state" && detail.source !== pendingReactionRef) setSavedPosts(readStoredSet(SAVE_STORAGE_KEY));
       // A like, save or comment count changed: take only that post's counts.
       // Reloading the whole list from storage cut it to the 50 posts kept
       // there, so a post further down vanished as it was liked.
@@ -1198,6 +1204,8 @@ export function useExploreFeed(scope = "feed", { heldIds } = {}) {
                 comments_count: stored.comments_count ?? post.comments_count,
                 saves_count: stored.saves_count ?? post.saves_count,
                 reactions: stored.reactions ?? post.reactions,
+                my_reaction: stored.my_reaction ?? post.my_reaction,
+                my_save: stored.my_save ?? post.my_save,
               }
             : post
         )));
@@ -1389,15 +1397,8 @@ export function useExploreFeed(scope = "feed", { heldIds } = {}) {
   // off, "save", or the emoji of the like ("like", "love", ...).
   function getReactionTools(type) {
     return type === "like"
-      ? { stateSetter: setLikedPosts, stateRef: likedPostsRef, storageKey: LIKE_STORAGE_KEY, countKey: "likes_count" }
-      : { stateSetter: setSavedPosts, stateRef: savedPostsRef, storageKey: SAVE_STORAGE_KEY, countKey: "saves_count" };
-  }
-
-  function hasPendingReactionSync(postId) {
-    return ["like", "save"].some((type) => {
-      const entry = pendingReactionRef.current.get(`${type}:${postId}`);
-      return Boolean(entry && (entry.running || entry.desired !== entry.synced));
-    });
+      ? { stateSetter: setLikedPosts, stateRef: likedPostsRef, storageKey: LIKE_STORAGE_KEY }
+      : { stateSetter: setSavedPosts, stateRef: savedPostsRef, storageKey: SAVE_STORAGE_KEY };
   }
 
   function applyReactionState(postId, type, active) {
@@ -1411,7 +1412,7 @@ export function useExploreFeed(scope = "feed", { heldIds } = {}) {
     stateRef.current = nextSet;
     stateSetter(nextSet);
     writeStoredSet(storageKey, nextSet);
-    window.dispatchEvent(new CustomEvent(EXPLORE_CACHE_EVENT, { detail: { key: storageKey, type: `${type}-state` } }));
+    window.dispatchEvent(new CustomEvent(EXPLORE_CACHE_EVENT, { detail: { key: storageKey, type: `${type}-state`, source: pendingReactionRef } }));
   }
 
   function reactionValue(postId, type) {
@@ -1419,27 +1420,12 @@ export function useExploreFeed(scope = "feed", { heldIds } = {}) {
     return type === "like" ? readMyReaction(postId) : type;
   }
 
-  // Draws the change from one word to the other: the button, the count and
-  // the emojis of the post.
+  // Draws the change from one word to the other. The post's numbers follow by
+  // themselves (postCounts.js).
   function applyReactionValue(postId, type, before, after) {
     if (type === "like" && after) setMyReaction(postId, after);
     if (Boolean(before) !== Boolean(after)) applyReactionState(postId, type, Boolean(after));
-    const delta = (after ? 1 : 0) - (before ? 1 : 0);
-    const { countKey } = getReactionTools(type);
-    setPosts((current) => {
-      const nextPosts = current.map((post) => (
-        post.id === postId
-          ? {
-              ...post,
-              [countKey]: Math.max(0, (post[countKey] ?? 0) + delta),
-              ...(type === "like" ? { reactions: moveReaction(post.reactions, before, after) } : {}),
-            }
-          : post
-      ));
-      writeStoredPosts(scope, nextPosts);
-      window.dispatchEvent(new CustomEvent(EXPLORE_CACHE_EVENT, { detail: { scope, postId, type: `${type}-count` } }));
-      return nextPosts;
-    });
+    setPosts((current) => current.map((post) => (post.id === postId ? rememberCounted(post, type, before) : post)));
   }
 
   // chosen: the emoji picked by holding Like. It puts the like on, or changes
@@ -1450,7 +1436,7 @@ export function useExploreFeed(scope = "feed", { heldIds } = {}) {
     const before = reactionValue(postId, type);
     const after = chosen || (before ? "" : type);
     if (before === after) return;
-    if (type === "like") holdMyReaction(postId, true);
+    noteOwnReaction(type, postId, after);
     applyReactionValue(postId, type, before, after);
 
     const key = `${type}:${postId}`;
@@ -1485,19 +1471,16 @@ export function useExploreFeed(scope = "feed", { heldIds } = {}) {
 
       entry.running = false;
       pendingReactionRef.current.delete(key);
-      if (type === "like") holdMyReaction(postId, false);
+      settleOwnReaction(type, postId, entry.synced);
       refreshPostCounts([postId]);
     } catch (err) {
       const shown = reactionValue(postId, type);
       entry.desired = entry.synced;
       entry.running = false;
       pendingReactionRef.current.delete(key);
-      if (type === "like") holdMyReaction(postId, false);
+      settleOwnReaction(type, postId, entry.synced);
 
-      if (shown !== entry.synced) {
-        applyReactionValue(postId, type, shown, entry.synced);
-        window.dispatchEvent(new CustomEvent(EXPLORE_CACHE_EVENT, { detail: { scope, postId, type: `${type}-rollback` } }));
-      }
+      if (shown !== entry.synced) applyReactionValue(postId, type, shown, entry.synced);
 
       refreshPostCounts([postId]);
       dropPostIfUnavailable(err, postId);
@@ -1601,7 +1584,7 @@ export function useExploreFeed(scope = "feed", { heldIds } = {}) {
       const updated = await updateExplorePost(postId, { body: trimmedBody });
 
       if (updated) {
-        setPosts((current) => current.map((item) => (item.id === postId ? { ...item, ...updated } : item)));
+        setPosts((current) => current.map((item) => (item.id === postId ? { ...item, ...updated, ...keepCounted(item, updated) } : item)));
       }
       return true;
     } catch (err) {
@@ -1737,7 +1720,8 @@ export function useExploreFeed(scope = "feed", { heldIds } = {}) {
       }
     }
 
-    showToast(`${compactCount(post.likes_count)} likes, ${compactCount(post.comments_count)} comments`, "info");
+    const { total } = shownReactions(post, likedPosts.has(postId) ? readMyReaction(postId) : "");
+    showToast(`${compactCount(total)} likes, ${compactCount(post.comments_count)} comments`, "info");
   }
 
   const blockedUsers = readBlockedUsers();

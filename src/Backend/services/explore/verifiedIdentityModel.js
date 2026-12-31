@@ -34,13 +34,29 @@ export function normalizeIdentityRow(row = {}) {
     publicUserId: row.public_user_id || "",
     countryIso: String(row.country_iso || "").toUpperCase(),
     emblemPath: String(row.emblem_path || ""),
+    // A thank-you for Your Voice, apart from being verified (ContributorBadge).
+    contributor: row.contributor === true,
+    // Only ever true for the person themself: they have it but do not show it.
+    contributorHidden: row.contributor_hidden === true,
   };
+}
+
+// Anything worth keeping about a person: a verified badge or a contributor's.
+export function hasAnyBadge(identity) {
+  return Boolean(identity && (identity.category || identity.contributor || identity.contributorHidden));
+}
+
+// True when the live identity is about being verified, not only a contributor's.
+export function hasVerification(identity) {
+  return Boolean(identity && (identity.standardActive || identity.professionalActive || !(identity.contributor || identity.contributorHidden)));
 }
 
 // The badge to draw: the live identity wins; before it loads, an existing
 // `verified` flag from the surface's own data shows the standard badge.
+// A contributor who was never verified has an identity too, which says nothing
+// about being verified: the flag still counts for them.
 export function badgeCategory(identity, fallbackVerified = false) {
-  if (identity) return identity.category || null;
+  if (hasVerification(identity)) return identity.category || null;
   return fallbackVerified ? "standard" : null;
 }
 

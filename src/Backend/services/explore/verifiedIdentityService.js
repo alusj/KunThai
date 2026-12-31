@@ -1,5 +1,5 @@
 import supabase from "../../lib/supabaseClient";
-import { isVerifiableUserId, normalizeIdentityRow } from "./verifiedIdentityModel";
+import { hasAnyBadge, isVerifiableUserId, normalizeIdentityRow } from "./verifiedIdentityModel";
 import { readStoredIdentities, writeStoredIdentities } from "./verifiedIdentityStore";
 
 // Verified identities for name headers. Every header asks for its user id;
@@ -31,7 +31,7 @@ function rememberIdentities(ids, found, now) {
   let changed = false;
   ids.forEach((id) => {
     const value = found.get(id) || null;
-    if (value && value.category) {
+    if (hasAnyBadge(value)) {
       stored.set(id, { value, savedAt: now });
       changed = true;
     } else if (stored.delete(id)) {
@@ -130,6 +130,34 @@ export function requestIdentities(userIds) {
     added = true;
   }
   if (added) scheduleFlush();
+}
+
+// Shows or hides the person's own Contributor badge. The screen changes on the
+// tap; if it cannot be saved the badge goes back and the error is thrown.
+// Saves run one after the other, so the last tap is what is kept.
+const visibility = { confirmed: true, last: Promise.resolve(), waiting: 0 };
+export function setContributorVisible(userId, visible) {
+  const show = (on) => {
+    const value = cache.get(userId)?.value;
+    if (!value) return;
+    cache.set(userId, { value: { ...value, contributor: on, contributorHidden: !on }, at: Date.now(), ttl: TTL_MS });
+    notify([userId]);
+  };
+  if (!visibility.waiting) visibility.confirmed = cache.get(userId)?.value?.contributor === true;
+  visibility.waiting += 1;
+  show(visible);
+  const save = visibility.last.then(async () => {
+    const { error } = await supabase.rpc("set_contributor_visible", { p_visible: visible });
+    visibility.waiting -= 1;
+    if (!error) visibility.confirmed = visible;
+    if (!visibility.waiting) {
+      if (error) show(visibility.confirmed);
+      invalidateIdentities(userId);
+    }
+    if (error) throw error;
+  });
+  visibility.last = save.catch(() => {});
+  return save;
 }
 
 // Test hook: forget everything.

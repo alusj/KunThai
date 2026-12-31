@@ -210,6 +210,45 @@ test("a double tap on the arrow goes back once", async () => {
   under.layer.close();
 });
 
+test("the arrow closes its screen at once, even when the phone's history is slow or silent", async () => {
+  const browser = globalThis.window = fakeWindow();
+  const menu = open("menu");
+  const screen = open("screen");
+  screen.layer.goBack();
+  assert.equal(screen.closed, 1);
+  await settle();
+  assert.deepEqual([menu.closed, screen.closed, browser.steps()], [0, 1, 1]);
+
+  // One answer lost altogether: the step is taken off a moment later.
+  const back = browser.history.back;
+  browser.history.back = () => { browser.history.back = back; };
+  const other = open("other");
+  other.layer.goBack();
+  assert.deepEqual([menu.closed, other.closed], [0, 1]);
+  await new Promise((resolve) => setTimeout(resolve, 1_100));
+  await settle();
+  assert.equal(browser.steps(), 1);
+  menu.layer.goBack();
+  await settle();
+  assert.deepEqual([menu.closed, browser.steps()], [1, 0]);
+});
+
+test("every open menu screen has its own step, and none is left behind", async () => {
+  const explore = readFileSync(new URL("../../components/Explore/Explore.jsx", import.meta.url), "utf8");
+  assert.match(explore, /<MenuBackSteps stack=\{exploreNav\.isFullScreen \? menuStack : \[\]\}/);
+  const browser = globalThis.window = fakeWindow();
+  const menu = open("menu");
+  for (let round = 0; round < 5; round += 1) {
+    const screen = open(`screen-${round}`);
+    screen.layer.goBack();
+    await settle();
+    assert.equal(browser.steps(), 1);
+  }
+  menu.layer.goBack();
+  await settle();
+  assert.deepEqual([menu.closed, browser.steps()], [1, 0]);
+});
+
 const urMall = "../../components/Marketplace/";
 const seller = `${urMall}MarketplaceHeader/Business/`;
 

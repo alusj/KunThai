@@ -88,6 +88,8 @@ import { ADDRESS_BOOK } from "./addressBook";
 import { EXPLORE_VERIFICATION } from "./exploreVerification";
 import { NAME_CHANGE } from "./nameChange";
 import { REACTION_WORDS } from "./reactions";
+import { SPACE_NOTICES } from "./spaceNotices";
+import { CONTRIBUTOR_BADGE } from "./contributorBadge";
 import { YOUR_VOICE_CARD } from "./yourVoiceCard";
 import { CONTACTS_IMPORT } from "./contactsImport";
 import { BADGE_REMOVAL } from "./badgeRemoval";
@@ -60225,6 +60227,18 @@ for (const [locale, section] of Object.entries(YOUR_VOICE_CARD)) {
 for (const [locale, section] of Object.entries(REACTION_WORDS)) {
   if (TRANSLATIONS[locale]) {
     TRANSLATIONS[locale].reactions = section;
+  }
+}
+
+for (const [locale, section] of Object.entries(SPACE_NOTICES)) {
+  if (TRANSLATIONS[locale]) {
+    TRANSLATIONS[locale].spaceNotices = section;
+  }
+}
+
+for (const [locale, section] of Object.entries(CONTRIBUTOR_BADGE)) {
+  if (TRANSLATIONS[locale]) {
+    TRANSLATIONS[locale].contributorBadge = section;
   }
 }
 

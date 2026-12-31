@@ -2,6 +2,9 @@
 // compressor (soft and loud words end up closer) and a gain stage before it
 // is recorded. Anything the device can't do falls back to the plain mic.
 const VOICE_GAIN = 2.2;
+// A sound engine that has not woken up by then is not waited for: the plain
+// microphone records at once instead.
+const WAKE_MS = 350;
 
 // Android goes into call mode as soon as echo cancelling is asked for: every
 // sound channel is rebuilt when the microphone opens and again about a second
@@ -29,7 +32,13 @@ export async function boostVoiceStream(micStream) {
   try {
     context = new Context();
     if (typeof context.createMediaStreamDestination !== "function") throw new Error("no stream destination");
-    if (context.state === "suspended") await context.resume().catch(() => {});
+    if (context.state === "suspended") {
+      await Promise.race([
+        Promise.resolve(context.resume()).catch(() => {}),
+        new Promise((resolve) => { setTimeout(resolve, WAKE_MS); }),
+      ]);
+      if (context.state === "suspended") throw new Error("sound engine still asleep");
+    }
 
     const source = context.createMediaStreamSource(micStream);
     const compressor = context.createDynamicsCompressor();

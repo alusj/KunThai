@@ -14,14 +14,19 @@ import { showToast } from "../../../../Backend/services/toastService";
 import { useI18n } from "../../../../i18n";
 import EmptyState from "../../shared/EmptyState";
 import ErrorState from "../../shared/ErrorState";
+import SpaceNoticeCards from "../../shared/SpaceNoticeCards";
 import NotificationSettings from "./components/NotificationSettings";
 import NotificationsList from "./list/NotificationsList";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../../../i18n/index.js";
 import { shortErrorToast } from "../../../../Backend/services/friendlyErrorService";
+import { spaceNewsBesides } from "../../../../Backend/services/explore/spaceNoticesModel";
 
-export default function Notifications({ currentUserId, onOpenNotification }) {
+export default function Notifications({ currentUserId, onOpenNotification, onSwitchToSpace, spaceNews = [] }) {
   const { t , locale: memoLocale } = useI18n();
   const { notifications, unreadCount, loading, loadingMore, hasMore, error, loadMore, markRead, markAllRead } = useExploreNotifications(currentUserId);
+  // Counted like the bell: a Space with news is one, unless its news is
+  // already among the person's own unread notices.
+  const newCount = unreadCount + spaceNewsBesides(spaceNews, notifications.filter((item) => !item.read));
   const follows = useExploreFollows(currentUserId);
   const preferences = useExplorePreferences();
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -100,7 +105,7 @@ export default function Notifications({ currentUserId, onOpenNotification }) {
         <div className="flex items-center justify-between gap-3">
           <div>
             <p className="text-xs font-black uppercase tracking-[0.18em] text-sky-700">{t("notifications.title")}</p>
-            <h3 className="mt-1 text-xl font-black text-slate-950">{unreadCount ? t("notifications.unread", { count: unreadCount }) : t("notifications.caughtUp")}</h3>
+            <h3 className="mt-1 text-xl font-black text-slate-950">{newCount ? t("notifications.unread", { count: newCount }) : t("notifications.caughtUp")}</h3>
             
           </div>
           <div className="flex gap-2">
@@ -132,6 +137,8 @@ export default function Notifications({ currentUserId, onOpenNotification }) {
         ) : null}
       </div>
 
+      <SpaceNoticeCards news={spaceNews} onSwitch={onSwitchToSpace} />
+
       <div className="flex gap-2 overflow-x-auto pb-1 kuntai-scrollbar-none">
         {tabs.map((tab) => (
           <button
@@ -153,7 +160,8 @@ export default function Notifications({ currentUserId, onOpenNotification }) {
       {loading ? (
         <NotificationSkeletons />
       ) : !visibleNotifications.length ? (
-        <EmptyState title={t("notifications.emptyTitle")} message={t("notifications.emptyMessage")} />
+        // A Space's card above is news too.
+        spaceNews.length ? null : <EmptyState title={t("notifications.emptyTitle")} message={t("notifications.emptyMessage")} />
       ) : (
         <>
           <NotificationsList data={visibleNotifications} followedUsers={follows.followedUsers} onFollowBack={followBack} onOpen={openNotification} />

@@ -35,6 +35,8 @@ export const SPACE_RESPONSIBILITIES = [
   { key: "canCreatePosts", label: "Create posts", description: "Publish Feed posts, adverts, and Swip videos as the Space." },
   { key: "canReplyComments", label: "Reply to comments", description: "Reply on posts and comment threads as the Space name." },
   { key: "canReplyMessages", label: "Reply to messages", description: "Answer Explore messages using the Space identity." },
+  // Messages have their own approval above.
+  { key: "canGetNotices", labelKey: "spaceNotices.approval", descriptionKey: "spaceNotices.approvalHint", label: "Get notifications", description: "Hear about new comments, likes and connections of the Space while using another account." },
   { key: "canManageTeam", label: "Manage team", description: "Invite members, update responsibilities, and remove team members." },
   { key: "canViewInsights", label: "View insights", description: "See Space activity, connections, and content performance counts." },
   { key: "canEditSpace", label: "Edit Space", description: "Update Space profile, contact details, avatar, and cover." },
@@ -64,6 +66,7 @@ function getDefaultResponsibilities(role = "member") {
     canCreatePosts: true,
     canReplyComments: true,
     canReplyMessages: true,
+    canGetNotices: true,
     canManageTeam: true,
     canViewInsights: true,
     canEditSpace: true,

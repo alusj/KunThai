@@ -7,6 +7,7 @@ import { useHideAiAssistant } from "../../../../Backend/services/ai/aiScreenCont
 import { useI18n } from "../../../../i18n";
 import EmptyState from "../../shared/EmptyState";
 import ErrorState from "../../shared/ErrorState";
+import SpaceNoticeCards from "../../shared/SpaceNoticeCards";
 import SocialScreenHeader from "../shared/SocialScreenHeader";
 import ConversationRow from "./ConversationRow";
 import ConversationScreen from "./ConversationScreen";
@@ -18,7 +19,7 @@ import { NAV_TRANSITION_MS } from "../../../shared/navigationMotion";
 
 const CONVERSATION_TRANSITION_MS = NAV_TRANSITION_MS;
 
-export default function MessagesScreen({ currentProfile, hideHeader = false, initialRecipient, onConversationActiveChange, onFolderOpenChange, onViewProfile }) {
+export default function MessagesScreen({ currentProfile, hideHeader = false, initialRecipient, onConversationActiveChange, onFolderOpenChange, onSwitchToSpace, onViewProfile, spaceNews = [] }) {
   // KAI is not offered in Explore messages.
   useHideAiAssistant();
   const { t } = useI18n();
@@ -166,6 +167,7 @@ export default function MessagesScreen({ currentProfile, hideHeader = false, ini
 
         <div className="min-h-0 w-full flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5">
           <MessagePrivacyNotice variant="explore" />
+          <SpaceNoticeCards messagesOnly news={spaceNews} onSwitch={onSwitchToSpace} />
           {messages.spaceInbox ? (
             <section className="flex items-center gap-3 rounded-[24px] border border-sky-100 bg-gradient-to-br from-white to-sky-50 p-4 shadow-sm">
               <span className="grid h-11 w-11 flex-none place-items-center rounded-2xl bg-sky-600 text-white">

@@ -27,7 +27,7 @@ import { t as i18nText, uiText } from "../../../../i18n/index";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../../../i18n/index.js";
 import { inlineErrorMessage } from "../../../../Backend/services/friendlyErrorService";
 import { announceConnectionTrouble } from "../../../../Backend/services/networkService";
-import { openVoiceMicrophone } from "../../../shared/voice/voiceAudioSession";
+import { useVoiceRecorder } from "../../../shared/voice/useVoiceRecorder";
 
 const FEEDBACK_TYPES = [
   ["idea", "Idea"],
@@ -76,15 +76,10 @@ export default function YourVoiceScreen({ hideHeader = false, initialDraft = nul
   const [feedback, setFeedback] = useState("");
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
-  const [recording, setRecording] = useState(false);
-  const [recordingSeconds, setRecordingSeconds] = useState(0);
   const [draftUserId, setDraftUserId] = useState("");
   const [hasSavedDraft, setHasSavedDraft] = useState(false);
   const formRef = useRef(null);
   const screenshotInputRef = useRef(null);
-  const recorderRef = useRef(null);
-  const chunksRef = useRef([]);
-  const timerRef = useRef(null);
 
   useEffect(() => {
     if (!initialDraft) return;
@@ -140,68 +135,30 @@ export default function YourVoiceScreen({ hideHeader = false, initialDraft = nul
     };
   }, []);
 
-  useEffect(() => () => {
-    window.clearInterval(timerRef.current);
-    recorderRef.current?.stream?.getTracks?.().forEach((track) => track.stop());
-  }, []);
+  const voice = useVoiceRecorder({
+    file: true,
+    maxSeconds: 60,
+    module: "explore",
+    onRecorded: ({ blob, mimeType }) => {
+      const extension = mimeType === "audio/mp4" ? "m4a" : mimeType === "audio/ogg" ? "ogg" : "webm";
+      const file = new File([blob], `your-voice-${Date.now()}.${extension}`, { type: mimeType });
+      const error = validateUserCareAttachment(file, "audio");
+      if (error) setFeedback(error);
+      else setVoiceNote(file);
+    },
+    onError: (message, error, reason) => {
+      if (reason === "short") setFeedback(message);
+      else if (reason === "unsupported") setFeedback(i18nText("ui.literals.kfa226b11524b"));
+      else if (["NotAllowedError", "PermissionDeniedError", "SecurityError"].includes(error?.name)) setFeedback(i18nText("ui.literals.k9ab192988c2c"));
+      else if (["NotFoundError", "DevicesNotFoundError"].includes(error?.name)) setFeedback(i18nText("ui.literals.k56bb80ad529f"));
+      else setFeedback(i18nText("ui.literals.k7b72fe78afd1"));
+    },
+  });
+  const recording = voice.recording;
 
-  function stopRecording() {
-    window.clearInterval(timerRef.current);
-    const recorder = recorderRef.current;
-    if (recorder?.state === "recording") recorder.stop();
-    setRecording(false);
-  }
-
-  async function startRecording() {
+  function toggleRecording() {
     setFeedback("");
-    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
-      setFeedback(i18nText("ui.literals.kfa226b11524b"));
-      return;
-    }
-
-    let stream = null;
-    try {
-      stream = await openVoiceMicrophone({ audio: true });
-      const supportedType = ["audio/webm;codecs=opus", "audio/mp4", "audio/webm"]
-        .find((type) => MediaRecorder.isTypeSupported?.(type));
-      const recorder = new MediaRecorder(stream, supportedType ? { mimeType: supportedType } : undefined);
-      chunksRef.current = [];
-      recorder.ondataavailable = (event) => {
-        if (event.data?.size) chunksRef.current.push(event.data);
-      };
-      recorder.onstop = () => {
-        const type = String(recorder.mimeType || supportedType || "audio/webm").split(";")[0];
-        const extension = type === "audio/mp4" ? "m4a" : type === "audio/ogg" ? "ogg" : "webm";
-        const file = new File(chunksRef.current, `your-voice-${Date.now()}.${extension}`, { type });
-        const error = validateUserCareAttachment(file, "audio");
-        if (error) setFeedback(error);
-        else setVoiceNote(file);
-        stream.getTracks().forEach((track) => track.stop());
-        recorderRef.current = null;
-      };
-      recorderRef.current = recorder;
-      recorder.start();
-      setRecordingSeconds(0);
-      setRecording(true);
-      timerRef.current = window.setInterval(() => {
-        setRecordingSeconds((seconds) => {
-          if (seconds >= 59) {
-            window.setTimeout(stopRecording, 0);
-            return 60;
-          }
-          return seconds + 1;
-        });
-      }, 1000);
-    } catch (error) {
-      stream?.getTracks?.().forEach((track) => track.stop());
-      const permissionBlocked = ["NotAllowedError", "PermissionDeniedError", "SecurityError"].includes(error?.name);
-      const deviceMissing = ["NotFoundError", "DevicesNotFoundError"].includes(error?.name);
-      setFeedback(permissionBlocked
-        ? i18nText("ui.literals.k9ab192988c2c")
-        : deviceMissing
-          ? i18nText("ui.literals.k56bb80ad529f")
-          : i18nText("ui.literals.k7b72fe78afd1"));
-    }
+    voice.toggle();
   }
 
   function chooseScreenshot(event) {
@@ -341,12 +298,12 @@ export default function YourVoiceScreen({ hideHeader = false, initialDraft = nul
           <input ref={screenshotInputRef} type="file" accept="image/png,image/jpeg,image/webp" onChange={chooseScreenshot} className="hidden" />
           <div className="mt-4 grid gap-3 md:grid-cols-2">
             <AttachmentCard icon={HiOutlineCamera} title={i18nText("ui.literals.k60c152d92dff")} detail={screenshot?.name || i18nText("ui.literals.kf787c2e6bf2e")} active={Boolean(screenshot)} onAdd={openScreenshotPicker} onRemove={removeScreenshot} />
-            <AttachmentCard icon={recording ? HiOutlineStopCircle : HiOutlineMicrophone} title={i18nText("ui.literals.kddc07a6c1316")} detail={recording ? i18nText("ui.literals.kd47cdb226f44", { value0: recordingSeconds }) : voiceNote?.name || i18nText("ui.literals.k55675501b93e")} active={Boolean(voiceNote || recording)} onAdd={recording ? stopRecording : startRecording} onRemove={() => setVoiceNote(null)} actionLabel={recording ? i18nText("ui.literals.k9e253470c876") : voiceNote ? i18nText("ui.literals.ka7cf7b25a703") : i18nText("ui.literals.k1c54132b8e5a")} />
+            <AttachmentCard icon={recording ? HiOutlineStopCircle : HiOutlineMicrophone} title={i18nText("ui.literals.kddc07a6c1316")} detail={recording ? (voice.starting ? i18nText("voiceNotes.starting") : i18nText("ui.literals.kd47cdb226f44", { value0: voice.seconds })) : voiceNote?.name || i18nText("ui.literals.k55675501b93e")} active={Boolean(voiceNote || recording)} onAdd={toggleRecording} onRemove={() => setVoiceNote(null)} actionLabel={recording ? i18nText("ui.literals.k9e253470c876") : voiceNote ? i18nText("ui.literals.ka7cf7b25a703") : i18nText("ui.literals.k1c54132b8e5a")} />
           </div>
 
           <div className="mt-4 rounded-2xl bg-slate-50 px-4 py-3 text-xs font-bold leading-5 text-slate-500">{i18nText("ui.literals.k3676bb0b4170")} {uiText(currentScreen)}</div>
           {feedback ? <p role="status" className="mt-4 rounded-2xl bg-sky-50 px-4 py-3 text-sm font-black leading-6 text-sky-800">{translateUi(feedback)}</p> : null}
-          <button type="submit" disabled={submitting || recording} className="mt-5 flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-sky-700 text-sm font-black text-white transition hover:bg-sky-800 disabled:opacity-50"><HiOutlinePaperAirplane className="text-lg" /> {submitting ? i18nText("ui.literals.kd3c78a10f7c4") : i18nText("ui.literals.k5b341f5ba850")}</button>
+          <button type="submit" disabled={submitting || recording || voice.saving} className="mt-5 flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-sky-700 text-sm font-black text-white transition hover:bg-sky-800 disabled:opacity-50"><HiOutlinePaperAirplane className="text-lg" /> {submitting ? i18nText("ui.literals.kd3c78a10f7c4") : i18nText("ui.literals.k5b341f5ba850")}</button>
           <button type="button" onClick={saveVoiceDraft} disabled={submitting || (!form.title.trim() && !form.message.trim())} className="mt-2 h-12 w-full rounded-2xl border border-sky-200 bg-white text-sm font-black text-sky-700 disabled:opacity-50">{i18nText("registrationResume.saveDraft")}</button>
           {hasSavedDraft ? <CancelRegistrationButton onConfirm={startAfresh} disabled={submitting} className="mt-2 h-11 w-full text-sm" /> : null}
         </form>

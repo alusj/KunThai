@@ -86,8 +86,8 @@ export default function MessageComposer({ context = null, focused = false, threa
 
   // Keep the "recording…" status fresh for the other person while recording.
   useEffect(() => {
-    if (recording && allowVoiceNotes) onActivity?.("recording");
-  }, [allowVoiceNotes, onActivity, recording, voice.seconds]);
+    if (recording && !voice.starting && allowVoiceNotes) onActivity?.("recording");
+  }, [allowVoiceNotes, onActivity, recording, voice.seconds, voice.starting]);
 
   useEffect(() => {
     if (!actionsOpen) return undefined;
@@ -187,7 +187,7 @@ export default function MessageComposer({ context = null, focused = false, threa
     }
   }
 
-  const canSend = Boolean(value.trim() || attachment) && !sending && !recording;
+  const canSend = Boolean(value.trim() || attachment) && !sending && !recording && !voice.saving;
   const typing = Boolean(value.trim()) && !recording;
 
   return (
@@ -282,6 +282,7 @@ export default function MessageComposer({ context = null, focused = false, threa
         <LiveRecordingStrip
           stream={voice.stream}
           seconds={voice.seconds}
+          starting={voice.starting}
           label={t("voiceNotes.recording")}
           onCancel={() => voice.discard()}
           cancelLabel={t("messages.removeAttachment")}

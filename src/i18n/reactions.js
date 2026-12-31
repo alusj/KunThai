@@ -1,6 +1,6 @@
 // The emojis that open when Like is held (2026-12-30). Read with
-// t("reactions.<key>"); every locale has the same keys. Short words: the
-// chosen one stands on the Like button.
+// t("reactions.<key>"); every locale has the same keys. Then the words of the
+// list of who reacted (2026-12-31).
 export const REACTION_WORDS = {
   en: {
     love: "Love",
@@ -9,6 +9,11 @@ export const REACTION_WORDS = {
     wellDone: "Well done",
     respect: "Respect",
     choose: "Choose a reaction",
+    people: "Reactions",
+    all: "All",
+    you: "You",
+    seeWho: "See who reacted",
+    close: "Close reactions",
   },
   fr: {
     love: "J'adore",
@@ -17,6 +22,11 @@ export const REACTION_WORDS = {
     wellDone: "Bravo",
     respect: "Respect",
     choose: "Choisir une réaction",
+    people: "Réactions",
+    all: "Toutes",
+    you: "Vous",
+    seeWho: "Voir qui a réagi",
+    close: "Fermer les réactions",
   },
   es: {
     love: "Me encanta",
@@ -25,6 +35,11 @@ export const REACTION_WORDS = {
     wellDone: "Bien hecho",
     respect: "Respeto",
     choose: "Elige una reacción",
+    people: "Reacciones",
+    all: "Todas",
+    you: "Tú",
+    seeWho: "Ver quién reaccionó",
+    close: "Cerrar reacciones",
   },
   zh: {
     love: "超爱",
@@ -33,6 +48,11 @@ export const REACTION_WORDS = {
     wellDone: "做得好",
     respect: "敬意",
     choose: "选择一个表情",
+    people: "表情回应",
+    all: "全部",
+    you: "你",
+    seeWho: "查看谁作出了回应",
+    close: "关闭回应列表",
   },
   ar: {
     love: "أحببته",
@@ -41,6 +61,11 @@ export const REACTION_WORDS = {
     wellDone: "أحسنت",
     respect: "احترام",
     choose: "اختر تفاعلاً",
+    people: "التفاعلات",
+    all: "الكل",
+    you: "أنت",
+    seeWho: "عرض من تفاعل",
+    close: "إغلاق التفاعلات",
   },
   pt: {
     love: "Adoro",
@@ -49,6 +74,11 @@ export const REACTION_WORDS = {
     wellDone: "Parabéns",
     respect: "Respeito",
     choose: "Escolha uma reação",
+    people: "Reações",
+    all: "Todas",
+    you: "Você",
+    seeWho: "Ver quem reagiu",
+    close: "Fechar reações",
   },
   hi: {
     love: "प्यार",
@@ -57,6 +87,11 @@ export const REACTION_WORDS = {
     wellDone: "शाबाश",
     respect: "सम्मान",
     choose: "प्रतिक्रिया चुनें",
+    people: "प्रतिक्रियाएँ",
+    all: "सभी",
+    you: "आप",
+    seeWho: "देखें किसने प्रतिक्रिया दी",
+    close: "प्रतिक्रियाएँ बंद करें",
   },
   bn: {
     love: "ভালোবাসা",
@@ -65,6 +100,11 @@ export const REACTION_WORDS = {
     wellDone: "সাবাশ",
     respect: "সম্মান",
     choose: "প্রতিক্রিয়া বেছে নিন",
+    people: "প্রতিক্রিয়া",
+    all: "সব",
+    you: "আপনি",
+    seeWho: "কে প্রতিক্রিয়া দিয়েছেন দেখুন",
+    close: "প্রতিক্রিয়া বন্ধ করুন",
   },
   id: {
     love: "Cinta",
@@ -73,6 +113,11 @@ export const REACTION_WORDS = {
     wellDone: "Bagus",
     respect: "Hormat",
     choose: "Pilih reaksi",
+    people: "Reaksi",
+    all: "Semua",
+    you: "Anda",
+    seeWho: "Lihat siapa yang bereaksi",
+    close: "Tutup reaksi",
   },
   ur: {
     love: "محبت",
@@ -81,6 +126,11 @@ export const REACTION_WORDS = {
     wellDone: "شاباش",
     respect: "احترام",
     choose: "ردعمل منتخب کریں",
+    people: "ردعمل",
+    all: "سب",
+    you: "آپ",
+    seeWho: "دیکھیں کس نے ردعمل دیا",
+    close: "ردعمل بند کریں",
   },
   ru: {
     love: "Люблю",
@@ -89,6 +139,11 @@ export const REACTION_WORDS = {
     wellDone: "Молодец",
     respect: "Уважение",
     choose: "Выберите реакцию",
+    people: "Реакции",
+    all: "Все",
+    you: "Вы",
+    seeWho: "Посмотреть, кто отреагировал",
+    close: "Закрыть реакции",
   },
   ja: {
     love: "大好き",
@@ -97,6 +152,11 @@ export const REACTION_WORDS = {
     wellDone: "お見事",
     respect: "敬意",
     choose: "リアクションを選ぶ",
+    people: "リアクション",
+    all: "すべて",
+    you: "あなた",
+    seeWho: "リアクションした人を見る",
+    close: "リアクションを閉じる",
   },
   mr: {
     love: "प्रेम",
@@ -105,6 +165,11 @@ export const REACTION_WORDS = {
     wellDone: "शाब्बास",
     respect: "आदर",
     choose: "प्रतिक्रिया निवडा",
+    people: "प्रतिक्रिया",
+    all: "सर्व",
+    you: "तुम्ही",
+    seeWho: "कोणी प्रतिक्रिया दिली ते पहा",
+    close: "प्रतिक्रिया बंद करा",
   },
   vi: {
     love: "Yêu thích",
@@ -113,6 +178,11 @@ export const REACTION_WORDS = {
     wellDone: "Làm tốt lắm",
     respect: "Tôn trọng",
     choose: "Chọn cảm xúc",
+    people: "Cảm xúc",
+    all: "Tất cả",
+    you: "Bạn",
+    seeWho: "Xem ai đã bày tỏ cảm xúc",
+    close: "Đóng cảm xúc",
   },
   de: {
     love: "Liebe",
@@ -121,5 +191,10 @@ export const REACTION_WORDS = {
     wellDone: "Gut gemacht",
     respect: "Respekt",
     choose: "Reaktion wählen",
+    people: "Reaktionen",
+    all: "Alle",
+    you: "Du",
+    seeWho: "Sehen, wer reagiert hat",
+    close: "Reaktionen schließen",
   },
 };

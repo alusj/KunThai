@@ -41,11 +41,31 @@ export async function getYourVoiceFeedback({ limit = 400 } = {}) {
   if (!userIds.length) return rows;
   const { data: profiles } = await supabase.from("explore_profiles").select("user_id, display_name, username").in("user_id", userIds);
   const byUser = new Map((profiles || []).map((profile) => [profile.user_id, profile]));
+  const contributors = await fetchContributors(userIds);
   return rows.map((row) => ({
     ...row,
     display_name: byUser.get(row.user_id)?.display_name || "",
     username: byUser.get(row.user_id)?.username || "",
+    contributor: contributors.has(row.user_id),
   }));
+}
+
+// Who already has the Contributor badge, also when they hide it from people.
+async function fetchContributors(userIds) {
+  const { data } = await supabase.rpc("admin_list_contributors", { p_users: userIds });
+  return new Set(data || []);
+}
+
+/** Give the person who sent this feedback the Contributor badge, or take it back. */
+export async function setContributorBadge(feedback, on) {
+  if (isAdminPreview()) {
+    previewRows = previewRows.map((row) => (row.user_id === feedback.user_id ? { ...row, contributor: on } : row));
+    return on;
+  }
+  return unwrap(
+    await supabase.rpc("admin_set_contributor", { p_user: feedback.user_id, p_on: on, p_feedback: feedback.id }),
+    "Unable to change the badge.",
+  ) === true;
 }
 
 // Signed links for the screenshot and voice note, shown inline in the panel.

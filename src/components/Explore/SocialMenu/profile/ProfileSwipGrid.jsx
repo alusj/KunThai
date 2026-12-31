@@ -4,6 +4,7 @@ import { ArrowLeft, Heart, MessageCircle, Play } from "lucide-react";
 import { useBrowserBack } from "../../../../Backend/hooks/useBrowserBack";
 import { readExploreSettings } from "../../../../Backend/services/explore/preferencesService";
 import { fetchVideoViewCounts } from "../../../../Backend/services/explore/postAnalyticsService";
+import { shownReactions } from "../../../../Backend/services/explore/postCounts";
 import AppPortal from "../../../shared/AppPortal";
 import useBodyScrollLock from "../../../shared/useBodyScrollLock";
 import { stopAllExploreMedia } from "../../shared/singleMediaPlayback";
@@ -79,7 +80,7 @@ export default function ProfileSwipGrid({ posts = [], feed, currentUserId = "", 
             {/* Likes bottom-left, comments bottom-centre, views bottom-right. */}
             <span className="pointer-events-none absolute inset-x-1.5 bottom-1.5 flex items-center justify-between gap-1 text-[10px] font-black text-white drop-shadow sm:text-[11px]">
               <span className="flex items-center gap-0.5">
-                <Heart size={11} fill="currentColor" className="flex-none" /> {compactCount(post.likes_count)}
+                <Heart size={11} fill="currentColor" className="flex-none" /> {compactCount(shownReactions(post, feed.likedPosts.has(post.id) ? "like" : "").total)}
               </span>
               <span className="flex items-center gap-0.5">
                 <MessageCircle size={11} fill="currentColor" className="flex-none" /> {compactCount(post.comments_count)}
@@ -124,7 +125,7 @@ function ProfileSwipViewer({ posts, startIndex, feed, currentUserId, isOwner, on
     onClose();
   }, [onClose]);
   // The phone's back button closes the player, not the profile.
-  const goBack = useBrowserBack(true, close, "profile-swip-viewer");
+  const goBack = useBrowserBack(true, close, "profile-swip-viewer", { transient: true });
 
   const requestPlay = useCallback((delay = 120) => {
     window.clearTimeout(playTimerRef.current);

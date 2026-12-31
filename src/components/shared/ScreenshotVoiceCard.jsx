@@ -15,7 +15,7 @@ import { t as i18nText } from "../../i18n/index";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../i18n/index.js";
 import { inlineErrorMessage } from "../../Backend/services/friendlyErrorService";
 import { announceConnectionTrouble } from "../../Backend/services/networkService";
-import { openVoiceMicrophone } from "./voice/voiceAudioSession";
+import { useVoiceRecorder } from "./voice/useVoiceRecorder";
 
 const FEEDBACK_TYPES = [
   ["idea", "Idea"],
@@ -51,15 +51,10 @@ export default function ScreenshotVoiceCard({ category, currentScreen, initialSc
     [screenshot, (file) => startCareAttachment(file, "image")],
     [voiceNote, (file) => startCareAttachment(file, "audio")],
   ]);
-  const [recording, setRecording] = useState(false);
-  const [recordingSeconds, setRecordingSeconds] = useState(0);
   const [feedback, setFeedback] = useState("");
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
   const fileInputRef = useRef(null);
-  const recorderRef = useRef(null);
-  const chunksRef = useRef([]);
-  const timerRef = useRef(null);
 
   useEffect(() => {
     function handleKeyDown(event) {
@@ -69,11 +64,6 @@ export default function ScreenshotVoiceCard({ category, currentScreen, initialSc
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [onClose]);
-
-  useEffect(() => () => {
-    window.clearInterval(timerRef.current);
-    recorderRef.current?.stream?.getTracks?.().forEach((track) => track.stop());
-  }, []);
 
   useEffect(() => {
     if (!screenshot) {
@@ -113,63 +103,30 @@ export default function ScreenshotVoiceCard({ category, currentScreen, initialSc
     setScreenshot(file);
   }
 
-  function stopRecording() {
-    window.clearInterval(timerRef.current);
-    const recorder = recorderRef.current;
-    if (recorder?.state === "recording") recorder.stop();
-    setRecording(false);
-  }
+  const voice = useVoiceRecorder({
+    file: true,
+    maxSeconds: 60,
+    module: "explore",
+    onRecorded: ({ blob, mimeType }) => {
+      const extension = mimeType === "audio/mp4" ? "m4a" : mimeType === "audio/ogg" ? "ogg" : "webm";
+      const file = new File([blob], `your-voice-${Date.now()}.${extension}`, { type: mimeType });
+      const error = validateUserCareAttachment(file, "audio");
+      if (error) setFeedback(error);
+      else setVoiceNote(file);
+    },
+    onError: (message, error, reason) => {
+      if (reason === "short") setFeedback(message);
+      else if (reason === "unsupported") setFeedback(i18nText("ui.literals.kfa226b11524b"));
+      else if (["NotAllowedError", "PermissionDeniedError", "SecurityError"].includes(error?.name)) setFeedback(i18nText("ui.literals.k9ab192988c2c"));
+      else if (["NotFoundError", "DevicesNotFoundError"].includes(error?.name)) setFeedback(i18nText("ui.literals.k56bb80ad529f"));
+      else setFeedback(i18nText("ui.literals.k7b72fe78afd1"));
+    },
+  });
+  const recording = voice.recording;
 
-  async function startRecording() {
+  function toggleRecording() {
     setFeedback("");
-    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
-      setFeedback(i18nText("ui.literals.kfa226b11524b"));
-      return;
-    }
-
-    let stream = null;
-    try {
-      stream = await openVoiceMicrophone({ audio: true });
-      const supportedType = ["audio/webm;codecs=opus", "audio/mp4", "audio/webm"]
-        .find((type) => MediaRecorder.isTypeSupported?.(type));
-      const recorder = new MediaRecorder(stream, supportedType ? { mimeType: supportedType } : undefined);
-      chunksRef.current = [];
-      recorder.ondataavailable = (event) => {
-        if (event.data?.size) chunksRef.current.push(event.data);
-      };
-      recorder.onstop = () => {
-        const type = String(recorder.mimeType || supportedType || "audio/webm").split(";")[0];
-        const extension = type === "audio/mp4" ? "m4a" : type === "audio/ogg" ? "ogg" : "webm";
-        const file = new File(chunksRef.current, `your-voice-${Date.now()}.${extension}`, { type });
-        const error = validateUserCareAttachment(file, "audio");
-        if (error) setFeedback(error);
-        else setVoiceNote(file);
-        stream.getTracks().forEach((track) => track.stop());
-        recorderRef.current = null;
-      };
-      recorderRef.current = recorder;
-      recorder.start();
-      setRecordingSeconds(0);
-      setRecording(true);
-      timerRef.current = window.setInterval(() => {
-        setRecordingSeconds((seconds) => {
-          if (seconds >= 59) {
-            window.setTimeout(stopRecording, 0);
-            return 60;
-          }
-          return seconds + 1;
-        });
-      }, 1000);
-    } catch (error) {
-      stream?.getTracks?.().forEach((track) => track.stop());
-      const permissionBlocked = ["NotAllowedError", "PermissionDeniedError", "SecurityError"].includes(error?.name);
-      const deviceMissing = ["NotFoundError", "DevicesNotFoundError"].includes(error?.name);
-      setFeedback(permissionBlocked
-        ? i18nText("ui.literals.k9ab192988c2c")
-        : deviceMissing
-          ? i18nText("ui.literals.k56bb80ad529f")
-          : i18nText("ui.literals.k7b72fe78afd1"));
-    }
+    voice.toggle();
   }
 
   async function handleSubmit(event) {
@@ -319,7 +276,7 @@ export default function ScreenshotVoiceCard({ category, currentScreen, initialSc
 
               <button
                 type="button"
-                onClick={recording ? stopRecording : startRecording}
+                onClick={toggleRecording}
                 className={`flex min-h-16 flex-col items-center justify-center gap-1 rounded-2xl border px-2 py-2 text-center transition ${
                   recording
                     ? "border-rose-300 bg-rose-50"
@@ -335,7 +292,7 @@ export default function ScreenshotVoiceCard({ category, currentScreen, initialSc
                   <HiOutlineMicrophone className="text-xl text-sky-600" />
                 )}
                 <span className="w-full truncate text-[11px] font-black text-slate-800">
-                  {recording ? i18nText("ui.literals.kd47cdb226f44", { value0: recordingSeconds }) : voiceNote ? voiceNote.name : i18nText("ui.literals.kbab099dc9744")}
+                  {recording ? (voice.starting ? i18nText("voiceNotes.starting") : i18nText("ui.literals.kd47cdb226f44", { value0: voice.seconds })) : voiceNote ? voiceNote.name : i18nText("ui.literals.kbab099dc9744")}
                 </span>
                 {!recording && !voiceNote ? <span className="text-[10px] font-bold text-slate-400">{i18nText("ui.literals.kacf861325c42")}</span> : null}
               </button>
@@ -375,7 +332,7 @@ export default function ScreenshotVoiceCard({ category, currentScreen, initialSc
 
             <button
               type="submit"
-              disabled={sending || recording}
+              disabled={sending || recording || voice.saving}
               className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-sky-700 text-sm font-black text-white transition hover:bg-sky-800 disabled:opacity-50"
             >
               <HiOutlinePaperAirplane className="text-base" />

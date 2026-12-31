@@ -1,7 +1,8 @@
 import { useI18n } from "../../../../i18n";
 import useVerifiedIdentity from "../../../../Backend/hooks/useVerifiedIdentity";
-import { badgeCategory, headerLines } from "../../../../Backend/services/explore/verifiedIdentityModel";
+import { badgeCategory, hasVerification, headerLines } from "../../../../Backend/services/explore/verifiedIdentityModel";
 import { LinesWithEmblem } from "./IdentityEmblem";
+import { ContributorMark } from "./ContributorBadge";
 import VerificationBadge from "./VerificationBadge";
 
 // The one name header for Explore (text only; the avatar stays with each
@@ -88,7 +89,8 @@ export default function IdentityHeader({
     <span className={`block min-w-0 ${className}`} data-identity-header={variant}>
       <span className="flex min-w-0 items-center gap-1">
         <span className={`min-w-0 truncate ${NAME[variant] || NAME.post}`}>{displayName}</span>
-        {category ? <VerificationBadge category={category} userId={identity ? userId : ""} size={badgeSize} interactive={Boolean(identity)} /> : null}
+        {category ? <VerificationBadge category={category} userId={hasVerification(identity) ? userId : ""} size={badgeSize} interactive={hasVerification(identity)} /> : null}
+        <ContributorMark identity={identity} size={badgeSize} />
         {nameSuffix}
       </span>
       {rows.filter((row) => row.key === "username").map(renderRow)}

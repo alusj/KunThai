@@ -11,8 +11,7 @@ import { PROFILE_IDENTITY_TYPE, SPACE_IDENTITY_TYPE, getPostIdentity, normalizeI
 import { getPostSurface, orderPostsByIds, postBelongsToSurface } from "./profilePostsModel";
 import { normalizeSpaceResponsibilities } from "./spaceService";
 import { shouldUseLegacyMentionInsert } from "./mentionFallback.js";
-import { selectLikes } from "./likeRows";
-import { moveReaction, reactionKey } from "./reactions";
+import { isUuid } from "./savedCollectionsModel";
 import { postControlColumns } from "./postControls";
 import { hydrateLiveReposts } from "./postControlsService";
 import { isKaiAssisted } from "../ai/kaiLabel.js";
@@ -498,43 +497,17 @@ export async function fetchCurrentUserRecentExplorePosts(scope = "feed", options
   return hydratePostActionCounts(ownVisiblePosts);
 }
 
+// Likes, comments and saves of each post, what the likes were, and which of
+// them are this person's own (see postCounts.js): one request for all of it.
 export async function fetchExplorePostCounts(postIds = []) {
-  const ids = Array.from(new Set((postIds || []).filter(Boolean)));
+  const ids = Array.from(new Set((postIds || []).filter(isUuid)));
   if (!ids.length) {
     return new Map();
   }
 
-  const [likesResult, commentsResult, savesResult] = await Promise.all([
-    selectLikes((columns) => supabase.from("explore_post_likes").select(columns).in("post_id", ids)),
-    supabase.from("explore_post_comments").select("post_id").in("post_id", ids),
-    supabase.from("explore_post_saves").select("post_id").in("post_id", ids),
-  ]);
-
-  const counts = new Map(ids.map((id) => [id, { likes_count: 0, comments_count: 0, saves_count: 0, reactions: {} }]));
-
-  function applyRows(result, key) {
-    if (result.error) {
-      if (isMissingTable(result.error) || isMissingColumn(result.error, "post_id")) {
-        return;
-      }
-      throw result.error;
-    }
-
-    (result.data || []).forEach((row) => {
-      const current = counts.get(row.post_id);
-      if (current) current[key] += 1;
-    });
-  }
-
-  applyRows(likesResult, "likes_count");
-  applyRows(commentsResult, "comments_count");
-  applyRows(savesResult, "saves_count");
-  (likesResult.data || []).forEach((row) => {
-    const current = counts.get(row.post_id);
-    if (current) current.reactions = moveReaction(current.reactions, "", reactionKey(row.reaction) || "like");
-  });
-
-  return counts;
+  const { data, error } = await supabase.rpc("explore_post_counts", { p_post_ids: ids });
+  if (error) throw error;
+  return new Map((data || []).map(({ post_id: postId, ...counts }) => [postId, counts]));
 }
 
 async function hydratePostActionCounts(inputPosts) {

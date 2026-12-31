@@ -32,7 +32,7 @@ export default function RepostComposer({ onClose, onSuccess, profile, sourcePost
     closeTimerRef.current = window.setTimeout(() => onClose?.(), EXIT_MS);
   }
 
-  useBrowserBack(true, close, `repost-composer-${sourcePost?.id || "post"}`);
+  useBrowserBack(true, close, `repost-composer-${sourcePost?.id || "post"}`, { transient: true });
 
   useEffect(() => () => window.clearTimeout(closeTimerRef.current), []);
 

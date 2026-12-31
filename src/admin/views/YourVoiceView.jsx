@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Bug, CircleHelp, Inbox, Lightbulb, LoaderCircle, MessageSquareWarning, RefreshCw, Search, ShieldAlert, X } from "lucide-react";
 
 import { canAccess, formatDateTime, formatRelativeTime } from "../adminConfig";
-import { getYourVoiceAttachments, getYourVoiceFeedback, updateYourVoiceFeedback } from "../yourVoiceAdminService";
+import { ContributorBadgeIcon } from "../../components/Explore/shared/verification/ContributorBadge";
+import { getYourVoiceAttachments, getYourVoiceFeedback, setContributorBadge, updateYourVoiceFeedback } from "../yourVoiceAdminService";
 import {
   YOUR_VOICE_CATEGORY_LABELS,
   YOUR_VOICE_STATUS_LABELS,
@@ -61,7 +62,45 @@ function Attachment({ entry }) {
   );
 }
 
-function YourVoiceDrawer({ feedback, canManage, onClose, onUpdated }) {
+// The thank-you for a report or idea that helped, given to the person who sent it.
+function ContributorSection({ feedback, onChanged }) {
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  async function change(on) {
+    setSaving(true);
+    setError("");
+    try {
+      onChanged(feedback.user_id, await setContributorBadge(feedback, on));
+    } catch (changeError) {
+      setError(inlineErrorMessage(changeError, i18nText("contributorBadge.error")));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="flex items-start gap-3 rounded-lg border border-zinc-200 p-4">
+      <ContributorBadgeIcon size={32} />
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-black text-zinc-950">{i18nText("contributorBadge.name")}</p>
+        <p className="mt-0.5 text-xs font-semibold leading-5 text-zinc-500">{i18nText(feedback.contributor ? "contributorBadge.has" : "contributorBadge.hint")}</p>
+        {error ? <p role="alert" className="mt-2 text-xs font-bold text-red-700">{translateUi(error)}</p> : null}
+        <button
+          type="button"
+          onClick={() => change(!feedback.contributor)}
+          disabled={saving}
+          className={`mt-3 flex h-10 items-center gap-2 rounded-md px-4 text-sm font-black disabled:opacity-40 ${feedback.contributor ? "border border-zinc-300 text-zinc-700 hover:bg-zinc-50" : "bg-zinc-950 text-white hover:bg-zinc-800"}`}
+        >
+          {saving ? <LoaderCircle className="animate-spin" size={15} /> : null}
+          {i18nText(feedback.contributor ? "contributorBadge.remove" : "contributorBadge.give")}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function YourVoiceDrawer({ feedback, canManage, onClose, onContributor, onUpdated }) {
   useUiLocale();
   const [status, setStatus] = useState(feedback.status);
   const [reply, setReply] = useState(feedback.admin_reply || "");
@@ -171,6 +210,8 @@ function YourVoiceDrawer({ feedback, canManage, onClose, onUpdated }) {
               </button>
             ) : null}
           </div>
+
+          {canManage ? <ContributorSection feedback={feedback} onChanged={onContributor} /> : null}
         </div>
       </section>
     </aside>
@@ -214,6 +255,12 @@ export default function YourVoiceView({ access }) {
     if (!updated?.id) return;
     setRows((current) => current.map((row) => (row.id === updated.id ? { ...row, ...updated } : row)));
     setSelected((current) => (current?.id === updated.id ? { ...current, ...updated } : current));
+  }, []);
+
+  const handleContributor = useCallback((userId, on) => {
+    const mark = (row) => (row?.user_id === userId ? { ...row, contributor: on } : row);
+    setRows((current) => current.map(mark));
+    setSelected(mark);
   }, []);
 
   const counts = useMemo(() => countYourVoice(rows), [rows]);
@@ -314,7 +361,7 @@ export default function YourVoiceView({ access }) {
                       </span>
                     </div>
                     <p className="mt-0.5 truncate text-sm font-bold text-zinc-700">
-                      {personName(row)} · {label(YOUR_VOICE_CATEGORY_LABELS, row.category)}
+                      {personName(row)}{row.contributor ? <ContributorBadgeIcon size={14} title={i18nText("contributorBadge.name")} className="ml-1" /> : null} · {label(YOUR_VOICE_CATEGORY_LABELS, row.category)}
                     </p>
                     <p className="mt-0.5 truncate text-xs font-semibold text-zinc-400">
                       {formatDateTime(row.created_at)} · {formatRelativeTime(row.updated_at || row.created_at)}
@@ -337,6 +384,7 @@ export default function YourVoiceView({ access }) {
           feedback={selected}
           canManage={canManage}
           onClose={() => setSelected(null)}
+          onContributor={handleContributor}
           onUpdated={handleUpdated}
         />
       ) : null}

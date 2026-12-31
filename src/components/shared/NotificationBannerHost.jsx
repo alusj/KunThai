@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import { HiOutlineBellAlert, HiOutlineChatBubbleLeftRight, HiOutlineXMark } from "react-icons/hi2";
+import { HiOutlineArrowsRightLeft, HiOutlineBellAlert, HiOutlineChatBubbleLeftRight, HiOutlineXMark } from "react-icons/hi2";
 
 import {
   BANNER_DISMISS_EVENT,
   BANNER_EVENT,
   isBannerContextActive,
+  markBannerShown,
   requestExploreScreen,
+  requestExploreSpace,
   runNotificationAction,
   showNotificationBanner,
   wasBannerShownRecently,
@@ -13,6 +15,7 @@ import {
 } from "../../Backend/services/notificationBannerService";
 import {
   fetchExploreConversations,
+  fetchNotificationConversation,
   readCachedExploreConversations,
   requestConversationOpen,
   subscribeToExploreInstantDelivery,
@@ -23,6 +26,7 @@ import { readBlockedUsers } from "../../Backend/services/explore/safetyService";
 import { topicMessageLine } from "../../Backend/services/explore/topicChatText.js";
 import { subscribeToExploreNotifications } from "../../Backend/services/explore/realtimeService";
 import { readExploreSettings } from "../../Backend/services/explore/preferencesService";
+import { readActiveExploreIdentity, readCachedExploreSpaces } from "../../Backend/services/explore/spaceService";
 import { haptics, sounds } from "../../Backend/services/feedbackService";
 import { getUrMallBuyerSettings } from "../../Backend/services/marketplace/marketplaceBuyerSettings";
 import supabase from "../../Backend/lib/supabaseClient";
@@ -91,6 +95,14 @@ function keepNewest(items) {
     kept.splice(drop > 0 ? drop : kept.length - 1, 1);
   }
   return kept;
+}
+
+// One of the person's own Spaces, while they use another account.
+function otherOwnSpace(userId, spaceId) {
+  if (!spaceId) return null;
+  const active = readActiveExploreIdentity();
+  if (active?.type === "space" && active.id === spaceId) return null;
+  return readCachedExploreSpaces(userId).find((space) => space.spaceId === spaceId) || null;
 }
 
 export default function NotificationBannerHost({ userId = "" }) {
@@ -187,15 +199,22 @@ export default function NotificationBannerHost({ userId = "" }) {
 
       let title = "New message";
       let avatarUrl = "";
+      let space = null;
+      let customer = "";
       try {
         // The inbox saved on this phone names the sender at once; only a
         // brand-new conversation waits for the inbox to load.
         let conversation = readCachedExploreConversations(userId).find((item) => item.id === conversationId);
+        if (!conversation) conversation = await fetchNotificationConversation(conversationId, userId).catch(() => null);
         if (!conversation) {
           const conversations = await fetchExploreConversations(userId);
           conversation = conversations.find((item) => item.id === conversationId);
         }
+        // A teammate answering for the Space is not news to the team.
+        if (conversation?.spaceInbox && row.metadata?.actor?.spaceId === conversation.spaceId) return;
         const partnerName = conversation?.counterpart?.displayName || getPartnerName(conversation, userId);
+        space = conversation?.spaceInbox ? otherOwnSpace(userId, conversation.spaceId) : null;
+        customer = partnerName;
         if (partnerName) title = partnerName;
         // A UrMall / Services chat says what it is about:
         // "Abu sent you a message about iPhone 13".
@@ -210,13 +229,18 @@ export default function NotificationBannerHost({ userId = "" }) {
 
       haptics.light("messages");
       sounds.notification("messages");
+      const text = messagePreview(row);
+      if (space) markBannerShown(`space:${space.spaceId}`);
       showNotificationBanner({
-        title,
-        body: messagePreview(row),
-        avatarUrl,
+        title: space ? space.displayName : title,
+        body: !space ? text : customer
+          ? i18nText("spaceNotices.messageFrom", { name: customer, text })
+          : i18nText("spaceNotices.message", { text }),
+        avatarUrl: space ? space.avatarUrl : avatarUrl,
         tone: "message",
         contextKey: `conversation:${conversationId}`,
-        openLabel: "Reply",
+        openLabel: space ? i18nText("spaceNotices.switch") : "Reply",
+        switches: Boolean(space),
         onOpen: () => {
           requestConversationOpen(conversationId);
           requestExploreScreen("Messages");
@@ -240,6 +264,21 @@ export default function NotificationBannerHost({ userId = "" }) {
       const preview = String(row.message || row.post_preview || "").slice(0, 90);
 
       haptics.light("explore");
+      const space = otherOwnSpace(userId, row.recipient_space_id);
+      if (space) {
+        markBannerShown(`space:${space.spaceId}`);
+        showNotificationBanner({
+          title: space.displayName,
+          body: preview || `${actor} ${action}`,
+          avatarUrl: space.avatarUrl,
+          tone: "activity",
+          contextKey: `explore-notification:${type}`,
+          openLabel: i18nText("spaceNotices.switch"),
+          switches: true,
+          onOpen: () => requestExploreSpace(space.spaceId, "Activity"),
+        });
+        return;
+      }
       showNotificationBanner({
         title: `${actor} ${action}`,
         body: preview,
@@ -376,7 +415,12 @@ export default function NotificationBannerHost({ userId = "" }) {
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-black text-slate-950">{translateUi(item.title)}</span>
                 {item.body ? <span className="kuntai-break mt-0.5 block text-sm font-semibold leading-5 text-slate-600">{item.body}</span> : null}
-                {item.onOpen ? (
+                {item.onOpen && item.switches ? (
+                  <span className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-slate-950 px-3.5 py-1.5 text-xs font-black text-white">
+                    <HiOutlineArrowsRightLeft className="text-sm" aria-hidden="true" />
+                    {item.openLabel}
+                  </span>
+                ) : item.onOpen ? (
                   <span className="mt-1.5 inline-block text-xs font-black uppercase tracking-wide text-sky-700">{item.openLabel}</span>
                 ) : null}
               </span>

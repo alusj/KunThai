@@ -30,6 +30,7 @@ import { FaFacebookF, FaInstagram, FaTiktok, FaTwitter, FaWhatsapp, FaYoutube } 
 import { normalizeSocialLinks } from "../../../../Backend/services/explore/socialLinks";
 import { resizedImageUrl } from "../../../../Backend/lib/imageProxy";
 import { getKunThaiPublicUserId } from "../../../../Backend/services/identityCodeService";
+import { ContributorPill } from "../../shared/verification/ContributorBadge";
 import UserVerificationBadge, { ProfessionalCredentialLines } from "../../shared/verification/UserVerificationBadge";
 import {
   fetchVisibilityCreditPackages,
@@ -658,6 +659,7 @@ export default function ProfileHeaderCard({
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {values.username ? <p className="text-sm font-semibold text-slate-500">@{values.username}</p> : null}
+            {!isSpace ? <ContributorPill userId={values.userId} /> : null}
             {isSpace ? (
               <span className="rounded-full bg-sky-50 px-2.5 py-0.5 text-[11px] font-black uppercase tracking-[0.12em] text-sky-700">
                 {t("profile.aSpace")}

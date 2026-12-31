@@ -2,11 +2,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { haptics } from "../../../Backend/services/feedbackService";
 import { t } from "../../../i18n/index";
+import { boostVoiceStream, voiceConstraints } from "./voiceBoost";
 import { pickVoiceMimeType } from "./voiceNoteModel";
+import { createVoiceRecorder } from "./voiceRecorderCore";
 import { openVoiceMicrophone } from "./voiceAudioSession";
 
 const MAX_SECONDS = 5 * 60;
-const MIN_SECONDS = 1;
+const IDLE = { phase: "idle", paused: false, seconds: 0, stream: null };
+const FAILED = { blocked: "voiceNotes.micBlocked", unsupported: "voiceNotes.notSupported", short: "voiceNotes.tooShort" };
 
 function readBlobAsDataUrl(blob) {
   return new Promise((resolve, reject) => {
@@ -17,147 +20,95 @@ function readBlobAsDataUrl(blob) {
   });
 }
 
-export function voiceRecordingSupported() {
+function createRecorder(stream) {
+  const mimeType = pickVoiceMimeType((type) => MediaRecorder.isTypeSupported?.(type));
+  try {
+    return mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+  } catch {
+    return new MediaRecorder(stream);
+  }
+}
+
+function voiceRecordingSupported() {
   return typeof navigator !== "undefined"
     && Boolean(navigator.mediaDevices?.getUserMedia)
     && typeof MediaRecorder !== "undefined";
 }
 
 /**
- * The one voice-note recorder for every chat (Explore and UrMall). It records
- * in the most widely playable format the device offers (MP4/AAC before WebM),
- * stops by itself after 5 minutes, and hands back a data: URL to send.
+ * The one voice recorder of the app: chats, comments, posts and Your Voice. It
+ * answers on the tap (voiceRecorderCore.js), records in the most widely
+ * playable format the device offers (MP4/AAC before WebM), stops by itself at
+ * maxSeconds, and hands back the note.
  *
- * onRecorded({ dataUrl, mimeType, seconds }) runs after a recording is kept;
- * onError(message) gets a translated, user-facing reason.
+ * recording is true from the tap on; starting while the microphone is still
+ * opening; saving between Stop and the finished note.
+ *
+ * onRecorded({ blob, dataUrl, mimeType, seconds }) runs after a recording is
+ * kept (dataUrl only without `file`); onError(message, error, reason) gets a
+ * translated, user-facing reason; onSilence(on) quietens what else is playing.
  */
-export function useVoiceRecorder({ module = "messages", onRecorded, onError, onActivity } = {}) {
-  const [recording, setRecording] = useState(false);
-  const [seconds, setSeconds] = useState(0);
-  const [stream, setStream] = useState(null);
-  const recorderRef = useRef(null);
-  const streamRef = useRef(null);
-  const chunksRef = useRef([]);
-  const secondsRef = useRef(0);
-  const discardRef = useRef(false);
-  const timerRef = useRef(0);
-  const callbacksRef = useRef({ onRecorded, onError, onActivity });
-  callbacksRef.current = { onRecorded, onError, onActivity };
+export function useVoiceRecorder({ boost = false, file = false, maxSeconds = MAX_SECONDS, module = "messages", onActivity, onError, onRecorded, onSilence } = {}) {
+  const [state, setState] = useState(IDLE);
+  const coreRef = useRef(null);
+  const phaseRef = useRef("idle");
+  const callbacksRef = useRef({});
+  callbacksRef.current = { onActivity, onError, onRecorded, onSilence };
 
-  const releaseStream = useCallback(() => {
-    window.clearInterval(timerRef.current);
-    timerRef.current = 0;
-    streamRef.current?.getTracks?.().forEach((track) => track.stop());
-    streamRef.current = null;
-    setStream(null);
-  }, []);
-
-  const stop = useCallback(({ discard = false } = {}) => {
-    discardRef.current = discard;
-    const recorder = recorderRef.current;
-    if (recorder && recorder.state !== "inactive") {
-      try {
-        recorder.stop();
-      } catch {
-        releaseStream();
-        setRecording(false);
-      }
-    }
-    haptics.recordStop(module);
-  }, [module, releaseStream]);
-
-  const start = useCallback(async () => {
-    if (recorderRef.current) return;
-    if (!voiceRecordingSupported()) {
-      callbacksRef.current.onError?.(t("voiceNotes.notSupported"));
-      return;
-    }
-    let media;
-    try {
-      media = await openVoiceMicrophone({ audio: { echoCancellation: true, noiseSuppression: true } });
-    } catch {
-      callbacksRef.current.onError?.(t("voiceNotes.micBlocked"));
-      return;
-    }
-
-    const mimeType = pickVoiceMimeType((type) => MediaRecorder.isTypeSupported?.(type));
-    let recorder;
-    try {
-      recorder = mimeType ? new MediaRecorder(media, { mimeType }) : new MediaRecorder(media);
-    } catch {
-      recorder = new MediaRecorder(media);
-    }
-
-    chunksRef.current = [];
-    discardRef.current = false;
-    secondsRef.current = 0;
-    streamRef.current = media;
-    recorderRef.current = recorder;
-
-    recorder.addEventListener("dataavailable", (event) => {
-      if (event.data?.size) chunksRef.current.push(event.data);
+  const core = useCallback(() => {
+    coreRef.current ||= createVoiceRecorder({
+      openMicrophone: () => openVoiceMicrophone(voiceConstraints()),
+      createRecorder,
+      boost: boost ? boostVoiceStream : null,
+      maxSeconds,
+      onChange: (next) => {
+        // The phone answers the finger, not the microphone.
+        const before = phaseRef.current;
+        phaseRef.current = next.phase;
+        if (before === "idle" && next.phase === "opening") haptics.recordStart(module);
+        else if ((before === "opening" || before === "recording") && (next.phase === "saving" || next.phase === "idle")) haptics.recordStop(module);
+        setState(next);
+      },
+      onBegin: () => callbacksRef.current.onActivity?.("recording"),
+      onEnd: () => callbacksRef.current.onActivity?.("active"),
+      onFail: (reason, error) => callbacksRef.current.onError?.(t(FAILED[reason]), error, reason),
+      onSaved: async (note) => {
+        const dataUrl = file ? "" : await readBlobAsDataUrl(note.blob);
+        if (coreRef.current) callbacksRef.current.onRecorded?.({ ...note, dataUrl });
+      },
+      onSilence: (on) => callbacksRef.current.onSilence?.(on),
     });
-    recorder.addEventListener("stop", async () => {
-      const type = (recorder.mimeType || mimeType || "audio/webm").split(";")[0];
-      const blob = new Blob(chunksRef.current, { type });
-      const length = secondsRef.current;
-      chunksRef.current = [];
-      recorderRef.current = null;
-      releaseStream();
-      setRecording(false);
-      callbacksRef.current.onActivity?.("active");
-
-      if (discardRef.current) return;
-      if (!blob.size || length < MIN_SECONDS) {
-        callbacksRef.current.onError?.(t("voiceNotes.tooShort"));
-        return;
-      }
-      try {
-        const dataUrl = await readBlobAsDataUrl(blob);
-        callbacksRef.current.onRecorded?.({ dataUrl, mimeType: type, seconds: length });
-      } catch {
-        callbacksRef.current.onError?.(t("voiceNotes.notSupported"));
-      }
-    });
-
-    setSeconds(0);
-    setStream(media);
-    setRecording(true);
-    callbacksRef.current.onActivity?.("recording");
-    // A timeslice keeps data flowing so a long note is not lost if the
-    // recorder is interrupted.
-    recorder.start(1000);
-    haptics.recordStart(module);
-    timerRef.current = window.setInterval(() => {
-      secondsRef.current += 1;
-      setSeconds(secondsRef.current);
-      if (secondsRef.current >= MAX_SECONDS) stop();
-    }, 1000);
-  }, [module, releaseStream, stop]);
+    return coreRef.current;
+  }, [boost, file, maxSeconds, module]);
 
   // Leaving the screen mid-recording throws the recording away.
   useEffect(() => () => {
-    discardRef.current = true;
-    const recorder = recorderRef.current;
-    if (recorder && recorder.state !== "inactive") {
-      try {
-        recorder.stop();
-      } catch {
-        // Already stopped.
-      }
-    }
-    window.clearInterval(timerRef.current);
-    streamRef.current?.getTracks?.().forEach((track) => track.stop());
+    const leaving = coreRef.current;
+    coreRef.current = null;
+    leaving?.dispose();
   }, []);
+
+  const start = useCallback(() => {
+    if (voiceRecordingSupported()) core().start();
+    else callbacksRef.current.onError?.(t(FAILED.unsupported), null, "unsupported");
+  }, [core]);
+  const stop = useCallback(() => coreRef.current?.stop(), []);
+  const discard = useCallback(() => coreRef.current?.stop({ discard: true }), []);
 
   return {
     supported: voiceRecordingSupported(),
-    recording,
-    seconds,
-    stream,
+    recording: state.phase === "opening" || state.phase === "recording",
+    starting: state.phase === "opening",
+    saving: state.phase === "saving",
+    paused: state.paused,
+    seconds: state.seconds,
+    stream: state.stream,
     start,
-    stop: () => stop(),
-    discard: () => stop({ discard: true }),
-    toggle: () => (recorderRef.current ? stop() : start()),
+    stop,
+    discard,
+    pause: useCallback(() => coreRef.current?.pause(), []),
+    resume: useCallback(() => coreRef.current?.resume(), []),
+    // By the recorder's own state, not by what was last drawn.
+    toggle: () => ((coreRef.current?.state.phase || "idle") === "idle" ? start() : stop()),
   };
 }

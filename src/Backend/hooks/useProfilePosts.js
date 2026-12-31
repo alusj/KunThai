@@ -4,6 +4,7 @@ import { shortErrorToast } from "../services/friendlyErrorService";
 import { haptics } from "../services/feedbackService";
 import { showToast } from "../services/toastService";
 import { EXPLORE_CACHE_EVENT, removePostFromAllCaches } from "../services/explore/cacheService";
+import { keepCounted } from "../services/explore/postCounts.js";
 import {
   PROFILE_POSTS_PAGE_SIZE,
   deleteExplorePost,
@@ -153,7 +154,7 @@ function usePagedPosts(fetchPage, key, enabled = true) {
     patchPost(postId, { body });
     try {
       const updated = await updateExplorePost(postId, { body });
-      if (updated) patchPost(postId, updated);
+      if (updated) patchPost(postId, (post) => ({ ...updated, ...keepCounted(post, updated) }));
       return true;
     } catch (editError) {
       patchPost(postId, { body: previousBody });

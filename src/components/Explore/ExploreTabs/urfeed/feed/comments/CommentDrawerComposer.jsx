@@ -1,14 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { HiOutlineMicrophone, HiOutlinePaperAirplane, HiOutlineXMark, HiStop } from "react-icons/hi2";
 
-import { fileToDataUrl } from "../composer/composerUtils";
 import { MentionHashtagSuggestions } from "../../../../shared/MentionHashtagAutocomplete";
 import { useMentionHashtagAutocomplete } from "../../../../../../Backend/hooks/useMentionHashtagAutocomplete";
 import { endRecordingSilence, silenceVideosForRecording } from "../../../../shared/singleMediaPlayback";
 import VoiceNotePlayer from "../../../../../shared/voice/VoiceNotePlayer";
 import GrowingMessageField from "../../../../../shared/GrowingMessageField";
-import { boostVoiceStream, voiceConstraints } from "../../../../../shared/voice/voiceBoost";
-import { openVoiceMicrophone } from "../../../../../shared/voice/voiceAudioSession";
+import { useVoiceRecorder } from "../../../../../shared/voice/useVoiceRecorder";
 
 // Ducking key for the mic, shared by every comment composer instance.
 const RECORDING_DUCK_KEY = "comment-voice-recording";
@@ -16,7 +14,6 @@ import { useI18n, t as translate } from "../../../../../../i18n";
 import ExploreAiButton from "../../../../shared/ExploreAiButton";
 import { getPostTitle } from "../../../../shared/advertUtils";
 import { EXPLORE_COMMENT_ACTIONS } from "../../../../../../Backend/services/ai/aiActionCatalog";
-import { haptics } from "../../../../../../Backend/services/feedbackService";
 import { LiveRecordingStrip } from "../../../../../shared/recording/LiveRecording";
 
 function getReplyName(comment) {
@@ -32,126 +29,31 @@ export default function CommentDrawerComposer({ currentUserId, onSubmit, onSendP
   const { t } = useI18n();
   const [value, setValue] = useState("");
   const [audioPreview, setAudioPreview] = useState("");
-  const [isRecording, setIsRecording] = useState(false);
-  const [recordingSeconds, setRecordingSeconds] = useState(0);
-  const [recordingStream, setRecordingStream] = useState(null);
   const [recordError, setRecordError] = useState("");
   const [pendingSignature, setPendingSignature] = useState("");
-  const recorderRef = useRef(null);
-  const discardRecordingRef = useRef(false);
-  // The microphone takes a moment to open: a second tap must not open another.
-  const openingMicRef = useRef(false);
-  const goneRef = useRef(false);
-  const chunksRef = useRef([]);
   const inputRef = useRef(null);
   const autocomplete = useMentionHashtagAutocomplete({ value, onValueChange: setValue, inputRef });
 
-  useEffect(() => {
-    if (!isRecording) return undefined;
-    const startedAt = Date.now();
-    const interval = window.setInterval(() => setRecordingSeconds(Math.floor((Date.now() - startedAt) / 1000)), 250);
-    return () => window.clearInterval(interval);
-  }, [isRecording]);
-
-  useEffect(() => {
-    goneRef.current = false;
-    return () => {
-      goneRef.current = true;
-      discardRecordingRef.current = true;
-      if (recorderRef.current?.state === "recording") recorderRef.current.stop();
-    };
-  }, []);
-
-  function stopRecording({ discard = false } = {}) {
-    if (recorderRef.current?.state !== "recording") return;
-    discardRecordingRef.current = discard;
-    haptics.recordStop("explore");
-    recorderRef.current.stop();
-  }
-
-  async function toggleRecording() {
-    if (isRecording) {
-      stopRecording();
-      return;
-    }
-
-    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
-      setRecordError(translate("ui.literals.k703ac149a63c"));
-      return;
-    }
-    if (openingMicRef.current) return;
-    openingMicRef.current = true;
-
-    // The video behind the drawer goes silent on the tap, before the
-    // microphone opens: the mic hears only the voice, and the picture runs on.
-    silenceVideosForRecording(RECORDING_DUCK_KEY);
-    let stream;
-    try {
-      stream = await openVoiceMicrophone(voiceConstraints());
-    } catch {
-      openingMicRef.current = false;
-      endRecordingSilence(RECORDING_DUCK_KEY);
-      setRecordError(translate("ui.literals.k616aa6d808cc"));
-      return;
-    }
-
+  const voice = useVoiceRecorder({
+    module: "explore",
     // Record the voice louder.
-    const boosted = await boostVoiceStream(stream);
-    openingMicRef.current = false;
-    if (goneRef.current) {
-      // The comments were closed while the microphone was opening.
-      boosted.close();
-      stream.getTracks().forEach((track) => track.stop());
-      endRecordingSilence(RECORDING_DUCK_KEY);
-      return;
+    boost: true,
+    onRecorded: ({ dataUrl }) => setAudioPreview(dataUrl),
+    onError: (message, _error, reason) => setRecordError(
+      reason === "blocked" ? translate("ui.literals.k616aa6d808cc") : reason === "unsupported" ? translate("ui.literals.k703ac149a63c") : message,
+    ),
+    // The video behind the drawer goes silent before the microphone opens: the
+    // mic hears only the voice, and the picture runs on.
+    onSilence: (on) => (on ? silenceVideosForRecording(RECORDING_DUCK_KEY) : endRecordingSilence(RECORDING_DUCK_KEY)),
+  });
+  const isRecording = voice.recording;
+
+  function toggleRecording() {
+    if (!isRecording) {
+      setRecordError("");
+      setAudioPreview("");
     }
-    let recorder;
-    try {
-      recorder = new MediaRecorder(boosted.stream);
-    } catch {
-      boosted.close();
-      try {
-        recorder = new MediaRecorder(stream);
-      } catch {
-        // No recorder at all: the microphone closes and the video gets its
-        // sound back, instead of staying silenced.
-        stream.getTracks().forEach((track) => track.stop());
-        endRecordingSilence(RECORDING_DUCK_KEY);
-        setRecordError(translate("ui.literals.k703ac149a63c"));
-        return;
-      }
-    }
-    chunksRef.current = [];
-    recorderRef.current = recorder;
-    discardRecordingRef.current = false;
-
-    recorder.ondataavailable = (event) => {
-      if (event.data?.size) chunksRef.current.push(event.data);
-    };
-
-    recorder.onstop = async () => {
-      boosted.close();
-      stream.getTracks().forEach((track) => track.stop());
-      endRecordingSilence(RECORDING_DUCK_KEY);
-      recorderRef.current = null;
-      setIsRecording(false);
-      setRecordingStream(null);
-      if (discardRecordingRef.current) {
-        discardRecordingRef.current = false;
-        chunksRef.current = [];
-        return;
-      }
-      const blob = new Blob(chunksRef.current, { type: recorder.mimeType || "audio/webm" });
-      if (blob.size) setAudioPreview(await fileToDataUrl(new File([blob], "comment-voice.webm", { type: blob.type })));
-    };
-
-    recorder.start();
-    setRecordError("");
-    setAudioPreview("");
-    setRecordingSeconds(0);
-    setRecordingStream(stream);
-    setIsRecording(true);
-    haptics.recordStart("explore");
+    voice.toggle();
   }
 
   // KAI only fills this input. Sending stays the person's own tap.
@@ -243,10 +145,11 @@ export default function CommentDrawerComposer({ currentUserId, onSubmit, onSendP
         />
         {isRecording ? (
           <LiveRecordingStrip
-            stream={recordingStream}
-            seconds={recordingSeconds}
+            stream={voice.stream}
+            seconds={voice.seconds}
+            starting={voice.starting}
             label={t("explore.recordingVoice")}
-            onCancel={() => stopRecording({ discard: true })}
+            onCancel={voice.discard}
             cancelLabel={t("post.removeVoiceComment")}
           />
         ) : (
@@ -271,7 +174,7 @@ export default function CommentDrawerComposer({ currentUserId, onSubmit, onSendP
         </button>
         <button
           type="submit"
-          disabled={isRecording || (!value.trim() && !audioPreview) || pendingSignature === [replyingTo?.id || "", value.trim(), audioPreview || ""].join("|")}
+          disabled={isRecording || voice.saving || (!value.trim() && !audioPreview) || pendingSignature === [replyingTo?.id || "", value.trim(), audioPreview || ""].join("|")}
           className="kt-pressable flex h-11 w-11 items-center justify-center rounded-2xl bg-slate-950 text-white shadow-sm shadow-slate-950/10 disabled:bg-slate-200 disabled:text-slate-400 disabled:shadow-none"
           aria-label={t("post.sendComment")}
         >

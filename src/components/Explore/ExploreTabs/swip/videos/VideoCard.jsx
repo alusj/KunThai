@@ -125,6 +125,9 @@ export default function VideoCard({
 }) {
   const { t, locale } = useI18n();
   const [commentOpen, setCommentOpen] = useState(false);
+  const [peopleOpen, setPeopleOpen] = useState(false);
+  // A sheet the clip keeps playing above.
+  const sheetOpen = commentOpen || peopleOpen;
   // The comment an alert led to, shown first when the comments open.
   const [focusCommentId, setFocusCommentId] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -349,10 +352,10 @@ export default function VideoCard({
   trackingPostRef.current = post;
   trackingClipDurationRef.current = clip.duration;
 
-  useBrowserBack(commentOpen, () => setCommentOpen(false), `swip-comments-${post.id}`);
-  useBrowserBack(actionMenuOpen, closeActionMenu, `swip-actions-${post.id}`);
-  useBrowserBack(quickDeckOpen, closeQuickDeck, `swip-quick-tools-${post.id}`);
-  useBrowserBack(reportOpen, () => setReportOpen(false), `swip-report-${post.id}`);
+  useBrowserBack(commentOpen, () => setCommentOpen(false), `swip-comments-${post.id}`, { transient: true });
+  useBrowserBack(actionMenuOpen, closeActionMenu, `swip-actions-${post.id}`, { transient: true });
+  useBrowserBack(quickDeckOpen, closeQuickDeck, `swip-quick-tools-${post.id}`, { transient: true });
+  useBrowserBack(reportOpen, () => setReportOpen(false), `swip-report-${post.id}`, { transient: true });
 
   const startPlaybackSignals = useCallback(() => {
     const tracking = playbackSignalRef.current;
@@ -1253,8 +1256,8 @@ export default function VideoCard({
       // Locking the iPhone lets go of the media before the page is hidden;
       // starting the clip again then brought back the lock-screen player.
       if (mediaReleasedForHiding()) return false;
-      // Under the open comments only a clip the phone stopped for the microphone.
-      if (commentOpen && !stoppedForMicrophone(video)) return false;
+      // Under an open sheet only a clip the phone stopped for the microphone.
+      if (sheetOpen && !stoppedForMicrophone(video)) return false;
       if (actionMenuOpen || quickDeckOpen || repostOpen || settingsOpen) return false;
       if (!readExploreSettings().video.autoplay) return false;
       if (isExploreVideoHeld(video)) return false;
@@ -1297,7 +1300,7 @@ export default function VideoCard({
     }
     function restartFrozenPicture() {
       if (!canWatchFrames || !lastShown) return;
-      const covered = commentOpen || actionMenuOpen || quickDeckOpen || repostOpen || settingsOpen;
+      const covered = sheetOpen || actionMenuOpen || quickDeckOpen || repostOpen || settingsOpen;
       const playing = !video.paused && !video.seeking && video.readyState >= 3
         && document.visibilityState === "visible" && !primingRef.current && !covered;
       if (!playing) {
@@ -1376,7 +1379,7 @@ export default function VideoCard({
         video.removeEventListener("playing", restartCount);
       }
     };
-  }, [active, actionMenuOpen, clip.end, clip.start, commentOpen, post.id, quickDeckOpen, repostOpen, requestActivePlayback, settingsOpen]);
+  }, [active, actionMenuOpen, clip.end, clip.start, sheetOpen, post.id, quickDeckOpen, repostOpen, requestActivePlayback, settingsOpen]);
 
   // A clip buffered ahead of time may already be playable when this card
   // mounts or becomes active.
@@ -1445,7 +1448,7 @@ export default function VideoCard({
     };
   }, [needsSoundUnlock]);
 
-  coveredRef.current = commentOpen || actionMenuOpen || quickDeckOpen || repostOpen || settingsOpen;
+  coveredRef.current = sheetOpen || actionMenuOpen || quickDeckOpen || repostOpen || settingsOpen;
 
   // The play button or the spinner over the clip, never both at once.
   const centreIndicator = swipCentreIndicator({
@@ -1623,6 +1626,10 @@ export default function VideoCard({
 
       {!displayMinimal ? (
         <SwipActionRail
+          currentUserId={currentUserId}
+          peopleOpen={peopleOpen}
+          onPeople={setPeopleOpen}
+          onViewProfile={onViewProfile}
           fullscreen={fullscreen}
           isOwner={isOwner}
           post={post}

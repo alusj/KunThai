@@ -65,7 +65,8 @@ export default function All({ active = true, standby = false, placeRef, currentU
   const withLatestCounts = (post) => {
     const latest = post?.id ? feedById.get(String(post.id)) : null;
     if (!latest || latest === post) return post;
-    return { ...post, likes_count: latest.likes_count, comments_count: latest.comments_count, saves_count: latest.saves_count };
+    const { likes_count, comments_count, saves_count, reactions, my_reaction, my_save } = latest;
+    return { ...post, likes_count, comments_count, saves_count, reactions, my_reaction, my_save };
   };
   // The clip on screen and those before it keep their places; clips that
   // arrive or are ranked again come after the next one (steadyOrder.js).
@@ -187,7 +188,7 @@ export default function All({ active = true, standby = false, placeRef, currentU
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusRequest?.key, focusPost]);
 
-  useBrowserBack(fullscreen, () => setFullscreen(false), "swip-fullscreen");
+  useBrowserBack(fullscreen, () => setFullscreen(false), "swip-fullscreen", { transient: true });
 
   // The clip on screen has another place in the list now: Swip is scrolled
   // along with it before the screen is drawn, so nothing is seen to move.

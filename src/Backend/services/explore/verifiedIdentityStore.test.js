@@ -73,3 +73,11 @@ test("missing or failing storage never throws", () => {
   writeStoredIdentities(new Map([[ID_A, { value: business, savedAt: 1 }]]), { storage: broken, now: 1 });
   clearStoredIdentities({ storage: broken });
 });
+
+test("a contributor who is not verified is kept on the phone too", () => {
+  const kept = new Map();
+  const storage = { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value), removeItem: (key) => kept.delete(key) };
+  const now = 1_800_000_000_000;
+  writeStoredIdentities(new Map([["a", { value: { category: null, contributor: true }, savedAt: now }], ["b", { value: { category: null }, savedAt: now }], ["c", { value: { category: null, contributor: false, contributorHidden: true }, savedAt: now }]]), { storage, now });
+  assert.deepEqual([...readStoredIdentities({ storage, now }).keys()], ["a", "c"]);
+});

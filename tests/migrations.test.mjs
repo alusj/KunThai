@@ -391,3 +391,230 @@ test("a reaction is a like with an emoji: own row only, same rules, counted once
     await db.close();
   }
 });
+
+test("a post's numbers come with the reader's own, and hidden counts stay hidden", async () => {
+  const db = new PGlite();
+  const [ME, OTHER, THIRD] = [1, 2, 3].map((n) => `0000000${n}-0000-4000-8000-000000000000`);
+  const [OPEN, HIDDEN, QUIET] = [4, 5, 6].map((n) => `0000000${n}-0000-4000-8000-000000000000`);
+  const read = async (user, ids) => {
+    await db.exec(`set test.uid = '${user}'; set role ${user ? "authenticated" : "anon"}`);
+    try {
+      return new Map((await db.query("select * from explore_post_counts($1)", [ids])).rows.map(({ post_id: id, ...row }) => [id, row]));
+    } finally {
+      await db.exec("reset role");
+    }
+  };
+  try {
+    await db.exec(`
+      create role anon; create role authenticated; create role service_role;
+      create schema auth;
+      create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('test.uid', true), '')::uuid $$;
+      grant usage on schema auth to anon, authenticated;
+      create table explore_posts (id uuid primary key, user_id uuid, like_count_hidden boolean not null default false);
+      create table explore_post_likes (id uuid primary key default gen_random_uuid(), post_id uuid, user_id uuid, reaction text not null default 'like', created_at timestamptz default now(), unique (post_id, user_id));
+      create table explore_post_saves (post_id uuid, user_id uuid);
+      create table explore_post_comments (post_id uuid, user_id uuid);
+      alter table explore_post_likes enable row level security;
+      create policy "readable" on explore_post_likes for select using (true);
+      create policy "visible" on explore_post_likes as restrictive for select using (exists (select 1 from explore_posts post where post.id = post_id
+        and (not post.like_count_hidden or post.user_id = (select auth.uid()) or explore_post_likes.user_id = (select auth.uid()))));
+      grant select on explore_posts, explore_post_likes, explore_post_saves, explore_post_comments to anon, authenticated;
+      insert into explore_posts values ('${OPEN}', '${OTHER}', false), ('${HIDDEN}', '${OTHER}', true), ('${QUIET}', '${OTHER}', false);
+      insert into explore_post_likes(post_id, user_id, reaction) values
+        ('${OPEN}', '${ME}', 'fire'), ('${OPEN}', '${OTHER}', 'fire'), ('${OPEN}', '${THIRD}', 'like'),
+        ('${HIDDEN}', '${ME}', 'love'), ('${HIDDEN}', '${THIRD}', 'like');
+      insert into explore_post_saves values ('${OPEN}', '${ME}'), ('${OPEN}', '${THIRD}');
+      insert into explore_post_comments values ('${OPEN}', '${ME}'), ('${OPEN}', '${ME}');
+    `);
+    const file = readFileSync(new URL("20270112093700_explore_post_counts.sql", directory), "utf8");
+    for (let round = 0; round < 2; round += 1) await db.exec(`begin; ${file} commit;`);
+
+    const mine = await read(ME, [OPEN, HIDDEN, QUIET, OPEN]);
+    assert.equal(mine.size, 3);
+    assert.deepEqual(mine.get(OPEN), { likes_count: 3, comments_count: 2, saves_count: 2, reactions: { fire: 2, like: 1 }, my_reaction: "fire", my_save: true });
+    assert.deepEqual(mine.get(QUIET), { likes_count: 0, comments_count: 0, saves_count: 0, reactions: {}, my_reaction: "", my_save: false });
+    // Hidden: only their own like is theirs to see; the author sees all.
+    assert.deepEqual([mine.get(HIDDEN).likes_count, mine.get(HIDDEN).my_reaction], [1, "love"]);
+    assert.deepEqual((await read(OTHER, [HIDDEN])).get(HIDDEN).reactions, { like: 1, love: 1 });
+    const guest = (await read("", [OPEN])).get(OPEN);
+    assert.deepEqual([guest.likes_count, guest.my_reaction, guest.my_save], [3, "", false]);
+  } finally {
+    await db.close();
+  }
+});
+
+test("news of a Space reaches its owner, its admins and those approved, and nobody else", async () => {
+  const db = new PGlite();
+  const [OWNER, ADMIN, EDITOR, APPROVED, REFUSED, HELPER, CUSTOMER] = [1, 2, 3, 4, 5, 6, 7].map((n) => `0000000${n}-0000-4000-8000-000000000000`);
+  const [SPACE, CHAT, PLAIN] = [1, 2, 3].map((n) => `1000000${n}-0000-4000-8000-000000000000`);
+  const names = { [OWNER]: "owner", [ADMIN]: "admin", [EDITOR]: "editor", [APPROVED]: "approved", [REFUSED]: "refused", [HELPER]: "helper", [CUSTOMER]: "customer" };
+  const as = async (user, sql) => {
+    await db.exec(`set test.uid = '${user}'; set role authenticated`);
+    try {
+      return (await db.query(sql)).rows;
+    } finally {
+      await db.exec("reset role");
+    }
+  };
+  const pushed = async () => {
+    const { rows } = await db.query("select * from push_outbox");
+    await db.exec("delete from push_outbox");
+    return Object.fromEntries(rows.map((row) => [names[row.user_id], `${row.title} | ${row.body}`]).sort());
+  };
+  try {
+    await db.exec(`
+      create role anon; create role authenticated; create role service_role;
+      create schema auth;
+      create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('test.uid', true), '')::uuid $$;
+      grant usage on schema auth to anon, authenticated;
+      create table explore_spaces (id uuid primary key, owner_user_id uuid, name text, status text default 'active');
+      create table explore_space_members (space_id uuid, user_id uuid, role text, status text default 'active', responsibilities jsonb not null default '{}');
+      create table explore_profiles (user_id uuid primary key, display_name text);
+      create table explore_conversations (id uuid primary key, participant_ids uuid[], request boolean default false, space_id uuid, topic_kind text, topic jsonb);
+      create table explore_conversation_members (conversation_id uuid, user_id uuid);
+      create table explore_messages (id uuid primary key default gen_random_uuid(), conversation_id uuid, sender_id uuid, body text, media_type text default 'text', metadata jsonb default '{}', read boolean default false, created_at timestamptz default now());
+      create table explore_notifications (id uuid primary key default gen_random_uuid(), user_id uuid, actor_user_id uuid, actor_space_id uuid, actor_name text, type text, message text, recipient_space_id uuid, read boolean not null default false, withdrawn_at timestamptz, created_at timestamptz default now());
+      create table push_outbox (user_id uuid, title text, body text, route text, kind text, dedupe_key text unique);
+      create function explore_try_uuid(value text) returns uuid language sql immutable as $$ select case when value ~ '^[0-9a-f-]{36}$' then value::uuid end $$;
+      create function push_short_text(value text, size integer) returns text language sql immutable as $$ select left(btrim(value), size) $$;
+      create function push_recipient_allows(uuid, text, text, uuid default null, uuid default null) returns boolean language sql as $$ select $1 is distinct from $4 $$;
+      create function explore_space_can_reply_messages(space_uuid uuid, user_uuid uuid) returns boolean language sql stable security definer set search_path = public as $$
+        select exists (select 1 from explore_spaces where id = space_uuid and owner_user_id = user_uuid)
+          or exists (select 1 from explore_space_members where space_id = space_uuid and user_id = user_uuid and status = 'active'
+            and case when responsibilities ? 'canReplyMessages' then responsibilities ->> 'canReplyMessages' = 'true' else role in ('administrator', 'customer_support') end) $$;
+      insert into explore_spaces values ('${SPACE}', '${OWNER}', 'Kuntai Farm');
+      insert into explore_space_members (space_id, user_id, role, status, responsibilities) values
+        ('${SPACE}', '${OWNER}', 'owner', 'active', '{}'), ('${SPACE}', '${ADMIN}', 'administrator', 'active', '{}'),
+        ('${SPACE}', '${EDITOR}', 'editor', 'active', '{}'), ('${SPACE}', '${APPROVED}', 'editor', 'active', '{"canGetNotices": true}'),
+        ('${SPACE}', '${REFUSED}', 'administrator', 'active', '{"canGetNotices": false, "canReplyMessages": false}'),
+        ('${SPACE}', '${HELPER}', 'customer_support', 'active', '{}');
+      insert into explore_profiles values ('${CUSTOMER}', 'Ama'), ('${ADMIN}', 'Musa Private'), ('${OWNER}', 'Alusine');
+      insert into explore_conversations (id, participant_ids, space_id) values ('${CHAT}', '{${CUSTOMER}}', '${SPACE}');
+      insert into explore_conversations (id, participant_ids) values ('${PLAIN}', '{${CUSTOMER},${OWNER}}');
+    `);
+    const file = readFileSync(new URL("20270113093700_explore_space_notices_for_team.sql", directory), "utf8");
+    for (let round = 0; round < 2; round += 1) await db.exec(file);
+    await db.exec(`
+      create trigger m after insert on explore_messages for each row execute function push_queue_explore_message();
+      create trigger n after insert on explore_notifications for each row execute function push_queue_explore_notification();
+    `);
+
+    // A customer writes to the Space: everyone who may answer hears of it.
+    await db.exec(`insert into explore_messages (conversation_id, sender_id, body) values ('${CHAT}', '${CUSTOMER}', 'Any tomatoes?')`);
+    const news = "New message for Kuntai Farm | Ama: Any tomatoes?";
+    assert.deepEqual(await pushed(), { admin: news, helper: news, owner: news });
+    // The answer reaches the customer only, from the Space and not from who typed it.
+    await db.exec(`insert into explore_messages (conversation_id, sender_id, body, metadata) values ('${CHAT}', '${ADMIN}', 'Yes', '{"actor": {"spaceId": "${SPACE}"}}')`);
+    assert.deepEqual(await pushed(), { customer: "Kuntai Farm | Yes" });
+    // Two people writing to each other: as before.
+    await db.exec(`insert into explore_messages (conversation_id, sender_id, body) values ('${PLAIN}', '${CUSTOMER}', 'Hello')`);
+    assert.deepEqual(await pushed(), { owner: "Ama | Hello" });
+
+    // A comment on the Space's post, which the editor wrote; a like only counts.
+    await db.exec(`insert into explore_notifications (user_id, actor_user_id, actor_name, type, message, recipient_space_id) values ('${EDITOR}', '${CUSTOMER}', 'Ama', 'comment', 'Ama commented', '${SPACE}')`);
+    const comment = "Kuntai Farm: Ama | Ama commented";
+    assert.deepEqual(await pushed(), { admin: comment, approved: comment, editor: comment, owner: comment });
+    await db.exec(`insert into explore_notifications (user_id, actor_user_id, actor_name, type, message, recipient_space_id) values ('${EDITOR}', '${CUSTOMER}', 'Ama', 'reaction', 'Ama liked', '${SPACE}')`);
+    assert.deepEqual(Object.keys(await pushed()), ["editor"]);
+    await db.exec(`insert into explore_notifications (user_id, actor_user_id, actor_name, type, message) values ('${EDITOR}', '${CUSTOMER}', 'Ama', 'comment', 'Own post')`);
+    assert.deepEqual(await pushed(), { editor: "Ama | Own post" });
+
+    // The counts for the Space's card, and what its Activity shows.
+    const counts = {};
+    for (const user of [OWNER, ADMIN, EDITOR, APPROVED, REFUSED, HELPER, CUSTOMER]) {
+      const [row] = await as(user, "select * from get_my_explore_space_activity()");
+      const list = await as(user, `select * from list_explore_space_notices('${SPACE}')`);
+      counts[names[user]] = row ? [row.comments, row.reactions, row.unread_messages, list.length] : [list.length];
+    }
+    assert.deepEqual(counts, {
+      owner: [1, 1, 1, 2], admin: [1, 1, 1, 2], approved: [1, 1, 0, 2], editor: [1, 1, 0, 0],
+      refused: [0, 0, 0, 0], helper: [0, 0, 1, 0], customer: [0],
+    });
+    // Opened a moment ago: nothing new.
+    const [seen] = await as(ADMIN, `select * from get_my_explore_space_activity(jsonb_build_object('${SPACE}', (now() + interval '1 minute')::text))`);
+    assert.deepEqual([seen.comments, seen.reactions], [0, 0]);
+    await assert.rejects(as(CUSTOMER, `select explore_space_gets_notices('${SPACE}', '${OWNER}')`), /permission denied/);
+  } finally {
+    await db.close();
+  }
+});
+
+test("the Contributor badge: only support staff give it, only for Your Voice, told once, apart from verified", async () => {
+  const db = new PGlite();
+  const [STAFF, HELPER, VERIFIED, QUIET] = [1, 2, 3, 4].map((n) => `0000000${n}-0000-4000-8000-000000000000`);
+  const REPORT = "10000001-0000-4000-8000-000000000000";
+  const as = async (user, sql) => {
+    await db.exec(`set test.uid = '${user}'; set role authenticated`);
+    try {
+      return (await db.query(sql)).rows;
+    } finally {
+      await db.exec("reset role");
+    }
+  };
+  const badges = async (reader = QUIET) => Object.fromEntries((await as(reader, `select * from explore_public_identities('{${HELPER},${VERIFIED},${QUIET},${HELPER}}')`))
+    .map((row) => [row.user_id, [row.badge_category, row.contributor]]));
+  try {
+    await db.exec(`
+      create role anon; create role authenticated; create role service_role;
+      create schema auth;
+      create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('test.uid', true), '')::uuid $$;
+      grant usage on schema auth to anon, authenticated;
+      create table auth.users (id uuid primary key);
+      create table user_care_feedback (id uuid primary key, user_id uuid);
+      create table explore_profiles (user_id uuid primary key, display_name text);
+      create table platform_notifications (user_id uuid, sector text, notification_type text, title text, body text, priority text, status text, category text, workspace text, action_target text, action_data jsonb, channels text[], presentation text, dedupe_key text);
+      create unique index on platform_notifications (user_id, dedupe_key) where dedupe_key is not null;
+      create table logs (action text);
+      create function admin_has_permission(p text, area text default null, u uuid default auth.uid()) returns boolean language sql stable as $$ select u = '${STAFF}'::uuid and p in ('support.view', 'support.manage') and area = 'explore' $$;
+      create function admin_log_action(text, text, text, uuid, uuid, text, jsonb, jsonb, jsonb default '{}') returns uuid language sql as $$ insert into public.logs values ($1); select null::uuid $$;
+      create function kunthai_public_user_id_from_uuid(uuid) returns text language sql as $$ select 'KTU'::text $$;
+      create table explore_public_verification (user_id uuid primary key, standard_active boolean, professional_active boolean, professional_expires_at timestamptz, show_professional boolean, sector text, display_position text, display_institution text, professional_assurance text, standard_assurance text, country_iso text, emblem_path text);
+      insert into auth.users values ('${STAFF}'), ('${HELPER}'), ('${VERIFIED}'), ('${QUIET}');
+      insert into explore_public_verification (user_id, standard_active, professional_active, show_professional) values ('${VERIFIED}', true, false, false);
+      insert into explore_profiles values ('${HELPER}', 'Ama Serwaa');
+      insert into user_care_feedback values ('${REPORT}', '${HELPER}');
+    `);
+    const file = readFileSync(new URL("20270114093700_explore_contributor_badge.sql", directory), "utf8");
+    for (let round = 0; round < 2; round += 1) await db.exec(file);
+    const give = (user, to, on = true) => as(user, `select admin_set_contributor('${to}', ${on}) as on`);
+
+    assert.deepEqual(await badges(), { [VERIFIED]: ["standard", false] });
+    await assert.rejects(give(HELPER, HELPER), /do not have permission/);
+    await assert.rejects(give(STAFF, QUIET), /has not sent anything/);
+    await assert.rejects(as(HELPER, "select * from explore_contributors"), /permission denied/);
+
+    assert.equal((await give(STAFF, HELPER))[0].on, true);
+    assert.deepEqual(await badges(), { [HELPER]: [null, true], [VERIFIED]: ["standard", false] });
+    await give(STAFF, HELPER);
+
+    // Hidden by the person: nobody else is told, but they still see it, and so
+    // does the team.
+    const show = async (user, on) => (await as(user, `select set_contributor_visible(${on}) as on`))[0]?.on ?? null;
+    const own = async () => (await as(HELPER, `select contributor, contributor_hidden from explore_public_identities('{${HELPER}}')`))[0];
+    const listed = async (user) => (await as(user, `select * from admin_list_contributors('{${HELPER},${VERIFIED}}')`)).map((row) => row.admin_list_contributors);
+    assert.deepEqual(await own(), { contributor: true, contributor_hidden: false });
+    assert.equal(await show(QUIET, false), null);
+    assert.equal(await show(HELPER, false), false);
+    assert.deepEqual(await badges(), { [VERIFIED]: ["standard", false] });
+    assert.deepEqual(await own(), { contributor: false, contributor_hidden: true });
+    assert.deepEqual(await listed(STAFF), [HELPER]);
+    assert.deepEqual(await listed(QUIET), []);
+    await give(STAFF, HELPER);
+    assert.deepEqual(await badges(), { [VERIFIED]: ["standard", false] }, "giving it again keeps their choice");
+    assert.equal(await show(HELPER, true), true);
+    assert.deepEqual(await badges(), { [HELPER]: [null, true], [VERIFIED]: ["standard", false] });
+
+    assert.equal((await give(STAFF, HELPER, false))[0].on, false);
+    assert.deepEqual(await badges(), { [VERIFIED]: ["standard", false] });
+    await give(STAFF, HELPER);
+    const { rows: notices } = await db.query("select user_id, body from platform_notifications");
+    assert.equal(notices.length, 1);
+    assert.match(notices[0].body, /^Thank you, Ama! /);
+    assert.deepEqual((await db.query("select action from logs")).rows.map((row) => row.action), ["contributor.granted", "contributor.removed", "contributor.granted"]);
+    // Deleting the account takes the badge with it.
+    await db.exec(`delete from auth.users where id = '${HELPER}'`);
+    assert.deepEqual(await badges(), { [VERIFIED]: ["standard", false] });
+  } finally {
+    await db.close();
+  }
+});

@@ -86,7 +86,7 @@ export default function AdvancedPostSheet({
     setAgeOn(hasAgeRange(next));
   }, [open, initialKey, ownerId]);
 
-  useBrowserBack(open, () => onClose?.(), "advanced-post-sheet");
+  useBrowserBack(open, () => onClose?.(), "advanced-post-sheet", { transient: true });
   useBodyScrollLock(open);
 
   if (!rendered) return null;

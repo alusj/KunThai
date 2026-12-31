@@ -660,6 +660,10 @@ function Field({ action = null, children, label }) {
   );
 }
 
+function responsibilityLabel(item) {
+  return item.labelKey ? i18nText(item.labelKey) : translateUi(item.label);
+}
+
 function ResponsibilityGrid({ onToggle, values }) {
   useUiLocale();
   return (
@@ -671,8 +675,8 @@ function ResponsibilityGrid({ onToggle, values }) {
           onClick={() => onToggle(item.key)}
           className={`rounded-2xl border px-3 py-3 text-left ${values[item.key] ? "border-sky-200 bg-sky-50 text-sky-800" : "border-slate-200 bg-slate-50 text-slate-600"}`}
         >
-          <span className="block text-sm font-black">{translateUi(item.label)}</span>
-          <span className="mt-1 block text-xs font-semibold leading-5 text-slate-500">{translateUi(item.description)}</span>
+          <span className="block text-sm font-black">{responsibilityLabel(item)}</span>
+          <span className="mt-1 block text-xs font-semibold leading-5 text-slate-500">{item.descriptionKey ? i18nText(item.descriptionKey) : translateUi(item.description)}</span>
         </button>
       ))}
     </div>
@@ -760,7 +764,7 @@ function MemberRow({ canManage, member, onRemove, onUpdate }) {
       ) : (
         <div className="mt-3 flex flex-wrap gap-2">
           {SPACE_RESPONSIBILITIES.filter((item) => member.responsibilities[item.key]).map((item) => (
-            <span key={item.key} className="rounded-full bg-white px-2.5 py-1 text-[11px] font-black text-slate-600">{translateUi(item.label)}</span>
+            <span key={item.key} className="rounded-full bg-white px-2.5 py-1 text-[11px] font-black text-slate-600">{responsibilityLabel(item)}</span>
           ))}
         </div>
       )}

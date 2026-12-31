@@ -41,7 +41,7 @@ export function notificationChannelTopic(userId, sequence) {
   return `explore-notifications-${userId}-${sequence}`;
 }
 
-function normalizeNotification(item) {
+export function normalizeNotification(item) {
   const platformNotification = item?._notification_source === "platform" || Object.prototype.hasOwnProperty.call(item || {}, "notification_type");
   return {
     ...item,

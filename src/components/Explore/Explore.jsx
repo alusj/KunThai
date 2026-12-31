@@ -1,5 +1,5 @@
 // src/Explore/Explore.jsx
-import { memo, startTransition, useCallback, useDeferredValue, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, startTransition, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Capacitor } from "@capacitor/core";
 //import { useAuth } from "../../Backend/hooks/useAuth";
@@ -25,7 +25,23 @@ import {
 } from "../../Backend/services/exploreService";
 import { fetchSpaceCreditWallet, setActiveSpaceInviteCode } from "../../Backend/services/visibilityCreditService";
 import { guardGuestAction, isGuestMode } from "../../Backend/services/guestModeService";
-import { consumePendingExploreScreen, OPEN_EXPLORE_SCREEN_EVENT } from "../../Backend/services/notificationBannerService";
+import {
+  consumePendingExploreScreen,
+  markBannerShown,
+  OPEN_EXPLORE_SCREEN_EVENT,
+  OPEN_EXPLORE_SPACE_EVENT,
+  requestExploreSpace,
+  showNotificationBanner,
+  takePendingExploreSpace,
+  wasBannerShownRecently,
+} from "../../Backend/services/notificationBannerService";
+import {
+  newSpaceNews,
+  readAnnouncedSpaceNews,
+  rememberAnnouncedSpaceNews,
+  spacesWithNews,
+} from "../../Backend/services/explore/spaceNotices";
+import { describeSpaceActivity } from "../../Backend/services/explore/spaceActivityModel";
 import { mapSurfacePlatformNotification, markSurfacePlatformNotificationRead } from "../../Backend/services/surfaceNotificationService";
 import { PLATFORM_NOTIFICATIONS_CHANGED_EVENT } from "../../Backend/services/surfaceNotificationModels";
 import { openUnifiedNotification } from "../../Backend/services/unifiedNotificationService";
@@ -90,6 +106,7 @@ import { EXPLORE_OPEN_SPACE_INBOX_EVENT, peekPendingConversationOpen } from "../
 import ExploreTabs from "./ExploreTabs/ExploreTabs";
 import PostingStatusBanner from "./shared/PostingStatusBanner";
 import PostOutboxIndicator from "./shared/PostOutboxIndicator";
+import MenuBackSteps from "./shared/MenuBackSteps";
 import { stopAllExploreMedia } from "./shared/singleMediaPlayback";
 import { createFlagStore } from "./shared/flagStore";
 import {
@@ -159,6 +176,8 @@ const TAB_WARM_DELAY_MS = 1200;
 const RECENT_TAB_KEEP_MS = 4000;
 // The longest a tapped tab's slide waits for that tab to be built.
 const TAB_BUILD_WAIT_MS = 450;
+// News of a Space told a moment ago in its own banner is not told again.
+const SPACE_NEWS_TOLD_MS = 15_000;
 const LEFT_SIDE_MENU_SCREENS = new Set(["Menu", "Messages"]);
 
 /*
@@ -398,6 +417,43 @@ export default function Explore({ active = true, mainSlide = null, onNavigateMai
   const otherSpacesActivityTotal = spaceProfiles.reduce((total, space) => (
     space.spaceId === activeSpaceProfile?.spaceId ? total : total + Number(spaceActivity[space.spaceId]?.total || 0)
   ), 0);
+  const usedSpaceId = activeSpaceProfile?.spaceId || "";
+  const spaceNews = useMemo(() => spacesWithNews(spaceProfiles, spaceActivity, usedSpaceId), [spaceActivity, spaceProfiles, usedSpaceId]);
+  // News of a Space the person is not using now: a banner with Switch, once
+  // for each piece of news. Messages and notices that came in live had their
+  // own, with who and what (NotificationBannerHost).
+  useEffect(() => {
+    if (!active || !currentUserId) return;
+    const before = readAnnouncedSpaceNews(currentUserId);
+    const { news, announced } = newSpaceNews(spaceProfiles, spaceActivity, usedSpaceId, before);
+    if (announced === before) return;
+    rememberAnnouncedSpaceNews(currentUserId, announced);
+    news.slice(0, 3).forEach(({ space, activity }) => {
+      const contextKey = `space:${space.spaceId}`;
+      if (wasBannerShownRecently([contextKey], SPACE_NEWS_TOLD_MS)) return;
+      markBannerShown(contextKey);
+      showNotificationBanner({
+        title: space.displayName,
+        body: t("spaceNotices.newIn", { summary: describeSpaceActivity(activity, translateUi) }),
+        avatarUrl: space.avatarUrl,
+        tone: activity.messages ? "message" : "activity",
+        contextKey,
+        openLabel: t("spaceNotices.switch"),
+        switches: true,
+        onOpen: () => requestExploreSpace(space.spaceId, activity.messages ? "Messages" : "Activity"),
+      });
+    });
+  }, [active, currentUserId, spaceActivity, spaceProfiles, t, usedSpaceId]);
+  // Switch on such a banner, also when it was tapped before the Spaces loaded.
+  useEffect(() => {
+    function openSpace() {
+      const target = takePendingExploreSpace(spaceProfiles);
+      if (target) switchIdentityRef.current?.(target.space, { openScreen: target.screen });
+    }
+    openSpace();
+    window.addEventListener(OPEN_EXPLORE_SPACE_EVENT, openSpace);
+    return () => window.removeEventListener(OPEN_EXPLORE_SPACE_EVENT, openSpace);
+  }, [spaceProfiles]);
   useEffect(() => {
     if (!activeSpaceId) {
       setActiveSpaceInviteCode("");
@@ -443,7 +499,9 @@ export default function Explore({ active = true, mainSlide = null, onNavigateMai
     if (profileFetched && user?.id) writeCachedExploreSpaces(user.id, spaceProfiles);
   }, [profileFetched, spaceProfiles, user?.id]);
 
-  const goBackFullScreen = useBrowserBack(exploreNav.isFullScreen, exploreNav.goBackMenuScreen, `explore-${activeMenuScreen || "screen"}`);
+  // The arrow of the menu screen on top (MenuBackSteps).
+  const topScreenBackRef = useRef(null);
+  const goBackFullScreen = () => (topScreenBackRef.current || exploreNav.goBackMenuScreen)();
   useBrowserBack(Boolean(swipPreviewTarget && activeTab === "Swip"), returnFromRepostedSwip, "explore-reposted-swip");
   // The full-screen menu overlay carries data-local-back-swipe, so EVERY
   // full-screen back-swipe is routed through this one node handler (the
@@ -715,6 +773,7 @@ export default function Explore({ active = true, mainSlide = null, onNavigateMai
       }
       setLeftDrawerOpen(false);
       setDrawerClosing(false);
+      setDrawerDragging(false);
       setDrawerMountedByDrag(false);
     }
   }, [active]);
@@ -806,6 +865,18 @@ export default function Explore({ active = true, mainSlide = null, onNavigateMai
 
     return () => window.clearTimeout(stackCleanupTimerRef.current);
   }, [menuStack]);
+
+  // Opened again while it was still leaving: the same panel comes back, so
+  // where the finger had pushed it is taken off, or it would open off screen.
+  useLayoutEffect(() => {
+    const panels = fullScreenSwipeRef.current?.querySelectorAll?.(".kt-explore-screen-panel:not([aria-hidden='true'])");
+    const panel = panels?.[panels.length - 1];
+    if (!panel) return;
+    panel.removeAttribute("data-swipe-follow-complete");
+    panel.style.transition = "";
+    panel.style.transform = "";
+    panel.style.animation = "";
+  }, [fullScreenSwipeRef, menuStack]);
 
   // Leaving the app itself is handled in singleMediaPlayback.
   useEffect(() => () => stopAllExploreMedia(), []);
@@ -1123,6 +1194,10 @@ export default function Explore({ active = true, mainSlide = null, onNavigateMai
         exploreNav.openMenuScreen("SpaceDashboard");
         return;
       }
+      if (options.openScreen) {
+        openMenuScreen(options.openScreen);
+        return;
+      }
       // The Space's own team pressing "Message" on it goes to its inbox.
       if (options.openMessages) {
         openMenuScreen("Messages");
@@ -1149,6 +1224,10 @@ export default function Explore({ active = true, mainSlide = null, onNavigateMai
       // The Space's own screens never wait behind the personal profile.
       openMenuScreen("Profile", { without: SPACE_ONLY_SCREENS });
     }
+  }
+
+  function switchToSpaceNews(space, screen) {
+    switchExploreIdentity(space, { openScreen: screen });
   }
 
   function handleSpaceCreated(space) {
@@ -1813,6 +1892,9 @@ export default function Explore({ active = true, mainSlide = null, onNavigateMai
     const aside = drawerAsideRef.current;
     const backdrop = drawerBackdropRef.current;
 
+    // Also the end of the swipe that opened it: closed or used before that had
+    // settled, its timer never ran, and the menu came back each time it closed.
+    setDrawerDragging(false);
     if (!aside && !backdrop) {
       setLeftDrawerOpen(false);
       setDrawerMountedByDrag(false);
@@ -2153,7 +2235,7 @@ export default function Explore({ active = true, mainSlide = null, onNavigateMai
     }
 
     if (screenKey === "Notifications") {
-      return <Notifications currentUserId={currentUserId} onOpenNotification={openNotificationTarget} />;
+      return <Notifications currentUserId={currentUserId} onOpenNotification={openNotificationTarget} onSwitchToSpace={switchToSpaceNews} spaceNews={spaceNews} />;
     }
 
     if (screenKey === "Messages") {
@@ -2165,7 +2247,9 @@ export default function Explore({ active = true, mainSlide = null, onNavigateMai
           initialRecipient={messageRecipientOwnerId === currentUserId ? messageRecipient : null}
           onConversationActiveChange={setMessageConversationActive}
           onFolderOpenChange={setMessageFolderOpen}
+          onSwitchToSpace={switchToSpaceNews}
           onViewProfile={openViewedProfile}
+          spaceNews={spaceNews}
         />
       );
     }
@@ -2398,6 +2482,7 @@ export default function Explore({ active = true, mainSlide = null, onNavigateMai
           <ExploreHeader
             currentProfile={profile}
             spaceActivityTotal={otherSpacesActivityTotal}
+            spaceNews={spaceNews}
             onAlertsClick={() => openMenuScreen("Notifications")}
             onNavigate={openMenuScreen}
             onCreateSelect={handleCreateSelect}
@@ -2532,6 +2617,7 @@ export default function Explore({ active = true, mainSlide = null, onNavigateMai
         so an overlay rendered in place would be pinned to the top of the
         scrolled page instead of the screen — the profile opened invisibly
         above the viewport. */}
+    <MenuBackSteps stack={exploreNav.isFullScreen ? menuStack : []} onBack={exploreNav.goBackMenuScreen} goBackRef={topScreenBackRef} />
     {menuOverlayVisible ? createPortal(
       <div
         ref={fullScreenSwipeRef}
@@ -2539,7 +2625,7 @@ export default function Explore({ active = true, mainSlide = null, onNavigateMai
         data-back-swipe-right-edge={messageConversationActive ? conversationBackEdge : undefined}
         className={`kt-mobile-screen fixed inset-0 z-[80] w-full max-w-full touch-pan-y overscroll-x-none overflow-hidden bg-transparent ${
           messageConversationActive ? "" : "kuntai-safe-bottom"
-        }`}
+        } ${exploreNav.isFullScreen ? "" : "pointer-events-none"}`}
       >
         {renderMenuStack()}
       </div>,
