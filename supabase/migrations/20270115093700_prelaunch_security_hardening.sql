@@ -107,17 +107,18 @@ for select
 to anon, authenticated
 using (
   coalesce(moderation_status, '') <> 'blocked'
-  or user_id = auth.uid()
-  or public.is_kunthai_admin()
+  or user_id = (select auth.uid())
+  or (select public.is_kunthai_admin())
 );
 
 -- 3. UrMall boosts: read only for sellers -----------------------------------
 
 drop policy if exists "business owners manage promotions" on public.marketplace_promotions;
+drop policy if exists "business owners manage marketplace promotions" on public.marketplace_promotions;
 drop policy if exists "business owners read promotions" on public.marketplace_promotions;
 create policy "business owners read promotions" on public.marketplace_promotions
   for select to authenticated
-  using (exists (select 1 from public.marketplace_businesses b where b.id = business_id and b.user_id = auth.uid()));
+  using (exists (select 1 from public.marketplace_businesses b where b.id = business_id and b.user_id = (select auth.uid())));
 revoke insert, update, delete on public.marketplace_promotions from anon, authenticated;
 
 -- 4. Internal helpers ---------------------------------------------------------
