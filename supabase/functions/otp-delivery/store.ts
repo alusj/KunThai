@@ -37,7 +37,8 @@ export interface Delivery {
 }
 
 export interface Store {
-  getRoute(phone: string): Promise<{ calling_code: string; channels: Channel[] }>;
+  // null when no active route covers the number (the country is not enabled).
+  getRoute(phone: string): Promise<{ calling_code: string; channels: Channel[] } | null>;
   isWhatsAppUnreachable(phone: string, nowIso: string): Promise<boolean>;
   markWhatsAppUnreachable(phone: string, reason: string, untilIso: string): Promise<void>;
   recentSendTimes(phone: string, sinceIso: string): Promise<string[]>;
@@ -48,6 +49,9 @@ export interface Store {
   latestActive(phone: string, nowIso: string): Promise<Delivery | null>;
   // Atomically adds one attempt and returns the new total.
   registerAttempt(id: string): Promise<number>;
+  // Records one hit for (bucket, subject) and answers whether it is within
+  // the limit. Optional: without it nothing is limited.
+  rateLimit?(bucket: string, subject: string, windowSeconds: number, max: number): Promise<boolean>;
 }
 
 // deno-lint-ignore no-explicit-any
@@ -71,7 +75,9 @@ export function supabaseStore(db: SupabaseClient): Store {
           if (!best || r.calling_code.length > best.calling_code.length) best = r;
         }
       }
-      return best ?? rows.find((r) => r.calling_code === "*") ?? { calling_code: "*", channels: ["whatsapp", "twilio_verify"] };
+      // No built-in default: only countries with an active route row (or an
+      // active "*" row) get codes, so the table works as an allow-list.
+      return best ?? rows.find((r) => r.calling_code === "*") ?? null;
     },
     async isWhatsAppUnreachable(phone, nowIso) {
       const rows = must(
@@ -133,6 +139,21 @@ export function supabaseStore(db: SupabaseClient): Store {
     async registerAttempt(id) {
       const n = must(await db.rpc("kunthai_otp_register_attempt", { p_delivery_id: id })) as number;
       return Number(n);
+    },
+    async rateLimit(bucket, subject, windowSeconds, max) {
+      if (!subject) return true;
+      try {
+        const { data, error } = await db.rpc("kunthai_rate_limit_hit", {
+          p_bucket: bucket,
+          p_subject: subject,
+          p_window_seconds: windowSeconds,
+          p_max: max,
+        });
+        // A limit must never block sign-in when the counter itself is down.
+        return error ? true : data !== false;
+      } catch {
+        return true;
+      }
     },
   };
 }

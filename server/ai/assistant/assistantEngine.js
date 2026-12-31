@@ -17,7 +17,9 @@
 // requests, so Gemini's context cache (implicit, or explicit when enabled)
 // can reuse it.
 
-import { LIMITS } from "../aiConfig.js";
+import { createHash } from "node:crypto";
+
+import { ASSISTANT_CACHE, LIMITS } from "../aiConfig.js";
 import { AI_ERROR_CODES, aiError } from "../aiErrors.js";
 import { cleanLine, cleanText, optionalChoice, trimHistory } from "../aiInput.js";
 import { generateAssistantTurn } from "../aiClient.js";
@@ -153,6 +155,32 @@ export function functionResponseTurn(modelTurn, results, surface, role, capabili
 }
 
 /**
+ * Shared-cache key for the first turn of a stand-alone question, or "" when
+ * the turn must not be shared: anything personal or on-screen (history,
+ * screen data, a selection, a form, a pending tool round) rules it out.
+ */
+export function firstTurnCacheKey({ surface, role, capabilities, screen, message, input, systemInstruction, declarations, config = ASSISTANT_CACHE }) {
+  if (!config.enabled) return "";
+  if (input.pending || (Array.isArray(input.toolResults) && input.toolResults.length)) return "";
+  if (Array.isArray(input.history) && input.history.length) return "";
+  if (input.facts || input.formMeta || (Array.isArray(input.selection) && input.selection.length)) return "";
+  if (capabilities.length) return "";
+  const normalized = String(message || "").toLowerCase().replace(/\s+/g, " ").trim();
+  if (!normalized || normalized.length > config.maxMessageChars) return "";
+  return `kai1:${createHash("sha256")
+    .update(JSON.stringify({
+      v: 1,
+      surface,
+      role,
+      screen: String(screen || ""),
+      message: normalized,
+      system: systemInstruction,
+      tools: declarations.map((declaration) => declaration?.name || "").sort(),
+    }))
+    .digest("hex")}`;
+}
+
+/**
  * Run one assistant request.
  *
  * input: {
@@ -161,7 +189,7 @@ export function functionResponseTurn(modelTurn, results, surface, role, capabili
  *   toolResults?: [[{ id, name, result }], ...]   // one array per pending turn
  * }
  */
-export async function runAssistantChat({ user, surface, body }) {
+export async function runAssistantChat({ user, surface, body, cache = null, beforeGenerate = null }) {
   const input = body.input && typeof body.input === "object" ? body.input : {};
   const message = cleanText(input.message, LIMITS.maxMessageChars);
   if (!message) {
@@ -205,10 +233,24 @@ export async function runAssistantChat({ user, surface, body }) {
 
   const declarations = functionDeclarationsFor(surface, role, capabilities);
   const forceText = modelTurns.length >= MAX_TOOL_ROUNDS;
+  const systemInstruction = systemInstructionFor(surface, role);
+
+  // A stand-alone first question that someone already asked in this section:
+  // reuse that answer (or that tool choice) instead of paying for it again.
+  const cacheKey = cache
+    ? firstTurnCacheKey({ surface, role, capabilities, screen, message, input, systemInstruction, declarations })
+    : "";
+  if (cacheKey) {
+    const cached = await cache.read(cacheKey).catch(() => null);
+    const reused = cached ? reuseFirstTurn(cached, { user, message, surface, role, capabilities, formMeta }) : null;
+    if (reused) return { generation: null, payload: reused, cached: true };
+  }
+
+  if (beforeGenerate) await beforeGenerate();
 
   const generation = await generateAssistantTurn({
     tierId: "fast",
-    systemInstruction: systemInstructionFor(surface, role),
+    systemInstruction,
     contents,
     tools: declarations.length ? [{ functionDeclarations: declarations }] : undefined,
     forceText: forceText || !declarations.length,
@@ -224,6 +266,10 @@ export async function runAssistantChat({ user, surface, body }) {
       .slice(0, MAX_TOOL_CALLS_PER_ROUND)
       .map((call) => enforceRegistrationPolicy(validateToolCall(call, surface, role, capabilities), formMeta));
 
+    if (cacheKey && !modelTurns.length) {
+      await cache.write(cacheKey, { kind: "tool_calls", modelTurns: nextTurns }, { task: "assistant.chat", model: generation.model, ttlSeconds: ASSISTANT_CACHE.ttlSeconds }).catch(() => {});
+    }
+
     return {
       generation,
       payload: {
@@ -237,5 +283,37 @@ export async function runAssistantChat({ user, surface, body }) {
   const text = String(generation.text || "").trim();
   if (!text) throw aiError(AI_ERROR_CODES.emptyResponse, { details: "assistant-empty" });
 
+  if (cacheKey) {
+    await cache.write(cacheKey, { kind: "assistant", text }, { task: "assistant.chat", model: generation.model, ttlSeconds: ASSISTANT_CACHE.ttlSeconds }).catch(() => {});
+  }
+
   return { generation, payload: { kind: "assistant", text } };
+}
+
+// Turn a cached first turn back into this person's answer. Tool calls are
+// validated again and signed for this person, so a cached turn is never
+// trusted more than a fresh one.
+function reuseFirstTurn(cached, { user, message, surface, role, capabilities, formMeta }) {
+  try {
+    if (cached?.kind === "assistant" && typeof cached.text === "string" && cached.text.trim()) {
+      return { kind: "assistant", text: cached.text };
+    }
+    if (cached?.kind === "tool_calls" && Array.isArray(cached.modelTurns) && cached.modelTurns.length === 1) {
+      const modelTurns = cached.modelTurns.map(sanitizeModelTurn);
+      const functionCalls = (modelTurns[0].parts || [])
+        .map((part) => part?.functionCall)
+        .filter(Boolean)
+        .slice(0, MAX_TOOL_CALLS_PER_ROUND);
+      if (!functionCalls.length) return null;
+      const calls = functionCalls.map((call) => enforceRegistrationPolicy(validateToolCall(call, surface, role, capabilities), formMeta));
+      return {
+        kind: "tool_calls",
+        calls,
+        pending: { modelTurns, signature: signTurns({ userId: user.id, message, surface, modelTurns }) },
+      };
+    }
+  } catch {
+    // A stale or unreadable entry is simply a miss.
+  }
+  return null;
 }

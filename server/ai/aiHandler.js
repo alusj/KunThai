@@ -238,19 +238,27 @@ export const ASSISTANT_TASK_ID = "assistant.chat";
 
 // The conversational assistant shares this endpoint's authentication, rate
 // limit and usage log, but runs the tool-calling engine instead of a single
-// prompt. Assistant turns are personal, so they are never cached.
+// prompt. Turns that carry anything personal (history, screen data, a
+// selection, a form) are never cached; a stand-alone first question is
+// shared (see firstTurnCacheKey in assistant/assistantEngine.js).
 async function runAssistant({ user, body }) {
   const surface = cleanSlug(body.surface, 32) || "global";
   if (!isKnownSurface(surface)) {
     throw aiError(AI_ERROR_CODES.invalidRequest, { details: `surface-${surface}` });
   }
 
-  await enforceRateLimit(user.id);
-
   const startedAt = Date.now();
   let outcome;
   try {
-    outcome = await runAssistantChat({ user, surface, body });
+    outcome = await runAssistantChat({
+      user,
+      surface,
+      body,
+      // A shared first-turn answer costs nothing, so the rate limit only
+      // applies when the model is actually called.
+      cache: CACHE.enabled ? { read: readCachedResponse, write: writeCachedResponse } : null,
+      beforeGenerate: () => enforceRateLimit(user.id),
+    });
   } catch (error) {
     const known = logAiError(`task:${ASSISTANT_TASK_ID}`, error);
     await logAiUsage({
@@ -262,6 +270,17 @@ async function runAssistant({ user, body }) {
       durationMs: Date.now() - startedAt,
     });
     throw known;
+  }
+
+  if (outcome.cached) {
+    await logAiUsage({ userId: user.id, surface, task: ASSISTANT_TASK_ID, status: "cached", cached: true });
+    return {
+      ok: true,
+      task: ASSISTANT_TASK_ID,
+      surface,
+      result: outcome.payload,
+      meta: { cached: true, model: "", durationMs: 0, degraded: false },
+    };
   }
 
   const { generation, payload } = outcome;

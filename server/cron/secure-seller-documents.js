@@ -5,6 +5,7 @@
 // be called on its own: GET /api/cron/secure-seller-documents with the
 // CRON_SECRET bearer token.
 import { createClient } from "@supabase/supabase-js";
+import { bearerMatches } from "../secretCompare.js";
 
 export const PUBLIC_MEDIA_BUCKET = "marketplace-business-media";
 export const PRIVATE_DOCUMENTS_BUCKET = "marketplace-business-documents";
@@ -73,7 +74,7 @@ export default async function handler(req, res) {
     return res.status(405).json({ ok: false, message: "Method not allowed." });
   }
   const cronSecret = process.env.CRON_SECRET;
-  if (!cronSecret || String(req.headers.authorization || "") !== `Bearer ${cronSecret}`) {
+  if (!cronSecret || !bearerMatches(req.headers.authorization, cronSecret)) {
     return res.status(401).json({ ok: false, message: "Unauthorized." });
   }
   const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;

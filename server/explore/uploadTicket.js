@@ -42,6 +42,8 @@ export function planUpload({ userId, mediaType, contentType, size, preview = "",
   if (!userId) throw new UploadTicketError(401, "unauthenticated", "Sign in again to continue.");
   if (!MEDIA_TYPES[kind]) throw new UploadTicketError(400, "bad_media_type", "This kind of file cannot be posted.");
   if (type && !type.startsWith(MEDIA_TYPES[kind])) throw new UploadTicketError(400, "bad_content_type", "This kind of file cannot be posted.");
+  // SVG (and other XML/HTML) can carry scripts, so it is never accepted as a photo.
+  if (/svg|xml|html/.test(type)) throw new UploadTicketError(400, "bad_content_type", "This kind of file cannot be posted.");
   if (!Number.isFinite(bytes) || bytes <= 0) throw new UploadTicketError(400, "bad_size", "This file is empty.");
   if (bytes > MAX_EXPLORE_UPLOAD_BYTES) {
     throw new UploadTicketError(413, "too_large", "KunThai accepts files up to 50MB; trim or compress it and try again.");

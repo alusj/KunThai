@@ -173,9 +173,22 @@ function navigateToTarget(target = "", url = "", messagePage = null) {
       requestMarketplaceScreen("orders");
       return;
     }
-    if (url && url !== "/" && url !== window.location.href) {
+    if (url && url !== "/" && url !== window.location.href && isSafePushUrl(url)) {
       window.location.assign(url);
     }
+  }
+}
+
+// A push may only open a KunThai page or an https address, never a
+// javascript: or other scheme.
+export function isSafePushUrl(url) {
+  const value = String(url || "").trim();
+  if (value.startsWith("/") && !value.startsWith("//")) return true;
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === "https:";
+  } catch {
+    return false;
   }
 }
 

@@ -91,6 +91,59 @@ test("only the server can approve a video post; the app's writes stay pending", 
   }
 });
 
+test("removed posts stay removed: admins can block any post, the app cannot unblock", async () => {
+  const db = new PGlite();
+  try {
+    await db.exec(`
+      create role anon; create role authenticated; create role service_role;
+      create schema auth;
+      create function auth.uid() returns uuid language sql as $$ select null::uuid $$;
+      create function public.is_kunthai_admin(user_uuid uuid default null) returns boolean language sql as $$ select false $$;
+      create table explore_posts (
+        id serial primary key, user_id uuid, body text, video_url text, moderation_status text,
+        post_type text, category text, feed_scope text, media_meta jsonb,
+        video_trim_start numeric, video_trim_end numeric
+      );
+      grant all on explore_posts to anon, authenticated, service_role;
+      grant usage, select on sequence explore_posts_id_seq to anon, authenticated, service_role;
+    `);
+    const sql = readFileSync(new URL("20270115093700_prelaunch_security_hardening.sql", directory), "utf8");
+    // Only the trigger part runs here; the rest needs Supabase's own tables.
+    await db.exec(sql.slice(0, sql.indexOf("-- 2. Removed posts")));
+    await db.exec(`create trigger explore_posts_normalize_swip_video before insert or update on explore_posts
+      for each row execute function public.normalize_explore_swip_video_post();`);
+    const status = async (id) => (await db.query(`select moderation_status from explore_posts where id = ${id}`)).rows[0].moderation_status;
+
+    // Videos still publish at once (moderation off).
+    await db.exec(`set role authenticated; insert into explore_posts(video_url, moderation_status) values ('v1', 'approved'); reset role;`);
+    assert.equal(await status(1), "approved");
+    // An admin removal (privileged writer) sticks, and the app can't undo it.
+    await db.exec(`update explore_posts set moderation_status = 'blocked' where id = 1`);
+    assert.equal(await status(1), "blocked");
+    await db.exec(`set role authenticated; update explore_posts set moderation_status = 'approved' where id = 1; reset role;`);
+    assert.equal(await status(1), "blocked");
+    await db.exec(`set role authenticated; update explore_posts set video_url = 'v2', moderation_status = 'approved' where id = 1; reset role;`);
+    assert.equal(await status(1), "blocked");
+    // The app still can't block its own new video.
+    await assert.rejects(db.exec(`set role authenticated; insert into explore_posts(video_url, moderation_status) values ('v3', 'blocked')`), /safety rules/);
+    await db.exec(`reset role`);
+
+    // Text posts: an admin removal used to be overwritten with not_required.
+    await db.exec(`set role authenticated; insert into explore_posts(body, moderation_status) values ('text only', 'approved'); reset role;`);
+    const textId = (await db.query(`select max(id) as id from explore_posts`)).rows[0].id;
+    assert.equal(await status(textId), "not_required");
+    await db.exec(`update explore_posts set moderation_status = 'blocked' where id = ${textId}`);
+    assert.equal(await status(textId), "blocked");
+    await db.exec(`set role authenticated; update explore_posts set body = 'edited', moderation_status = 'not_required' where id = ${textId}; reset role;`);
+    assert.equal(await status(textId), "blocked");
+    // An admin can restore it.
+    await db.exec(`update explore_posts set moderation_status = 'approved' where id = ${textId}`);
+    assert.equal(await status(textId), "not_required");
+  } finally {
+    await db.close();
+  }
+});
+
 test("KAI answer reports apply and open an admin case through the intake trigger", async () => {
   const db = new PGlite();
   try {

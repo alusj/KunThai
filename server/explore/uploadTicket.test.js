@@ -14,6 +14,7 @@ test("refuses a missing user, wrong type, empty or oversized file", () => {
     { userId: "", mediaType: "video", contentType: "video/mp4", size: 1 },
     { userId: "u1", mediaType: "script", contentType: "video/mp4", size: 1 },
     { userId: "u1", mediaType: "video", contentType: "text/html", size: 1 },
+    { userId: "u1", mediaType: "image", contentType: "image/svg+xml", size: 1 },
     { userId: "u1", mediaType: "video", contentType: "video/mp4", size: 0 },
     { userId: "u1", mediaType: "video", contentType: "video/mp4", size: MAX_EXPLORE_UPLOAD_BYTES + 1 },
   ];

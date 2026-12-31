@@ -68,6 +68,9 @@ export async function checkKunThaiIdentityAvailability({ email = "", phone = "",
     if (result.conflict_code === "identity_unavailable" && normalizedEmail) {
       throw identityError(EMAIL_ALREADY_LINKED_CODE, EMAIL_ALREADY_LINKED_MESSAGE);
     }
+    if (result.conflict_code === "rate_limited") {
+      throw identityError("rate_limited", "Too many tries in a short time. Please wait a few minutes and try again.");
+    }
     throw identityError(result.conflict_code);
   }
 

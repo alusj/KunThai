@@ -7,6 +7,7 @@ import {
   getMonimePaymentCode,
   json,
   isMonimeCardPurchase,
+  monimePaymentMatchesPurchase,
   verifyAndGrantMonimeCredits,
   verifyAndGrantMonimePayment,
   verifyAndGrantMonimePaymentCode,
@@ -117,7 +118,12 @@ export default async function handler(req, res) {
       return json(res, 200, { ok: true });
     }
 
-    await rememberPayment(adminClient, purchase, parsed, payment);
+    // Save the payment id only once Monime's own copy of the payment shows it
+    // belongs to this purchase; otherwise a forged event could pin an
+    // unrelated payment to the purchase and leave it stuck as pending.
+    if (payment && monimePaymentMatchesPurchase(payment, purchase, clean(purchase.metadata?.paymentCodeId || paymentCodeId, 120))) {
+      await rememberPayment(adminClient, purchase, parsed, payment);
+    }
 
     const codeId = clean(purchase.metadata?.paymentCodeId || paymentCodeId, 120);
     if (payment) {

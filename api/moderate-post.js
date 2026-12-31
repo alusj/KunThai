@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 
 import { handleCors } from "../server/cors.js";
+import { checkRateLimits, requestIp, sendRateLimited } from "../server/rateLimit.js";
 import { createVideoPostReviewer } from "../server/explore/videoPostReview.js";
 
 const supabaseUrl = () => process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || "";
@@ -256,17 +257,23 @@ async function moderateVideoUrlWithSightengine(videoUrl) {
   }
 }
 
+// The most frames one unsaved video may send for scanning (each frame is a
+// paid image scan).
+const MAX_LEGACY_VIDEO_FRAMES = 3;
+
+async function authenticateCaller(token) {
+  const key = process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || "";
+  if (!supabaseUrl() || !key) return null;
+  const { data, error } = await createClient(supabaseUrl(), key, clientOptions).auth.getUser(token);
+  return error ? null : data?.user || null;
+}
+
 export const reviewVideoPost = createVideoPostReviewer({
   createAdmin() {
     const key = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
     return supabaseUrl() && key ? createClient(supabaseUrl(), key, clientOptions) : null;
   },
-  async authenticate(token) {
-    const key = process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || "";
-    if (!supabaseUrl() || !key) return null;
-    const { data, error } = await createClient(supabaseUrl(), key, clientOptions).auth.getUser(token);
-    return error ? null : data?.user || null;
-  },
+  authenticate: authenticateCaller,
   checkText: moderateTextLocally,
   checkImage: moderateImageWithSightengine,
   checkVideoUrl: moderateVideoUrlWithSightengine,
@@ -305,6 +312,21 @@ export default async function handler(req, res) {
       results: [],
     });
   }
+
+  // Every scan below is a paid Sightengine call, so the caller must be a
+  // signed-in person (not a guest) and is limited per person and per IP.
+  const legacyToken = String(req.body?.accessToken || "").trim()
+    || (String(req.headers?.authorization || "").toLowerCase().startsWith("bearer ") ? String(req.headers.authorization).slice(7).trim() : "");
+  const legacyUser = legacyToken ? await authenticateCaller(legacyToken).catch(() => null) : null;
+  if (!legacyUser || legacyUser.is_anonymous) {
+    return json(res, 401, { ok: false, decision: "failed", reason: "Sign in to publish." });
+  }
+  const legacyLimit = await checkRateLimits([
+    { bucket: "moderate:user:min", subject: legacyUser.id, windowSeconds: 60, max: 10 },
+    { bucket: "moderate:user:day", subject: legacyUser.id, windowSeconds: 86400, max: 150 },
+    { bucket: "moderate:ip:min", subject: requestIp(req), windowSeconds: 60, max: 30 },
+  ]);
+  if (!legacyLimit.ok) return sendRateLimited(res, legacyLimit.retryAfterSeconds);
 
   try {
     const { body = "", media = {} } = req.body || {};
@@ -349,7 +371,7 @@ export default async function handler(req, res) {
     }
 
     const videoFrames = Array.isArray(media?.videoFrameDataUrls)
-      ? media.videoFrameDataUrls.filter(isDataUrl)
+      ? media.videoFrameDataUrls.filter(isDataUrl).slice(0, MAX_LEGACY_VIDEO_FRAMES)
       : [];
 
     if (media?.videoReviewRequired) {

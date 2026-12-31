@@ -166,21 +166,24 @@ test("Real-time Developer Notifications for other apps or without a purchase are
   assert.equal(decodeDeveloperNotification({ message: { data: "%%%" } }), null);
   assert.equal(decodeDeveloperNotification({}), null);
 
-  const send = async (body, query = {}) => {
+  const send = async (body, query = { token: "secret-token" }) => {
     const res = response();
     await googleNotifications({ method: "POST", body, query }, res);
     return res;
   };
-  assert.deepEqual((await send(pubsub({ packageName: "com.example.other", voidedPurchaseNotification: { purchaseToken: "t", productType: 2 } }))).body, { ok: true, ignored: "other_app" });
-  assert.deepEqual((await send(pubsub({ packageName: GOOGLE_PLAY_PACKAGE_NAME, testNotification: { version: "1.0" } }))).body, { ok: true, ignored: "test" });
-  assert.deepEqual((await send(pubsub({ packageName: GOOGLE_PLAY_PACKAGE_NAME, voidedPurchaseNotification: { purchaseToken: "t", productType: 1 } }))).body.ignored, "subscription");
-  assert.deepEqual((await send({})).body, { ok: true, ignored: "unreadable" });
 
   const previous = process.env.GOOGLE_PLAY_RTDN_TOKEN;
+  // With no token set, every call is refused (the endpoint is never open).
+  delete process.env.GOOGLE_PLAY_RTDN_TOKEN;
+  assert.equal((await send(pubsub({ packageName: GOOGLE_PLAY_PACKAGE_NAME }))).statusCode, 503);
   process.env.GOOGLE_PLAY_RTDN_TOKEN = "secret-token";
   try {
+    assert.deepEqual((await send(pubsub({ packageName: "com.example.other", voidedPurchaseNotification: { purchaseToken: "t", productType: 2 } }))).body, { ok: true, ignored: "other_app" });
+    assert.deepEqual((await send(pubsub({ packageName: GOOGLE_PLAY_PACKAGE_NAME, testNotification: { version: "1.0" } }))).body, { ok: true, ignored: "test" });
+    assert.deepEqual((await send(pubsub({ packageName: GOOGLE_PLAY_PACKAGE_NAME, voidedPurchaseNotification: { purchaseToken: "t", productType: 1 } }))).body.ignored, "subscription");
+    assert.deepEqual((await send({})).body, { ok: true, ignored: "unreadable" });
     assert.equal((await send(pubsub({ packageName: GOOGLE_PLAY_PACKAGE_NAME }), { token: "wrong" })).statusCode, 401);
-    assert.equal((await send(pubsub({ packageName: GOOGLE_PLAY_PACKAGE_NAME }))).statusCode, 401);
+    assert.equal((await send(pubsub({ packageName: GOOGLE_PLAY_PACKAGE_NAME }), {})).statusCode, 401);
     assert.equal((await send(pubsub({ packageName: GOOGLE_PLAY_PACKAGE_NAME }), { token: "secret-token" })).statusCode, 200);
   } finally {
     if (previous === undefined) delete process.env.GOOGLE_PLAY_RTDN_TOKEN;

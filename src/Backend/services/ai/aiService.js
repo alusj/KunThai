@@ -4,6 +4,7 @@ import { apiUrl } from "../../lib/apiUrl.js";
 import { t } from "../../../i18n";
 import { createRequestSharer, limitMessageKey } from "./aiRequestSharing.js";
 import { AI_CONSENT_DECLINED, ensureAiConsent } from "./aiConsent.js";
+import { readDeviceAnswer, saveDeviceAnswer } from "./aiAnswerCache.js";
 
 // KAI — browser service.
 //
@@ -218,7 +219,13 @@ export async function runAiTask({ task, surface = "global", input = {}, context 
   }
 
   const body = { task, surface, input, context };
-  return shareRequest(body, () => postAi(body), signal);
+  // Public answers (a product explanation, a review summary) are kept on the
+  // device for a few hours, so opening the same thing again costs nothing.
+  const kept = readDeviceAnswer(body);
+  if (kept) return kept;
+  const data = await shareRequest(body, () => postAi(body), signal);
+  saveDeviceAnswer(body, data);
+  return data;
 }
 
 /**

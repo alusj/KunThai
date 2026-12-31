@@ -40,6 +40,8 @@ export function planPublicUpload({ userId, bucket, path, contentType, size }) {
     throw new MediaPolicyError(400, "private_folder", "Documents are kept private and cannot be saved here.");
   }
   if (!type || !/^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(type)) throw new MediaPolicyError(400, "bad_content_type", "This kind of file cannot be posted.");
+  // SVG (and other XML/HTML) can carry scripts, so it is never stored as public media.
+  if (/svg|xml|html/.test(type)) throw new MediaPolicyError(400, "bad_content_type", "This kind of file cannot be posted.");
   const smallCopy = String(path).endsWith(SMALL_COPY_SUFFIX);
   if (smallCopy ? type !== "image/jpeg" : !rules.types.some((prefix) => type.startsWith(prefix))) {
     throw new MediaPolicyError(400, "bad_content_type", "This kind of file cannot be posted.");

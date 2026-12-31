@@ -6,6 +6,7 @@
 //   have missed (an older app version, a dropped connection).
 
 import { FASTSTART_SUFFIX } from "./videoFaststart.js";
+import { secretMatches } from "../secretCompare.js";
 
 export const CRON_LOOKBACK_HOURS = 72;
 export const CRON_POST_LIMIT = 40;
@@ -51,7 +52,7 @@ export function createVideoFixHandler({ createAdmin, authenticate, ensure, cronS
 
   async function forCron(req, res, admin) {
     const secret = cronSecret();
-    if (!secret || bearerToken(req) !== secret) return res.status(401).json({ ok: false, message: "Unauthorized." });
+    if (!secret || !secretMatches(bearerToken(req), secret)) return res.status(401).json({ ok: false, message: "Unauthorized." });
 
     const started = now();
     const since = new Date(started - CRON_LOOKBACK_HOURS * 60 * 60 * 1000).toISOString();

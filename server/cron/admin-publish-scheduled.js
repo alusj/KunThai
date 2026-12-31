@@ -1,4 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
+import { bearerMatches } from "../secretCompare.js";
 
 function json(res, status, payload) {
   return res.status(status).json(payload);
@@ -11,7 +12,7 @@ export default async function handler(req, res) {
 
   const cronSecret = process.env.CRON_SECRET;
   const authorization = String(req.headers.authorization || "");
-  if (!cronSecret || authorization !== `Bearer ${cronSecret}`) {
+  if (!cronSecret || !bearerMatches(authorization, cronSecret)) {
     return json(res, 401, { ok: false, message: "Unauthorized." });
   }
 

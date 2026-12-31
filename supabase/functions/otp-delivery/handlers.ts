@@ -233,10 +233,14 @@ export async function handleSendSmsHook(req: Request, deps: Deps): Promise<Respo
     return hookError(429, "Too many codes requested for this number. Please wait a little and try again.");
   }
 
+  const route = await c.store.getRoute(phone);
+  if (!route) {
+    c.log({ event: "hook_rejected", reason: "country_not_enabled", phone: maskPhone(phone) });
+    return hookError(400, "Phone sign-in isn't available for this country yet. Please sign in with e-mail.");
+  }
+
   // Only the newest code is valid in Supabase; retire older rows (and their secrets).
   await c.store.supersedeActive(phone);
-
-  const route = await c.store.getRoute(phone);
   const id = c.uuid();
   const userCode = c.newCode(c.env.userCodeDigits);
   const row: Delivery = {
@@ -333,6 +337,20 @@ export async function handleWebhookEvent(req: Request, deps: Deps): Promise<Resp
   return new Response("OK", { status: 200 });
 }
 
+// The caller's address, for per-IP limits on the public endpoints.
+function clientIp(req: Request): string {
+  const first = (v: string | null) => String(v ?? "").split(",")[0].trim();
+  return first(req.headers.get("cf-connecting-ip")) || first(req.headers.get("x-real-ip")) || first(req.headers.get("x-forwarded-for"));
+}
+
+async function withinLimits(c: Ctx, rules: [string, string, number, number][]): Promise<boolean> {
+  if (!c.store.rateLimit) return true;
+  for (const [bucket, subject, windowSeconds, max] of rules) {
+    if (subject && !(await c.store.rateLimit(bucket, subject, windowSeconds, max))) return false;
+  }
+  return true;
+}
+
 // POST /otp-delivery/fallback  {phone}  ("Send code by SMS instead")
 // Same answer whatever happens, so it reveals nothing about the number.
 export async function handleManualFallback(req: Request, deps: Deps): Promise<Response> {
@@ -346,6 +364,8 @@ export async function handleManualFallback(req: Request, deps: Deps): Promise<Re
   }
   if (phone.length < 8) return done();
   try {
+    // Same answer when limited: nothing is sent and nothing is revealed.
+    if (!(await withinLimits(c, [["otp:fallback:ip", clientIp(req), 3600, 10]]))) return done();
     const row = await c.store.latestActive(phone, c.now().toISOString());
     if (!row || row.manual_fallback_used) return done();
     // The next SMS channel after the one in use: WhatsApp -> Orange (where the
@@ -419,6 +439,15 @@ export async function handleVerify(req: Request, deps: Deps): Promise<Response> 
     return reply(400, { ok: false, reason: "invalid" });
   }
   if (phone.length < 8 || !/^\d{4,10}$/.test(token)) return reply(400, { ok: false, reason: "invalid" });
+
+  // Across many numbers, one caller may only guess so often (the 5 tries per
+  // code don't stop someone spreading guesses over many people's codes).
+  if (!(await withinLimits(c, [
+    ["otp:verify:ip", clientIp(req), 600, 20],
+    ["otp:verify:phone", phone, 86400, 30],
+  ]))) {
+    return reply(429, { ok: false, reason: "locked" });
+  }
 
   const row = await c.store.latestActive(phone, c.now().toISOString());
   if (!row || !row.auth_code_ciphertext) return reply(404, { ok: false, reason: "not_tracked" });

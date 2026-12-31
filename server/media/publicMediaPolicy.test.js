@@ -26,6 +26,8 @@ test("an upload stays in the person's own folder of a public bucket", () => {
 test("a small copy is always a JPEG", () => {
   assert.equal(planPublicUpload({ userId: "u1", bucket: "explore-media", path: "u1/a.png.sm.jpg", contentType: "image/jpeg", size: 9 }).key, "explore-media/u1/a.png.sm.jpg");
   assert.throws(() => planPublicUpload({ userId: "u1", bucket: "explore-media", path: "u1/a.png.sm.jpg", contentType: "video/mp4", size: 9 }), MediaPolicyError);
+  // SVG can carry scripts, so it is never public media.
+  assert.throws(() => planPublicUpload({ userId: "u1", bucket: "explore-media", path: "u1/a.svg", contentType: "image/svg+xml", size: 9 }), MediaPolicyError);
 });
 
 test("deletes only the person's own R2 files, with their small copies", () => {

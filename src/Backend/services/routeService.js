@@ -133,11 +133,26 @@ async function parseRouteResponse(response) {
   return normalizeRouteFeature(feature);
 }
 
+// The route server limits callers by session, so send the session when there
+// is one (signed in or guest). Loaded lazily so this module stays usable in
+// plain Node tests.
+async function sessionHeaders() {
+  try {
+    const { default: supabase } = await import("../lib/supabaseClient");
+    const { data } = await supabase.auth.getSession();
+    const token = data?.session?.access_token;
+    return token ? { Authorization: `Bearer ${token}` } : {};
+  } catch {
+    return {};
+  }
+}
+
 async function getRouteFromServer(start, end) {
   const response = await fetch(apiUrl(ROUTE_API_PATH), {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
+      ...(await sessionHeaders()),
     },
     body: JSON.stringify({ start, end }),
   });

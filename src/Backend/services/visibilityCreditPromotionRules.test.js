@@ -25,10 +25,10 @@ test("Explore advert minimums match each placement", () => {
 test("Monime payment-code copy never claims a push was sent", () => {
   const instructions = getMonimePaymentInstructions({
     credits: 15,
-    phoneNumber: "+23279722036",
+    phoneNumber: "+23276000000",
     walletName: "Orange Money",
   });
-  assert.match(instructions.message, /secured to \+23279722036/i);
+  assert.match(instructions.message, /secured to \+23276000000/i);
   assert.match(instructions.message, /tap dial/i);
   assert.doesNotMatch(instructions.message, /we sent|prompt/i);
 });

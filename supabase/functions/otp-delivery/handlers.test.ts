@@ -276,6 +276,32 @@ test("verify: 5 wrong codes lock the attempt, even the right code is refused aft
   assert.ok(!calls.some((c) => c.url.endsWith("/auth/v1/verify")), "Supabase never called");
 });
 
+test("hook refuses numbers from countries with no route (no built-in default)", async () => {
+  const { deps, calls, store } = setup();
+  store.getRoute = async () => null;
+  const res = await handleSendSmsHook(await hookRequest("88212345678"), deps);
+  assert.equal(res.status, 400);
+  assert.equal(calls.length, 0, "nothing sent");
+});
+
+test("verify and fallback are limited per caller across many numbers", async () => {
+  const { deps, store } = setup();
+  const hits = new Map<string, number>();
+  store.rateLimit = async (bucket, subject, _w, max) => {
+    const key = `${bucket}|${subject}`;
+    const n = (hits.get(key) ?? 0) + 1;
+    hits.set(key, n);
+    return n <= max;
+  };
+  const ip = (path: string, body: unknown) => new Request(`https://x/otp-delivery/${path}`, { method: "POST", body: JSON.stringify(body), headers: { "x-forwarded-for": "203.0.113.9" } });
+  let last = 0;
+  for (let i = 0; i < 21; i += 1) {
+    last = (await handleVerify(ip("verify", { phone: `2327700${String(1000 + i)}`, token: "123456" }), deps)).status;
+  }
+  assert.equal(last, 429, "the 21st guess from one address in 10 minutes is refused");
+  assert.ok(hits.get("otp:verify:ip|203.0.113.9")! >= 21);
+});
+
 test("verify: parallel guesses are all counted", async () => {
   const { deps } = setup();
   await handleSendSmsHook(await hookRequest("23277000013"), deps);

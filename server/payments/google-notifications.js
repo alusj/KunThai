@@ -109,8 +109,14 @@ export default async function handler(req, res) {
     res.setHeader("Allow", "POST");
     return json(res, 405, { ok: false, message: "Method not allowed." });
   }
+  // Refuse every call until the shared token is set, so nobody can send
+  // forged notifications to an endpoint that was left open.
   const expected = process.env.GOOGLE_PLAY_RTDN_TOKEN;
-  if (expected && !tokenMatches(req.query?.token, expected)) return json(res, 401, { ok: false });
+  if (!expected) {
+    console.error("[Google Play notifications] GOOGLE_PLAY_RTDN_TOKEN is not set; refusing");
+    return json(res, 503, { ok: false });
+  }
+  if (!tokenMatches(req.query?.token, expected)) return json(res, 401, { ok: false });
 
   const notification = decodeDeveloperNotification(req.body);
   if (!notification) return json(res, 200, { ok: true, ignored: "unreadable" });

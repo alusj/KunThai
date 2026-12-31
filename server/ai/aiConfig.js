@@ -205,6 +205,19 @@ export const CACHE = {
   cleanupEvery: readNumber("AI_RESPONSE_CACHE_CLEANUP_EVERY", 200),
 };
 
+// KAI chat: the first answer to a short, stand-alone question (no history,
+// nothing from the screen, no selection, no form) depends only on the
+// question, the section and the person's role, so it is shared between
+// everyone who asks the same thing. That covers both a plain answer and the
+// tool KAI decides to call (e.g. "find rice under 50"); the live results the
+// tool fetches are never cached. Short TTL so rule or catalogue changes show
+// up the same day.
+export const ASSISTANT_CACHE = {
+  enabled: readFlag("AI_ASSISTANT_CACHE_ENABLED", true),
+  ttlSeconds: readNumber("AI_ASSISTANT_CACHE_TTL_SECONDS", 60 * 60 * 6),
+  maxMessageChars: readNumber("AI_ASSISTANT_CACHE_MAX_MESSAGE_CHARS", 280),
+};
+
 // Explicit Gemini context caching for the assistant's long, fixed prefix
 // (rules + tool declarations). Off by default: Gemini's implicit caching
 // already discounts a repeated prefix at no extra cost, while an explicit

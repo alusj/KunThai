@@ -1,11 +1,56 @@
+import { createClient } from "@supabase/supabase-js";
+
 import { handleCors } from "../server/cors.js";
+import { checkRateLimits, requestIp } from "../server/rateLimit.js";
+
+// Each route costs the OpenRouteService quota, so callers are limited. A
+// signed-in (or guest) session gets the normal allowance; a request with no
+// session (older app builds) gets a smaller one per IP. Over the limit, the
+// person still gets a straight-line route instead of an error.
+const ROUTE_TIMEOUT_MS = 8000;
+
+async function sessionUserId(req) {
+  const header = String(req.headers?.authorization || "");
+  const token = header.toLowerCase().startsWith("bearer ") ? header.slice(7).trim() : "";
+  const url = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
+  const key = process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!token || !url || !key) return "";
+  try {
+    const { data, error } = await createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } }).auth.getUser(token);
+    return error ? "" : String(data?.user?.id || "");
+  } catch {
+    return "";
+  }
+}
+
+function routeLimitRules(userId, ip) {
+  if (userId) {
+    return [
+      { bucket: "route:user:min", subject: userId, windowSeconds: 60, max: 30 },
+      { bucket: "route:user:day", subject: userId, windowSeconds: 86400, max: 400 },
+      { bucket: "route:ip:min", subject: ip, windowSeconds: 60, max: 90 },
+    ];
+  }
+  return [
+    { bucket: "route:anon-ip:min", subject: ip, windowSeconds: 60, max: 20 },
+    { bucket: "route:anon-ip:day", subject: ip, windowSeconds: 86400, max: 300 },
+  ];
+}
+
+function timedFetch(url, options = {}) {
+  return fetch(url, { ...options, signal: AbortSignal.timeout(ROUTE_TIMEOUT_MS) });
+}
 
 function json(res, status, payload) {
   return res.status(status).json(payload);
 }
 
 function hasValidPoint(point) {
-  return Number.isFinite(Number(point?.lat)) && Number.isFinite(Number(point?.lng));
+  if (point?.lat === null || point?.lat === undefined || point?.lng === null || point?.lng === undefined) return false;
+  if (point.lat === "" || point.lng === "") return false;
+  const lat = Number(point.lat);
+  const lng = Number(point.lng);
+  return Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
 }
 
 function normalizePoint(point) {
@@ -65,7 +110,7 @@ function normalizeOpenRouteFeature(feature) {
 async function getOpenRouteServiceRoute(apiKey, routeStart, routeEnd) {
   if (!apiKey) throw new Error("Missing OPENROUTESERVICE_KEY.");
 
-  const response = await fetch("https://api.openrouteservice.org/v2/directions/driving-car/geojson", {
+  const response = await timedFetch("https://api.openrouteservice.org/v2/directions/driving-car/geojson", {
     method: "POST",
     headers: {
       Authorization: apiKey,
@@ -96,7 +141,7 @@ async function getOsrmRoute(routeStart, routeEnd) {
     geometries: "geojson",
     steps: "false",
   });
-  const response = await fetch(
+  const response = await timedFetch(
     `https://router.project-osrm.org/route/v1/driving/${routeStart.lng},${routeStart.lat};${routeEnd.lng},${routeEnd.lat}?${params}`,
   );
   const data = await response.json().catch(() => null);
@@ -136,6 +181,12 @@ export default async function handler(req, res) {
 
   const routeStart = normalizePoint(start);
   const routeEnd = normalizePoint(end);
+
+  const limit = await checkRateLimits(routeLimitRules(await sessionUserId(req), requestIp(req)));
+  if (!limit.ok) {
+    res.setHeader("Retry-After", String(limit.retryAfterSeconds || 60));
+    return json(res, 200, { ...approximateRoute(routeStart, routeEnd), limited: true });
+  }
 
   const attempts = [
     () => getOpenRouteServiceRoute(apiKey, routeStart, routeEnd),

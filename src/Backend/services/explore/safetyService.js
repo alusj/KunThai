@@ -477,7 +477,7 @@ export async function moderateExplorePost({ body = "", media = {}, signal = unde
 
   // The token goes in the body: a very large one was refused as a header
   // (same as api/explore-video-fix).
-  const requestBody = JSON.stringify(postId ? { postId, accessToken: await currentAccessToken() } : { body, media });
+  const requestBody = JSON.stringify(postId ? { postId, accessToken: await currentAccessToken() } : { body, media, accessToken: await currentAccessToken() });
   let lastError = null;
 
   for (let attempt = 0; attempt < 2; attempt += 1) {

@@ -205,12 +205,12 @@ test("a payment code with a phone number does not also send a provider", async (
 
   try {
     const code = await createMonimePaymentCode(
-      { credits: 15, priceMinor: 2000, purchaseId: "p1", phoneNumber: "+23279722036", customerName: "Buyer" },
+      { credits: 15, priceMinor: 2000, purchaseId: "p1", phoneNumber: "+23276000000", customerName: "Buyer" },
       { apiUrl: "https://api.monime.test/v1", monimeAccessToken: "t", monimeSpaceId: "spc-1" },
     );
     assert.equal(code.id, "pmc-1");
     assert.equal(sent.length, 1);
-    assert.equal(sent[0].body.authorizedPhoneNumber, "+23279722036");
+    assert.equal(sent[0].body.authorizedPhoneNumber, "+23276000000");
     assert.equal("authorizedProviders" in sent[0].body, false);
   } finally {
     globalThis.fetch = originalFetch;
@@ -255,7 +255,7 @@ test("a Monime rejection carries its real reason and message, not a generic one"
   try {
     await assert.rejects(
       () => createMonimePaymentCode(
-        { credits: 15, priceMinor: 2000, purchaseId: "p3", phoneNumber: "+23279722036" },
+        { credits: 15, priceMinor: 2000, purchaseId: "p3", phoneNumber: "+23276000000" },
         { apiUrl: "https://api.monime.test/v1", monimeAccessToken: "t", monimeSpaceId: "spc-1" },
       ),
       (error) =>
@@ -316,7 +316,7 @@ test("a payment code carries an expiry the approval screen can count down", asyn
 
   try {
     const code = await createMonimePaymentCode(
-      { credits: 15, priceMinor: 2000, purchaseId: "p5", phoneNumber: "+23279722036" },
+      { credits: 15, priceMinor: 2000, purchaseId: "p5", phoneNumber: "+23276000000" },
       { apiUrl: "https://api.monime.test/v1", monimeAccessToken: "t", monimeSpaceId: "spc-1" },
     );
     assert.equal(code.expireTime, "2026-08-25T14:52:06Z");
