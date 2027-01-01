@@ -52,3 +52,18 @@ test("reads the caller IP from Vercel's headers first", () => {
   assert.equal(requestIp({ headers: { "x-forwarded-for": "1.1.1.1, 2.2.2.2" } }), "1.1.1.1");
   assert.equal(requestIp({ headers: {}, socket: { remoteAddress: "3.3.3.3" } }), "3.3.3.3");
 });
+
+test("failClosed refuses when the count can't be checked", async () => {
+  const rules = [{ bucket: "paid", subject: "all", windowSeconds: 60, max: 5 }];
+  const quiet = console.warn;
+  console.warn = () => {};
+  try {
+    for (const answer of [{ error: { code: "X" } }, new Error("down")]) {
+      assert.equal((await checkRateLimits(rules, { client: fakeClient([answer]), failClosed: true })).ok, false);
+    }
+    assert.equal((await checkRateLimits(rules, { client: null, failClosed: true })).ok, false);
+    assert.equal((await checkRateLimits(rules, { client: fakeClient([{ data: true }]), failClosed: true })).ok, true);
+  } finally {
+    console.warn = quiet;
+  }
+});

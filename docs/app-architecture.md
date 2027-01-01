@@ -22,7 +22,7 @@ The main backend is Supabase:
 
 Vercel serverless functions are used where secrets or server-side execution are required:
 
-- `api/route-directions.js`: protected OpenRouteService routing proxy.
+- `api/route-directions.js`: protected routing proxy (Mapbox live traffic when configured, OpenRouteService otherwise).
 - `api/moderate-post.js`: optional content moderation proxy using local text rules and Sightengine.
 - `api/ai.js`: KAI, the single entry point for every AI feature.
 - `api/privacy-request.js`: public privacy/data request intake.
@@ -615,6 +615,7 @@ Purpose:
 
 - Accepts POST requests with `start` and `end` lat/lng points.
 - Uses `OPENROUTESERVICE_KEY` server-side.
+- With `live: true`, a session and `MAPBOX_ACCESS_TOKEN` set, calls Mapbox traffic-aware directions first (see `docs/2027-01-01-mapbox-live-routes.md`).
 - Calls OpenRouteService driving directions.
 - Returns GeoJSON geometry, distance, and duration.
 

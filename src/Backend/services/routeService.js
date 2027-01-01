@@ -148,6 +148,19 @@ async function sessionHeaders() {
   }
 }
 
+// Whether the server has live (traffic-aware) routes. Unknown until it says;
+// after a "no" the app reuses saved routes as usual and asks again later.
+const LIVE_ROUTING_RECHECK_MS = 10 * 60 * 1000;
+// With live routes on, a slow connection gets this long before a road already
+// saved on the phone is shown instead.
+const LIVE_WAIT_WITH_SAVED_MS = 2500;
+let liveRoutingOffAt = 0;
+let liveRoutingOn = false;
+
+function mayAskForLiveRoute() {
+  return !liveRoutingOffAt || Date.now() - liveRoutingOffAt > LIVE_ROUTING_RECHECK_MS;
+}
+
 async function postRouteRequest(body) {
   return fetch(apiUrl(ROUTE_API_PATH), {
     method: "POST",
@@ -159,8 +172,13 @@ async function postRouteRequest(body) {
   });
 }
 
-async function getRouteFromServer(start, end) {
-  return parseRouteResponse(await postRouteRequest({ start, end }));
+async function getRouteFromServer(start, end, options = {}) {
+  const route = await parseRouteResponse(await postRouteRequest({ start, end, ...options }));
+  if (options.live && typeof route.liveRouting === "boolean") {
+    liveRoutingOn = route.liveRouting;
+    liveRoutingOffAt = route.liveRouting ? 0 : Date.now();
+  }
+  return route;
 }
 
 async function getRoutesFromOsrm(start, end, { alternatives = false } = {}) {
@@ -190,7 +208,21 @@ async function getRouteFromOsrm(start, end) {
   return (await getRoutesFromOsrm(start, end))[0];
 }
 
-export async function getRouteBetweenPoints(start, end) {
+// The answer, or null when it takes longer than `ms`.
+function answerWithin(promise, ms) {
+  let timer;
+  const tooLong = new Promise((resolve) => {
+    timer = setTimeout(() => resolve(null), ms);
+  });
+  return Promise.race([promise, tooLong]).finally(() => clearTimeout(timer));
+}
+
+// `live: true` asks for a route that knows the traffic right now (Mapbox, when
+// the server has it). Mapbox does not allow its routes to be cached or stored,
+// so those are never saved on the phone; every other route still is.
+// `heading` (degrees) is the way the vehicle is facing; `alternatives` also
+// returns the next best road.
+export async function getRouteBetweenPoints(start, end, { live = false, heading = null, alternatives = false } = {}) {
   if (!hasValidPoint(start) || !hasValidPoint(end)) {
     throw new Error("Start and destination are required");
   }
@@ -199,9 +231,29 @@ export async function getRouteBetweenPoints(start, end) {
   const normalizedEnd = normalizePoint(end);
   const cacheKey = routeCacheKey(normalizedStart, normalizedEnd);
   const cachedRoute = readCachedRoute(cacheKey);
+  // A saved road shows at once, as long as the server has not said that live
+  // routes are on: waiting for it would only slow down a poor connection.
+  if (cachedRoute && !(live && liveRoutingOn)) return cachedRoute;
+
+  const askLive = live && mayAskForLiveRoute();
+  if (askLive) {
+    const asking = getRouteFromServer(normalizedStart, normalizedEnd, {
+      live: true,
+      ...(typeof heading === "number" && Number.isFinite(heading) ? { heading } : {}),
+      ...(alternatives ? { alternatives: true } : {}),
+    })
+      .then((route) => (route.provider === "mapbox" ? route : storeCachedRoute(cacheKey, route)))
+      .catch((error) => {
+        console.warn("[KunThai Route Attempt Failed]", error);
+        return null;
+      });
+    const route = await (cachedRoute ? answerWithin(asking, LIVE_WAIT_WITH_SAVED_MS) : asking);
+    if (route) return route;
+  }
   if (cachedRoute) return cachedRoute;
 
-  const routeAttempts = [getRouteFromServer, getRouteFromOsrm];
+  // The server was just tried above for a live route.
+  const routeAttempts = askLive ? [getRouteFromOsrm] : [getRouteFromServer, getRouteFromOsrm];
 
   for (const attempt of routeAttempts) {
     try {
@@ -214,7 +266,7 @@ export async function getRouteBetweenPoints(start, end) {
   return storeCachedRoute(cacheKey, getApproximateRoute(normalizedStart, normalizedEnd));
 }
 
-export async function getRouteThroughPoints(points = []) {
+export async function getRouteThroughPoints(points = [], options = {}) {
   if (
     points.length < 2 ||
     points.some((point) => !hasValidPoint(point))
@@ -226,7 +278,7 @@ export async function getRouteThroughPoints(points = []) {
 
   const legs = await Promise.all(
     normalizedPoints.slice(0, -1).map(async (point, index) => {
-      const route = await getRouteBetweenPoints(point, normalizedPoints[index + 1]);
+      const route = await getRouteBetweenPoints(point, normalizedPoints[index + 1], options);
       return {
         ...route,
         from: normalizedPoints[index],
@@ -244,7 +296,17 @@ function joinLegs(legs) {
     return index === 0 ? legCoordinates : legCoordinates.slice(1);
   });
 
+  // Live traffic covers the trip only when every leg has it.
+  const live = legs.every((leg) => leg.provider === "mapbox" && leg.congestion && leg.segmentSeconds);
+
   return {
+    ...(live
+      ? {
+          provider: "mapbox",
+          congestion: legs.flatMap((leg) => leg.congestion),
+          segmentSeconds: legs.flatMap((leg) => leg.segmentSeconds),
+        }
+      : {}),
     geometry: {
       type: "LineString",
       coordinates,

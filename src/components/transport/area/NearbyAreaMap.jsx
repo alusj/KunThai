@@ -48,6 +48,17 @@ import { placeIconSvg, placeTypeForLocation } from "../../../Backend/services/ne
 import { mirrorForHeading, vehicleEmojiHtml, vehicleKindFor } from "../shared/vehiclePictures";
 import { arrivePin, clearRouteWaiting, prefersReducedMotion, setRouteLineShown, showRouteWaiting, startRouteReveal, stopRouteReveal } from "./routeReveal";
 import { revealDurationMs } from "./routeRevealPath";
+import {
+  LIVE_ROUTE_SETTINGS,
+  chooseFreshRoute,
+  congestionFeatures,
+  hasLiveTraffic,
+  isLiveRoute,
+  liveEtaSeconds,
+  shouldRefreshLiveRoute,
+  trafficOnRoute,
+  trafficSecondsLeft,
+} from "./liveRouteUpdates";
 import NetworkSignal from "./NetworkSignal";
 
 // Map data is kept on the phone (mapOfflineCache.js): the map opens at once
@@ -912,7 +923,10 @@ function getTrafficLevel(route, routeStatusKey) {
     return { label: t("urride.areaMap.tlRiskHigh"), detail: t("urride.areaMap.tlRiskHighDetail"), className: "bg-red-100 text-red-700" };
   }
 
-  if (routeStatusKey === "warning" || speedKmh < 13 || isPeakTime) {
+  // Real traffic on this route beats guessing from the hour and the speed.
+  const measuredTraffic = trafficOnRoute(route);
+  const looksSlow = measuredTraffic ? measuredTraffic === "slow" : speedKmh < 13 || isPeakTime;
+  if (routeStatusKey === "warning" || looksSlow) {
     return { label: t("urride.areaMap.tlSlow"), detail: t("urride.areaMap.tlSlowDetail"), className: "bg-yellow-100 text-yellow-700" };
   }
 
@@ -1392,6 +1406,7 @@ function clearRouteLayers(map) {
   if (!map) return;
   if (map && deferUntilStyleReady(map, "route", () => clearRouteLayers(map))) return;
   stopRouteReveal(map);
+  upsertCongestionLayer(map, null);
 
   if (map.getLayer("route-line")) map.removeLayer("route-line");
   if (map.getLayer("route-line-glow")) map.removeLayer("route-line-glow");
@@ -1464,11 +1479,36 @@ function upsertMeasurementPreviewLayer(map, coordinates) {
   });
 }
 
+// Slow stretches (Mapbox traffic) painted over the route line. Null clears them.
+function upsertCongestionLayer(map, route) {
+  if (!map) return;
+  if (deferUntilStyleReady(map, "congestion", () => upsertCongestionLayer(map, route))) return;
+  const data = congestionFeatures(route);
+  if (map.getSource("route-congestion")) {
+    map.getSource("route-congestion").setData(data);
+    return;
+  }
+  if (!data.features.length) return;
+  map.addSource("route-congestion", { type: "geojson", data });
+  map.addLayer({
+    id: "route-congestion-line",
+    type: "line",
+    source: "route-congestion",
+    layout: { "line-join": "round", "line-cap": "round" },
+    paint: {
+      "line-color": ["match", ["get", "level"], "severe", "#991b1b", "heavy", "#dc2626", "#f59e0b"],
+      "line-width": 7,
+    },
+  }, map.getLayer("route-traffic-ahead-glow") ? "route-traffic-ahead-glow" : undefined);
+}
+
 // `hidden`: the line goes on the map unseen, for routeReveal.js to uncover.
 function upsertRouteLayers(map, geometry, color = ROUTE_STATUS.correct.color, { hidden = false } = {}) {
   if (!map || !geometry) return;
   if (map && deferUntilStyleReady(map, "route", () => upsertRouteLayers(map, geometry, color, { hidden }))) return;
   stopRouteReveal(map);
+  // The old line's slow stretches go with it; the caller paints the new ones.
+  upsertCongestionLayer(map, null);
 
   const data = {
     type: "Feature",
@@ -1884,6 +1924,12 @@ export default function NearbyAreaMap({
   const otherRouteCardRef = useRef(null);
   const rerouteTimerRef = useRef(null);
   const lastRerouteAtRef = useRef(0);
+  // Live route updates: when and where the drawn route was last worked out,
+  // the distance left, and the trip's top speed (a vehicle or a walker).
+  const liveRouteFetchRef = useRef({ at: 0, position: null });
+  const remainingMetersRef = useRef(0);
+  const topSpeedRef = useRef(0);
+  const refreshLiveRouteRef = useRef(null);
   const arrivalReachedRef = useRef(false);
   const lastCameraMoveRef = useRef(0);
   const userLocationRef = useRef(initialCachedPosition);
@@ -2245,6 +2291,7 @@ export default function NearbyAreaMap({
   // every GPS tick.
   function publishLiveRouteProgress(remainingMeters) {
     if (arrivalReachedRef.current || !Number.isFinite(remainingMeters)) return;
+    remainingMetersRef.current = remainingMeters;
 
     const now = performance.now();
     if (now - lastProgressUiAtRef.current < NAV_MOVEMENT_SETTINGS.progressUiThrottleMs) return;
@@ -2252,12 +2299,19 @@ export default function NearbyAreaMap({
 
     const moving = liveSpeedRef.current >= NAV_MOVEMENT_SETTINGS.movingSpeedMps;
     if (moving) hasStartedMovingRef.current = true;
+    topSpeedRef.current = Math.max(topSpeedRef.current, liveSpeedRef.current);
 
     // Once the trip is underway, use the last confident moving speed so the ETA
     // stays steady through short stops (traffic lights, junctions) instead of
     // jumping around.
     const etaSpeed = Math.max(lastMovingSpeedRef.current, NAV_MOVEMENT_SETTINGS.minEtaSpeedMps);
-    const etaSeconds = hasStartedMovingRef.current ? remainingMeters / etaSpeed : null;
+    const etaSeconds = liveEtaSeconds({
+      // With live traffic the time is known before setting off, too.
+      trafficSeconds: trafficSecondsLeft(originalRouteRef.current, lastRouteSegmentIndexRef.current, smoothedPositionRef.current),
+      measuredSeconds: hasStartedMovingRef.current ? remainingMeters / etaSpeed : null,
+      started: hasStartedMovingRef.current,
+      topSpeedMps: topSpeedRef.current,
+    });
     const nextDistance = formatDistance(Math.max(0, remainingMeters));
     const nextDuration = etaSeconds != null ? formatDuration(etaSeconds) : t("urride.areaMap.etaPlaceholder");
 
@@ -2506,6 +2560,100 @@ export default function NearbyAreaMap({
     }, GPS_SETTINGS.rerouteConfirmMs);
   }
 
+  function liveHeading() {
+    return isTravellerMovingRef.current ? getUsableTravelBearing() : null;
+  }
+
+  function noteRouteFetched(position) {
+    liveRouteFetchRef.current = { at: Date.now(), position: position ? { lat: position.lat, lng: position.lng } : null };
+  }
+
+  // Still on the route: every few minutes ask again with the traffic as it is
+  // now. Usually only the time and the coloured stretches change; the line
+  // moves to another road only when that is clearly quicker.
+  async function refreshLiveRoute() {
+    const position = lastRawPositionRef.current;
+    const drawn = originalRouteRef.current;
+    const { at, position: fetchedFrom } = liveRouteFetchRef.current;
+    if (!mapRef.current || !position || !selectedLocation?.lat || !selectedLocation?.lng) return;
+    if (!shouldRefreshLiveRoute({
+      route: drawn,
+      now: Date.now(),
+      lastFetchedAt: at,
+      movedMeters: fetchedFrom ? distanceInMeters(fetchedFrom, position) : Infinity,
+      remainingMeters: remainingMetersRef.current,
+      visible: document.visibilityState === "visible",
+      moving: hasStartedMovingRef.current,
+      arrived: arrivalReachedRef.current,
+      // Never while the person is looking for, or looking at, another road.
+      busy: routeLoading || alternativeLoading || performance.now() < showOtherRouteUntilRef.current
+        || backgroundRerouteBusyRef.current || Boolean(rerouteTimerRef.current) || rescueActiveRef.current,
+      onRoute: routeStatusRef.current === "correct",
+      planned: hasOperatorRoutePlan,
+    })) return;
+
+    backgroundRerouteBusyRef.current = true;
+    noteRouteFetched(position);
+    const requestId = routeRequestIdRef.current;
+    const searchId = alternativeRouteRequestRef.current;
+    try {
+      const fresh = await getRouteBetweenPoints(position, selectedLocation, { live: true, heading: liveHeading(), alternatives: true });
+      // Arrived, left the route, or another route was picked meanwhile.
+      if (
+        requestId !== routeRequestIdRef.current || originalRouteRef.current !== drawn || !mapRef.current
+        || arrivalReachedRef.current || routeStatusRef.current !== "correct"
+      ) return;
+      // No live answer this time: the drawn route stays as it is.
+      if (!isLiveRoute(fresh)) return;
+      // "Find another route" was pressed meanwhile, or the road it found is
+      // still on the open card: that answer is the person's to use or leave.
+      const cardOpen = mapContainerRef.current?.parentElement?.querySelector(".area-route-sheet")?.dataset.snap !== "collapsed";
+      const choosing = alternativeRouteRequestRef.current !== searchId || Boolean(alternativeRouteRef.current && cardOpen);
+      const choice = chooseFreshRoute(fresh, routeCoordinatesRef.current, { mayChangeRoad: !choosing });
+      if (!choice) return;
+
+      const { route } = choice;
+      routeCoordinatesRef.current = route.geometry.coordinates;
+      originalRouteRef.current = route;
+      lastRouteSegmentIndexRef.current = 0;
+      upsertRouteLayers(mapRef.current, route.geometry, ROUTE_STATUS.correct.color);
+      upsertCongestionLayer(mapRef.current, route);
+      // On the same road, another road on offer stays on offer.
+      if (choice.changedRoad) forgetAlternativeRoute();
+      setRouteInfo((current) => current
+        ? {
+            ...current,
+            distance: formatDistance(route.distanceMeters),
+            totalMeters: route.distanceMeters,
+            remainingMeters: route.distanceMeters,
+            raw: route,
+          }
+        : current);
+      setTrafficInsight(getLiveTrafficInsight(trafficSnapshotsRef.current, route, "correct"));
+      evaluateTrafficAhead({ force: true });
+      if (choice.changedRoad) {
+        showToast(
+          choice.savedSeconds
+            ? t("urrideLiveRoute.fasterRoute", { minutes: Math.max(1, Math.round(choice.savedSeconds / 60)) })
+            : t("urrideLiveRoute.trafficRoute"),
+          "success",
+          { title: t("urride.areaMap.routeUpdated") },
+        );
+      }
+    } catch {
+      // The drawn route still works; the next refresh tries again.
+    } finally {
+      backgroundRerouteBusyRef.current = false;
+    }
+  }
+  refreshLiveRouteRef.current = refreshLiveRoute;
+
+  useEffect(() => {
+    if (!active || !routeVisible) return undefined;
+    const timer = window.setInterval(() => refreshLiveRouteRef.current?.(), LIVE_ROUTE_SETTINGS.checkEveryMs);
+    return () => window.clearInterval(timer);
+  }, [active, routeVisible]);
+
   // The traveller left the drawn route, maybe on purpose: another road can
   // lead to the same place. Work out the route from where they are, quietly,
   // without moving the camera or resetting the trip. The "wrong route" card
@@ -2522,8 +2670,8 @@ export default function NearbyAreaMap({
 
     try {
       const route = hasOperatorRoutePlan
-        ? await getRouteThroughPoints([position, operatorPickup, routeTarget])
-        : await getRouteBetweenPoints(position, routeTarget);
+        ? await getRouteThroughPoints([position, operatorPickup, routeTarget], { live: true })
+        : await getRouteBetweenPoints(position, routeTarget, { live: true, heading: liveHeading() });
       // A new destination (or a full redraw) started meanwhile.
       if (requestId !== routeRequestIdRef.current || !mapRef.current || arrivalReachedRef.current) return;
       const coordinates = route?.geometry?.coordinates || [];
@@ -2534,7 +2682,9 @@ export default function NearbyAreaMap({
       lastRouteSegmentIndexRef.current = 0;
       routeSnappedRef.current = false;
       rerouteFailedRef.current = false;
+      noteRouteFetched(position);
       upsertRouteLayers(mapRef.current, route.geometry, ROUTE_STATUS.correct.color);
+      upsertCongestionLayer(mapRef.current, route);
       forgetAlternativeRoute();
 
       routeStatusRef.current = "correct";
@@ -2805,6 +2955,7 @@ export default function NearbyAreaMap({
     routeStatusRef.current = "correct";
     setRouteStatusKey("correct");
     upsertRouteLayers(mapRef.current, route.geometry, ROUTE_STATUS.correct.color);
+    upsertCongestionLayer(mapRef.current, route);
     forgetAlternativeRoute();
     setRouteInfo((info) => ({
       ...info,
@@ -3492,6 +3643,7 @@ export default function NearbyAreaMap({
       hasStartedMovingRef.current = false;
       lastMovingSpeedRef.current = 0;
       liveSpeedRef.current = 0;
+      topSpeedRef.current = 0;
       lastProgressUiAtRef.current = 0;
       routeSnappedRef.current = false;
       // A new destination picked while standing still is a preview: the camera
@@ -3549,14 +3701,15 @@ export default function NearbyAreaMap({
       await waitForMapStyle(map);
 
       const route = hasOperatorRoutePlan
-        ? await getRouteThroughPoints([routeStart, operatorPickup, routeTarget])
-        : await getRouteBetweenPoints(routeStart, routeTarget);
+        ? await getRouteThroughPoints([routeStart, operatorPickup, routeTarget], { live: true })
+        : await getRouteBetweenPoints(routeStart, routeTarget, { live: true, heading: liveHeading() });
 
       if (cancelled) return;
       routeArrived = true;
 
       routeCoordinatesRef.current = route.geometry.coordinates || [];
       originalRouteRef.current = route;
+      noteRouteFetched(routeStart);
 
       // A new destination: the line goes on the map hidden and draws itself
       // from here to there (through the pickup). A redraw of the same route
@@ -3565,6 +3718,7 @@ export default function NearbyAreaMap({
       const revealing = isNewDestination && routeLine.length >= 2 && !prefersReducedMotion();
       const revealMs = revealDurationMs({ withPickup: hasOperatorRoutePlan });
       upsertRouteLayers(map, route.geometry, ROUTE_STATUS.correct.color, { hidden: revealing });
+      if (!revealing) upsertCongestionLayer(map, route);
 
       const bounds = boundsAroundPoints([
         ...(Array.isArray(route.geometry?.coordinates) ? route.geometry.coordinates : []),
@@ -3605,6 +3759,10 @@ export default function NearbyAreaMap({
           }
         }, ROUTE_REVEAL_DELAY_MS);
         const revealEnd = ROUTE_REVEAL_DELAY_MS + revealMs;
+        // Slow stretches show once the line is there, unless it was replaced.
+        scheduleCameraMove(() => {
+          if (originalRouteRef.current === route) upsertCongestionLayer(mapRef.current, route);
+        }, revealEnd + 100);
         // The card rises once the line is done; on a passenger's trip, after
         // the camera has closed in on the three points.
         scheduleCameraMove(() => setRouteCardHeld(false), revealEnd + (hasOperatorRoutePlan ? 1100 : 150));
@@ -3643,10 +3801,10 @@ export default function NearbyAreaMap({
         pickup: operatorPickup?.address || operatorPickup?.name,
         to: placeDisplayLabel(routeTarget),
         distance: formatDistance(route.distanceMeters),
-        // The ETA is intentionally withheld until movement is detected: the
-        // routing engine's static duration is not trustworthy for a live
+        // Without live traffic the ETA is withheld until movement is detected:
+        // the routing engine's static duration is not trustworthy for a live
         // traveller, so we compute it from real GPS speed instead.
-        duration: hasOperatorRoutePlan ? formatDuration(route.durationSeconds) : t("urride.areaMap.etaPlaceholder"),
+        duration: hasOperatorRoutePlan || hasLiveTraffic(route) ? formatDuration(route.durationSeconds) : t("urride.areaMap.etaPlaceholder"),
         legs: route.legs || [],
         routePlan: hasOperatorRoutePlan,
         totalMeters: route.distanceMeters,
@@ -4506,6 +4664,14 @@ export default function NearbyAreaMap({
                     {rescueLoading ? t("urride.areaMap.saveMeSearching") : t("urride.areaMap.saveMe")}
                   </button>
                 </div>
+              ) : null}
+
+              {routeInfo?.raw?.provider === "mapbox" ? (
+                <p className="mt-3 text-[11px] font-bold text-slate-500">
+                  {hasLiveTraffic(routeInfo.raw) ? `${t("urrideLiveRoute.liveTraffic")} ` : ""}
+                  <a href="https://www.mapbox.com/about/maps" target="_blank" rel="noreferrer" className="underline">© Mapbox</a>{" "}
+                  <a href="https://www.openstreetmap.org/about" target="_blank" rel="noreferrer" className="underline">© OpenStreetMap</a>
+                </p>
               ) : null}
 
               <RouteHealthLegend activeKey={routeError || routeLoading ? "" : routeStatusKey} />
