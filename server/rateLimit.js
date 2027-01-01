@@ -30,9 +30,10 @@ export function requestIp(req) {
  * Record one hit for each rule and answer whether all are within their limit.
  * rules: [{ bucket, subject, windowSeconds, max }]
  * Returns { ok: true } or { ok: false, retryAfterSeconds }.
+ * `failClosed`: refuse when the count can't be checked (for paid services).
  */
-export async function checkRateLimits(rules, { client = getAdminClient() } = {}) {
-  if (!client) return { ok: true, skipped: true };
+export async function checkRateLimits(rules, { client = getAdminClient(), failClosed = false } = {}) {
+  if (!client) return failClosed ? { ok: false, retryAfterSeconds: 60 } : { ok: true, skipped: true };
   for (const rule of rules) {
     if (!rule?.subject) continue;
     try {
@@ -43,12 +44,14 @@ export async function checkRateLimits(rules, { client = getAdminClient() } = {})
         p_max: Math.max(1, Math.round(rule.max)),
       });
       if (error) {
+        if (failClosed) return { ok: false, retryAfterSeconds: 60 };
         console.warn(`[rate-limit] ${rule.bucket} check unavailable (${error.code || "error"}); allowing`);
         continue;
       }
       if (data === false) return { ok: false, retryAfterSeconds: Math.min(rule.windowSeconds, 3600) };
     } catch {
-      // Network trouble: allow.
+      // Network trouble: allow, unless the caller said otherwise.
+      if (failClosed) return { ok: false, retryAfterSeconds: 60 };
     }
   }
   return { ok: true };
