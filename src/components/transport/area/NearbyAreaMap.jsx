@@ -2595,6 +2595,7 @@ export default function NearbyAreaMap({
     backgroundRerouteBusyRef.current = true;
     noteRouteFetched(position);
     const requestId = routeRequestIdRef.current;
+    const searchId = alternativeRouteRequestRef.current;
     try {
       const fresh = await getRouteBetweenPoints(position, selectedLocation, { live: true, heading: liveHeading(), alternatives: true });
       // Arrived, left the route, or another route was picked meanwhile.
@@ -2604,7 +2605,11 @@ export default function NearbyAreaMap({
       ) return;
       // No live answer this time: the drawn route stays as it is.
       if (!isLiveRoute(fresh)) return;
-      const choice = chooseFreshRoute(fresh, routeCoordinatesRef.current);
+      // "Find another route" was pressed meanwhile, or the road it found is
+      // still on the open card: that answer is the person's to use or leave.
+      const cardOpen = mapContainerRef.current?.parentElement?.querySelector(".area-route-sheet")?.dataset.snap !== "collapsed";
+      const choosing = alternativeRouteRequestRef.current !== searchId || Boolean(alternativeRouteRef.current && cardOpen);
+      const choice = chooseFreshRoute(fresh, routeCoordinatesRef.current, { mayChangeRoad: !choosing });
       if (!choice) return;
 
       const { route } = choice;

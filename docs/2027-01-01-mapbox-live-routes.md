@@ -11,6 +11,10 @@ Area View routes exactly as before.
   with the traffic at that moment (`area/liveRouteUpdates.js`). The line moves
   to another road only if that saves at least 1 minute and 8%, or if the drawn
   road is no longer among Mapbox's best two.
+- A road offered by "Find another route" is never taken away by a re-check
+  while its card is open or the search is running; only the times are updated.
+- A road saved on the phone shows at once until the server has said live routes
+  are on; after that a slow answer is waited for 2.5 seconds at most.
 - Off the route, the existing background reroute now uses live traffic and the
   direction of travel.
 - Slow stretches are painted amber or red. The arrival time uses live traffic;

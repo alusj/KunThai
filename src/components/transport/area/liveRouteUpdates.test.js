@@ -92,3 +92,23 @@ test("a country or road without traffic data never claims it", () => {
   assert.equal(trafficOnRoute(route), null);
   assert.equal(shouldRefreshLiveRoute({ route, now: 1e9, lastFetchedAt: 0, movedMeters: 900, remainingMeters: 9000, moving: true }), false);
 });
+
+test("an offered road is the person's to choose: only the drawn road's times change", () => {
+  const faster = live(east, 400, { alternatives: [live(north, 700)] });
+  const kept = chooseFreshRoute(faster, north, { mayChangeRoad: false });
+  assert.deepEqual([kept.changedRoad, kept.route.durationSeconds], [false, 700]);
+  assert.equal(chooseFreshRoute(live(east, 400), north, { mayChangeRoad: false }), null);
+});
+
+test("two different city-to-city roads are compared without holding up the phone", () => {
+  const road = (shift) => Array.from({ length: 15000 }, (_, i) => {
+    const f = i / 14999;
+    return [3.4 + f * 5.4 + 0.002 * Math.sin(i / 9), 6.5 + shift * Math.sin(Math.PI * f) + 0.001 * Math.cos(i / 7)];
+  });
+  const [drawn, other] = [road(0), road(0.12)];
+  const started = performance.now();
+  assert.equal(followsSameRoad(other, drawn), false);
+  assert.equal(followsSameRoad(drawn.slice(4000), drawn), true);
+  // Point against point this took about 17 seconds.
+  assert.ok(performance.now() - started < 3000);
+});

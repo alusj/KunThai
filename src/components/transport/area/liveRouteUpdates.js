@@ -58,15 +58,48 @@ function metersToSegment(point, a, b) {
   return Math.hypot(x(a) + along * dx, y(a) + along * dy);
 }
 
+// The stretches of a road filed by map square, so a point is compared with the
+// few beside it. Against every stretch, two different 300 km roads held the
+// phone for seconds.
+const SQUARE_METERS = 250;
+
+function roadSquares(line) {
+  const [lng0, lat0] = line[0];
+  const scale = Math.cos((lat0 * Math.PI) / 180) * 111320;
+  const column = (lng) => Math.floor(((((lng - lng0 + 540) % 360) + 360) % 360 - 180) * scale / SQUARE_METERS);
+  const row = (lat) => Math.floor(((lat - lat0) * 110540) / SQUARE_METERS);
+  const squares = new Map();
+  for (let index = 0; index < line.length - 1; index += 1) {
+    const [a, b] = [line[index], line[index + 1]];
+    const acrossLng = ((b[0] - a[0] + 540) % 360) - 180;
+    const steps = Math.max(1, Math.ceil(areaLocationDistanceMeters(toPoint(a), toPoint(b)) / (SQUARE_METERS / 2)));
+    for (let step = 0; step <= steps; step += 1) {
+      const key = `${column(a[0] + (acrossLng * step) / steps)}:${row(a[1] + ((b[1] - a[1]) * step) / steps)}`;
+      const filed = squares.get(key);
+      if (!filed) squares.set(key, [index]);
+      else if (filed[filed.length - 1] !== index) filed.push(index);
+    }
+  }
+  return (point) => {
+    const [x, y] = [column(point.lng), row(point.lat)];
+    for (let dx = -1; dx <= 1; dx += 1) {
+      for (let dy = -1; dy <= 1; dy += 1) {
+        for (const index of squares.get(`${x + dx}:${y + dy}`) || []) {
+          if (metersToSegment(point, line[index], line[index + 1]) <= LIVE_ROUTE_SETTINGS.sameRoadMeters) return true;
+        }
+      }
+    }
+    return false;
+  };
+}
+
 // Is `candidate` the road already drawn? Measured along its length (every
 // ~60 m), so one long straight counts for as much as many short bends.
 export function followsSameRoad(candidate = [], drawn = []) {
   if (candidate.length < 2 || drawn.length < 2) return false;
+  const isOnDrawnRoad = roadSquares(drawn);
   let total = 0;
   let near = 0;
-  // Both run the same way, so each search starts where the last one matched;
-  // a long route then costs one pass, not one pass per point.
-  let cursor = 0;
   for (let index = 0; index < candidate.length - 1; index += 1) {
     const [a, b] = [candidate[index], candidate[index + 1]];
     const acrossLng = ((b[0] - a[0] + 540) % 360) - 180;
@@ -75,15 +108,7 @@ export function followsSameRoad(candidate = [], drawn = []) {
       const fraction = (step + 0.5) / steps;
       const point = { lng: a[0] + acrossLng * fraction, lat: a[1] + (b[1] - a[1]) * fraction };
       total += 1;
-      const count = drawn.length - 1;
-      for (let offset = 0; offset < count; offset += 1) {
-        const segment = (cursor + offset) % count;
-        if (metersToSegment(point, drawn[segment], drawn[segment + 1]) <= LIVE_ROUTE_SETTINGS.sameRoadMeters) {
-          near += 1;
-          cursor = segment;
-          break;
-        }
-      }
+      if (isOnDrawnRoad(point)) near += 1;
     }
   }
   return near / total >= LIVE_ROUTE_SETTINGS.sameRoadRatio;
@@ -93,14 +118,16 @@ export function followsSameRoad(candidate = [], drawn = []) {
 // unless another is clearly quicker in the traffic right now; both times come
 // from the same fresh answer, so they compare fairly.
 // `savedSeconds` is null when the drawn road is no longer among the best.
-export function chooseFreshRoute(fresh, drawnCoordinates = []) {
+// `mayChangeRoad: false` (the person is looking at another road) only brings
+// the drawn road's own times up to date, or answers null without them.
+export function chooseFreshRoute(fresh, drawnCoordinates = [], { mayChangeRoad = true } = {}) {
   const options = [fresh, ...(fresh?.alternatives || [])].filter((route) => route?.geometry?.coordinates?.length >= 2);
   if (!options.length) return null;
   const best = options.reduce((a, b) => (b.durationSeconds < a.durationSeconds ? b : a));
   const current = options.find((route) => followsSameRoad(route.geometry.coordinates, drawnCoordinates));
-  if (!current) return { route: best, changedRoad: true, savedSeconds: null };
+  if (!current) return mayChangeRoad ? { route: best, changedRoad: true, savedSeconds: null } : null;
   const saving = current.durationSeconds - best.durationSeconds;
-  const worthIt = best !== current
+  const worthIt = mayChangeRoad && best !== current
     && saving >= LIVE_ROUTE_SETTINGS.minSavingSeconds
     && saving >= current.durationSeconds * LIVE_ROUTE_SETTINGS.minSavingRatio;
   return worthIt
