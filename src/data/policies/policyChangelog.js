@@ -2,6 +2,14 @@ import { legalConfig } from "../../config/legalConfig.js";
 
 export const policyChangelog = [
   {
+    id: "routes-live-traffic-v2-2",
+    date: "January 1, 2027",
+    version: "2.2",
+    effectiveDate: "January 1, 2027",
+    policiesAffected: ["Privacy Policy", "Transport Terms"],
+    summary: "Explained what route providers, including Mapbox, receive when you ask for a route, and added a road-safety reminder for routes and live traffic.",
+  },
+  {
     id: "current-features-v2-1",
     date: "October 27, 2026",
     version: "2.1",

@@ -40,11 +40,22 @@ not spend refreshes. If Mapbox has no route, OpenRouteService and OSRM follow.
 
 ## Before turning it on
 
-1. Get Mapbox's written answer on licensing. Product Terms (July 21, 2026)
-   1.2.2 requires an additional licence for apps "primarily intended for use
-   within vehicles", for development as well as production. Also confirm that
-   showing routes on a MapTiler/MapLibre map, a refresh every 3 minutes, and
-   the text attribution used here (the terms also name the Mapbox logo) are
-   acceptable.
-2. Add Mapbox to the privacy policy: route start and end points are sent to it.
-3. Add `MAPBOX_ACCESS_TOKEN` in Vercel (Production, Sensitive) and redeploy.
+Checked against the Product Terms of December 31, 2026.
+
+1. Licence: an account and a token need no licence, but 1.2.2 asks for an
+   additional one (testing included) when an app is "related to vehicle usage",
+   for example "primarily intended for use within vehicles". Ask Mapbox in
+   writing whether KunThai counts.
+2. Logo: 1.4.1 asks for the Mapbox logo as well as the text credit. Both are on
+   the route card (`area/LiveRouteCredit.jsx`) whenever the route is Mapbox's.
+   The files in `public/brand` are Mapbox's own and may not be restyled. The
+   brand page also asks for an icon's width of empty space around the logo; the
+   card gives less, so ask Mapbox whether this credit is enough.
+3. Showing Mapbox routes on a MapLibre map is fine: Mapbox's own MapLibre guide
+   does it.
+4. Privacy policy (1.12) and the road-safety notice the Directions API needs:
+   written 2027-01-01, policy version 2.2, in all 15 languages.
+5. Add `MAPBOX_ACCESS_TOKEN` in Vercel (Production, Sensitive) **last**: the next
+   push to `main` then turns live routes on for everyone. An account without a
+   payment card gets 10,000 Directions requests a month, so also set
+   `MAPBOX_DAILY_REQUEST_LIMIT` to 300.

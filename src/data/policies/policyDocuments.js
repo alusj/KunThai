@@ -260,6 +260,12 @@ export const policyDocuments = [
           "A parcel tracking link shows the pickup and drop-off points, the rider's name, vehicle type and plate, the rider's latest location while the parcel is on its way, and the drop-off code. Anyone who has the link can see this, so share it only with the receiver. The location is no longer shown once the delivery ends.",
         ],
       }),
+      section("maps-routes", "Maps, Routes, And Live Traffic", {
+        paragraphs: [
+          "When you ask for a route, KunThai sends your starting point, any stops, your destination, and, while you are moving, your direction of travel to route providers so they can work out the route. When live traffic is in use, Mapbox is one of these providers, and your route can be checked again every few minutes from your current position while you travel.",
+          "KunThai does not send route providers your name, phone number, email address, or KunThai account details. If the app has to ask a route provider directly, that provider also receives your IP address. Mapbox collects and uses the information it receives as described in its terms and in its privacy policy at www.mapbox.com/legal/privacy.",
+        ],
+      }),
       section("kai-assistant", "KAI Assistant And AI Features", {
         paragraphs: [
           "When you use KAI, the KunThai assistant, or another AI feature, KunThai sends your request and the context needed to answer it, such as the screen or form you are using, to an AI service provider that processes it for us.",
@@ -835,6 +841,7 @@ export const policyDocuments = [
         bullets: [
           "Bookings may require operator or transport-company acceptance.",
           "Estimated arrival times, prices, distance, and route information can change because of traffic, location accuracy, network conditions, or operator availability.",
+          "Routes, live traffic, and arrival times, including those from Mapbox, do not replace what you see on the road. Always follow traffic laws and road signs, even when they differ from the route shown.",
           "Cancellation rules, waiting time, and support outcomes may depend on the trip status and local rules.",
         ],
       }),

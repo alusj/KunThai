@@ -60,6 +60,7 @@ import {
   trafficSecondsLeft,
 } from "./liveRouteUpdates";
 import NetworkSignal from "./NetworkSignal";
+import LiveRouteCredit from "./LiveRouteCredit";
 
 // Map data is kept on the phone (mapOfflineCache.js): the map opens at once
 // after a restart and keeps working without a connection where it was used.
@@ -4666,13 +4667,7 @@ export default function NearbyAreaMap({
                 </div>
               ) : null}
 
-              {routeInfo?.raw?.provider === "mapbox" ? (
-                <p className="mt-3 text-[11px] font-bold text-slate-500">
-                  {hasLiveTraffic(routeInfo.raw) ? `${t("urrideLiveRoute.liveTraffic")} ` : ""}
-                  <a href="https://www.mapbox.com/about/maps" target="_blank" rel="noreferrer" className="underline">© Mapbox</a>{" "}
-                  <a href="https://www.openstreetmap.org/about" target="_blank" rel="noreferrer" className="underline">© OpenStreetMap</a>
-                </p>
-              ) : null}
+              {routeInfo?.raw?.provider === "mapbox" ? <LiveRouteCredit liveTraffic={hasLiveTraffic(routeInfo.raw)} /> : null}
 
               <RouteHealthLegend activeKey={routeError || routeLoading ? "" : routeStatusKey} />
 
