@@ -1,15 +1,3 @@
-export const locationCategories = [
-  "All",
-  "Fleets",
-  "Pickup",
-  "Shops",
-  "Schools",
-  "Markets",
-  "Emergency",
-  "Services",
-  "Community",
-];
-
 export const nearbyLocations = [];
 
 export const locationStatusStyles = {

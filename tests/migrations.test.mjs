@@ -822,3 +822,185 @@ test("answers from a notification run as the person, on their own phone, and nev
     await db.close();
   }
 });
+
+test("live routing: 100 free km once per person, credits taken once, distance counted only where there is traffic", async () => {
+  const db = new PGlite();
+  const [AMA, KOFI, AGAIN, GUEST] = [1, 2, 3, 4].map((n) => `0000000${n}-0000-4000-8000-000000000000`);
+  const id = (n) => `5000000${n}-0000-4000-8000-000000000000`;
+  const as = async (user, sql) => {
+    await db.exec(`begin; set local role authenticated; set local request.jwt.claim.sub = '${user}'`);
+    try {
+      const { rows } = await db.query(`select ${sql} as answer`);
+      await db.exec("commit");
+      return rows[0].answer;
+    } catch (error) {
+      await db.exec("rollback");
+      throw error;
+    }
+  };
+  const server = async (sql) => {
+    await db.exec("begin; set local role service_role");
+    const { rows } = await db.query(`select ${sql} as answer`);
+    await db.exec("commit");
+    return rows[0].answer;
+  };
+  const admit = (session, user = AMA) => server(`live_route_admit('${user}', '${session}')`);
+  const earlier = (session, time) => db.exec(`update live_route_sessions set started_at = now() - interval '${time}' where id = '${session}'`);
+  try {
+    await db.exec(`
+      create role anon; create role authenticated; create role service_role bypassrls;
+      create schema auth;
+      create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+      grant usage on schema auth to authenticated, service_role;
+      create table auth.users (id uuid primary key, email text, phone text, raw_user_meta_data jsonb, is_anonymous boolean default false);
+      create function kunthai_credit_identity_hashes(p_email text, p_phone text, p_meta jsonb) returns table (identity_kind text, identity_hash text)
+        language sql immutable as $$ select 'email', 'h:' || lower(p_email) where p_email is not null union all select 'phone', 'h:' || p_phone where p_phone is not null $$;
+      create table visibility_credit_wallets (user_id uuid primary key, balance integer not null);
+      create table spends (user_id uuid, amount integer, reference_type text, reference_id uuid);
+      create function spend_visibility_credits(p_amount integer, p_surface text default 'platform', p_reference_type text default null, p_reference_id uuid default null, p_metadata jsonb default '{}')
+        returns visibility_credit_wallets language plpgsql security definer as $$ declare w visibility_credit_wallets; begin
+          select * into w from visibility_credit_wallets where user_id = auth.uid() for update;
+          if coalesce(w.balance, 0) < p_amount then raise exception 'Not enough Visibility Credits. Available: %, required: %', coalesce(w.balance, 0), p_amount; end if;
+          update visibility_credit_wallets set balance = balance - p_amount where user_id = auth.uid() returning * into w;
+          insert into spends values (auth.uid(), p_amount, p_reference_type, p_reference_id); return w; end $$;
+      insert into auth.users (id, email, phone, is_anonymous) values ('${AMA}', 'ama@x.test', '+1', false), ('${KOFI}', 'kofi@x.test', null, false), ('${GUEST}', null, null, true);
+      insert into visibility_credit_wallets values ('${AMA}', 12);
+    `);
+    const file = readFileSync(new URL("20270117093700_live_route_kilometres.sql", directory), "utf8");
+    for (let round = 0; round < 2; round += 1) await db.exec(file);
+
+    // Applying the file switches nothing on.
+    assert.deepEqual(await as(AMA, "live_route_status()"), { available: false });
+    assert.deepEqual(await as(AMA, "live_route_turn_on()"), { available: false });
+    assert.equal((await admit(id(1))).reason, "off");
+    // A tester has it while nobody else does.
+    await db.exec(`update live_route_settings set testers = '{${KOFI}}'`);
+    assert.equal((await as(KOFI, "live_route_status()")).available, true);
+    assert.equal((await as(AMA, "live_route_status()")).available, false);
+
+    await db.exec("update live_route_settings set enabled = true, testers = '{}'");
+    assert.deepEqual(await as(GUEST, "live_route_status()"), { available: false });
+    const first = await as(AMA, "live_route_status()");
+    assert.deepEqual([first.on, first.meters_left, first.free_meters, first.credits, first.buying], [false, 0, 100000, 12, false]);
+    assert.equal((await admit(id(1))).reason, "off", "not before the person turned it on");
+    for (let round = 0; round < 2; round += 1) {
+      const on = await as(AMA, "live_route_turn_on()");
+      assert.deepEqual([on.on, on.meters_left, on.free_meters], [true, 100000, 0]);
+    }
+
+    // About one request for each km, and never for someone else's route.
+    for (let n = 0; n < 3; n += 1) assert.equal((await admit(id(1))).ok, true);
+    assert.equal((await admit(id(1))).reason, "wait");
+    await as(KOFI, "live_route_turn_on()");
+    assert.equal((await admit(id(1), KOFI)).reason, "off");
+
+    // No distance is used where the answer did not know the traffic.
+    await earlier(id(1), "10 minutes");
+    await server(`live_route_answered('${id(1)}', false)`);
+    assert.equal((await as(AMA, `live_route_progress('${id(1)}', 2000)`)).meters_left, 100000);
+    assert.equal((await admit(id(1))).ok, true);
+    await server(`live_route_answered('${id(1)}', true)`);
+    // A running total: the same number again takes nothing more.
+    assert.equal((await as(AMA, `live_route_progress('${id(1)}', 5000)`)).meters_left, 95000);
+    assert.equal((await as(AMA, `live_route_progress('${id(1)}', 5000)`)).meters_left, 95000);
+    assert.equal((await as(AMA, `live_route_progress('${id(1)}', 100)`)).meters_left, 95000);
+    assert.equal((await as(KOFI, `live_route_progress('${id(1)}', 9000)`)).meters_left, 100000, "only the person whose route it is");
+    // A GPS jump cannot take more than a fast car could have driven.
+    await admit(id(2));
+    await server(`live_route_answered('${id(2)}', true)`);
+    await earlier(id(2), "60 seconds");
+    assert.ok((await as(AMA, `live_route_progress('${id(2)}', 90000)`)).meters_left >= 95000 - 4600);
+
+    // Buying is its own switch; one tap is one purchase; no credits, no distance.
+    await assert.rejects(as(AMA, `live_route_buy(100000, '${id(7)}')`), /not open yet/);
+    await db.exec("update live_route_settings set buying = true; update live_route_wallets set meters_left = 1000");
+    await assert.rejects(as(AMA, `live_route_buy(5000, '${id(7)}')`), /distances shown/);
+    for (let round = 0; round < 2; round += 1) {
+      const bought = await as(AMA, `live_route_buy(200000, '${id(7)}')`);
+      assert.deepEqual([bought.meters_left, bought.credits], [201000, 2]);
+    }
+    await assert.rejects(as(AMA, `live_route_buy(100000, '${id(8)}')`), /Not enough Visibility Credits/);
+    assert.equal((await as(AMA, "live_route_status()")).meters_left, 201000);
+    assert.equal((await db.query("select count(*)::int as n from live_route_purchases")).rows[0].n, 1);
+    assert.deepEqual((await db.query("select amount, reference_type from spends")).rows, [{ amount: 10, reference_type: "live_route" }]);
+
+    // Used up: the balance stops at zero and no more requests go out.
+    await db.exec("update live_route_wallets set meters_left = 300");
+    await earlier(id(1), "20 minutes");
+    assert.equal((await as(AMA, `live_route_progress('${id(1)}', 9000)`)).meters_left, 0);
+    assert.equal((await admit(id(3))).reason, "no_distance");
+
+    // Opening many routes and driving none of them rests for the day.
+    for (let n = 0; n < 15; n += 1) assert.equal((await admit(`60000000-0000-4000-8000-0000000000${10 + n}`, KOFI)).ok, true);
+    assert.equal((await admit(id(4), KOFI)).reason, "resting");
+
+    // The same person on a new account does not get the free distance again.
+    await db.exec(`delete from auth.users where id = '${AMA}'; insert into auth.users (id, email, phone) values ('${AGAIN}', 'Ama@x.test', '+2')`);
+    assert.equal((await as(AGAIN, "live_route_status()")).free_meters, 0);
+    assert.equal((await as(AGAIN, "live_route_turn_on()")).meters_left, 0);
+
+    // Nobody reaches the tables or the server's functions from the app.
+    for (const sql of ["(select count(*) from live_route_wallets)", "(select count(*) from live_route_sessions)", `live_route_admit('${KOFI}', '${id(5)}')`, `live_route_is_open('${KOFI}')`]) {
+      await assert.rejects(as(KOFI, sql), /permission denied/);
+    }
+  } finally {
+    await db.close();
+  }
+});
+
+test("a trip's live route reaches only its driver and its passenger, and only while it is being worked on", async () => {
+  const db = new PGlite();
+  const [DRIVER, PASSENGER, OTHER, TRIP, LATER] = [1, 2, 3, 4, 5].map((n) => `0000000${n}-0000-4000-8000-000000000000`);
+  // What Realtime does as a phone joins: read and write one row, as that person.
+  const mayJoin = async (user, topic) => {
+    const allowed = [];
+    for (const sql of ["select count(*)::int as n from realtime.messages", "insert into realtime.messages (topic, extension) values (current_setting('realtime.topic'), 'broadcast') returning 1 as n"]) {
+      await db.exec(`begin; set local role authenticated; set local request.jwt.claim.sub = '${user}'; set local realtime.topic = '${topic}'`);
+      try {
+        allowed.push((await db.query(sql)).rows[0].n > 0);
+      } catch (error) {
+        assert.match(error.message, /row-level security/);
+        allowed.push(false);
+      }
+      await db.exec("rollback");
+    }
+    assert.equal(allowed[0], allowed[1], "listening and sending follow the same rule");
+    return allowed[0];
+  };
+  try {
+    await db.exec(`
+      create role anon; create role authenticated; create schema auth; create schema realtime;
+      create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+      create function realtime.topic() returns text language sql stable as $$ select nullif(current_setting('realtime.topic', true), '') $$;
+      create table realtime.messages (topic text, extension text);
+      alter table realtime.messages enable row level security;
+      grant usage on schema auth, realtime to authenticated; grant select, insert on realtime.messages to authenticated;
+      insert into realtime.messages values ('any', 'broadcast');
+      create table transport_operators (id integer primary key, user_id uuid);
+      create table transport_fleets (id integer primary key, operator_id integer);
+      create table transport_trips (id uuid primary key, fleet_id integer, passenger_id uuid, status text, scheduled_at timestamptz, operator_on_way_at timestamptz);
+      insert into transport_operators values (1, '${DRIVER}'); insert into transport_fleets values (1, 1);
+      insert into transport_trips values ('${TRIP}', 1, '${PASSENGER}', 'accepted', null, null), ('${LATER}', 1, '${PASSENGER}', 'accepted', now() + interval '3 days', null);
+    `);
+    const reminders = readFileSync(new URL("20261209150700_urride_scheduled_trip_reminders.sql", directory), "utf8");
+    await db.exec(reminders.match(/create or replace function public\.transport_trip_working_now\([\s\S]*?\$\$;/)[0]);
+    const file = readFileSync(new URL("20270118093700_trip_live_route_channel.sql", directory), "utf8");
+    for (let round = 0; round < 2; round += 1) await db.exec(file);
+
+    const topic = `trip-route:${TRIP}`;
+    assert.equal(await mayJoin(DRIVER, topic), true);
+    assert.equal(await mayJoin(PASSENGER, topic), true);
+    assert.equal(await mayJoin(OTHER, topic), false);
+    assert.equal(await mayJoin(PASSENGER, `trip-route:${LATER}`), false, "not days before the pickup");
+    for (const name of ["trip-route:", "trip-route:not-a-trip", `explore-user:${TRIP}`]) assert.equal(await mayJoin(DRIVER, name), false);
+    for (const status of ["requested", "completed", "cancelled"]) {
+      await db.exec(`update transport_trips set status = '${status}' where id = '${TRIP}'`);
+      assert.equal(await mayJoin(DRIVER, topic), false, status);
+      assert.equal(await mayJoin(PASSENGER, topic), false, status);
+    }
+    await db.exec(`update transport_trips set status = 'in_progress' where id = '${TRIP}'`);
+    assert.equal(await mayJoin(PASSENGER, topic), true);
+  } finally {
+    await db.close();
+  }
+});

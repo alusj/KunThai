@@ -1002,8 +1002,10 @@
     transition-timing-function: var(--kt-ease-emphasized);
   }
 
+  /* As tall as what it holds: two lines of text, or a live route's coloured
+     bar and credit, are never cut off. */
   .area-route-sheet[data-snap="collapsed"] {
-    max-height: 10.5rem;
+    max-height: 17rem;
   }
 
   .area-route-sheet[data-snap="half"] {
@@ -1042,6 +1044,8 @@
     display: flex;
     flex-direction: row-reverse;
     align-items: flex-end;
+    /* The same side in right-to-left languages, where the card stays left. */
+    direction: ltr;
   }
 
   .nearby-area-map .maplibregl-ctrl-bottom-left {

@@ -65,6 +65,7 @@ import { t as i18nText } from "../../../../i18n/index";
 import { uiText as translateUi, useI18n as useUiLocale } from "../../../../i18n/index.js";
 import { inlineErrorMessage, isConnectionFailure } from "../../../../Backend/services/friendlyErrorService";
 import { announceConnectionTrouble, whenOnline } from "../../../../Backend/services/networkService";
+import { OPEN_BUY_CREDITS_EVENT, takeBuyCreditsRequest } from "../../../../Backend/services/creditsDoor";
 
 const platformIcons = {
   facebook: FaFacebookF,
@@ -271,6 +272,19 @@ export default function ProfileHeaderCard({
     setBuyCreditsMethod("");
     setBuyCreditsOpen(true);
   }
+
+  // Another screen asked for the buying card (creditsDoor.js): the person's
+  // own profile answers, once its balance is there.
+  const answersBuyCredits = showVisibilityCredits && editable && !isSpace;
+  useEffect(() => {
+    if (!answersBuyCredits) return undefined;
+    const answer = () => {
+      if (takeBuyCreditsRequest()) openBuyCredits();
+    };
+    answer();
+    window.addEventListener(OPEN_BUY_CREDITS_EVENT, answer);
+    return () => window.removeEventListener(OPEN_BUY_CREDITS_EVENT, answer);
+  }, [answersBuyCredits]);
 
   function closeBuyCredits() {
     stopMomoPolling();

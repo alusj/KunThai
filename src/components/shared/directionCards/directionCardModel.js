@@ -25,6 +25,7 @@ export const DIRECTION_CARD_ORDER = [
   "urride-auto-hours",
   "urride-notifications",
   "area-sos",
+  "area-live",
   "area-lock",
   "area-focus",
   "area-add-location",

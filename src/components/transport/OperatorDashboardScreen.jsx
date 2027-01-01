@@ -634,6 +634,10 @@ export default function OperatorDashboardScreen({
           passengerName: passenger.name,
           pickup,
           dropoff,
+          // Already on board (or the parcel collected): straight to the end.
+          pickupDone: ["in_progress", "paused"].includes(passenger.status),
+          // Their own trip: the passenger sees this route live.
+          shareWithPassenger: OPERATOR_LIVE_TRIP_STATUSES.includes(passenger.status),
         },
       },
       { autoRoute: true },

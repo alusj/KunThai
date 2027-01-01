@@ -9,10 +9,16 @@
 // jurisdiction are NOT guessed here: the owner sets them through build-time
 // environment values (VITE_LEGAL_GOVERNING_LAW, VITE_LEGAL_DISPUTE_JURISDICTION).
 // While a value is empty, every screen hides the line that would show it.
-const env = (typeof import.meta !== "undefined" && import.meta.env) || {};
-
-function configured(name) {
-  return String(env[name] || "").trim();
+//
+// Exactly `import.meta.env.VITE_...`, so the build fills in that one value:
+// reading `import.meta.env` any other way copies every VITE_ setting into the
+// public files. The try only covers Node, where import.meta.env is undefined.
+function configured(read) {
+  try {
+    return String(read() || "").trim();
+  } catch {
+    return "";
+  }
 }
 
 export const legalConfig = {
@@ -23,9 +29,9 @@ export const legalConfig = {
   privacyEmail: "privacy@kunthai.app",
   copyrightEmail: "copyright@kunthai.app",
   lawEnforcementEmail: "legal@kunthai.app",
-  registeredAddress: configured("VITE_LEGAL_REGISTERED_ADDRESS") || "KAFT Limited, 26A Grassfield, Lumley, Freetown, Sierra Leone",
-  governingLaw: configured("VITE_LEGAL_GOVERNING_LAW"),
-  disputeJurisdiction: configured("VITE_LEGAL_DISPUTE_JURISDICTION"),
+  registeredAddress: configured(() => import.meta.env.VITE_LEGAL_REGISTERED_ADDRESS) || "KAFT Limited, 26A Grassfield, Lumley, Freetown, Sierra Leone",
+  governingLaw: configured(() => import.meta.env.VITE_LEGAL_GOVERNING_LAW),
+  disputeJurisdiction: configured(() => import.meta.env.VITE_LEGAL_DISPUTE_JURISDICTION),
   websiteUrl: "https://kunthai.app",
   deletionRequestUrl: "https://kunthai.app/policy-center/account-deletion",
   minimumAge: 13,

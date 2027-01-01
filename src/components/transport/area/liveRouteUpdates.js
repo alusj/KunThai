@@ -1,15 +1,18 @@
 // Live route updates in Area View: when to ask for fresh traffic, whether the
-// new answer is worth changing road for, the arrival time, and the slow
-// stretches coloured on the line. Only for routes that know the traffic
-// (provider "mapbox"); every other route behaves as before.
+// new answer is worth changing road for, and the arrival time. Only for routes
+// that know the traffic (provider "mapbox"); every other route behaves as
+// before. Its colours on the map: trafficFlightPlan.js.
 
 import { areaLocationDistanceMeters } from "./areaLocationTracking.js";
 
 export const LIVE_ROUTE_SETTINGS = {
   refreshMs: 3 * 60 * 1000,
   checkEveryMs: 15 * 1000,
-  // Parked: the same answer again is a request spent for nothing.
-  minMoveMeters: 30,
+  // About one request for each kilometre, so what live routes cost has a
+  // ceiling (live_route_admit counts the same way).
+  minMoveMeters: 1000,
+  // Live is on but this route came without it (Mapbox was busy): try again.
+  retryMs: 60 * 1000,
   // This close, there is no better road left to find.
   minRemainingMeters: 500,
   // Another road is taken only when it is clearly quicker.
@@ -34,14 +37,20 @@ export function hasLiveTraffic(route) {
   return isLiveRoute(route) && Boolean(route.congestion?.some((level) => level !== "unknown"));
 }
 
+// `live`: the person has live routing on. `ownRoad`: they chose this road
+// over the one live routing gave, so it is not changed for them.
+// `mayRetry`: no pause is running after an earlier refusal (routeService.js).
 export function shouldRefreshLiveRoute({
-  route, now, lastFetchedAt, movedMeters, remainingMeters,
-  visible = true, moving = false, arrived = false, busy = false, onRoute = true, planned = false,
+  route, live = false, now, lastFetchedAt, movedMeters, remainingMeters,
+  visible = true, moving = false, arrived = false, busy = false, onRoute = true, ownRoad = false, mayRetry = true,
 }) {
-  if (!hasLiveTraffic(route) || !visible || !moving || arrived || busy || !onRoute || planned) return false;
-  return now - lastFetchedAt >= LIVE_ROUTE_SETTINGS.refreshMs
-    && movedMeters >= LIVE_ROUTE_SETTINGS.minMoveMeters
-    && remainingMeters >= LIVE_ROUTE_SETTINGS.minRemainingMeters;
+  if (!live || !visible || arrived || busy || !onRoute || ownRoad) return false;
+  if (remainingMeters < LIVE_ROUTE_SETTINGS.minRemainingMeters) return false;
+  const waited = now - lastFetchedAt;
+  if (!isLiveRoute(route)) return mayRetry && waited >= LIVE_ROUTE_SETTINGS.retryMs;
+  // The traffic is not known here: asking again would change nothing.
+  if (!hasLiveTraffic(route) || !moving) return false;
+  return waited >= LIVE_ROUTE_SETTINGS.refreshMs && movedMeters >= LIVE_ROUTE_SETTINGS.minMoveMeters;
 }
 
 const toPoint = ([lng, lat]) => ({ lat, lng });
@@ -157,30 +166,6 @@ export function liveEtaSeconds({ trafficSeconds, measuredSeconds, started, topSp
   if (trafficSeconds == null) return measuredSeconds;
   if (!started || topSpeedMps >= LIVE_ROUTE_SETTINGS.vehicleSpeedMps) return trafficSeconds;
   return measuredSeconds;
-}
-
-const SLOW_LEVELS = new Set(["moderate", "heavy", "severe"]);
-
-export function congestionFeatures(route) {
-  const coordinates = route?.geometry?.coordinates || [];
-  const levels = route?.congestion;
-  const features = [];
-  if (isLiveRoute(route) && levels?.length === coordinates.length - 1) {
-    for (let index = 0; index < levels.length; index += 1) {
-      const level = levels[index];
-      if (!SLOW_LEVELS.has(level)) continue;
-      if (index > 0 && levels[index - 1] === level) {
-        features[features.length - 1].geometry.coordinates.push(coordinates[index + 1]);
-      } else {
-        features.push({
-          type: "Feature",
-          properties: { level },
-          geometry: { type: "LineString", coordinates: [coordinates[index], coordinates[index + 1]] },
-        });
-      }
-    }
-  }
-  return { type: "FeatureCollection", features };
 }
 
 // "slow" when a real part of the trip is in heavy traffic, "normal" when it is

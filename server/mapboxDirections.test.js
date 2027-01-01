@@ -22,6 +22,13 @@ test("the request is traffic-aware, longitude first, and sets off the way the ve
   assert.equal(new URL(buildMapboxUrl({ token: "tok", start, end })).searchParams.has("bearings"), false);
 });
 
+test("a pickup on the way is one request, with one bearing entry for each place", () => {
+  const url = new URL(buildMapboxUrl({ token: "tok", start, via: [{ lat: 8.47, lng: -13.21 }], end, heading: 90, alternatives: true }));
+  assert.equal(url.pathname, "/directions/v5/mapbox/driving-traffic/-13.23,8.48;-13.21,8.47;-13.2,8.46");
+  assert.equal(url.searchParams.get("bearings"), "90,60;;");
+  assert.equal(url.searchParams.get("alternatives"), "false");
+});
+
 test("a route carries traffic only when it matches the line", () => {
   const good = normalizeMapboxRoute(route);
   assert.deepEqual(good.congestion, ["low", "severe"]);
@@ -54,8 +61,8 @@ test("errors never contain the token", async () => {
 });
 
 test("the daily limit has a safe default", () => {
-  assert.equal(mapboxDailyLimit({}), 3000);
-  assert.equal(mapboxDailyLimit({ MAPBOX_DAILY_REQUEST_LIMIT: "" }), 3000);
-  assert.equal(mapboxDailyLimit({ MAPBOX_DAILY_REQUEST_LIMIT: "abc" }), 3000);
+  assert.equal(mapboxDailyLimit({}), 300);
+  assert.equal(mapboxDailyLimit({ MAPBOX_DAILY_REQUEST_LIMIT: "" }), 300);
+  assert.equal(mapboxDailyLimit({ MAPBOX_DAILY_REQUEST_LIMIT: "abc" }), 300);
   assert.equal(mapboxDailyLimit({ MAPBOX_DAILY_REQUEST_LIMIT: "500" }), 500);
 });

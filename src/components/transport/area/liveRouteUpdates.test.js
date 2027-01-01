@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  LIVE_ROUTE_SETTINGS, chooseFreshRoute, congestionFeatures, followsSameRoad, hasLiveTraffic, liveEtaSeconds,
+  LIVE_ROUTE_SETTINGS, chooseFreshRoute, followsSameRoad, hasLiveTraffic, liveEtaSeconds,
   shouldRefreshLiveRoute, trafficOnRoute, trafficSecondsLeft,
 } from "./liveRouteUpdates.js";
 
@@ -13,13 +13,21 @@ const live = (coordinates, durationSeconds, extra = {}) => ({
   congestion: coordinates.slice(1).map(() => "low"), ...extra,
 });
 
-test("refresh waits for its time, movement and a live route", () => {
-  const ready = { route: live(north, 600), now: 1e6, lastFetchedAt: 1e6 - LIVE_ROUTE_SETTINGS.refreshMs, movedMeters: 200, remainingMeters: 3000, moving: true };
+test("fresh traffic waits for its time and about a kilometre of new ground", () => {
+  const ready = { route: live(north, 600), live: true, now: 1e6, lastFetchedAt: 1e6 - LIVE_ROUTE_SETTINGS.refreshMs, movedMeters: 1200, remainingMeters: 3000, moving: true };
   assert.equal(shouldRefreshLiveRoute(ready), true);
   for (const change of [
-    { lastFetchedAt: 1e6 - 1000 }, { movedMeters: 5 }, { remainingMeters: 200 }, { moving: false }, { visible: false },
-    { arrived: true }, { busy: true }, { onRoute: false }, { planned: true }, { route: { geometry: {} } },
+    { live: false }, { lastFetchedAt: 1e6 - 1000 }, { movedMeters: 900 }, { remainingMeters: 200 }, { moving: false }, { visible: false },
+    { arrived: true }, { busy: true }, { onRoute: false }, { ownRoad: true }, { route: { ...live(north, 600), congestion: undefined } },
   ]) assert.equal(shouldRefreshLiveRoute({ ...ready, ...change }), false, JSON.stringify(change));
+});
+
+test("a normal route is tried again as a live one, unless a pause is running", () => {
+  const normal = { route: { geometry: {} }, live: true, now: 1e6, lastFetchedAt: 1e6 - LIVE_ROUTE_SETTINGS.retryMs, movedMeters: 0, remainingMeters: 3000 };
+  assert.equal(shouldRefreshLiveRoute(normal), true);
+  assert.equal(shouldRefreshLiveRoute({ ...normal, mayRetry: false }), false);
+  assert.equal(shouldRefreshLiveRoute({ ...normal, live: false }), false);
+  assert.equal(shouldRefreshLiveRoute({ ...normal, lastFetchedAt: 1e6 - 1000 }), false);
 });
 
 test("the same road is recognised from further along it, another road is not", () => {
@@ -52,13 +60,6 @@ test("drivers get the traffic time, walkers their own pace, other routes as befo
   assert.equal(liveEtaSeconds({ ...base, topSpeedMps: 1.4 }), 2000);
   assert.equal(liveEtaSeconds({ ...base, started: false, measuredSeconds: null, topSpeedMps: 0 }), 300);
   assert.equal(liveEtaSeconds({ ...base, trafficSeconds: null, measuredSeconds: null }), null);
-});
-
-test("neighbouring slow stretches join; clear and unknown ones are left out", () => {
-  const { features } = congestionFeatures(live(north, 1, { congestion: ["heavy", "heavy", "unknown"] }));
-  assert.equal(features.length, 1);
-  assert.equal(features[0].geometry.coordinates.length, 3);
-  assert.equal(congestionFeatures(null).features.length, 0);
 });
 
 test("traffic is only called slow or normal when it is known", () => {

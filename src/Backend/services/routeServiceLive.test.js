@@ -1,74 +1,112 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { getRouteBetweenPoints } from "./routeService.js";
+import { getRouteBetweenPoints, getRouteThroughPoints, resumeLiveRoutes } from "./routeService.js";
 
-test("Mapbox routes are never saved; once live routes are off, saved ones are reused", async () => {
+const SESSION = "50000000-0000-4000-8000-000000000001";
+const at = (n) => ({ lat: n, lng: n });
+
+// The phone's storage and the route server, both pretend.
+async function withServer(run) {
   const values = new Map();
-  globalThis.localStorage = { getItem: (key) => values.get(key) ?? null, setItem: (key, value) => values.set(key, String(value)) };
   const realFetch = globalThis.fetch;
-  const bodies = [];
-  let extra = { provider: "mapbox", liveRouting: true };
+  const realNow = Date.now;
+  const world = { values, bodies: [], answer: {}, slow: false, later: (ms) => { Date.now = () => realNow() + ms; } };
+  globalThis.localStorage = { getItem: (key) => values.get(key) ?? null, setItem: (key, value) => values.set(key, String(value)) };
   globalThis.fetch = async (_url, init) => {
-    bodies.push(JSON.parse(init.body));
-    return { ok: true, json: async () => ({ geometry: { type: "LineString", coordinates: [[1, 1], [2, 2]] }, distanceMeters: 5, durationSeconds: 5, ...extra }) };
+    const body = JSON.parse(init.body);
+    world.bodies.push(body);
+    if (world.slow && body.live) await new Promise((resolve) => { world.answerNow = resolve; });
+    const road = { geometry: { type: "LineString", coordinates: [[1, 1], [2, 2]] }, distanceMeters: 5, durationSeconds: 5 };
+    const extra = body.live ? world.answer : {};
+    return { ok: true, json: async () => ({ ...(body.via && extra.liveRouting !== true ? {} : road), ...extra }) };
   };
-  const ask = () => getRouteBetweenPoints({ lat: 1, lng: 1 }, { lat: 2, lng: 2 }, { live: true, heading: 90 });
+  resumeLiveRoutes();
   try {
-    await ask();
-    await ask();
-    assert.equal(bodies.length, 2);
-    assert.equal(bodies[0].heading, 90);
-    assert.equal(values.size, 0);
-    extra = { liveRouting: false };
-    await ask();
-    await ask();
-    assert.equal(bodies.length, 3);
-    assert.equal(values.size, 1);
+    await run(world);
   } finally {
     globalThis.fetch = realFetch;
+    Date.now = realNow;
     delete globalThis.localStorage;
   }
-});
+}
+const ON = { provider: "mapbox", liveRouting: true };
 
-test("a saved road shows at once on slow internet; with live routes on, after a short wait", async () => {
-  const values = new Map();
-  globalThis.localStorage = { getItem: (key) => values.get(key) ?? null, setItem: (key, value) => values.set(key, String(value)) };
-  const realFetch = globalThis.fetch;
-  let asked = 0;
-  let answer = { liveRouting: false };
-  let slow = false;
-  globalThis.fetch = (_url, init) => {
-    asked += 1;
-    const reply = { ok: true, json: async () => ({ geometry: { type: "LineString", coordinates: [[3, 3], [4, 4]] }, distanceMeters: 9, durationSeconds: 9, ...answer }) };
-    return slow && JSON.parse(init.body).live ? new Promise(() => {}) : Promise.resolve(reply);
+test("only a trip with live routing on asks for a live route, and it is never saved", () => withServer(async (world) => {
+  world.answer = ON;
+  await getRouteBetweenPoints(at(1), at(2), { session: SESSION, heading: 90 });
+  await getRouteBetweenPoints(at(1), at(2), { session: SESSION, heading: 90 });
+  assert.equal(world.bodies.length, 2);
+  assert.deepEqual([world.bodies[0].live, world.bodies[0].session, world.bodies[0].heading], [true, SESSION, 90]);
+  assert.equal(world.values.size, 0);
+  await getRouteBetweenPoints(at(1), at(2));
+  assert.equal(world.bodies[2].live, undefined);
+  assert.equal(world.values.size, 1);
+}));
+
+test("after a no, the app waits before asking again, and says why meanwhile", () => withServer(async (world) => {
+  const heard = [];
+  const ask = (to) => getRouteBetweenPoints(at(1), at(to), { session: SESSION, onLiveAnswer: (answer) => heard.push(answer) });
+  world.answer = { liveRouting: false, liveReason: "no_distance" };
+  await ask(2);
+  await ask(3);
+  assert.deepEqual(world.bodies.map((body) => Boolean(body.live)), [true, false]);
+  assert.deepEqual(heard, [{ ok: false, reason: "no_distance" }, { ok: false, reason: "no_distance" }]);
+  // Distance was added: asked again at once.
+  resumeLiveRoutes();
+  world.answer = ON;
+  await ask(4);
+  assert.deepEqual([world.bodies[2].live, heard[2].ok], [true, true]);
+}));
+
+test("when Mapbox fails (a 429), each wait is longer, then it is tried again", () => withServer(async (world) => {
+  world.answer = { liveRouting: false, liveReason: "failed" };
+  let n = 10;
+  const asksLive = async () => {
+    world.bodies.length = 0;
+    await getRouteBetweenPoints(at(1), at(n += 1), { session: SESSION });
+    return Boolean(world.bodies[0].live);
   };
-  const ask = (live = true) => getRouteBetweenPoints({ lat: 3, lng: 3 }, { lat: 4, lng: 4 }, { live });
-  try {
-    await ask(false); // saved by an ordinary request
-    slow = true;
-    const before = asked;
-    assert.equal((await ask()).distanceMeters, 9);
-    assert.equal(asked, before, "the server was not waited for");
+  assert.equal(await asksLive(), true);
+  assert.equal(await asksLive(), false);
+  world.later(61_000);
+  assert.equal(await asksLive(), true);
+  world.later(61_000 + 90_000);
+  assert.equal(await asksLive(), false, "the second wait is two minutes");
+  world.later(61_000 + 125_000);
+  assert.equal(await asksLive(), true);
+}));
 
-    // Another trip tells the app that live routes are on.
-    slow = false;
-    answer = { provider: "mapbox", liveRouting: true };
-    const now = Date.now;
-    Date.now = () => now() + 11 * 60 * 1000;
-    try {
-      await getRouteBetweenPoints({ lat: 5, lng: 5 }, { lat: 6, lng: 6 }, { live: true });
-      assert.equal((await ask()).provider, "mapbox", "live first once it is on");
-      slow = true;
-      const started = performance.now();
-      const route = await ask();
-      assert.equal(route.provider, undefined);
-      assert.ok(performance.now() - started < 4000);
-    } finally {
-      Date.now = now;
-    }
-  } finally {
-    globalThis.fetch = realFetch;
-    delete globalThis.localStorage;
-  }
-});
+test("a saved road shows at once; with live routing on, after a short wait", () => withServer(async (world) => {
+  await getRouteBetweenPoints(at(3), at(4));
+  const before = world.bodies.length;
+  assert.equal((await getRouteBetweenPoints(at(3), at(4))).distanceMeters, 5);
+  assert.equal(world.bodies.length, before);
+  world.slow = true;
+  world.answer = ON;
+  const started = performance.now();
+  const heard = [];
+  const route = await getRouteBetweenPoints(at(3), at(4), { session: SESSION, onLiveAnswer: (answer) => heard.push(answer) });
+  assert.equal(route.provider, undefined);
+  assert.ok(performance.now() - started < 4000);
+  // The live route came late: it is handed over, not lost.
+  world.answerNow();
+  await new Promise((resolve) => { setTimeout(resolve, 20); });
+  assert.equal(heard[0].lateRoute.provider, "mapbox");
+}));
+
+test("a trip with a pickup is one live request; without a live route its parts are found as before", () => withServer(async (world) => {
+  const points = [at(21), at(22), at(23)];
+  world.answer = { ...ON, legs: [{ distanceMeters: 2, durationSeconds: 2 }, { distanceMeters: 3, durationSeconds: 3 }] };
+  const live = await getRouteThroughPoints(points, { session: SESSION });
+  assert.equal(world.bodies.length, 1);
+  assert.deepEqual(world.bodies[0].via, [at(22)]);
+  assert.deepEqual([live.provider, live.legs.length], ["mapbox", 2]);
+
+  world.bodies.length = 0;
+  world.answer = { liveRouting: false, liveReason: "wait" };
+  const heard = [];
+  const plain = await getRouteThroughPoints(points, { session: SESSION, onLiveAnswer: (answer) => heard.push(answer.reason) });
+  assert.deepEqual(world.bodies.map((body) => Boolean(body.live)), [true, false, false]);
+  assert.deepEqual([plain.provider, plain.legs.length, heard], [undefined, 2, ["wait"]]);
+}));

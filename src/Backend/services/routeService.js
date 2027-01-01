@@ -1,4 +1,5 @@
 import { apiUrl } from "../lib/apiUrl.js";
+import { formatRoadDistance } from "../utils/distanceUnits.js";
 import { chooseAnotherRoute, lineAhead, lineLength, splitLine, spotsToAvoid } from "./anotherRoute.js";
 
 const ROUTE_API_PATH = "/api/route-directions";
@@ -148,17 +149,34 @@ async function sessionHeaders() {
   }
 }
 
-// Whether the server has live (traffic-aware) routes. Unknown until it says;
-// after a "no" the app reuses saved routes as usual and asks again later.
-const LIVE_ROUTING_RECHECK_MS = 10 * 60 * 1000;
-// With live routes on, a slow connection gets this long before a road already
-// saved on the phone is shown instead.
+// Live (traffic-aware) routes: when the server says no, how long before asking
+// again, by its reason (server/liveRouting.js). Failures wait longer each time.
+const LIVE_PAUSE_MS = { off: 10 * 60_000, no_distance: 10 * 60_000, resting: 60 * 60_000, wait: 45_000, failed: 60_000 };
+const LIVE_PAUSE_LIMIT_MS = 10 * 60_000;
+// A slow connection gets this long before a road already saved on the phone is
+// shown instead of the live one.
 const LIVE_WAIT_WITH_SAVED_MS = 2500;
-let liveRoutingOffAt = 0;
-let liveRoutingOn = false;
+let livePause = { until: 0, reason: "", failures: 0 };
 
-function mayAskForLiveRoute() {
-  return !liveRoutingOffAt || Date.now() - liveRoutingOffAt > LIVE_ROUTING_RECHECK_MS;
+/** Ask for live routes again at once (distance was added, or turned on). */
+export function resumeLiveRoutes() {
+  livePause = { until: 0, reason: "", failures: 0 };
+}
+
+/** False while a refusal is being waited out. */
+export function mayAskForLiveRoute() {
+  return Date.now() >= livePause.until;
+}
+
+function noteLiveAnswer(route) {
+  if (route.liveRouting === true) {
+    resumeLiveRoutes();
+    return;
+  }
+  const reason = LIVE_PAUSE_MS[route.liveReason] ? route.liveReason : "off";
+  const failures = reason === "failed" ? livePause.failures + 1 : 0;
+  const pauseMs = reason === "failed" ? Math.min(LIVE_PAUSE_LIMIT_MS, LIVE_PAUSE_MS.failed * 2 ** (failures - 1)) : LIVE_PAUSE_MS[reason];
+  livePause = { until: Date.now() + pauseMs, reason, failures };
 }
 
 async function postRouteRequest(body) {
@@ -173,11 +191,10 @@ async function postRouteRequest(body) {
 }
 
 async function getRouteFromServer(start, end, options = {}) {
-  const route = await parseRouteResponse(await postRouteRequest({ start, end, ...options }));
-  if (options.live && typeof route.liveRouting === "boolean") {
-    liveRoutingOn = route.liveRouting;
-    liveRoutingOffAt = route.liveRouting ? 0 : Date.now();
-  }
+  const response = await postRouteRequest({ start, end, ...options });
+  // With places on the way, "no live route" comes without a road.
+  const route = options.via && response.ok ? await response.json() : await parseRouteResponse(response);
+  if (options.live) noteLiveAnswer(route);
   return route;
 }
 
@@ -217,12 +234,13 @@ function answerWithin(promise, ms) {
   return Promise.race([promise, tooLong]).finally(() => clearTimeout(timer));
 }
 
-// `live: true` asks for a route that knows the traffic right now (Mapbox, when
-// the server has it). Mapbox does not allow its routes to be cached or stored,
+// `session` (live routing is on for this trip) asks for a route that knows the
+// traffic right now. Mapbox does not allow its routes to be cached or stored,
 // so those are never saved on the phone; every other route still is.
 // `heading` (degrees) is the way the vehicle is facing; `alternatives` also
-// returns the next best road.
-export async function getRouteBetweenPoints(start, end, { live = false, heading = null, alternatives = false } = {}) {
+// returns the next best road. `onLiveAnswer` hears { ok, reason }, and
+// `lateRoute` when a live route came after a saved road was already shown.
+export async function getRouteBetweenPoints(start, end, { session = "", heading = null, alternatives = false, onLiveAnswer } = {}) {
   if (!hasValidPoint(start) || !hasValidPoint(end)) {
     throw new Error("Start and destination are required");
   }
@@ -231,24 +249,32 @@ export async function getRouteBetweenPoints(start, end, { live = false, heading 
   const normalizedEnd = normalizePoint(end);
   const cacheKey = routeCacheKey(normalizedStart, normalizedEnd);
   const cachedRoute = readCachedRoute(cacheKey);
-  // A saved road shows at once, as long as the server has not said that live
-  // routes are on: waiting for it would only slow down a poor connection.
-  if (cachedRoute && !(live && liveRoutingOn)) return cachedRoute;
+  const askLive = Boolean(session) && Date.now() >= livePause.until;
+  if (session && !askLive) onLiveAnswer?.({ ok: false, reason: livePause.reason });
+  // Without live routing a saved road shows at once.
+  if (cachedRoute && !askLive) return cachedRoute;
 
-  const askLive = live && mayAskForLiveRoute();
   if (askLive) {
+    let savedShown = false;
     const asking = getRouteFromServer(normalizedStart, normalizedEnd, {
       live: true,
+      session,
       ...(typeof heading === "number" && Number.isFinite(heading) ? { heading } : {}),
       ...(alternatives ? { alternatives: true } : {}),
     })
-      .then((route) => (route.provider === "mapbox" ? route : storeCachedRoute(cacheKey, route)))
+      .then((route) => {
+        const ok = route.liveRouting === true;
+        onLiveAnswer?.({ ok, reason: ok ? "" : route.liveReason || "off", ...(ok && savedShown ? { lateRoute: route } : {}) });
+        return route.provider === "mapbox" ? route : storeCachedRoute(cacheKey, route);
+      })
       .catch((error) => {
         console.warn("[KunThai Route Attempt Failed]", error);
+        onLiveAnswer?.({ ok: false, reason: "failed" });
         return null;
       });
     const route = await (cachedRoute ? answerWithin(asking, LIVE_WAIT_WITH_SAVED_MS) : asking);
     if (route) return route;
+    savedShown = true;
   }
   if (cachedRoute) return cachedRoute;
 
@@ -276,6 +302,31 @@ export async function getRouteThroughPoints(points = [], options = {}) {
 
   const normalizedPoints = points.map(normalizePoint);
 
+  // A live route passes the pickup in one request. Without one, each part is
+  // found on its own as before.
+  const { session, heading, onLiveAnswer } = options;
+  if (session && normalizedPoints.length > 2) {
+    let answer = { ok: false, reason: livePause.reason };
+    if (Date.now() >= livePause.until) {
+      const route = await getRouteFromServer(normalizedPoints[0], normalizedPoints[normalizedPoints.length - 1], {
+        via: normalizedPoints.slice(1, -1),
+        live: true,
+        session,
+        ...(typeof heading === "number" && Number.isFinite(heading) ? { heading } : {}),
+      }).catch((error) => {
+        console.warn("[KunThai Route Attempt Failed]", error);
+        return null;
+      });
+      answer = { ok: route?.liveRouting === true, reason: route?.liveReason || "failed" };
+      if (route?.provider === "mapbox" && route.geometry) {
+        onLiveAnswer?.({ ok: true, reason: "" });
+        return route;
+      }
+    }
+    onLiveAnswer?.(answer);
+    return getRouteThroughPoints(points);
+  }
+
   const legs = await Promise.all(
     normalizedPoints.slice(0, -1).map(async (point, index) => {
       const route = await getRouteBetweenPoints(point, normalizedPoints[index + 1], options);
@@ -296,17 +347,7 @@ function joinLegs(legs) {
     return index === 0 ? legCoordinates : legCoordinates.slice(1);
   });
 
-  // Live traffic covers the trip only when every leg has it.
-  const live = legs.every((leg) => leg.provider === "mapbox" && leg.congestion && leg.segmentSeconds);
-
   return {
-    ...(live
-      ? {
-          provider: "mapbox",
-          congestion: legs.flatMap((leg) => leg.congestion),
-          segmentSeconds: legs.flatMap((leg) => leg.segmentSeconds),
-        }
-      : {}),
     geometry: {
       type: "LineString",
       coordinates,
@@ -458,10 +499,9 @@ export async function findAnotherRouteThroughPoints({ points = [], current, show
   };
 }
 
+// Kilometres, or miles where the roads use them (distanceUnits.js).
 export function formatDistance(meters) {
-  if (!meters) return "0 km";
-  if (meters < 1000) return `${Math.round(meters)} m`;
-  return `${(meters / 1000).toFixed(1)} km`;
+  return formatRoadDistance(meters);
 }
 
 export function formatDuration(seconds) {

@@ -1,0 +1,176 @@
+/* Live traffic on the route (trafficFlight.js, LiveRouteParts.jsx). MapLibre
+   places the outer marker elements, so nothing here sets position or transform
+   on them. */
+.kt-traffic-light {
+  width: 30px;
+  height: 30px;
+  pointer-events: none;
+  transition: opacity 240ms ease;
+}
+
+.kt-traffic-light > span {
+  display: block;
+  width: 30px;
+  height: 30px;
+  box-sizing: border-box;
+  border: 7px solid #fff;
+  border-radius: 999px;
+  background: var(--light, #16a34a);
+  box-shadow: 0 0 0 7px rgb(255 255 255 / 0.45), 0 4px 14px rgb(0 0 0 / 0.3);
+  transition: background-color 120ms linear;
+}
+
+.kt-traffic-light--gone {
+  opacity: 0;
+}
+
+.kt-traffic-tag {
+  pointer-events: none;
+}
+
+.kt-traffic-tag > span {
+  position: relative;
+  display: block;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: #b91c1c;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1.35;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  transform-origin: 50% 130%;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.28);
+  animation: kt-traffic-tag-in 360ms cubic-bezier(0.34, 1.5, 0.64, 1) both;
+}
+
+.kt-traffic-tag > span::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -6px;
+  margin-left: -7px;
+  border: 7px solid transparent;
+  border-top-color: #b91c1c;
+  border-bottom: 0;
+}
+
+@keyframes kt-traffic-tag-in {
+  from {
+    transform: scale(0.1);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+/* The trip as one coloured bar: where the traffic is, from you to the end. */
+.kt-traffic-strip {
+  display: flex;
+  height: 10px;
+  overflow: hidden;
+  border-radius: 5px;
+  background: #8a9891;
+}
+
+.kt-traffic-strip > span {
+  min-width: 2px;
+}
+
+/* The Live button in the header. */
+.kt-live-button {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 48px;
+  height: 48px;
+  padding: 0 6px;
+  border-radius: 16px;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+  white-space: nowrap;
+  box-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
+  transition: background-color 260ms ease, color 260ms ease;
+  font-variant-numeric: tabular-nums;
+}
+
+.kt-live-button:focus-visible {
+  outline: 3px solid #14231b;
+  outline-offset: 2px;
+}
+
+/* One ring leaves the button as it turns on. */
+.kt-live-button[data-just-on="true"] {
+  animation: kt-live-on 620ms ease-out;
+}
+
+@keyframes kt-live-on {
+  from {
+    box-shadow: 0 0 0 0 rgb(21 128 61 / 0.6);
+  }
+  to {
+    box-shadow: 0 0 0 18px rgb(21 128 61 / 0);
+  }
+}
+
+/* Live routing's cards: up from the bottom, and away again before the map moves. */
+.kt-live-card {
+  animation: kt-live-card-in 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.kt-live-card.is-leaving {
+  animation: kt-live-card-out 230ms cubic-bezier(0.5, 0, 0.75, 0) both;
+}
+
+.kt-live-veil {
+  animation: kt-live-veil-in 240ms ease-out both;
+}
+
+.kt-live-veil.is-leaving {
+  animation: kt-live-veil-in 230ms ease-in reverse both;
+}
+
+@keyframes kt-live-card-in {
+  from {
+    transform: translate3d(0, 100%, 0);
+  }
+  to {
+    transform: none;
+  }
+}
+
+@keyframes kt-live-card-out {
+  from {
+    transform: none;
+  }
+  to {
+    transform: translate3d(0, 110%, 0);
+  }
+}
+
+@keyframes kt-live-veil-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kt-live-card,
+  .kt-live-card.is-leaving,
+  .kt-live-veil,
+  .kt-live-veil.is-leaving,
+  .kt-traffic-tag > span,
+  .kt-live-button[data-just-on="true"] {
+    animation: none;
+  }
+}

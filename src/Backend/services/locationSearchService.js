@@ -1,3 +1,5 @@
+import { formatRoadDistance } from "../utils/distanceUnits.js";
+
 const NEARBY_VIEWBOX_RADIUS_DEGREES = 0.45;
 const NEARBY_FALLBACK_RADIUS_METERS = 350_000;
 const ADDRESS_STOP_WORDS = new Set([
@@ -70,8 +72,7 @@ function distanceInMeters(pointA, pointB) {
 
 function formatDistance(distanceMeters) {
   if (!Number.isFinite(distanceMeters)) return "";
-  if (distanceMeters < 1000) return `${Math.round(distanceMeters)} m away`;
-  return `${(distanceMeters / 1000).toFixed(distanceMeters >= 10_000 ? 0 : 1)} km away`;
+  return `${formatRoadDistance(distanceMeters, undefined, { decimals: distanceMeters >= 10_000 ? 0 : 1 })} away`;
 }
 
 function cleanAddressText(value = "") {

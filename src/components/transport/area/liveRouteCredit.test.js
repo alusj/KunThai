@@ -18,5 +18,10 @@ test("the Mapbox credit shows Mapbox's own logo files and both text credits", ()
   }
   assert.match(credit, /mapbox\.com\/about\/maps/);
   assert.match(credit, /openstreetmap\.org\/about/);
-  assert.match(read("./NearbyAreaMap.jsx").toString(), /provider === "mapbox" \? <LiveRouteCredit /);
+  // On the route card, small and open, and on the map of a passenger who is
+  // shown their driver's route.
+  const map = read("./NearbyAreaMap.jsx").toString();
+  assert.match(map, /const mapboxShown = Boolean\(routeInfo\?\.raw\?\.provider === "mapbox" /);
+  assert.equal(map.match(/\{mapboxShown \? <LiveRouteCredit /g)?.length, 2);
+  assert.match(read("../../shared/liveLocation/LiveLocationViewer.jsx").toString(), /provider === "mapbox" \? <LiveRouteCredit /);
 });

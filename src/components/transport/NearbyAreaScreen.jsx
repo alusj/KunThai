@@ -28,7 +28,14 @@ import {
 import AppBackTab from "../shared/AppBackTab";
 import { useAutoCollapseCard } from "../shared/motionHooks";
 import NearbyAreaMap from "./area/NearbyAreaMap";
-import { fleetFocusBounds, operatorsWithinFleetRadius } from "./area/fleetFocus";
+import { operatorsWithinFleetRadius } from "./area/fleetFocus";
+import QuickPlacesRow, { QuickPlaceCard } from "./area/QuickPlacesRow";
+import { approvedPlacesFor } from "./area/quickPlaces";
+import { useQuickPlaces } from "./area/useQuickPlaces";
+import { LiveRoutingButton } from "./area/LiveRouteParts";
+import LiveRoutingSheet from "./area/LiveRoutingSheet";
+import { useLiveRouting } from "./area/useLiveRouting";
+import { openBuyCredits } from "../../Backend/services/creditsDoor";
 import { toLngLatArray, toMapPoint } from "./area/mapCoordinates";
 import { useTransportPassengerSetting } from "./shared/useTransportPassengerSetting";
 import { formatPlaceDistance, resolveAddressLocation, searchLocations, withDistancesFrom } from "../../Backend/services/locationSearchService";
@@ -71,7 +78,6 @@ import {
   shouldShowAreaViewGuide,
 } from "../../Backend/services/areaViewGuideService";
 import {
-  locationCategories,
   locationStatusStyles,
   nearbyLocations,
 } from "../services/nearbyAreaService";
@@ -95,18 +101,6 @@ const AREA_VIEW_GUIDE_ITEMS = [
   { icon: FiCrosshair, titleKey: "urride.areaView.guideSaveMeTitle", bodyKey: "urride.areaView.guideSaveMeBody" },
   { icon: FiClock, titleKey: "urride.areaView.guideLateTitle", bodyKey: "urride.areaView.guideLateBody" },
 ];
-
-const CATEGORY_LABEL_KEYS = {
-  All: "urride.areaView.catAll",
-  Fleets: "urride.areaView.catFleets",
-  Pickup: "urride.areaView.catPickup",
-  Shops: "urride.areaView.catShops",
-  Schools: "urride.areaView.catSchools",
-  Markets: "urride.areaView.catMarkets",
-  Emergency: "urride.areaView.catEmergency",
-  Services: "nearbyPlaces.catServices",
-  Community: "urride.areaView.catCommunity",
-};
 
 const ADD_CATEGORY_LABEL_KEYS = {
   Shop: "urride.areaView.addShop",
@@ -134,18 +128,11 @@ const STATUS_LABEL_KEYS = {
   rejected: "urride.areaView.statusRejected",
 };
 
-function categoryDisplay(category) {
-  return CATEGORY_LABEL_KEYS[category] ? t(CATEGORY_LABEL_KEYS[category]) : String(category || "");
-}
-
 function addCategoryDisplay(category) {
   return ADD_CATEGORY_LABEL_KEYS[category] ? t(ADD_CATEGORY_LABEL_KEYS[category]) : String(category || "");
 }
 
 const addCategories = ADD_LOCATION_CATEGORIES;
-
-const primaryLocationCategories = locationCategories.slice(0, 3);
-const moreLocationCategories = locationCategories.slice(3);
 
 const SOS_COUNTRY_CACHE_KEY = "kuntai-sos-country-code";
 const SOS_FALLBACK_COUNTRY = getActiveCountryProfile().iso2;
@@ -508,20 +495,11 @@ function sortLocationsByDistance(locations = [], referencePoint = null) {
   });
 }
 
-function getLocationsForAreaCategory(category, locations = []) {
-  if (category === "All") return locations;
-  return locations.filter((location) => location.category === category);
-}
-
 function getAreaCategoryLabel(category) {
   return areaCategoryLabels[category]
     ? t(areaCategoryLabels[category])
     : String(category || t("urride.areaView.lblLocation")).toLowerCase();
 }
-
-// The mounted Area View's add-location opener (see the "None available
-// nearby" toast action).
-let activeAddLocationOpener = null;
 
 // A whole translated phrase per category ("Add pickup point"), so languages
 // that inflect the noun or put the verb last read naturally.
@@ -922,10 +900,8 @@ function NearbyAreaScreenContent({
   // Stale-while-refresh: paint the last successful Area View immediately, then
   // let the existing live subscriptions and fetch effects refresh it.
   const [initialAreaCache] = useState(() => readAreaViewCache({ allowStale: true }));
-  const [activeCategory, setActiveCategory] = useState("All");
   const [activeLocation, setActiveLocation] = useState(nearbyLocations[0]);
   const [locationPanelOpen, setLocationPanelOpen] = useState(false);
-  const [moreCategoriesOpen, setMoreCategoriesOpen] = useState(false);
   const [adding, setAdding] = useState(false);
   const [mapCenter, setMapCenter] = useState(() => initialAreaCache.position);
   const [userLocation, setUserLocation] = useState(() => initialAreaCache.position);
@@ -1149,10 +1125,52 @@ function NearbyAreaScreenContent({
     return sortLocationsByDistance(deduped, referencePoint);
   }, [liveLocations, mapCenter, userLocation]);
 
+  // The place buttons at the top. One button shows only its own places; with
+  // none chosen, the map shows everything.
+  const quickPlaces = useQuickPlaces({
+    map: mapInstance,
+    active: active && !isSpecialMode,
+    labelFor: placeKindLabel,
+    getState: () => ({
+      position: getAreaReferencePoint(userLocationRef.current, userLocation),
+      locations: liveLocationsRef.current,
+      operators: liveOperators,
+    }),
+    focusMap: ({ bounds, duration, options }) => setFleetFocusRequest({ key: `${Date.now()}-${Math.random()}`, bounds, duration, options }),
+  });
+  const closeQuickPlaces = quickPlaces.close;
+  const quickPlace = quickPlaces.answer?.quick || null;
+  const activeCategory = quickPlace?.category || "All";
+
+  // Live routing: the header button, its card ({ view, tripMeters }), and the
+  // distance count the map reports to.
+  const liveRouting = useLiveRouting({ active: active && !isSpecialMode });
+  const [liveSheet, setLiveSheet] = useState(null);
+  const liveAvailable = !isSpecialMode && liveRouting.status.available;
+  const closeLiveSheet = () => setLiveSheet(null);
+
+  function pressLiveRouting() {
+    haptics.light();
+    const { status, on } = liveRouting;
+    if (!status.turnedOn) setLiveSheet({ view: "intro" });
+    else if (on || !(status.metersLeft > 0)) setLiveSheet({ view: !on && status.buying ? "add" : "manage" });
+    else liveRouting.turnOn();
+  }
+
+  // True when it is on now; otherwise the next card says what is missing.
+  async function turnOnLiveRouting() {
+    const status = await liveRouting.turnOn();
+    if (!status.available) throw new Error("Live routing is off");
+    if (status.metersLeft > 0) return true;
+    setLiveSheet({ view: status.buying ? "add" : "manage" });
+    return false;
+  }
+
   const filteredLocations = useMemo(() => {
-    if (activeCategory === "All") return displayLocations;
-    return displayLocations.filter((location) => location.category === activeCategory);
-  }, [activeCategory, displayLocations]);
+    if (!quickPlace) return displayLocations;
+    // The one found is drawn by the search itself (placeScan.js).
+    return quickPlace.kind === "added" ? approvedPlacesFor(quickPlace, displayLocations) : [];
+  }, [displayLocations, quickPlace]);
 
   const shouldShowFleetLayer = activeCategory === "All" || activeCategory === "Fleets";
   // "All" shows every live operator around; "Fleets" narrows it to the ones
@@ -1185,7 +1203,6 @@ function NearbyAreaScreenContent({
     () => filteredLocations.filter((location) => location?.lat != null && location?.lng != null),
     [filteredLocations],
   );
-  const selectedMoreCategory = moreLocationCategories.includes(activeCategory);
   const initialDestinationKey = useMemo(() => {
     if (!initialDestination) return "";
     return [
@@ -1219,61 +1236,19 @@ function NearbyAreaScreenContent({
     setFocusMode(false);
     setAdding(true);
   }, []);
-  useEffect(() => {
-    activeAddLocationOpener = openAddLocation;
-    return () => {
-      if (activeAddLocationOpener === openAddLocation) activeAddLocationOpener = null;
-    };
-  }, [openAddLocation]);
 
-  function chooseLocationCategory(category) {
-    setActiveCategory(category);
-    setMoreCategoriesOpen(false);
+  // Tapping the chosen button again shows the whole map again.
+  function chooseQuickPlace(id) {
+    setLocationPanelOpen(false);
+    if (quickPlace?.id === id) quickPlaces.close();
+    else quickPlaces.look(id);
+  }
 
-    if (category === "All") {
-      setLocationPanelOpen(false);
-      return;
-    }
-
-    if (category === "Fleets") {
-      setLocationPanelOpen(false);
-      // Zoom to the passenger and the live operators within 15 km of them.
-      const reference = getAreaReferencePoint(userLocationRef.current, mapCenterRef.current, userLocation, mapCenter);
-      const nearbyFleet = operatorsWithinFleetRadius(liveOperators, reference);
-      const bounds = fleetFocusBounds(nearbyFleet, reference);
-      if (!bounds) {
-        showToast("No nearby fleet found", "info");
-        return;
-      }
-      setFleetFocusRequest({ key: Date.now(), bounds });
-      return;
-    }
-
-    const referencePoint = getAreaReferencePoint(mapCenterRef.current, userLocationRef.current, mapCenter, userLocation);
-    const matches = sortLocationsByDistance(getLocationsForAreaCategory(category, displayLocations), referencePoint);
-    const nearest = matches[0];
-
-    if (!nearest) {
-      showToast("None available nearby", "info", {
-        actionLabel: getAddCategoryActionLabel(category),
-        duration: 6500,
-        // The toast lives in the app-wide toast layer and can outlive this
-        // screen instance (a retry remounts it), so the tap opens the form of
-        // whichever Area View is mounted now.
-        onAction: () => (activeAddLocationOpener || openAddLocation)(category),
-      });
-      setLocationPanelOpen(false);
-      return;
-    }
-
-    setActiveLocation(nearest);
-    setSelectedSearchLocation(nearest);
-    setLocationPanelOpen(true);
-    flyMapTo(mapInstance, {
-      center: [nearest.lng, nearest.lat],
-      zoom: 15.5,
-      essential: true,
-    });
+  function routeToQuickPlace(place) {
+    quickPlaces.close();
+    setOperatorRoutePlan(null);
+    setActiveLocation(place);
+    setSelectedSearchLocation(place);
   }
 
   const publishLiveOperators = useCallback(
@@ -2009,6 +1984,8 @@ function NearbyAreaScreenContent({
   // box on top of it. This screen stays loaded while closed, so it is linked by
   // `active`: a new Back step each time it opens, not only the first time.
   useBackToClose(active, onBack, `area-${mode}`);
+  useBackToClose(active && !isSpecialMode && !focusMode && Boolean(quickPlace), quickPlaces.close, "area-quick-place");
+  useBackToClose(active && liveAvailable && Boolean(liveSheet), closeLiveSheet, "area-live-routing");
   useBackToClose(active && !isSpecialMode && !focusMode && locationPanelOpen, () => setLocationPanelOpen(false), "area-place-card");
   useBackToClose(active && !isSpecialMode && searchOverlayOpen, () => setSearchOverlayOpen(false), "area-search");
   useBackToClose(active && !isSpecialMode && adding, handleAddLocationBack, "area-add-location");
@@ -2263,7 +2240,7 @@ function NearbyAreaScreenContent({
     const query = action.query || String(type || "").trim();
 
     setSosOpen(false);
-    setActiveCategory(action.areaCategory || "Emergency");
+    closeQuickPlaces();
     setOperatorRoutePlan(null);
     setLocationPanelOpen(false);
     setSelectedSearchLocation(null);
@@ -2273,7 +2250,7 @@ function NearbyAreaScreenContent({
     setSearchQuery(query);
     setSearchOverlayOpen(true);
     setSearching(true);
-  }, []);
+  }, [closeQuickPlaces]);
 
   useEffect(() => {
     if (!initialEmergencyRequest) return;
@@ -2289,8 +2266,6 @@ function NearbyAreaScreenContent({
     initialEmergencyHandledRef.current = requestKey;
 
     setFocusMode(false);
-    setMoreCategoriesOpen(false);
-    setActiveCategory("Emergency");
 
     if (initialEmergencyRequest.searchType) {
       handleEmergencyNearbySearch(initialEmergencyRequest.searchType);
@@ -2534,6 +2509,8 @@ function NearbyAreaScreenContent({
           viewTarget={viewTarget}
           pinSelectionActive={isDropPinPositioning}
           focusBoundsRequest={isSpecialMode ? null : fleetFocusRequest}
+          liveRouting={liveAvailable ? liveRouting : null}
+          onLiveNeedsMore={(tripMeters) => setLiveSheet({ view: "add", tripMeters })}
         >
           <div className="pointer-events-none absolute inset-0 z-10">
             {!isSpecialMode && !focusMode &&
@@ -2598,7 +2575,7 @@ function NearbyAreaScreenContent({
 
         {!isSpecialMode && !(adding && addLocationMode === "dropPin") && (
         <header className="pointer-events-none absolute left-0 right-0 top-0 z-20 px-3 py-3 sm:px-5">
-          <div className="pointer-events-auto flex items-center gap-2 sm:gap-3">
+          <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-3">
             <AppBackTab
               onBack={() => {
                 if (mapLockedRef.current) {
@@ -2612,26 +2589,30 @@ function NearbyAreaScreenContent({
               // Linked above: this bar is gone while a pin is dropped.
               useHistoryLayer={false}
               enableSwipe={false}
-              className={`h-12 w-12 ${mapLocked ? "kt-glass-clear opacity-70" : "kt-glass-float"}`}
+              className={`h-12 w-11 sm:w-12 ${mapLocked ? "kt-glass-clear opacity-70" : "kt-glass-float"}`}
               iconSize={22}
             />
 
             <button
               type="button"
               onClick={() => setSearchOverlayOpen(true)}
-              className="flex h-12 min-w-0 flex-1 items-center gap-3 rounded-2xl bg-white/95 px-4 text-left text-slate-900 shadow-lg"
+              aria-label={searchQuery || t("urride.areaView.searchPlaceholder")}
+              className="flex h-12 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-2xl bg-white/95 px-2.5 text-left text-slate-900 shadow-lg min-[390px]:justify-start sm:gap-3 sm:px-4"
             >
-              <FiSearch className="shrink-0 text-slate-400" size={20} />
-              <span className="truncate text-sm font-black sm:text-base">
-                {searchQuery || t("urride.areaView.searchPlaceholder")}
-              </span>
+              <FiSearch className="shrink-0 text-slate-400" size={18} />
+              <span className="hidden truncate text-[13px] font-black min-[350px]:inline min-[390px]:text-sm sm:hidden">{searchQuery || t("liveRouting.search")}</span>
+              <span className="hidden truncate text-base font-black sm:inline">{searchQuery || t("urride.areaView.searchPlaceholder")}</span>
             </button>
+
+            {liveAvailable ? (
+              <LiveRoutingButton on={liveRouting.on} metersLeft={liveRouting.status.metersLeft} turnedOn={liveRouting.turnedOn} onPress={pressLiveRouting} />
+            ) : null}
 
             <button
               type="button"
               onClick={() => setFocusMode((value) => !value)}
               data-direction="area-focus"
-              className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl shadow-lg transition ${
+              className={`flex h-12 w-10 shrink-0 items-center justify-center rounded-2xl shadow-lg transition sm:w-12 ${
                 focusMode ? "bg-slate-950 text-white" : "bg-white/95 text-slate-900 hover:bg-white"
               }`}
               aria-label={focusMode ? t("urride.areaView.exitFocus") : t("urride.areaView.enterFocus")}
@@ -2643,7 +2624,7 @@ function NearbyAreaScreenContent({
               type="button"
               onClick={toggleMapLock}
               data-direction="area-lock"
-              className={`${lockedExitNudge ? "kt-double-shake " : ""}flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl shadow-lg transition ${
+              className={`${lockedExitNudge ? "kt-double-shake " : ""}flex h-12 w-10 shrink-0 items-center justify-center rounded-2xl shadow-lg transition sm:w-12 ${
                 mapLocked ? "bg-green-600 text-white" : "bg-white/95 text-slate-900 hover:bg-white"
               }`}
               aria-label={mapLocked ? t("urride.areaView.unlockMap") : t("urride.areaView.lockMap")}
@@ -2655,72 +2636,22 @@ function NearbyAreaScreenContent({
               type="button"
               onClick={openAddLocation}
               data-direction="area-add-location"
-              className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-green-600 text-white shadow-lg transition hover:bg-green-700"
+              className="flex h-12 w-10 shrink-0 items-center justify-center rounded-2xl bg-green-600 text-white shadow-lg transition hover:bg-green-700 sm:w-12"
               aria-label={t("urride.areaView.addLocationAria")}
             >
               <FiPlus size={22} />
             </button>
           </div>
 
-          {!focusMode && (
-            <div className="pointer-events-auto relative mt-3">
-              <div className="grid grid-cols-4 gap-2 sm:flex sm:flex-wrap">
-                {primaryLocationCategories.map((category) => (
-                  <button
-                    key={category}
-                    type="button"
-                    onClick={() => chooseLocationCategory(category)}
-                    className={`min-h-11 rounded-full px-3 text-sm font-black shadow sm:px-4 ${
-                      activeCategory === category
-                        ? "bg-green-600 text-white"
-                        : "bg-slate-900/85 text-white backdrop-blur"
-                    }`}
-                  >
-                    {categoryDisplay(category)}
-                  </button>
-                ))}
-
-                <button
-                  type="button"
-                  onClick={() => setMoreCategoriesOpen((open) => !open)}
-                  aria-expanded={moreCategoriesOpen}
-                  className={`flex min-h-11 items-center justify-center gap-1 rounded-full px-3 text-sm font-black shadow sm:px-4 ${
-                    moreCategoriesOpen || selectedMoreCategory
-                      ? "bg-green-600 text-white"
-                      : "bg-slate-900/85 text-white backdrop-blur"
-                  }`}
-                >
-                  {t("urride.areaView.more")}
-                  {moreCategoriesOpen ? <FiChevronUp size={16} /> : <FiChevronDown size={16} />}
-                </button>
-              </div>
-
-              {moreCategoriesOpen ? (
-                <div className="absolute left-0 top-full z-40 mt-2 grid w-full max-w-[min(19rem,calc(100vw-1.5rem))] gap-2 rounded-3xl border border-white/40 bg-white/95 p-2 text-slate-950 shadow-2xl backdrop-blur">
-                  {moreLocationCategories.map((category) => (
-                    <button
-                      key={category}
-                      type="button"
-                      onClick={() => chooseLocationCategory(category)}
-                      className={`flex h-11 items-center justify-between rounded-2xl px-4 text-left text-sm font-black transition ${
-                        activeCategory === category
-                          ? "bg-green-600 text-white"
-                          : "bg-slate-100 text-slate-800 hover:bg-slate-200"
-                      }`}
-                    >
-                      <span>{categoryDisplay(category)}</span>
-                      {activeCategory === category ? <span className="h-2.5 w-2.5 rounded-full bg-white" /> : null}
-                    </button>
-                  ))}
-                </div>
-              ) : null}
-            </div>
-          )}
+          {!focusMode && <QuickPlacesRow activeId={quickPlace?.id} onChoose={chooseQuickPlace} />}
         </header>
         )}
 
         {!isSpecialMode && !focusMode && (
-          <div className="area-view-side-actions absolute right-3 z-30 grid gap-3 sm:right-5">
+          <div
+            className="area-view-side-actions absolute right-3 z-30 grid gap-3 sm:right-5"
+            data-lifted={quickPlaces.answer?.phase === "found" ? "true" : undefined}
+          >
             <button
               type="button"
               onClick={openEmergencyMode}
@@ -2750,6 +2681,52 @@ function NearbyAreaScreenContent({
             </button>
           </div>
         )}
+
+        {!isSpecialMode && !focusMode && !adding && !locationPanelOpen && !searchOverlayOpen ? (
+          <QuickPlaceCard
+            answer={quickPlaces.answer}
+            addLabel={quickPlace ? getAddCategoryActionLabel(quickPlace.category) : ""}
+            onClose={quickPlaces.close}
+            onRoute={routeToQuickPlace}
+            onSeeAll={handleEmergencyNearbySearch}
+            onAdd={(category) => {
+              quickPlaces.close();
+              openAddLocation(category);
+            }}
+            onRetry={quickPlaces.look}
+            onUseLocation={() => {
+              quickPlaces.close();
+              handleUseCurrentArea();
+            }}
+          />
+        ) : null}
+
+        {liveAvailable && liveSheet ? (
+          <LiveRoutingSheet
+            view={liveSheet.view}
+            tripMeters={liveSheet.tripMeters}
+            status={liveRouting.status}
+            onClose={closeLiveSheet}
+            onTurnOn={turnOnLiveRouting}
+            onTurnOff={() => {
+              closeLiveSheet();
+              liveRouting.turnOff();
+            }}
+            onAdd={() => {
+              liveRouting.refresh();
+              setLiveSheet({ view: "add" });
+            }}
+            onBuy={liveRouting.buy}
+            onGetCredits={() => {
+              closeLiveSheet();
+              openBuyCredits();
+            }}
+            onNormalRoute={() => {
+              closeLiveSheet();
+              liveRouting.turnOff();
+            }}
+          />
+        ) : null}
 
         {!isSpecialMode && !focusMode && (
           <LocationPanel

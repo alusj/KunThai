@@ -18,7 +18,7 @@ function flatten(node, prefix = "", result = {}) {
 test("every locale carries every live route key with the same placeholders", () => {
   assert.deepEqual(Object.keys(URRIDE_LIVE_ROUTE).sort(), [...LOCALES].sort());
   const english = flatten(URRIDE_LIVE_ROUTE.en);
-  assert.equal(Object.keys(english).length, 3);
+  assert.equal(Object.keys(english).length, 1);
   for (const locale of LOCALES) {
     const entries = flatten(URRIDE_LIVE_ROUTE[locale]);
     assert.deepEqual(Object.keys(entries).sort(), Object.keys(english).sort(), locale);

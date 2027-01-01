@@ -13,6 +13,11 @@ import { copyMessageText } from "../messageActions/messageActionDom";
 import { distanceInMeters } from "../../services/operatorLocationPolicy";
 import { isShareLive, stopLiveShare, watchLiveShare, watchOperatorTrack } from "../../services/liveLocationShareService";
 import { watchViewerPosition } from "../../services/viewerPosition";
+import { watchTripRoute } from "../../services/tripRouteShare";
+import { formatRoadDistance } from "../../../Backend/utils/distanceUnits";
+import LiveRouteCredit from "../../transport/area/LiveRouteCredit";
+import { TrafficStrip } from "../../transport/area/LiveRouteParts";
+import { drawTripRoute, glideMarker, stopGlide } from "./tripRouteOnMap";
 
 const MAPTILER_KEY = import.meta.env.VITE_MAPTILER_KEY;
 const MAP_STYLE = MAPTILER_KEY
@@ -177,6 +182,15 @@ export default function LiveLocationViewer({ open, onClose, onRoute, title = "",
   const [targetParts, setTargetParts] = useState(null);
   const [meParts, setMeParts] = useState(null);
   const [etaSpeed, setEtaSpeed] = useState(null);
+  // The road the operator is driving for this trip, live from their phone:
+  // { trip: { route, pickup, dropoff } | null, position | null }.
+  const [driving, setDriving] = useState({ trip: null, position: null });
+  const [mapReady, setMapReady] = useState(false);
+  const stopMarkers = useRef([]);
+  const liveHeardAtRef = useRef(0);
+  const tripRoute = driving.trip;
+  const tripRouteRef = useRef(null);
+  tripRouteRef.current = tripRoute;
   targetRef.current = target;
   meRef.current = me;
   const isPlace = source?.kind === "place";
@@ -211,10 +225,28 @@ export default function LiveLocationViewer({ open, onClose, onRoute, title = "",
           : null);
       });
     }
-    return watchOperatorTrack(source.fleetId, source.tripId, (track) => {
+    liveHeardAtRef.current = 0;
+    setDriving({ trip: null, position: null });
+    const stopTrack = watchOperatorTrack(source.fleetId, source.tripId, (track) => {
+      // Their phone is telling this one directly, and sooner.
+      if (Date.now() - liveHeardAtRef.current < 20_000) return;
       setLoaded(true);
       setTarget(track && Number.isFinite(track.lat) && Number.isFinite(track.lng) ? track : null);
     });
+    const stopRoute = source.tripId
+      ? watchTripRoute(source.tripId, (next) => {
+        setDriving(next);
+        if (!next.position || next.position.at === liveHeardAtRef.current) return;
+        liveHeardAtRef.current = next.position.at;
+        setLoaded(true);
+        setTarget({ lat: next.position.lat, lng: next.position.lng, locatedAt: new Date(next.position.at).toISOString() });
+      })
+      : null;
+    return () => {
+      stopTrack();
+      stopRoute?.();
+      setDriving({ trip: null, position: null });
+    };
     // sourceKey stands for `source`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, sourceKey]);
@@ -310,6 +342,7 @@ export default function LiveLocationViewer({ open, onClose, onRoute, title = "",
     };
     map.on("load", () => {
       mapReadyRef.current = true;
+      setMapReady(true);
       settle();
     });
     const resizeTimer = window.setTimeout(settle, 350);
@@ -317,6 +350,9 @@ export default function LiveLocationViewer({ open, onClose, onRoute, title = "",
     return () => {
       window.clearTimeout(resizeTimer);
       mapReadyRef.current = false;
+      setMapReady(false);
+      stopMarkers.current = [];
+      stopGlide(targetMarker.current);
       targetMarker.current = null;
       meMarker.current = null;
       targetPin.current = null;
@@ -336,6 +372,19 @@ export default function LiveLocationViewer({ open, onClose, onRoute, title = "",
     const watched = targetRef.current;
     const mine = meRef.current;
     if (!map || !watched) return;
+    // On a trip: the operator, the stop they are driving to, and this phone.
+    const trip = tripRouteRef.current;
+    const stop = trip ? trip.pickup || trip.dropoff : null;
+    if (stop) {
+      const bounds = new maplibregl.LngLatBounds([watched.lng, watched.lat], [watched.lng, watched.lat]).extend([stop.lng, stop.lat]);
+      if (mine && distanceInMeters(mine, stop) < 50_000) bounds.extend([mine.lng, mine.lat]);
+      const { clientWidth, clientHeight } = map.getContainer();
+      if (!clientWidth || !clientHeight) return;
+      const side = Math.round(Math.min(70, clientWidth * 0.2));
+      const end = Math.round(Math.min(76, clientHeight * 0.25));
+      map.fitBounds(bounds, { padding: { top: end, bottom: end, left: side, right: side }, maxZoom: 17, duration: animate ? 900 : 0 });
+      return;
+    }
     if (!mine) {
       if (animate) map.easeTo({ center: [watched.lng, watched.lat], duration: 800 });
       else map.jumpTo({ center: [watched.lng, watched.lat], zoom: 15 });
@@ -375,10 +424,27 @@ export default function LiveLocationViewer({ open, onClose, onRoute, title = "",
       targetMarker.current = new maplibregl.Marker({ element: targetPin.current.root }).setLngLat(lngLat).addTo(map);
       frameMap(false);
     } else {
-      targetMarker.current.setLngLat(lngLat);
+      glideMarker(targetMarker.current, lngLat);
       if (followRef.current) frameMap(true);
     }
   }, [target]);
+
+  // The operator's road with its traffic, and the trip's stops.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    drawTripRoute(map, tripRoute?.route || null);
+    stopMarkers.current.forEach((marker) => marker.remove());
+    stopMarkers.current = [
+      [tripRoute?.pickup, t("ui.literals.k6883c94f9e9e"), "kt-trip-stop"],
+      [tripRoute?.dropoff, t("ui.literals.k1a49f380b563"), "kt-trip-stop kt-trip-stop-end"],
+    ].filter(([point]) => point).map(([point, name, className]) => {
+      const pin = pinElement(className, "above", () => copyCoordinates(point));
+      paintPin(pin, { name: "", parts: { country: name }, point, level: 0 });
+      return new maplibregl.Marker({ element: pin.root }).setLngLat([point.lng, point.lat]).addTo(map);
+    });
+    if (tripRoute && followRef.current) frameMap(true);
+  }, [tripRoute, mapReady]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -457,6 +523,9 @@ export default function LiveLocationViewer({ open, onClose, onRoute, title = "",
   const showEta = Number.isFinite(metres) && metres <= ETA_MAX_METRES && !otherCountry && etaSpeed != null;
   const eta = showEta ? Math.max(1, Math.round(metres / etaSpeed / 60)) : null;
   const approximate = Number(target?.accuracyM) > 100;
+  // On the operator's own road: the time they need, not this phone's.
+  const nextStop = tripRoute ? driving.position?.next : null;
+  const stopMinutes = Number.isFinite(nextStop?.seconds) ? Math.max(1, Math.round(nextStop.seconds / 60)) : null;
   const status = isPlace
     ? source.subtitle || ""
     : source.kind === "share"
@@ -516,6 +585,8 @@ export default function LiveLocationViewer({ open, onClose, onRoute, title = "",
         <style>{`
           .kt-live-target { width: 22px; height: 22px; border-radius: 9999px; background: #10b981; border: 3px solid #fff; box-shadow: 0 0 0 0 rgba(16,185,129,.6); animation: kt-live-pulse 1.8s infinite; }
           .kt-live-me.kt-live-me-last { background: #94a3b8; }
+          .kt-trip-stop { width: 18px; height: 18px; border-radius: 9999px; background: #fff; border: 5px solid #15803d; box-shadow: 0 1px 6px rgba(0,0,0,.35); }
+          .kt-trip-stop-end { border-color: #2563eb; }
           .kt-live-me { width: 16px; height: 16px; border-radius: 9999px; background: #2563eb; border: 3px solid #fff; box-shadow: 0 1px 6px rgba(0,0,0,.35); }
           @keyframes kt-live-pulse { 0% { box-shadow: 0 0 0 0 rgba(16,185,129,.55); } 70% { box-shadow: 0 0 0 18px rgba(16,185,129,0); } 100% { box-shadow: 0 0 0 0 rgba(16,185,129,0); } }
           .kt-live-label { position: absolute; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; max-width: 210px; padding: 3px 9px; border: 0; border-radius: 10px; background: rgba(255,255,255,.97); box-shadow: 0 1px 6px rgba(15,23,42,.3); color: #0f172a; font: inherit; font-size: 12px; font-weight: 900; line-height: 1.3; white-space: nowrap; cursor: pointer; }
@@ -566,6 +637,21 @@ export default function LiveLocationViewer({ open, onClose, onRoute, title = "",
           ) : null}
         </div>
         <footer className="grid gap-2 bg-white px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3">
+          {tripRoute ? (
+            <div data-testid="trip-route-left">
+              {nextStop ? (
+                <p className="text-base font-black text-slate-950">
+                  {stopMinutes === null
+                    ? t("liveRouting.trip.toGo", { distance: formatRoadDistance(nextStop.meters) })
+                    : nextStop.stop === "pickup"
+                      ? t("liveRouting.trip.toPickup", { minutes: stopMinutes, distance: formatRoadDistance(nextStop.meters) })
+                      : t("liveRouting.trip.toEnd", { minutes: stopMinutes, distance: formatRoadDistance(nextStop.meters) })}
+                </p>
+              ) : null}
+              <TrafficStrip route={tripRoute.route} leftMeters={driving.position?.left} labels={false} className="mt-2" />
+              {tripRoute.route.provider === "mapbox" ? <LiveRouteCredit compact /> : null}
+            </div>
+          ) : null}
           {target ? (
             <p className="text-sm font-black text-slate-900">
               {!Number.isFinite(metres)

@@ -1,7 +1,8 @@
 import { createClient } from "@supabase/supabase-js";
 
 import { handleCors } from "../server/cors.js";
-import { getMapboxRoute, mapboxDailyLimit } from "../server/mapboxDirections.js";
+import { admitLiveRoute, recordLiveAnswer } from "../server/liveRouting.js";
+import { getMapboxRoute } from "../server/mapboxDirections.js";
 import { checkRateLimits, requestIp } from "../server/rateLimit.js";
 
 // Each route costs the OpenRouteService quota, so callers are limited. A
@@ -36,18 +37,6 @@ function routeLimitRules(userId, ip) {
     { bucket: "route:anon-ip:min", subject: ip, windowSeconds: 60, max: 20 },
     { bucket: "route:anon-ip:day", subject: ip, windowSeconds: 86400, max: 300 },
   ];
-}
-
-// Live (traffic-aware) routes: only for a session, within a daily allowance per
-// person and for all of KunThai. If the count can't be checked the answer is
-// no, because past the free allowance Mapbox charges per request.
-async function mayUseMapbox(userId) {
-  if (!process.env.MAPBOX_ACCESS_TOKEN || !userId) return false;
-  const limit = await checkRateLimits([
-    { bucket: "mapbox:user:day", subject: userId, windowSeconds: 86400, max: 150 },
-    { bucket: "mapbox:all:day", subject: "all", windowSeconds: 86400, max: mapboxDailyLimit() },
-  ], { failClosed: true });
-  return limit.ok;
 }
 
 function timedFetch(url, options = {}) {
@@ -261,7 +250,7 @@ export default async function handler(req, res) {
 
   const apiKey = process.env.OPENROUTESERVICE_KEY;
 
-  const { start, end, live, heading, alternatives, another, avoid } = req.body || {};
+  const { start, end, via, live, session, heading, alternatives, another, avoid } = req.body || {};
 
   if (!hasValidPoint(start) || !hasValidPoint(end)) {
     return json(res, 400, {
@@ -285,32 +274,47 @@ export default async function handler(req, res) {
     return json(res, 200, { ok: true, ...(await getOtherRoutes(apiKey, routeStart, routeEnd, readAvoidSpots(avoid))) });
   }
 
-  // `liveRouting: false` tells the app that it gets no live routes now (off, or
-  // the day's allowance is used), so it goes back to reusing saved routes.
-  const useMapbox = live === true && await mayUseMapbox(userId);
-  const liveRouting = live === true ? useMapbox : undefined;
+  // `liveRouting: false` tells the app that it gets no live route now, and
+  // `liveReason` why (server/liveRouting.js), so it shows a normal route.
+  const places = (Array.isArray(via) ? via : []).filter(hasValidPoint).slice(0, 2).map(normalizePoint);
+  const admitted = live === true ? await admitLiveRoute(userId, session) : null;
+  const useMapbox = admitted?.ok === true;
+  const answer = live === true ? { liveRouting: useMapbox, liveReason: admitted.reason } : {};
+
+  if (useMapbox) {
+    try {
+      const route = await getMapboxRoute({
+        token: process.env.MAPBOX_ACCESS_TOKEN,
+        start: routeStart,
+        via: places,
+        end: routeEnd,
+        heading: typeof heading === "number" && Number.isFinite(heading) ? heading : null,
+        alternatives: alternatives === true,
+      });
+      await recordLiveAnswer(session, route);
+      return json(res, 200, { ...route, ...answer });
+    } catch (error) {
+      console.warn("[KunThai Live Route Failed]", error?.message || error);
+      // The road is found as usual below; the app waits before asking again.
+      Object.assign(answer, { liveRouting: false, liveReason: "failed" });
+    }
+  }
+  // Only a live route passes other places in one answer; the app asks for the
+  // parts one by one instead.
+  if (places.length) return json(res, 200, { ok: true, ...answer });
 
   const attempts = [
-    ...(useMapbox
-      ? [() => getMapboxRoute({
-          token: process.env.MAPBOX_ACCESS_TOKEN,
-          start: routeStart,
-          end: routeEnd,
-          heading: typeof heading === "number" && Number.isFinite(heading) ? heading : null,
-          alternatives: alternatives === true,
-        })]
-      : []),
     () => getBestRoute(apiKey, routeStart, routeEnd),
     async () => (await getOsrmRoutes(routeStart, routeEnd))[0],
   ];
 
   for (const attempt of attempts) {
     try {
-      return json(res, 200, { ...(await attempt()), liveRouting });
+      return json(res, 200, { ...(await attempt()), ...answer });
     } catch (error) {
       console.warn("[KunThai Route Attempt Failed]", error);
     }
   }
 
-  return json(res, 200, { ...approximateRoute(routeStart, routeEnd), liveRouting });
+  return json(res, 200, { ...approximateRoute(routeStart, routeEnd), ...answer });
 }
