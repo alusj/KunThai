@@ -154,6 +154,12 @@ export function openExploreTab(tab = "UrFeed") {
   dispatchUntilHandled("explore-open-tab", { tab: tab === "Swip" ? "Swip" : "UrFeed", closeMenus: true }, "explore");
 }
 
+/** Open Explore's own composer full screen, over UrFeed. */
+export function openExploreComposer(type = "text") {
+  openExploreTab("UrFeed");
+  dispatchUntilHandled("explore-create-post", { type }, "explore");
+}
+
 export function openSharedMarketplaceSeller(seller) {
   if (!seller?.id) return;
   dispatchUntilHandled("marketplace-open-shared-seller", { seller }, "urmall");

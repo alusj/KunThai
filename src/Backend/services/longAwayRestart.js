@@ -3,6 +3,7 @@ import { Capacitor } from "@capacitor/core";
 import { isDashboardResumeHeld, LONG_AWAY_MINUTES, onDashboardResumeHoldChange } from "./dashboardResume";
 import { recordLifecycle } from "./lifecycleAudit";
 import { setNativeLongAway } from "./nativeLaunch";
+import { keepTapForRestart } from "./tapAfterRestart";
 
 // One KunThai splash, only after a long time away (2026-12-18).
 //
@@ -27,6 +28,8 @@ const FRESH_START_PATH = "/?ktFresh=1";
 export function restartAfterLongAway() {
   if (isDashboardResumeHeld()) return "held";
   recordLifecycle("long-away-restart", "app");
+  // A tapped notification or icon-menu choice is opened by the fresh start.
+  keepTapForRestart();
   try {
     // The fresh start opens on a main dashboard, not the inner screen that
     // was open (quietReload.js clears it too, on arrival).

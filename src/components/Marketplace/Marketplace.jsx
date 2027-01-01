@@ -80,6 +80,7 @@ function useAutoHideOnScroll(disabled) {
 const BUSINESS_DEEP_LINK_SCREENS = Object.freeze({
   business: "",
   "business-messages": "messages",
+  "business-orders": "orders",
   "business-requests": "productRequests",
   "business-notifications": "notifications",
   "business-register": "addBusiness",
@@ -119,6 +120,14 @@ export default function Marketplace({ active = true, nav, setNav, onActivityChan
       if (screen === "messages" || screen === "orders") {
         setMessageConversationId(screen === "messages" ? String(detail.conversationId || "") : "");
         setActiveUtility(screen);
+        return;
+      }
+      if (screen === "search") {
+        setActiveUtility(null);
+        setVerticalDetail(null);
+        setNav({ root: "marketplace", sub: null });
+        setActiveParent((current) => (current === "shop" ? "shop" : "all"));
+        setSearchOpen(true);
         return;
       }
       if (PEOPLE_DEEP_LINK_SCREENS.has(screen)) {

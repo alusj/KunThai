@@ -25,6 +25,7 @@ import { useVoiceRecorder } from "../../../shared/voice/useVoiceRecorder";
 import { VoiceNoteDraft } from "../../../shared/voice/VoiceNotePlayer";
 import LiveShareDurationSheet from "../../../shared/liveLocation/LiveShareDurationSheet";
 import { ComposerContextBar } from "../../../shared/messageActions/MessageActionParts";
+import useUnsentReply from "../../../../Backend/hooks/useUnsentReply";
 import GrowingMessageField from "../../../shared/GrowingMessageField";
 import Photo from "../../../shared/Photo";
 
@@ -39,12 +40,13 @@ function readFileAsDataUrl(file) {
 
 // context: the message being replied to or edited ({ mode, message, author,
 // snapshot }); onSend then carries the reply or saves the edit.
-export default function MessageComposer({ context = null, focused = false, threadRef = null, onAction, onActivity, onCancelContext, onInputBlur, onInputFocus, onInputPointerDown, onSend }) {
+export default function MessageComposer({ conversationId = "", context = null, focused = false, threadRef = null, onAction, onActivity, onCancelContext, onInputBlur, onInputFocus, onInputPointerDown, onSend }) {
   const { t } = useI18n();
   const messageSettings = readExploreSettings().messages;
   const showTypingStatus = messageSettings.showTypingStatus !== false;
   const allowVoiceNotes = messageSettings.allowVoiceNotes !== false;
   const [value, setValue] = useState("");
+  useUnsentReply(conversationId ? `conversation:${conversationId}` : "", setValue);
   const [attachment, setAttachment] = useState(null);
   const [notice, setNotice] = useState("");
   const [sending, setSending] = useState(false);

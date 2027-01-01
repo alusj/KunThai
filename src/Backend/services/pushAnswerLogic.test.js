@@ -5,14 +5,12 @@ import { PUSH_ACTIONS, PUSH_ACTION_KEYS } from "../../i18n/pushActions.js";
 
 const TRIP = "1b4e28ba-2fa1-11d2-883f-0016d3cca427";
 
-test("an operator's ride request opens their request card, with or without Accept", () => {
+test("an operator's ride request opens their request card", () => {
   assert.deepEqual(pushAnswerTarget({ actionId: "tap", data: { route: `urride:trip:${TRIP}`, kind: "urride_request" } }), {
     route: `urride:operator-request:${TRIP}`, accept: false, request: true,
   });
-  assert.deepEqual(pushAnswerTarget({ actionId: "KT_ACCEPT", data: { route: `urride:trip:${TRIP}`, kind: "urride_request" } }), {
-    route: `urride:operator-request:${TRIP}`, accept: true, request: true,
-  });
-  // Android's Accept arrives as a tap carrying kt_action.
+  // Android's Accept on a push that cannot be answered in place is a tap
+  // carrying kt_action.
   assert.equal(pushAnswerTarget({ actionId: "tap", data: { route: `urride:trip:${TRIP}`, kind: "urride_request", kt_action: "accept" } }).accept, true);
   // Other operator alerts open the same card, without the "still open" check.
   assert.deepEqual(pushAnswerTarget({ actionId: "tap", data: { route: `urride:trip:${TRIP}`, kind: "urride_operator" } }), {
@@ -30,7 +28,7 @@ test("passenger pushes and everything else keep their route", () => {
 });
 
 test("buttons the phone answers by itself open nothing", () => {
-  for (const actionId of ["KT_DECLINE", "KT_COMING", "KT_OK", "dismiss"]) {
+  for (const actionId of ["KT_ACCEPT", "KT_DECLINE", "KT_COMING", "KT_OK", "KT_REPLY", "KT_READ", "KT_AGAIN", "dismiss"]) {
     assert.equal(pushAnswerTarget({ actionId, data: { route: `urride:trip:${TRIP}`, kind: "urride_request" } }), null);
   }
 });
@@ -52,6 +50,10 @@ test("labels come from the pushActions section, every locale has every key", () 
   for (const [locale, words] of Object.entries(PUSH_ACTIONS)) {
     assert.deepEqual(Object.keys(words).sort(), [...PUSH_ACTION_KEYS].sort(), locale);
     for (const [key, value] of Object.entries(words)) assert.ok(value.trim(), `${locale}.${key}`);
+    // Filled in by the phone.
+    for (const key of ["pickUp", "collect"]) {
+      assert.ok(words[key].includes("{name}") && words[key].includes("{place}"), `${locale}.${key}`);
+    }
   }
 });
 

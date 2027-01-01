@@ -404,7 +404,8 @@ export default function Transport({
   // An operator's trip push (ride request Accept / tap, or another trip alert):
   // their requests, on that card. A request that was taken, cancelled or has
   // expired meanwhile says so ("This request is no longer available").
-  function openOperatorTrip(tripId, { request = false } = {}) {
+  // Without a trip: all their requests.
+  function openOperatorTrip(tripId = "", { request = false } = {}) {
     const open = () => {
       setOperatorFocusRequest({ tripId, key: `${Date.now()}-${tripId}` });
       openOperatorDashboard("dashboard");
@@ -1354,6 +1355,10 @@ export default function Transport({
       setActiveTripsOpen(true);
     } else if ((destination === "operator-request" || destination === "operator-trip") && targetId) {
       openOperatorTrip(targetId, { request: destination === "operator-request" });
+    } else if (destination === "operator-requests") {
+      openOperatorTrip();
+    } else if (destination === "book") {
+      kaiTripBookingRef.current?.({ kind: "open" });
     } else if (destination === "operator-dashboard" && operatorAccount) {
       openOperatorDashboard("dashboard");
     } else if (destination === "operator-dashboard") {

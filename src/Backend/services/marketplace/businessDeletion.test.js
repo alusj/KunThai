@@ -3,6 +3,8 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 
+import { ACTIVE_BUSINESS_PREFIX } from "../savedRoles.js";
+
 const serviceSource = readFileSync(new URL("./sellerRegistrationService.js", import.meta.url), "utf8");
 const menuSource = readFileSync(new URL("../../../components/Marketplace/MarketplaceHeader/Business/BusinessHeader/MyBizMenu/MyBizMenu.jsx", import.meta.url), "utf8");
 
@@ -13,6 +15,7 @@ function deletionService(rpcError = null) {
   ]);
   const events = [];
   const context = {
+    ACTIVE_BUSINESS_PREFIX,
     supabase: {
       auth: { getUser: async () => ({ data: { user: { id: "owner" } } }) },
       rpc: async (name, args) => {

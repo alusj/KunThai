@@ -108,6 +108,10 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(KunThaiPhotosPlugin.class);
         registerPlugin(KunThaiContactsPlugin.class);
         registerPlugin(KunThaiPushPlugin.class);
+        registerPlugin(KunThaiShortcutsPlugin.class);
+        // Built again by Android with the intent it was first opened with: that
+        // icon-menu choice was already answered.
+        if (comingBack && getIntent() != null) getIntent().removeExtra(KunThaiShortcutsPlugin.EXTRA_SHORTCUT);
         super.onCreate(savedInstanceState);
         // Same picker, but picked videos can be compressed in place.
         if (getBridge() != null && getBridge().getWebView() != null) {

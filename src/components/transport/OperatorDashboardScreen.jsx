@@ -346,9 +346,9 @@ export default function OperatorDashboardScreen({
   const focusHandledRef = useRef("");
   useEffect(() => {
     const key = focusRequest?.key ? String(focusRequest.key) : "";
-    if (!key || !focusRequest?.tripId || focusHandledRef.current === key) return;
+    if (!key || focusHandledRef.current === key) return;
     focusHandledRef.current = key;
-    setFocusTripId(String(focusRequest.tripId));
+    setFocusTripId(String(focusRequest.tripId || ""));
     if (activeView !== "waiting") operatorNavigation.push({ screen: "waiting" });
     // Read on purpose only when a new request arrives.
     // eslint-disable-next-line react-hooks/exhaustive-deps

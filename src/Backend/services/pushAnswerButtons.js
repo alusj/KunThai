@@ -1,5 +1,6 @@
-// The app's part of the answer buttons on UrRide pushes (Accept / Decline for
-// an operator's new request, I'm coming / OK for "operator arrived"). The
+// The app's part of the answer buttons on pushes (Accept / Decline for an
+// operator's new request, I'm coming / OK for "operator arrived", Reply / Mark
+// as read for a chat message). None of them opens KunThai. The
 // buttons themselves are native (KunThaiPushActions on Android and iPhone);
 // the decisions are in pushAnswerLogic.js.
 //
@@ -15,6 +16,7 @@ import supabase from "../lib/supabaseClient";
 import { onLocaleChange, t } from "../../i18n/index";
 import { PUSH_ACTION_KEYS } from "../../i18n/pushActions";
 import { operatorRequestState, pushAnswerLabels } from "./pushAnswerLogic";
+import { keepUnsentReply } from "./unsentReply";
 
 const KunThaiPush = registerPlugin("KunThaiPush");
 
@@ -52,6 +54,19 @@ export function startPushAnswerLabels() {
   };
   send();
   onLocaleChange(send);
+}
+
+// Replies that could not be sent from their notification (no internet): the
+// phone keeps the words until KunThai is opened, and they go to their chats'
+// message boxes.
+export async function collectUnsentReplies() {
+  if (!pushAnswerButtonsAvailable()) return;
+  try {
+    const { replies } = await KunThaiPush.takeUnsent();
+    replies.forEach(({ route, words }) => keepUnsentReply(route, words));
+  } catch {
+    // An older build keeps none.
+  }
 }
 
 // "open" | "gone" | "unknown" (offline or not readable: open it anyway).

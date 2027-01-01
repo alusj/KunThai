@@ -31,6 +31,7 @@ import MarketplaceChatMessages from "../../../MarketplaceChatMessages";
 import { addDeliveredMessage } from "../../../../../Backend/services/marketplace/marketplaceLiveMessages";
 import { useAppReturn } from "../../../../../Backend/hooks/useAppReturn";
 import { useBrowserBack } from "../../../../../Backend/hooks/useBrowserBack";
+import useUnsentReply from "../../../../../Backend/hooks/useUnsentReply";
 
 const CONVERSATION_TRANSITION_MS = NAV_TRANSITION_MS;
 
@@ -93,6 +94,10 @@ export default function CustomerCare({ onBack, initialChat = null } = {}) {
   );
   // Back leaves an open chat for the list first.
   useBrowserBack(Boolean(activeConversation), closeConversation, "seller-message-conversation", { transient: true });
+  useUnsentReply(
+    activeConversation?.businessId ? `urmall:business-messages:${activeConversation.businessId}:${activeConversation.buyerId || activeConversation.id}` : "",
+    setReply,
+  );
   const visibleConversation = activeConversation || closingConversation;
   const activeConversationRef = useRef(null);
   activeConversationRef.current = activeConversation;

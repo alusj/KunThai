@@ -1,5 +1,5 @@
-// Pure decisions for the answer buttons on UrRide pushes (Accept / Decline,
-// I'm coming / OK). The native sides are KunThaiPushActions (Android, iPhone);
+// Pure decisions for the answer buttons on pushes (Accept / Decline, I'm
+// coming / OK, Reply / Mark as read). The native sides are KunThaiPushActions (Android, iPhone);
 // pushAnswerButtons.js is the app's runtime part.
 
 const TRIP_ROUTE = /^urride:trip:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
@@ -7,11 +7,12 @@ const TRIP_ROUTE = /^urride:trip:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4
 // reminders) or an operator alert ("Aminata is coming", "cancelled", ...).
 const OPERATOR_KINDS = new Set(["urride_request", "urride_operator"]);
 // Buttons the phone answers by itself; should one reach the app, it opens nothing.
-const NATIVE_ONLY_ACTIONS = new Set(["KT_DECLINE", "KT_COMING", "KT_OK", "dismiss"]);
+const NATIVE_ONLY_ACTIONS = new Set(["KT_ACCEPT", "KT_DECLINE", "KT_COMING", "KT_OK", "KT_REPLY", "KT_READ", "KT_AGAIN", "dismiss"]);
 
 const text = (value) => (typeof value === "string" ? value.trim() : "");
 
-// What a tap on a push (or its Accept button) opens. An operator's trip push
+// What a tap on a push opens. (`accept`: an Android push that came without what
+// the phone needs to accept by itself; its Accept button opens the card.) An operator's trip push
 // opens that card in their requests, not the passenger's trips: a ride request
 // as urride:operator-request:<trip> (the app checks it is still open), any
 // other operator alert as urride:operator-trip:<trip>. Everything else keeps
@@ -20,7 +21,7 @@ export function pushAnswerTarget({ actionId = "", data = {} } = {}) {
   if (NATIVE_ONLY_ACTIONS.has(actionId)) return null;
   const route = text(data?.route);
   const kind = text(data?.kind);
-  const accept = actionId === "KT_ACCEPT" || text(data?.kt_action) === "accept";
+  const accept = text(data?.kt_action) === "accept";
   const trip = TRIP_ROUTE.exec(route)?.[1] || "";
   if (trip && OPERATOR_KINDS.has(kind)) {
     const request = kind === "urride_request";

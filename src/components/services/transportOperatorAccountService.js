@@ -4,6 +4,7 @@ import { friendlyErrorMessage } from "../../Backend/services/friendlyErrorServic
 import { cachedQuery, invalidateCache } from "../../Backend/lib/queryCache";
 import { isMissingColumn, isMissingTable } from "../../Backend/services/explore/errors";
 import { savedSessionUserId } from "../../Backend/services/notificationListCache";
+import { OPERATOR_ACCOUNT_KEY as LEGACY_ACCOUNT_KEY } from "../../Backend/services/savedRoles.js";
 import { t } from "../../i18n";
 import { resolveFleetAvailability, resolveOperatorCompanyChoice, resolveOperatorWorkMode } from "../transport/operatorAvailabilityState";
 import { readOperatorWorkCompany, readOperatorWorkMode, saveOperatorWorkChoice } from "../transport/operatorDashboardChoice";
@@ -54,7 +55,6 @@ const URRIDE_OPERATOR_PHOTO_KEYS = new Set(
       `doc-${requirement.legacyLabel || requirement.label}`,
     ]),
 );
-const LEGACY_ACCOUNT_KEY = "kuntai.transport.operatorAccount";
 
 function safeParse(value) {
   try {

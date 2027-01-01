@@ -28,7 +28,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.Map;
 
 /**
- * Answer buttons on UrRide pushes (Android side).
+ * Answer buttons on UrRide pushes (Android side). Chat messages, with Reply
+ * and Mark as read, are KunThaiChatNotifications.
  *
  * send-native-push sends a ride request ("request": Accept / Decline) or
  * "operator arrived" ("arrival": I'm coming / OK) to this build as a data
@@ -36,13 +37,14 @@ import java.util.Map;
  * screen. It is drawn like the plain push it replaces (same channel, horn,
  * title and text) plus the buttons:
  *
- *  - Accept opens KunThai on the request (the fare and the late-hour safety
- *    card are confirmed there). The intent carries the push's data like a
- *    tapped FCM notification, so @capacitor/push-notifications reports it as
- *    pushNotificationActionPerformed, with kt_action "accept".
- *  - Decline and I'm coming go to KunThaiPushActionReceiver, which posts the
- *    push's signed token to the push-action function without opening the app.
+ *  - Accept, Decline and I'm coming go to KunThaiPushActionReceiver, which
+ *    posts the push's signed token to the push-action function without opening
+ *    the app. Accept then says who to pick up and where (and late in the
+ *    evening, to check first); tapping that note opens the trip.
  *  - OK only clears the notification.
+ *  - The notification itself opens KunThai: the intent carries the push's data
+ *    like a tapped FCM notification, so @capacitor/push-notifications reports
+ *    it as pushNotificationActionPerformed.
  *
  * Button and note words come from the web app in KunThai's own language
  * (KunThaiPushPlugin.setLabels); English until it has sent them.
@@ -51,22 +53,39 @@ final class KunThaiPushActions {
     static final String EXTRA_ACTION = "kt_action";
     static final String EXTRA_TAG = "kt_notification_tag";
     static final String UPDATES_CHANNEL = "kunthai_updates";
+    // Answers worth seeing at once (Accepted, Not sent): shown on top of the
+    // screen with a short buzz, no sound.
+    static final String ANSWERS_CHANNEL = "kunthai_answers";
+    private static final String MESSAGES_CHANNEL = "kunthai_messages";
     private static final String PREFS = "kunthai_push_actions";
     private static final String LABELS = "labels";
     private static final String HORN_CHANNEL = "kunthai_horn";
-    private static final int NOTIFICATION_ID = 0;
-    private static final int ACCENT = 0xFF10B981;
+    static final int NOTIFICATION_ID = 0;
+    static final int ACCENT = 0xFF10B981;
 
     static final int OUTCOME_DONE = 0;
     static final int OUTCOME_UNAVAILABLE = 1;
     static final int OUTCOME_FAILED = 2;
+
+    /** What push-action answered: the outcome, why not, and Accept's details. */
+    static final class Answer {
+        final int outcome;
+        final String reason;
+        final JSONObject details;
+
+        Answer(int outcome, String reason, JSONObject details) {
+            this.outcome = outcome;
+            this.reason = reason;
+            this.details = details;
+        }
+    }
 
     private KunThaiPushActions() {}
 
     static boolean hasButtons(RemoteMessage message) {
         if (message == null || message.getNotification() != null) return false;
         String set = message.getData().get("kt_actions");
-        return "request".equals(set) || "arrival".equals(set);
+        return "request".equals(set) || "arrival".equals(set) || KunThaiChatNotifications.ACTIONS.equals(set);
     }
 
     // KunThai's screen is in front (not merely running, e.g. while sharing a
@@ -102,6 +121,10 @@ final class KunThaiPushActions {
 
     static void show(Context context, RemoteMessage message) {
         Map<String, String> data = message.getData();
+        if (KunThaiChatNotifications.ACTIONS.equals(data.get("kt_actions"))) {
+            KunThaiChatNotifications.show(context, message);
+            return;
+        }
         boolean request = "request".equals(data.get("kt_actions"));
         String title = text(data.get("title"), "KunThai");
         String body = text(data.get("body"), "");
@@ -145,7 +168,12 @@ final class KunThaiPushActions {
         }
 
         if (request) {
-            builder.addAction(0, label(context, "accept", "Accept"), openApp(context, data, messageId, tag, "accept"));
+            // Without its token (a server from before this build) Accept opens
+            // the request in KunThai instead.
+            boolean inPlace = !text(data.get("kt_accept_token"), "").isEmpty();
+            builder.addAction(0, label(context, "accept", "Accept"), inPlace
+                ? answer(context, data, messageId, tag, "accept")
+                : openApp(context, data, messageId, tag, "accept"));
             builder.addAction(0, label(context, "decline", "Decline"), answer(context, data, messageId, tag, "decline"));
         } else {
             builder.addAction(0, label(context, "coming", "I'm coming"), answer(context, data, messageId, tag, "coming"));
@@ -156,7 +184,7 @@ final class KunThaiPushActions {
 
     // Opens KunThai with the push's data, the way a tapped FCM notification
     // does (google.message_id marks it for @capacitor/push-notifications).
-    private static PendingIntent openApp(Context context, Map<String, String> data, String messageId, String tag, String action) {
+    static PendingIntent openApp(Context context, Map<String, String> data, String messageId, String tag, String action) {
         Intent intent = new Intent(context, MainActivity.class);
         intent.setAction("app.kunthai.mobile.PUSH_" + (action == null ? "OPEN" : action.toUpperCase(java.util.Locale.ROOT)));
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
@@ -168,26 +196,30 @@ final class KunThaiPushActions {
     }
 
     private static PendingIntent answer(Context context, Map<String, String> data, String messageId, String tag, String action) {
+        return PendingIntent.getBroadcast(context, requestCode(tag, action), answerIntent(context, data, messageId, tag, action),
+            PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+    }
+
+    static Intent answerIntent(Context context, Map<String, String> data, String messageId, String tag, String action) {
         Intent intent = new Intent(context, KunThaiPushActionReceiver.class);
         intent.setAction("app.kunthai.mobile.PUSH_ANSWER_" + action.toUpperCase(java.util.Locale.ROOT));
         putData(intent, data);
         intent.putExtra("google.message_id", messageId);
         intent.putExtra(EXTRA_ACTION, action);
         intent.putExtra(EXTRA_TAG, tag);
-        return PendingIntent.getBroadcast(context, requestCode(tag, action), intent,
-            PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        return intent;
     }
 
     private static void putData(Intent intent, Map<String, String> data) {
         for (Map.Entry<String, String> entry : data.entrySet()) {
-            // The token only goes to the receiver; the web app never needs it.
-            if ("kt_action_token".equals(entry.getKey()) && intent.getComponent() != null
+            // Tokens only go to the receiver; the web app never needs them.
+            if (entry.getKey().startsWith("kt_") && entry.getKey().endsWith("_token") && intent.getComponent() != null
                 && MainActivity.class.getName().equals(intent.getComponent().getClassName())) continue;
             intent.putExtra(entry.getKey(), entry.getValue());
         }
     }
 
-    private static int requestCode(String tag, String action) {
+    static int requestCode(String tag, String action) {
         return (tag + "|" + action).hashCode();
     }
 
@@ -199,10 +231,10 @@ final class KunThaiPushActions {
 
     // "Declining…" / "Sending…" while the answer is on its way (no sound).
     static void showProgress(Context context, String tag, String action) {
-        String title = "decline".equals(action)
-            ? label(context, "declining", "Declining…")
+        String title = "accept".equals(action) ? label(context, "accepting", "Accepting…")
+            : "decline".equals(action) ? label(context, "declining", "Declining…")
             : label(context, "sending", "Sending…");
-        NotificationCompat.Builder builder = note(context, title)
+        NotificationCompat.Builder builder = note(context, title, "")
             .setProgress(0, 0, true)
             .setOngoing(true);
         notify(context, tag, builder);
@@ -212,22 +244,93 @@ final class KunThaiPushActions {
         boolean decline = "decline".equals(action);
         NotificationCompat.Builder builder;
         if (outcome == OUTCOME_DONE) {
-            builder = note(context, decline
+            builder = note(context, asked(answered), decline
                 ? label(context, "declined", "Request declined")
                 : label(context, "comingSent", "Your operator knows you're coming"))
                 .setTimeoutAfter(4_000L);
         } else if (outcome == OUTCOME_UNAVAILABLE) {
-            builder = note(context, decline
+            builder = note(context, asked(answered), decline
                 ? label(context, "unavailable", "This request is no longer available")
                 : label(context, "tripUnavailable", "This trip has changed. Open KunThai to see it."))
                 .setTimeoutAfter(15_000L);
         } else {
-            builder = note(context, decline
+            builder = note(context, asked(answered), decline
                 ? label(context, "declineFailed", "Couldn't decline. Open KunThai to answer.")
                 : label(context, "comingFailed", "Couldn't send. Open KunThai to tell your operator."))
                 .setTimeoutAfter(10 * 60_000L);
         }
-        // Tapping any note opens the trip in KunThai.
+        showNote(context, answered, tag, builder);
+    }
+
+    // Accept: who to pick up and where, or why it did not go through. It stays
+    // until it is tapped or KunThai is opened.
+    static void showAccept(Context context, Intent answered, String tag, Answer answer) {
+        String title;
+        String body;
+        if (answer.outcome == OUTCOME_DONE) {
+            title = label(context, "accepted", "Accepted");
+            body = acceptedText(context, answer.details);
+        } else if (answer.outcome == OUTCOME_FAILED) {
+            title = label(context, "notAccepted", "Not accepted yet");
+            body = label(context, "acceptFailed", "No connection. Tap to answer in KunThai.");
+        } else {
+            switch (answer.reason) {
+                case "taken":
+                    title = asked(answered);
+                    body = label(context, "taken", "Another operator accepted this trip");
+                    break;
+                case "withdrawn":
+                    title = asked(answered);
+                    body = label(context, "withdrawn", "This request was cancelled");
+                    break;
+                case "busy":
+                    title = label(context, "notAccepted", "Not accepted yet");
+                    body = label(context, "busy", "Finish your current trip first.");
+                    break;
+                case "blocked":
+                    title = label(context, "notAccepted", "Not accepted yet");
+                    body = label(context, "acceptInApp", "Tap to answer in KunThai.");
+                    break;
+                default:
+                    title = asked(answered);
+                    body = label(context, "unavailable", "This request is no longer available");
+            }
+        }
+        NotificationCompat.Builder builder = answerNote(context, title, body);
+        if (answer.outcome == OUTCOME_UNAVAILABLE && !"busy".equals(answer.reason) && !"blocked".equals(answer.reason)) {
+            builder.setTimeoutAfter(5 * 60_000L);
+        }
+        showNote(context, answered, tag, builder);
+    }
+
+    private static String acceptedText(Context context, JSONObject details) {
+        boolean delivery = details.optBoolean("delivery", false);
+        String name = details.optString("name", "").trim();
+        String place = details.optString("place", "").trim();
+        long pickup = KunThaiLateHour.parse(details.isNull("scheduled_at") ? "" : details.optString("scheduled_at", ""));
+        boolean later = pickup > System.currentTimeMillis() + 30 * 60_000L;
+        StringBuilder text = new StringBuilder();
+        if (!name.isEmpty() && !place.isEmpty()) {
+            String where = later
+                ? place + " (" + android.text.format.DateUtils.formatDateTime(context, pickup,
+                    android.text.format.DateUtils.FORMAT_SHOW_DATE | android.text.format.DateUtils.FORMAT_SHOW_TIME
+                        | android.text.format.DateUtils.FORMAT_ABBREV_ALL) + ")"
+                : place;
+            text.append((delivery
+                ? label(context, "collect", "Collect the parcel from {name} at {place}.")
+                : label(context, "pickUp", "Pick up {name} at {place}."))
+                .replace("{name}", name).replace("{place}", where)).append(' ');
+        }
+        if (KunThaiLateHour.isLate(later ? pickup : System.currentTimeMillis())) {
+            text.append(delivery
+                ? label(context, "lateParcel", "It is late. Check the pickup place and the sender before you go.")
+                : label(context, "lateRide", "It is late. Check the pickup place and the passenger before you go.")).append(' ');
+        }
+        return text.append(label(context, "openTrip", "Tap to open the trip.")).toString();
+    }
+
+    // Tapping any note opens the trip in KunThai.
+    private static void showNote(Context context, Intent answered, String tag, NotificationCompat.Builder builder) {
         Intent open = new Intent(context, MainActivity.class);
         open.setAction("app.kunthai.mobile.PUSH_NOTE");
         open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
@@ -240,9 +343,15 @@ final class KunThaiPushActions {
         notify(context, tag, builder);
     }
 
-    private static NotificationCompat.Builder note(Context context, String title) {
+    // The request's own title stays on its answer ("Aminata wants to book you"),
+    // so the sentence goes below it, where a long one wraps instead of being cut.
+    private static String asked(Intent answered) {
+        return text(answered.getStringExtra("title"), "KunThai");
+    }
+
+    private static NotificationCompat.Builder note(Context context, String title, String body) {
         ensureChannels(context, null);
-        return new NotificationCompat.Builder(context, UPDATES_CHANNEL)
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(context, UPDATES_CHANNEL)
             .setSmallIcon(smallIcon(context))
             .setColor(ACCENT)
             .setContentTitle(title)
@@ -250,9 +359,24 @@ final class KunThaiPushActions {
             .setOnlyAlertOnce(true)
             .setSilent(true)
             .setAutoCancel(true);
+        if (!body.isEmpty()) builder.setContentText(body).setStyle(new NotificationCompat.BigTextStyle().bigText(body));
+        return builder;
     }
 
-    private static void notify(Context context, String tag, NotificationCompat.Builder builder) {
+    static NotificationCompat.Builder answerNote(Context context, String title, String body) {
+        ensureChannels(context, null);
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(context, ANSWERS_CHANNEL)
+            .setSmallIcon(smallIcon(context))
+            .setColor(ACCENT)
+            .setContentTitle(title)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true);
+        if (!body.isEmpty()) builder.setContentText(body).setStyle(new NotificationCompat.BigTextStyle().bigText(body));
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) builder.setVibrate(new long[] { 0, 60 });
+        return builder;
+    }
+
+    static void notify(Context context, String tag, NotificationCompat.Builder builder) {
         NotificationManagerCompat manager = NotificationManagerCompat.from(context);
         if (!manager.areNotificationsEnabled()) return;
         try {
@@ -264,10 +388,16 @@ final class KunThaiPushActions {
 
     // --- Sending the answer ----------------------------------------------------
 
-    // Posts { token } to push-action. Short timeouts: a receiver has about ten
-    // seconds; a slow network ends as "Couldn't decline. Open KunThai".
     static int post(String endpoint, String token) {
-        if (endpoint == null || !endpoint.startsWith("https://") || token == null || token.isEmpty()) return OUTCOME_FAILED;
+        return send(endpoint, token, null, null).outcome;
+    }
+
+    // Posts { token } to push-action; a chat reply also { text, id }. Short
+    // timeouts: a receiver has about ten seconds; a slow network ends as
+    // "Couldn't decline. Open KunThai".
+    static Answer send(String endpoint, String token, String words, String replyId) {
+        Answer failed = new Answer(OUTCOME_FAILED, "", new JSONObject());
+        if (endpoint == null || !endpoint.startsWith("https://") || token == null || token.isEmpty()) return failed;
         HttpURLConnection connection = null;
         try {
             connection = (HttpURLConnection) new URL(endpoint).openConnection();
@@ -276,18 +406,21 @@ final class KunThaiPushActions {
             connection.setRequestMethod("POST");
             connection.setDoOutput(true);
             connection.setRequestProperty("Content-Type", "application/json");
-            byte[] body = new JSONObject().put("token", token).toString().getBytes(StandardCharsets.UTF_8);
+            JSONObject question = new JSONObject().put("token", token);
+            if (words != null) question.put("text", words).put("id", replyId);
+            byte[] body = question.toString().getBytes(StandardCharsets.UTF_8);
             try (OutputStream output = connection.getOutputStream()) {
                 output.write(body);
             }
             int status = connection.getResponseCode();
             // Not genuine any more (expired) or not theirs: nothing to answer.
-            if (status == 401 || status == 403) return OUTCOME_UNAVAILABLE;
-            if (status < 200 || status >= 300) return OUTCOME_FAILED;
+            if (status == 401 || status == 403) return new Answer(OUTCOME_UNAVAILABLE, "unavailable", new JSONObject());
+            if (status < 200 || status >= 300) return failed;
             JSONObject result = new JSONObject(read(connection.getInputStream()));
-            return result.optBoolean("ok", false) ? OUTCOME_DONE : OUTCOME_UNAVAILABLE;
+            return new Answer(result.optBoolean("ok", false) ? OUTCOME_DONE : OUTCOME_UNAVAILABLE,
+                result.optString("reason", "unavailable"), result);
         } catch (Exception error) {
-            return OUTCOME_FAILED;
+            return failed;
         } finally {
             if (connection != null) connection.disconnect();
         }
@@ -307,7 +440,7 @@ final class KunThaiPushActions {
     // The web app creates the horn channels at start-up (nativePushLogic.js
     // ANDROID_PUSH_CHANNELS). A push can arrive before it ever ran (just
     // installed): the same channel is made here, and the quiet one for notes.
-    private static void ensureChannels(Context context, String channelId) {
+    static void ensureChannels(Context context, String channelId) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         if (manager == null) return;
@@ -318,7 +451,27 @@ final class KunThaiPushActions {
             updates.enableVibration(false);
             manager.createNotificationChannel(updates);
         }
+        if (manager.getNotificationChannel(ANSWERS_CHANNEL) == null) {
+            NotificationChannel answers = new NotificationChannel(ANSWERS_CHANNEL, "Your answers", NotificationManager.IMPORTANCE_HIGH);
+            answers.setDescription("What happened after you accept or reply from a notification");
+            answers.setSound(null, null);
+            answers.enableVibration(true);
+            answers.setVibrationPattern(new long[] { 0, 60 });
+            manager.createNotificationChannel(answers);
+        }
         if (channelId == null || manager.getNotificationChannel(channelId) != null) return;
+        if (MESSAGES_CHANNEL.equals(channelId)) {
+            NotificationChannel messages = new NotificationChannel(channelId, "Messages", NotificationManager.IMPORTANCE_HIGH);
+            messages.setDescription("Explore and UrMall messages");
+            messages.setLockscreenVisibility(NotificationCompat.VISIBILITY_PRIVATE);
+            messages.enableVibration(true);
+            messages.setSound(soundUri(context, channelId), new AudioAttributes.Builder()
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                .build());
+            manager.createNotificationChannel(messages);
+            return;
+        }
         boolean horn = HORN_CHANNEL.equals(channelId);
         NotificationChannel channel = new NotificationChannel(
             channelId,
@@ -339,19 +492,20 @@ final class KunThaiPushActions {
         manager.createNotificationChannel(channel);
     }
 
-    private static Uri soundUri(Context context, String channelId) {
-        String sound = "kunthai_ride_requests".equals(channelId) ? "kt_ride_request" : "kt_horn";
+    static Uri soundUri(Context context, String channelId) {
+        String sound = MESSAGES_CHANNEL.equals(channelId) ? "kt_message"
+            : "kunthai_ride_requests".equals(channelId) ? "kt_ride_request" : "kt_horn";
         return Uri.parse(ContentResolver.SCHEME_ANDROID_RESOURCE + "://" + context.getPackageName() + "/raw/" + sound);
     }
 
     // The icon FCM uses for KunThai's other pushes (no default_notification_icon
     // is set, so the app icon).
-    private static int smallIcon(Context context) {
+    static int smallIcon(Context context) {
         int icon = context.getApplicationInfo().icon;
         return icon != 0 ? icon : android.R.drawable.ic_dialog_info;
     }
 
-    private static String text(String value, String fallback) {
+    static String text(String value, String fallback) {
         return value == null || value.trim().isEmpty() ? fallback : value;
     }
 

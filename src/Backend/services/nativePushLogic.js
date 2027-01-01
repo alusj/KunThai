@@ -247,10 +247,10 @@ export function normalizePushRoute(route = "") {
 // --- Notification taps ----------------------------------------------------------
 // Every route a push (native or web) can carry, and what a tap opens. Unknown or
 // incomplete routes fall back to a safe screen instead of doing nothing.
-const URMALL_SCREENS = new Set(["messages", "orders", "business-messages", "business", "admin-roles", "my-listings", "service-jobs", "service-profile", "product-requests"]);
+const URMALL_SCREENS = new Set(["messages", "orders", "business-messages", "business", "admin-roles", "my-listings", "service-jobs", "service-profile", "product-requests", "search", "business-orders"]);
 // A campaign alert opens what its button opens (push_campaign_action_route):
 // a screen, or one post, person, product or store by its id.
-const EXPLORE_SCREENS = new Set(["verification", "profile", "settings", "urfeed", "swip-tab"]);
+const EXPLORE_SCREENS = new Set(["verification", "profile", "settings", "urfeed", "swip-tab", "compose"]);
 const EXPLORE_ITEMS = new Set(["post", "swip", "person"]);
 const URMALL_ITEMS = new Set(["product", "store"]);
 const ITEM_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

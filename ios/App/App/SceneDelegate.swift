@@ -25,6 +25,17 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         if let userActivity = connectionOptions.userActivities.first(where: { $0.activityType == NSUserActivityTypeBrowsingWeb }) {
             continueUserActivity(userActivity)
         }
+        // Cold start from the icon menu.
+        if let item = connectionOptions.shortcutItem {
+            KunThaiShortcuts.choose(item)
+        }
+    }
+
+    // The icon menu, with KunThai already running.
+    func windowScene(_ windowScene: UIWindowScene, performActionFor shortcutItem: UIApplicationShortcutItem,
+                     completionHandler: @escaping (Bool) -> Void) {
+        KunThaiShortcuts.choose(shortcutItem)
+        completionHandler(true)
     }
 
     // Opening KunThai clears its notifications from the lock screen and

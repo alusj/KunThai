@@ -35,6 +35,7 @@ import {
   wasBannerShownRecently,
 } from "./notificationBannerService";
 import {
+  openExploreComposer,
   openExploreTab,
   openMarketplaceProduct,
   openMarketplaceSeller,
@@ -62,7 +63,10 @@ import {
   tokenSummary,
 } from "./nativePushLogic";
 import { pushAnswerTarget, withPushText } from "./pushAnswerLogic";
-import { savePushAnswerFeatures, startPushAnswerLabels } from "./pushAnswerButtons";
+import { collectUnsentReplies, savePushAnswerFeatures, startPushAnswerLabels } from "./pushAnswerButtons";
+import { startIconMenu } from "./iconMenuService";
+import { forgetUnsentReplies } from "./unsentReply";
+import { noteTap, takeTapAfterRestart } from "./tapAfterRestart";
 import { PRODUCT_REQUEST_NOTICE_TYPE, parseProductRequestRoute, productRequestPushRoute } from "./marketplace/productRequestNotice.js";
 
 const VAPID_PUBLIC_KEY = import.meta.env.VITE_VAPID_PUBLIC_KEY || "";
@@ -119,6 +123,7 @@ function navigateToTarget(target = "", url = "", messagePage = null) {
     const itemId = chatStore;
     if (kind === "explore") {
       if (id === "settings") requestExploreScreen("Settings");
+      else if (id === "compose") openExploreComposer();
       else if (id === "urfeed" || id === "swip-tab") openExploreTab(id === "swip-tab" ? "Swip" : "UrFeed");
       else if ((id === "post" || id === "swip") && itemId) openSharedExplorePost({ postId: itemId, tab: id === "swip" ? "Swip" : "UrFeed" });
       else if (id === "person" && itemId) openSharedExploreProfile({ userId: itemId });
@@ -137,9 +142,7 @@ function navigateToTarget(target = "", url = "", messagePage = null) {
       return;
     }
     if (kind === "urmall") {
-      const screen = id === "messages" || id === "orders" || id === "business-messages" || id === "business"
-        ? id
-        : id === "admin-roles" ? "admin-roles" : "";
+      const screen = ["messages", "orders", "business-messages", "business-orders", "business", "search", "admin-roles"].includes(id) ? id : "";
       // A message notification names its chat: the store for a buyer
       // ("urmall:messages:<store>"), the store and buyer for the seller team
       // ("urmall:business-messages:<store>:<buyer>"). It opens that chat.
@@ -214,6 +217,7 @@ function queueNotificationTap({ route = "", url = "", key = "", source = "native
   }
   const parsed = pushTapRoute(route);
   pushLog(`tap received (${source}): route=${parsed.kind}${parsed.fallback ? ` -> fallback (${parsed.reason})` : ""}`);
+  noteTap({ route, url });
   const messagePage = parsed.kind === "conversation" ? prefetchConversationMessages(parsed.route.split(":")[1]) : null;
   pendingTap = { route: parsed.route, kind: parsed.kind, url: route ? "" : url, receivedAt: Date.now(), messagePage };
   if (!navigationReady) {
@@ -228,6 +232,9 @@ function flushNotificationTap() {
   const tap = pendingTap;
   pendingTap = null;
   try {
+    // A box the person was typing in would keep its keyboard over the screen
+    // that opens now.
+    if (typeof document !== "undefined") document.activeElement?.blur?.();
     navigateToTarget(tap.route, tap.url, tap.messagePage);
     pushLog(`tap opened ${tap.kind} after ${Date.now() - tap.receivedAt} ms`);
   } catch (error) {
@@ -727,15 +734,20 @@ export function initNativePushNotifications() {
 
   // Added first, before any network work: a cold-start tap is delivered as
   // soon as this listener exists and is queued until the app is ready.
-  // An operator's trip push (and its Accept button) opens their request card;
-  // Decline / I'm coming / OK are answered by the phone and open nothing.
+  // An operator's trip push opens their request card; the answer buttons are
+  // handled by the phone and open nothing.
   Promise.resolve(PushNotifications.addListener("pushNotificationActionPerformed", (action) => {
     const data = action?.notification?.data || {};
     const target = pushAnswerTarget({ actionId: action?.actionId || "", data });
     if (!target) return;
     queueNotificationTap({ route: productRequestPushRoute(target.route, data.kind), key: pushTapKey(action), source: "native" });
+    collectUnsentReplies();
   })).catch(() => {});
+  const leftBefore = takeTapAfterRestart();
+  if (leftBefore) queueNotificationTap({ ...leftBefore, source: "before the restart" });
   startPushAnswerLabels();
+  collectUnsentReplies();
+  startIconMenu((route) => queueNotificationTap({ route, source: "icon menu" }));
 
   ensureAndroidPushChannel();
 
@@ -749,11 +761,13 @@ export function initNativePushNotifications() {
   Promise.resolve(CapacitorApp.addListener("appStateChange", ({ isActive }) => {
     if (!isActive) return;
     clearDeliveredNotifications();
+    collectUnsentReplies();
     syncNativePush("resume");
   })).catch(() => {});
   clearDeliveredNotifications();
 
   supabase.auth.onAuthStateChange((event) => {
+    if (event === "SIGNED_OUT") forgetUnsentReplies();
     if (event === "INITIAL_SESSION" || event === "SIGNED_IN") {
       setTimeout(() => {
         syncNativePush("startup");

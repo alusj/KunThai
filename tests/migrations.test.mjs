@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 
@@ -667,6 +668,156 @@ test("the Contributor badge: only support staff give it, only for Your Voice, to
     // Deleting the account takes the badge with it.
     await db.exec(`delete from auth.users where id = '${HELPER}'`);
     assert.deepEqual(await badges(), { [VERIFIED]: ["standard", false] });
+  } finally {
+    await db.close();
+  }
+});
+
+test("answers from a notification run as the person, on their own phone, and never twice", async () => {
+  const db = new PGlite();
+  const [DRIVER, OTHER, AMA, KOFI, SELLER] = [1, 2, 3, 4, 5].map((n) => `0000000${n}-0000-4000-8000-000000000000`);
+  const [RIDE, OPEN, TAKEN, PARCEL, FLEET, OPERATOR] = [1, 2, 3, 4, 5, 6].map((n) => `1000000${n}-0000-4000-8000-000000000000`);
+  const [CHAT, HELLO, STORE, ASK, ANSWER] = [1, 2, 3, 4, 5].map((n) => `2000000${n}-0000-4000-8000-000000000000`);
+  const [PUSH_CHAT, PUSH_ASK, PUSH_ANSWER] = [1, 2, 3].map((n) => `3000000${n}-0000-4000-8000-000000000000`);
+  const reply = (n) => `4000000${n}-0000-4000-8000-000000000000`;
+  const device = (token) => createHash("sha256").update(token).digest("hex").slice(0, 32);
+  // The way push-action calls: as the service role, one transaction a call.
+  const call = async (sql) => {
+    await db.exec("begin; set local role service_role");
+    try {
+      const { rows } = await db.query(`select ${sql} as answer, current_user::text as role`);
+      assert.equal(rows[0].role, "service_role", "the role is handed back");
+      return rows[0].answer;
+    } finally {
+      await db.exec("commit");
+    }
+  };
+  const accept = (trip, user = DRIVER, token = `phone-${user}`) => call(`push_trip_accept('${trip}', '${user}', '${device(token)}')`);
+  const answer = (action, push, user, text = null, id = null, token = `phone-${user}`) => call(
+    `push_message_answer('${action}', '${push}', '${user}', '${device(token)}', ${text === null ? "null" : `'${text}'`}, ${id ? `'${id}'` : "null"})`,
+  );
+  try {
+    await db.exec(`
+      create role anon; create role authenticated; create role service_role bypassrls;
+      create schema auth;
+      create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+      grant usage on schema auth to authenticated, service_role;
+      create table push_device_tokens (user_id uuid, token text primary key, features text[] not null default '{}');
+      create table push_outbox (id uuid primary key, user_id uuid, kind text, dedupe_key text, route text);
+      create table transport_operators (id uuid primary key, user_id uuid);
+      create table transport_fleets (id uuid primary key, operator_id uuid);
+      create table transport_trips (id uuid primary key, fleet_id uuid, status text, trip_type text, trip_mode text, open_booking_id uuid,
+        passenger_name text, pickup_label text, scheduled_at timestamptz, broadcast_expires_at timestamptz, updated_at timestamptz, accepted_by uuid);
+      create table explore_conversations (id uuid primary key, participant_ids uuid[], space_id uuid, updated_at timestamptz);
+      create table explore_messages (id uuid primary key, conversation_id uuid, sender_id uuid, body text, media_type text, metadata jsonb, read boolean, created_at timestamptz);
+      create table explore_blocks (blocker uuid, blocked uuid);
+      create table marketplace_customer_messages (id uuid primary key, buyer_id uuid, business_id uuid, product_id uuid, product_name text, buyer_name text, topic text,
+        preview text, message_type text, conversation_key text, sender_role text, unread boolean, media_url text, media_type text, sent_by uuid default auth.uid());
+      grant select, insert, update on all tables in schema public to authenticated, service_role;
+      revoke all on push_device_tokens, push_outbox from authenticated;
+      alter table transport_trips enable row level security;
+      alter table explore_conversations enable row level security;
+      alter table explore_messages enable row level security;
+      alter table marketplace_customer_messages enable row level security;
+      create policy operator on transport_trips to authenticated using (exists (select 1 from transport_fleets f join transport_operators o on o.id = f.operator_id where f.id = fleet_id and o.user_id = auth.uid()));
+      create policy member on explore_conversations to authenticated using (auth.uid() = any (participant_ids));
+      create policy read on explore_messages for select to authenticated using (exists (select 1 from explore_conversations c where c.id = conversation_id));
+      create policy write on explore_messages for insert to authenticated with check (sender_id = auth.uid() and exists (select 1 from explore_conversations c where c.id = conversation_id)
+        and not exists (select 1 from explore_blocks b where b.blocked = auth.uid()));
+      create policy mark on explore_messages for update to authenticated using (sender_id <> auth.uid());
+      create policy chat on marketplace_customer_messages to authenticated using (auth.uid() in (buyer_id, '${SELLER}'::uuid));
+      create function push_short_text(p_text text, p_limit integer default 140) returns text language sql immutable as $$ select left(p_text, p_limit) $$;
+      grant execute on function push_short_text(text, integer) to service_role;
+      create function accept_transport_broadcast_request(p_trip_id uuid, p_fare_amount numeric default null, p_fare_currency text default null) returns jsonb
+        language plpgsql security definer as $$ begin
+          if p_trip_id = '${TAKEN}' then return jsonb_build_object('ok', false, 'reason', 'taken'); end if;
+          update transport_trips set status = 'accepted', accepted_by = auth.uid() where id = p_trip_id;
+          return jsonb_build_object('ok', true); end $$;
+      create function busy() returns trigger language plpgsql as $$ begin
+        if new.status = 'accepted' and new.passenger_name = 'Busy' then raise exception 'Complete your ongoing trip before accepting work for another company or solo fleet.'; end if;
+        if new.accepted_by is null then new.accepted_by := auth.uid(); end if;
+        return new; end $$;
+      create trigger busy before update on transport_trips for each row execute function busy();
+      insert into push_device_tokens (user_id, token) values ${[DRIVER, OTHER, AMA, KOFI, SELLER].map((user) => `('${user}', 'phone-${user}')`).join(", ")};
+      insert into transport_operators values ('${OPERATOR}', '${DRIVER}');
+      insert into transport_fleets values ('${FLEET}', '${OPERATOR}');
+      insert into transport_trips (id, fleet_id, status, trip_type, open_booking_id, passenger_name, pickup_label) values
+        ('${RIDE}', '${FLEET}', 'requested', 'ride', null, 'Aminata', 'Lumley'), ('${OPEN}', '${FLEET}', 'requested', 'ride', '${OPEN}', 'Sia', 'Aberdeen'),
+        ('${TAKEN}', '${FLEET}', 'requested', 'ride', '${TAKEN}', 'Joe', 'Wilberforce'), ('${PARCEL}', '${FLEET}', 'requested', 'delivery', null, 'Busy', 'Congo Cross');
+      insert into explore_conversations (id, participant_ids) values ('${CHAT}', '{${AMA},${KOFI}}');
+      insert into explore_messages values ('${HELLO}', '${CHAT}', '${AMA}', 'Hello', 'text', '{}', false, now());
+      insert into marketplace_customer_messages (id, buyer_id, business_id, product_name, buyer_name, topic, preview, message_type, conversation_key, sender_role, unread, sent_by) values
+        ('${ASK}', '${AMA}', '${STORE}', 'Shoes', 'Ama', 'Product', 'Is it there?', 'message', 'k', 'buyer', true, '${AMA}'),
+        ('${ANSWER}', '${AMA}', '${STORE}', 'Shoes', 'Ama', 'Product', 'Yes', 'message', 'k', 'seller', true, '${SELLER}');
+      insert into push_outbox values ('${PUSH_CHAT}', '${KOFI}', 'messages', 'explore_message:${HELLO}:${KOFI}', 'conversation:${CHAT}'),
+        ('${PUSH_ASK}', '${SELLER}', 'urmall_message', 'urmall_message:${ASK}:${SELLER}', 'ask'), ('${PUSH_ANSWER}', '${AMA}', 'urmall_message', 'urmall_message:${ANSWER}:${AMA}', 'answer'),
+        ('${RIDE}', '${DRIVER}', 'urride_request', 'ride', 'urride:trip:${RIDE}'), ('${TAKEN}', '${DRIVER}', 'urride_request', 'taken', 'urride:trip:${TAKEN}');
+    `);
+    const file = readFileSync(new URL("20270116093700_push_answers_in_place.sql", directory), "utf8");
+    for (let round = 0; round < 2; round += 1) await db.exec(file);
+    const trip = async (id) => (await db.query(`select status, accepted_by from transport_trips where id = '${id}'`)).rows[0];
+
+    // Accept: the operator's own trip, from a phone they are still signed in on.
+    assert.deepEqual(await accept(RIDE, OTHER), { ok: false, reason: "forbidden" });
+    assert.deepEqual(await accept(RIDE, DRIVER, "an old phone"), { ok: false, reason: "unavailable" });
+    assert.deepEqual(await accept(RIDE, DRIVER, `phone-${OTHER}`), { ok: false, reason: "unavailable" });
+    assert.equal((await trip(RIDE)).status, "requested");
+    const accepted = { ok: true, name: "Aminata", place: "Lumley", delivery: false, scheduled_at: null };
+    assert.deepEqual(await accept(RIDE), accepted);
+    assert.deepEqual(await trip(RIDE), { status: "accepted", accepted_by: DRIVER });
+    assert.deepEqual(await accept(RIDE), accepted, "a second tap is still yes");
+    assert.equal((await accept(OPEN)).ok, true);
+    assert.deepEqual(await trip(OPEN), { status: "accepted", accepted_by: DRIVER });
+    assert.deepEqual(await accept(TAKEN), { ok: false, reason: "taken" });
+    assert.deepEqual(await accept(PARCEL), { ok: false, reason: "busy" });
+    await db.exec(`update transport_trips set passenger_name = 'Isha', broadcast_expires_at = now() - interval '1 minute' where id = '${PARCEL}'`);
+    assert.deepEqual(await accept(PARCEL), { ok: false, reason: "unavailable" });
+    await db.exec(`update transport_trips set broadcast_expires_at = null where id = '${PARCEL}'`);
+    assert.equal((await accept(PARCEL)).delivery, true);
+    await db.exec(`update transport_trips set status = 'cancelled' where id = '${RIDE}'`);
+    assert.deepEqual(await accept(RIDE), { ok: false, reason: "unavailable" });
+
+    // An Explore chat: read, then a reply that is saved once however often it is sent.
+    const chat = async () => (await db.query("select sender_id, body, read from explore_messages order by created_at, id")).rows;
+    assert.deepEqual(await answer("read", PUSH_CHAT, AMA), { ok: false, reason: "unavailable" });
+    assert.deepEqual(await answer("read", PUSH_CHAT, KOFI), { ok: true });
+    assert.deepEqual(await chat(), [{ sender_id: AMA, body: "Hello", read: true }]);
+    for (const [text, id] of [["  ", reply(1)], ["Hi", null], ["x".repeat(4001), reply(1)]]) {
+      assert.deepEqual(await answer("reply", PUSH_CHAT, KOFI, text, id), { ok: false, reason: "invalid" });
+    }
+    for (let round = 0; round < 2; round += 1) assert.deepEqual(await answer("reply", PUSH_CHAT, KOFI, " On my way ", reply(1)), { ok: true });
+    assert.deepEqual((await chat())[1], { sender_id: KOFI, body: "On my way", read: false });
+    assert.equal((await chat()).length, 2);
+    assert.deepEqual(await answer("reply", PUSH_CHAT, KOFI, "Hi", HELLO), { ok: false, reason: "unavailable" }, "another message's id");
+    await db.exec(`insert into explore_blocks values ('${AMA}', '${KOFI}')`);
+    assert.deepEqual(await answer("reply", PUSH_CHAT, KOFI, "Hi", reply(2)), { ok: false, reason: "blocked" });
+    assert.equal((await chat()).length, 2);
+
+    // UrMall: the store answers the buyer, the buyer answers the store.
+    const mall = async (id) => (await db.query(`select buyer_id, preview, topic, sender_role, unread, sent_by from marketplace_customer_messages where id = '${id}'`)).rows[0];
+    assert.deepEqual(await answer("reply", PUSH_ASK, SELLER, "Size 42?", reply(3)), { ok: true });
+    assert.deepEqual(await mall(reply(3)), { buyer_id: AMA, preview: "Size 42?", topic: "Product", sender_role: "seller", unread: true, sent_by: SELLER });
+    assert.equal((await mall(ASK)).unread, false);
+    assert.equal((await mall(ANSWER)).unread, true);
+    assert.deepEqual(await answer("reply", PUSH_ANSWER, AMA, "Yes please", reply(4)), { ok: true });
+    assert.deepEqual(await mall(reply(4)), { buyer_id: AMA, preview: "Yes please", topic: "Product", sender_role: "buyer", unread: true, sent_by: AMA });
+    assert.equal((await mall(ANSWER)).unread, false);
+
+    // Answered pushes leave the number on the icon; the lost trip's stays.
+    const waiting = (await db.query("select route from push_outbox where answered_at is null")).rows.map((row) => row.route);
+    assert.deepEqual(waiting, [`urride:trip:${TAKEN}`]);
+
+    // Only the server's own function may call these.
+    for (const role of ["anon", "authenticated"]) {
+      await db.exec(`set role ${role}`);
+      await assert.rejects(db.query(`select push_trip_accept('${RIDE}', '${DRIVER}', 'x')`), /permission denied/);
+      await assert.rejects(db.query(`select push_message_answer('read', '${PUSH_CHAT}', '${KOFI}', 'x')`), /permission denied/);
+      await assert.rejects(db.query(`select push_device_is_theirs('${KOFI}', 'x')`), /permission denied/);
+      await db.exec("reset role");
+    }
+    await db.exec(`select set_config('request.jwt.claim.sub', '${KOFI}', false)`);
+    await db.exec(`select set_push_device_features('phone-${KOFI}', '{trip_actions,message_answers,anything}')`);
+    assert.deepEqual((await db.query(`select features from push_device_tokens where user_id = '${KOFI}'`)).rows[0].features, ["message_answers", "trip_actions"]);
   } finally {
     await db.close();
   }

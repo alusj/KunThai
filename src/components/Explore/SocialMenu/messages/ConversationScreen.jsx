@@ -416,6 +416,7 @@ export default function ConversationScreen({
       </div>
 
       <MessageComposer
+        conversationId={conversation.id}
         context={composerContext}
         focused={keyboard.focused}
         threadRef={messagesRef}

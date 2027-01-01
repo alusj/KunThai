@@ -156,6 +156,7 @@ class KunThaiBridgeViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(KunThaiPhotosPlugin())
         bridge?.registerPluginInstance(KunThaiContactsPlugin())
         bridge?.registerPluginInstance(KunThaiPushPlugin())
+        bridge?.registerPluginInstance(KunThaiShortcutsPlugin())
         // Capacitor's notification router is the delegate by now; push
         // answer buttons stay with KunThaiPushActions, the rest goes on to it.
         KunThaiPushActions.shared.adopt(bridge?.notificationRouter)

@@ -83,7 +83,8 @@ function setupWindow() {
       this.detail = init.detail;
     }
   };
-  globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
+  const kept = new Map();
+  globalThis.localStorage = { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, String(value)), removeItem: (key) => kept.delete(key) };
   return events;
 }
 
@@ -129,6 +130,11 @@ test("running / backgrounded: every route opens its screen right away", () => {
     ["urride:trip:", "page transport urride:trip:"], // no id: UrRide opens its notifications
     ["notifications", "explore Notifications"], // Explore activity
     ["messages", "explore Messages"],
+    // The icon's home-screen menu (iconMenu.js).
+    ["urride:book", "page transport urride:book"],
+    ["urride:operator-requests", "page transport urride:operator-requests"],
+    ["urmall:search", "urmall search"],
+    ["urmall:business-orders", "urmall business-orders"],
   ];
   cases.forEach(([route, expected], index) => {
     tap(route, `run-${index}`);

@@ -19,6 +19,7 @@ import {
   getUrMallDocumentRequirements,
 } from "../../../data/globalDocumentRequirements";
 import { isMissingColumn } from "../explore/errors";
+import { ACTIVE_BUSINESS_PREFIX } from "../savedRoles";
 import {
   supportsMarketplaceFulfillment,
   usesMarketplaceCategories,
@@ -82,7 +83,6 @@ export const URMALL_BUSINESS_KIND_LABELS = {
   property_agent: "Real Estate Agent",
 };
 
-const ACTIVE_BUSINESS_PREFIX = "kunthai.marketplace.active-business.v1";
 const ACTIVE_BUSINESS_HINT_KEY = "kunthai.marketplace.active-business-hint.v1";
 export const MARKETPLACE_BUSINESS_CHANGED_EVENT = "kunthai-marketplace-business-changed";
 // The active business stayed the same but its profile/settings were saved.

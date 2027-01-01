@@ -32,6 +32,7 @@ import { ComposerContextBar } from "../shared/messageActions/MessageActionParts"
 import MarketplaceChatMessages from "./MarketplaceChatMessages";
 import { addDeliveredMessage, conversationsWithReads, conversationsWithRow } from "../../Backend/services/marketplace/marketplaceLiveMessages";
 import { useAppReturn } from "../../Backend/hooks/useAppReturn";
+import useUnsentReply from "../../Backend/hooks/useUnsentReply";
 import GrowingMessageField from "../shared/GrowingMessageField";
 import { useBrowserBack } from "../../Backend/hooks/useBrowserBack";
 
@@ -80,6 +81,7 @@ export default function Messages({ active = true, initialConversationId = "", on
     () => (activeId ? messages.find((message) => message.id === activeId) || null : null),
     [activeId, messages],
   );
+  useUnsentReply(activeMessage?.businessId ? `urmall:messages:${activeMessage.businessId}` : "", setDraft);
   const visibleMessage = activeMessage || closingMessage;
   // Back leaves an open chat for the list, then the list for UrMall. Both
   // here, in this order: this screen stays built while it is closed.

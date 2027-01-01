@@ -28,12 +28,15 @@
 // and leaves the queue untouched.
 
 import { createClient } from "npm:@supabase/supabase-js@2.57.4";
-import { pushActionSecret, signPushActionToken } from "../_shared/pushActionToken.ts";
+import { deviceTag, pushActionSecret, signPushActionToken } from "../_shared/pushActionToken.ts";
 
 type Platform = "ios" | "android";
 // features: what this phone's KunThai build can do (push_device_tokens.features,
 // looked up only for pushes with answer buttons and chat messages).
-type Device = { token: string; platform: Platform; features?: string[] };
+// answers: this phone's own tokens for the buttons that speak for the person
+// (see answerTokensFor).
+type Device = { token: string; platform: Platform; features?: string[]; answers?: AnswerTokens };
+type AnswerTokens = { accept?: string; chat?: string };
 // Answer buttons on a UrRide push (see tripActionFor).
 type TripAction = {
   set: "request" | "arrival";
@@ -46,6 +49,8 @@ type TripAction = {
   body?: string;
 };
 type MessageReceipt = { token: string; url: string };
+// A chat message someone can answer from its notification.
+type ChatAnswer = { chat: string; url: string };
 type OutboxRow = {
   id: string;
   user_id: string;
@@ -61,6 +66,8 @@ type OutboxRow = {
   action?: TripAction | null;
   // Chat messages: how a phone that can says "arrived" (see messageReceiptFor).
   receipt?: MessageReceipt | null;
+  // Chat messages: Reply and Mark as read (see chatAnswerFor).
+  chat?: ChatAnswer | null;
 };
 type SendResult = { ok: boolean; invalidToken?: boolean; skipped?: boolean; retryable?: boolean; error?: string };
 type RowOutcome = { delivered: boolean; invalidTokens: string[]; error: string | null; retry: boolean };
@@ -224,7 +231,8 @@ async function postApns(config: ApnsConfig, host: string, device: Device, row: O
       aps: {
         alert: { title: row.action?.title || row.title, body: row.action?.body || row.body },
         sound: tone.sound,
-        "thread-id": row.kind || "kunthai",
+        // One stack per chat; everything else by kind.
+        "thread-id": row.chat?.chat || row.kind || "kunthai",
         // The red number on the app icon: iPhone's counterpart of Android's
         // status-bar icons.
         ...(Number.isFinite(row.badge) ? { badge: row.badge } : {}),
@@ -234,11 +242,13 @@ async function postApns(config: ApnsConfig, host: string, device: Device, row: O
         ...(tone.timeSensitive ? { "interruption-level": "time-sensitive" } : {}),
         // Accept / Decline, I'm coming / OK: categories the app registers
         // (KunThaiPushActions.swift). An older build shows no buttons.
-        ...(row.action ? { category: APNS_CATEGORY[row.action.set] } : {}),
+        // Reply / Mark as read on a chat message: the same.
+        ...(row.action ? { category: APNS_CATEGORY[row.action.set] } : device.answers?.chat ? { category: APNS_CATEGORY.chat } : {}),
       },
       route: row.route || "",
       kind: row.kind || "",
-      ...(row.action ? actionData(row.action) : {}),
+      ...(row.action ? actionData(row.action, device) : {}),
+      ...chatData(row, device),
     }),
   });
   if (response.ok) return { status: response.status, reason: "" };
@@ -348,7 +358,25 @@ function fcmMessage(device: Device, row: OutboxRow) {
         body,
         kt_channel: tone.channel,
         kt_tag: `${row.kind || "kunthai"}:${row.action.tripId}`,
-        ...actionData(row.action),
+        ...actionData(row.action, device),
+      },
+      android: { priority: "HIGH", ttl: "86400s" },
+    };
+  }
+  // A chat message with Reply and Mark as read: the phone draws it, one
+  // notification per chat with its latest messages.
+  if (row.chat && device.answers?.chat && (device.features || []).includes("message_answers")) {
+    return {
+      token: device.token,
+      data: {
+        route: row.route || "",
+        kind: row.kind || "",
+        title,
+        body,
+        kt_channel: tone.channel,
+        kt_tag: row.chat.chat,
+        ...chatData(row, device),
+        ...receiptData(row, device),
       },
       android: { priority: "HIGH", ttl: "86400s" },
     };
@@ -359,9 +387,7 @@ function fcmMessage(device: Device, row: OutboxRow) {
     data: {
       route: row.route || "",
       kind: row.kind || "",
-      ...(row.receipt && (device.features || []).includes("message_receipts")
-        ? { kt_receipt_token: row.receipt.token, kt_receipt_url: row.receipt.url }
-        : {}),
+      ...receiptData(row, device),
     },
     android: {
       priority: "HIGH",
@@ -414,16 +440,19 @@ async function sendFcm(config: FcmConfig, device: Device, row: OutboxRow): Promi
 // Accept and Decline; "operator arrived" (urride_arrival, for the passenger)
 // gets I'm coming and OK. Only while the trip is still in that state: a
 // reminder for a trip already accepted, a request someone else took or one
-// that has expired goes out without buttons. Decline and I'm coming carry a
-// signed token for push-action; Accept opens the app (no token needed).
+// that has expired goes out without buttons. Each button carries a signed
+// token for push-action and answers without opening KunThai. (An older build
+// opens the app for Accept and ignores its token.)
 
-const APNS_CATEGORY = { request: "KT_RIDE_REQUEST", arrival: "KT_OPERATOR_ARRIVED" } as const;
+const APNS_CATEGORY = { request: "KT_RIDE_REQUEST", arrival: "KT_OPERATOR_ARRIVED", chat: "KT_MESSAGE" } as const;
 const WAITING_STATUSES = ["requested", "waiting_operator", "pending_confirmation"];
 const TRIP_ROUTE = /^urride:trip:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
 // The new-request alert's own title (transport_notify_trip_changes). Only that
 // push is reworded; reminders keep theirs ("Answer this booking: ...").
 const NEW_REQUEST_TITLES = new Set(["New booking request"]);
 const ACTION_TOKEN_SECONDS = 24 * 60 * 60;
+// A message can wait in the notifications for days before it is answered.
+const CHAT_TOKEN_SECONDS = 7 * 24 * 60 * 60;
 
 type TripRow = {
   id: string;
@@ -439,9 +468,10 @@ type TripRow = {
   broadcast_expires_at: string | null;
 };
 
-function actionData(action: TripAction): Record<string, string> {
+function actionData(action: TripAction, device: Device): Record<string, string> {
   return {
     kt_actions: action.set,
+    ...(device.answers?.accept ? { kt_accept_token: device.answers.accept } : {}),
     kt_trip: action.tripId,
     kt_action_token: action.token,
     kt_action_url: action.url,
@@ -522,6 +552,47 @@ async function messageReceiptFor(row: OutboxRow, functionsUrl: string, secret: s
   }
 }
 
+function receiptData(row: OutboxRow, device: Device): Record<string, string> {
+  return row.receipt && (device.features || []).includes("message_receipts")
+    ? { kt_receipt_token: row.receipt.token, kt_receipt_url: row.receipt.url }
+    : {};
+}
+
+// --- Reply and Mark as read -------------------------------------------------------
+// Which chat a message push is about, from the screen it opens:
+// "conversation:<id>", "urmall:messages:<store>" (the buyer) or
+// "urmall:business-messages:<store>:<buyer>" (the store's team). A message
+// request is answered inside KunThai, where it can also be refused.
+const CHAT_ROUTE = /^(?:conversation|urmall:messages|urmall:business-messages:[0-9a-f-]{36}):[0-9a-f-]{36}$/i;
+const MESSAGE_REQUEST_BODY = "Sent you a message request";
+
+function chatAnswerFor(row: OutboxRow, functionsUrl: string, secret: string): ChatAnswer | null {
+  if (!MESSAGE_KINDS.has(row.kind) || !functionsUrl || !secret) return null;
+  const route = String(row.route || "");
+  if (!CHAT_ROUTE.test(route) || String(row.body || "").trim() === MESSAGE_REQUEST_BODY) return null;
+  return { chat: route, url: `${functionsUrl}/push-action` };
+}
+
+function chatData(row: OutboxRow, device: Device): Record<string, string> {
+  return row.chat && device.answers?.chat ? { kt_actions: "chat", kt_chat_token: device.answers.chat, kt_action_url: row.chat.url } : {};
+}
+
+// Accept, Reply and Mark as read speak for the person, so each phone gets its
+// own token: it stops working when that phone signs out.
+async function answerTokensFor(row: OutboxRow, device: Device, secret: string): Promise<AnswerTokens> {
+  const accept = row.action?.set === "request" ? row.action.tripId : "";
+  if ((!accept && !row.chat) || !secret) return {};
+  try {
+    const d = await deviceTag(device.token);
+    const now = Math.floor(Date.now() / 1000);
+    return accept
+      ? { accept: await signPushActionToken({ a: "accept", t: accept, u: row.user_id, e: now + ACTION_TOKEN_SECONDS, d }, secret) }
+      : { chat: await signPushActionToken({ a: "chat", t: row.id, u: row.user_id, e: now + CHAT_TOKEN_SECONDS, d }, secret) };
+  } catch {
+    return {};
+  }
+}
+
 // Which of this person's phones run a build with the buttons or receipts. Missing column
 // (migration not applied yet) or any error: none do.
 // deno-lint-ignore no-explicit-any
@@ -577,13 +648,15 @@ async function deliver(row: OutboxRow, apns: ApnsConfig | null, fcm: FcmConfig |
 
 // Pushes this person received since they last opened KunThai (the app calls
 // reset_push_badge on opening), counting this one; at least 1, at most 99.
+// Those answered from their notification (accepted, replied to, marked as
+// read) no longer count.
 // Any failure still sends the push, with a badge of 1.
 // deno-lint-ignore no-explicit-any
 async function badgeFor(admin: any, userId: string): Promise<number> {
   try {
     const { data: reset } = await admin.from("push_badge_resets").select("reset_at").eq("user_id", userId).maybeSingle();
     const since = reset?.reset_at || new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
-    const { count } = await admin.from("push_outbox").select("id", { count: "exact", head: true }).eq("user_id", userId).gt("created_at", since);
+    const { count } = await admin.from("push_outbox").select("id", { count: "exact", head: true }).eq("user_id", userId).gt("created_at", since).is("answered_at", null);
     return Math.min(Math.max(Number(count) || 1, 1), 99);
   } catch {
     return 1;
@@ -662,7 +735,11 @@ Deno.serve(async (request) => {
         }
         row.action = await tripActionFor(admin, row, functionsUrl, actionSecret);
         row.receipt = await messageReceiptFor(row, functionsUrl, actionSecret);
+        row.chat = chatAnswerFor(row, functionsUrl, actionSecret);
         if ((row.action || row.receipt) && fcm) await attachDeviceFeatures(admin, row);
+        await Promise.all((row.devices || []).map(async (device) => {
+          device.answers = await answerTokensFor(row, device, actionSecret);
+        }));
         const outcome = await deliver(row, apns, fcm);
         outcome.invalidTokens.forEach((token) => invalidTokens.add(token));
         if (outcome.delivered) delivered += 1;

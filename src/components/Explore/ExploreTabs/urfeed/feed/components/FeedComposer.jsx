@@ -708,6 +708,7 @@ export default function FeedComposer({ profile, creating, onSubmit }) {
   useEffect(() => {
     function handleCreatePost(event) {
       const type = event.detail?.type || "text";
+      if (event.detail) event.detail.handled = true;
       // The header create menu launches the composer full-screen; the in-feed
       // composer bar keeps the half-screen sheet.
       openComposerRef.current?.(type, { display: "full" });
