@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { getRouteBetweenPoints, getRouteThroughPoints, resumeLiveRoutes } from "./routeService.js";
+import { getRouteBetweenPoints, getRouteThroughPoints, mayAskForLiveRoute, resumeLiveRoutes } from "./routeService.js";
 
 const SESSION = "50000000-0000-4000-8000-000000000001";
 const at = (n) => ({ lat: n, lng: n });
@@ -75,6 +75,26 @@ test("when Mapbox fails (a 429), each wait is longer, then it is tried again", (
   assert.equal(await asksLive(), false, "the second wait is two minutes");
   world.later(61_000 + 125_000);
   assert.equal(await asksLive(), true);
+}));
+
+test("where the live service knows no traffic, it is left alone for an hour around there", () => withServer(async (world) => {
+  const asksLive = async (from) => {
+    world.bodies.length = 0;
+    const heard = [];
+    await getRouteBetweenPoints(from, at(Math.random() * 9 + 40), { session: SESSION, onLiveAnswer: (answer) => heard.push(answer.reason) });
+    return [Boolean(world.bodies[0].live), heard[0]];
+  };
+  world.answer = { liveRouting: false, liveReason: "none" };
+  assert.deepEqual(await asksLive(at(8)), [true, "none"]);
+  assert.deepEqual(await asksLive({ lat: 8.1, lng: 8.1 }), [false, "none"]);
+  assert.deepEqual([mayAskForLiveRoute(at(8)), mayAskForLiveRoute(at(9)), mayAskForLiveRoute()], [false, true, false]);
+  // Another city is asked for at once, and the first one after an hour.
+  world.answer = ON;
+  assert.deepEqual(await asksLive(at(9)), [true, ""]);
+  world.answer = { liveRouting: false, liveReason: "none" };
+  await asksLive(at(8));
+  world.later(61 * 60_000);
+  assert.equal((await asksLive(at(8)))[0], true);
 }));
 
 test("a saved road shows at once; with live routing on, after a short wait", () => withServer(async (world) => {

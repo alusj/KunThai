@@ -1,7 +1,8 @@
 // Live route updates in Area View: when to ask for fresh traffic, whether the
-// new answer is worth changing road for, and the arrival time. Only for routes
-// that know the traffic (provider "mapbox"); every other route behaves as
-// before. Its colours on the map: trafficFlightPlan.js.
+// new answer is worth changing road for, and the arrival time. Two kinds of
+// route know the traffic: the live service's (provider "mapbox"), and roads
+// KunThai found itself with its own traffic on them (ownTraffic.js). Every
+// other route behaves as before. Colours on the map: trafficFlightPlan.js.
 
 import { areaLocationDistanceMeters } from "./areaLocationTracking.js";
 
@@ -27,6 +28,7 @@ export const LIVE_ROUTE_SETTINGS = {
   vehicleSpeedMps: 4,
 };
 
+/** A route of the live service: it costs a request and uses the person's distance. */
 export function isLiveRoute(route) {
   return route?.provider === "mapbox" && !route.approximate;
 }
@@ -34,7 +36,7 @@ export function isLiveRoute(route) {
 // Mapbox routes everywhere, but not every country or road has traffic. Without
 // any, nothing on screen may claim it, and asking again would change nothing.
 export function hasLiveTraffic(route) {
-  return isLiveRoute(route) && Boolean(route.congestion?.some((level) => level !== "unknown"));
+  return (isLiveRoute(route) || route?.ownTraffic === true) && Boolean(route.congestion?.some((level) => level !== "unknown"));
 }
 
 // `live`: the person has live routing on. `ownRoad`: they chose this road
@@ -144,11 +146,19 @@ export function chooseFreshRoute(fresh, drawnCoordinates = [], { mayChangeRoad =
     : { route: current, changedRoad: false, savedSeconds: 0 };
 }
 
+// On KunThai's own traffic, the time counts only when most of the road is known.
+const KNOWN_ENOUGH_FOR_TIME = 0.6;
+
+/** Is the traffic known on enough of this route to say how long it takes? */
+export function knowsTravelTime(route) {
+  return hasLiveTraffic(route) && (!route.ownTraffic || route.knownShare >= KNOWN_ENOUGH_FOR_TIME);
+}
+
 // Seconds left in current traffic, from the traveller's place on the line.
 export function trafficSecondsLeft(route, segmentIndex = 0, position = null) {
   const seconds = route?.segmentSeconds;
   const coordinates = route?.geometry?.coordinates || [];
-  if (!hasLiveTraffic(route) || !seconds || seconds.length !== coordinates.length - 1) return null;
+  if (!knowsTravelTime(route) || !seconds || seconds.length !== coordinates.length - 1) return null;
   const sum = seconds.reduce((total, value) => total + value, 0);
   if (!(sum > 0)) return null;
   const index = Math.max(0, Math.min(segmentIndex, seconds.length - 1));
@@ -173,7 +183,7 @@ export function liveEtaSeconds({ trafficSeconds, measuredSeconds, started, topSp
 export function trafficOnRoute(route) {
   const levels = route?.congestion;
   const seconds = route?.segmentSeconds;
-  if (!isLiveRoute(route) || !levels?.length || levels.length !== seconds?.length) return null;
+  if (!hasLiveTraffic(route) || levels.length !== seconds?.length) return null;
   let total = 0;
   let known = 0;
   let slow = 0;

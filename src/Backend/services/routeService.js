@@ -151,24 +151,29 @@ async function sessionHeaders() {
 
 // Live (traffic-aware) routes: when the server says no, how long before asking
 // again, by its reason (server/liveRouting.js). Failures wait longer each time.
-const LIVE_PAUSE_MS = { off: 10 * 60_000, no_distance: 10 * 60_000, resting: 60 * 60_000, wait: 45_000, failed: 60_000 };
+// "none": the live service knows no traffic there, so it is left alone for an
+// hour around that place. Every request costs part of the day's allowance.
+const LIVE_PAUSE_MS = { off: 10 * 60_000, no_distance: 10 * 60_000, resting: 60 * 60_000, wait: 45_000, failed: 60_000, none: 60 * 60_000 };
 const LIVE_PAUSE_LIMIT_MS = 10 * 60_000;
+const NO_TRAFFIC_AROUND_M = 30_000;
 // A slow connection gets this long before a road already saved on the phone is
 // shown instead of the live one.
 const LIVE_WAIT_WITH_SAVED_MS = 2500;
-let livePause = { until: 0, reason: "", failures: 0 };
+const NO_PAUSE = { until: 0, reason: "", failures: 0, near: null };
+let livePause = NO_PAUSE;
 
 /** Ask for live routes again at once (distance was added, or turned on). */
 export function resumeLiveRoutes() {
-  livePause = { until: 0, reason: "", failures: 0 };
+  livePause = NO_PAUSE;
 }
 
-/** False while a refusal is being waited out. */
-export function mayAskForLiveRoute() {
-  return Date.now() >= livePause.until;
+/** False while a refusal is being waited out, for a route from `start`. */
+export function mayAskForLiveRoute(start) {
+  if (Date.now() >= livePause.until) return true;
+  return Boolean(livePause.near && hasValidPoint(start) && distanceInMeters(livePause.near, normalizePoint(start)) > NO_TRAFFIC_AROUND_M);
 }
 
-function noteLiveAnswer(route) {
+function noteLiveAnswer(route, start) {
   if (route.liveRouting === true) {
     resumeLiveRoutes();
     return;
@@ -176,7 +181,7 @@ function noteLiveAnswer(route) {
   const reason = LIVE_PAUSE_MS[route.liveReason] ? route.liveReason : "off";
   const failures = reason === "failed" ? livePause.failures + 1 : 0;
   const pauseMs = reason === "failed" ? Math.min(LIVE_PAUSE_LIMIT_MS, LIVE_PAUSE_MS.failed * 2 ** (failures - 1)) : LIVE_PAUSE_MS[reason];
-  livePause = { until: Date.now() + pauseMs, reason, failures };
+  livePause = { until: Date.now() + pauseMs, reason, failures, near: reason === "none" ? normalizePoint(start) : null };
 }
 
 async function postRouteRequest(body) {
@@ -194,7 +199,7 @@ async function getRouteFromServer(start, end, options = {}) {
   const response = await postRouteRequest({ start, end, ...options });
   // With places on the way, "no live route" comes without a road.
   const route = options.via && response.ok ? await response.json() : await parseRouteResponse(response);
-  if (options.live) noteLiveAnswer(route);
+  if (options.live) noteLiveAnswer(route, start);
   return route;
 }
 
@@ -249,7 +254,7 @@ export async function getRouteBetweenPoints(start, end, { session = "", heading 
   const normalizedEnd = normalizePoint(end);
   const cacheKey = routeCacheKey(normalizedStart, normalizedEnd);
   const cachedRoute = readCachedRoute(cacheKey);
-  const askLive = Boolean(session) && Date.now() >= livePause.until;
+  const askLive = Boolean(session) && mayAskForLiveRoute(normalizedStart);
   if (session && !askLive) onLiveAnswer?.({ ok: false, reason: livePause.reason });
   // Without live routing a saved road shows at once.
   if (cachedRoute && !askLive) return cachedRoute;
@@ -307,7 +312,7 @@ export async function getRouteThroughPoints(points = [], options = {}) {
   const { session, heading, onLiveAnswer } = options;
   if (session && normalizedPoints.length > 2) {
     let answer = { ok: false, reason: livePause.reason };
-    if (Date.now() >= livePause.until) {
+    if (mayAskForLiveRoute(normalizedPoints[0])) {
       const route = await getRouteFromServer(normalizedPoints[0], normalizedPoints[normalizedPoints.length - 1], {
         via: normalizedPoints.slice(1, -1),
         live: true,

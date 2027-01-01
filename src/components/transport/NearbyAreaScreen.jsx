@@ -35,6 +35,8 @@ import { useQuickPlaces } from "./area/useQuickPlaces";
 import { LiveRoutingButton } from "./area/LiveRouteParts";
 import LiveRoutingSheet from "./area/LiveRoutingSheet";
 import { useLiveRouting } from "./area/useLiveRouting";
+import { RoadReportButton, RoadReportCard, RoadReportSheet } from "./area/RoadReportParts";
+import { useRoadReports } from "./area/useRoadReports";
 import { openBuyCredits } from "../../Backend/services/creditsDoor";
 import { toLngLatArray, toMapPoint } from "./area/mapCoordinates";
 import { useTransportPassengerSetting } from "./shared/useTransportPassengerSetting";
@@ -1166,6 +1168,16 @@ function NearbyAreaScreenContent({
     return false;
   }
 
+  // What people say is on the road: the pins, the button's card, and the
+  // question as the person passes one.
+  const [reportSheetOpen, setReportSheetOpen] = useState(false);
+  const roadReports = useRoadReports({
+    active: active && !isSpecialMode,
+    // Not under something that covers the map, where nobody would see it.
+    canAsk: !(routePreview || searchOverlayOpen || locationPanelOpen || liveSheet || reportSheetOpen || adding),
+    getPosition: () => getAreaReferencePoint(userLocationRef.current, userLocation),
+  });
+
   const filteredLocations = useMemo(() => {
     if (!quickPlace) return displayLocations;
     // The one found is drawn by the search itself (placeScan.js).
@@ -1986,6 +1998,7 @@ function NearbyAreaScreenContent({
   useBackToClose(active, onBack, `area-${mode}`);
   useBackToClose(active && !isSpecialMode && !focusMode && Boolean(quickPlace), quickPlaces.close, "area-quick-place");
   useBackToClose(active && liveAvailable && Boolean(liveSheet), closeLiveSheet, "area-live-routing");
+  useBackToClose(active && !isSpecialMode && reportSheetOpen, () => setReportSheetOpen(false), "area-road-report");
   useBackToClose(active && !isSpecialMode && !focusMode && locationPanelOpen, () => setLocationPanelOpen(false), "area-place-card");
   useBackToClose(active && !isSpecialMode && searchOverlayOpen, () => setSearchOverlayOpen(false), "area-search");
   useBackToClose(active && !isSpecialMode && adding, handleAddLocationBack, "area-add-location");
@@ -2511,6 +2524,10 @@ function NearbyAreaScreenContent({
           focusBoundsRequest={isSpecialMode ? null : fleetFocusRequest}
           liveRouting={liveAvailable ? liveRouting : null}
           onLiveNeedsMore={(tripMeters) => setLiveSheet({ view: "add", tripMeters })}
+          roadReports={isSpecialMode ? null : roadReports.reports}
+          onRoadReportSelect={roadReports.about}
+          onRoadPosition={isSpecialMode ? null : roadReports.moved}
+          messagesHidden={Boolean(roadReports.card)}
         >
           <div className="pointer-events-none absolute inset-0 z-10">
             {!isSpecialMode && !focusMode &&
@@ -2652,6 +2669,13 @@ function NearbyAreaScreenContent({
             className="area-view-side-actions absolute right-3 z-30 grid gap-3 sm:right-5"
             data-lifted={quickPlaces.answer?.phase === "found" ? "true" : undefined}
           >
+            <RoadReportButton
+              onPress={() => {
+                haptics.light();
+                setReportSheetOpen(true);
+              }}
+            />
+
             <button
               type="button"
               onClick={openEmergencyMode}
@@ -2700,6 +2724,9 @@ function NearbyAreaScreenContent({
             }}
           />
         ) : null}
+
+        {!isSpecialMode && !adding ? <RoadReportCard card={roadReports.card} onAnswer={roadReports.answer} onClose={roadReports.close} /> : null}
+        {!isSpecialMode && reportSheetOpen ? <RoadReportSheet onSend={roadReports.send} onClose={() => setReportSheetOpen(false)} /> : null}
 
         {liveAvailable && liveSheet ? (
           <LiveRoutingSheet

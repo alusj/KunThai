@@ -1,0 +1,102 @@
+/* People's road reports (RoadReportParts.jsx, roadReportIcons.js). MapLibre
+   places the pins, so nothing here sets position or transform on them. */
+.kt-road-button {
+  color: #c2410c;
+}
+
+html.dark .kt-road-button {
+  color: #fb923c;
+}
+
+.kt-road-button:focus-visible,
+.kt-road-pin:focus-visible,
+.kt-road-switch:focus-visible {
+  outline: 3px solid #14231b;
+  outline-offset: 2px;
+}
+
+.kt-road-pin {
+  width: 48px;
+  height: 48px;
+  padding: 4px;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+/* One person says so: an outline. Seen by another: filled. */
+.kt-road-pin > span {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 40px;
+  height: 40px;
+  border: 3px solid var(--report);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--report);
+  box-shadow: 0 5px 14px rgb(0 0 0 / 0.3);
+  animation: kt-road-pin-in 380ms cubic-bezier(0.34, 1.5, 0.64, 1) both;
+  transition: background-color 240ms ease, color 240ms ease, border-color 240ms ease;
+}
+
+.kt-road-pin[data-confirmed="true"] > span {
+  border-color: #fff;
+  background: var(--report);
+  color: #fff;
+}
+
+@keyframes kt-road-pin-in {
+  from {
+    transform: scale(0.2);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+.kt-road-switch {
+  display: flex;
+  flex: none;
+  align-items: center;
+  width: 52px;
+  height: 32px;
+  padding: 3px;
+  border-radius: 999px;
+  background: #8a9891;
+  transition: background-color 200ms ease;
+}
+
+.kt-road-switch > span {
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.3);
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.kt-road-switch[aria-checked="true"] {
+  background: #15803d;
+}
+
+.kt-road-switch[aria-checked="true"] > span {
+  transform: translateX(20px);
+}
+
+[dir="rtl"] .kt-road-switch[aria-checked="true"] > span {
+  transform: translateX(-20px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kt-road-pin > span {
+    animation: none;
+  }
+
+  .kt-road-switch,
+  .kt-road-switch > span {
+    transition: none;
+  }
+}

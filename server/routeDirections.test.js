@@ -14,7 +14,7 @@ const reply = (body, status = 200) => new Response(JSON.stringify(body), { statu
 let currentFetch = null;
 const standInFetch = (...args) => currentFetch(...args);
 
-async function call(body, { env = {}, signedIn = true, mapbox = () => reply({ code: "Ok", routes: [{ geometry: line, distance: 1, duration: 2, legs: [] }] }), count = () => reply(true), admit = () => reply({ ok: true }) } = {}) {
+async function call(body, { env = {}, signedIn = true, mapbox = () => reply({ code: "Ok", routes: [{ geometry: line, distance: 1, duration: 2, legs: [{ annotation: { congestion: ["low"], duration: [2] } }] }] }), count = () => reply(true), admit = () => reply({ ok: true }) } = {}) {
   const saved = Object.fromEntries(KEYS.map((key) => [key, process.env[key]]));
   const realFetch = globalThis.fetch;
   const warn = console.warn;
@@ -108,8 +108,11 @@ test("only a route the person's distance allows reaches Mapbox, and the app is t
 test("distance counts only when the answer knew the traffic", async () => {
   const route = (level) => () => reply({ code: "Ok", routes: [{ geometry: line, distance: 1, duration: 2, legs: [{ annotation: { congestion: [level], duration: [2] } }] }] });
   for (const [level, known] of [["low", true], ["unknown", false]]) {
-    const { answered } = await call({ live: true, session: SESSION }, { ...on, mapbox: route(level) });
+    const { answered, body } = await call({ live: true, session: SESSION }, { ...on, mapbox: route(level) });
     assert.deepEqual(answered, [{ p_session: SESSION, p_traffic: known }]);
+    // Where the live service knows no traffic the road is KunThai's own, so
+    // KunThai's own traffic can go on it.
+    assert.deepEqual([body.provider, body.liveRouting, body.liveReason, body.distanceMeters], known ? ["mapbox", true, undefined, 1] : [undefined, false, "none", 9]);
   }
   const failed = await call({ live: true, session: SESSION }, { ...on, mapbox: () => reply({}, 429) });
   assert.deepEqual(failed.answered, []);

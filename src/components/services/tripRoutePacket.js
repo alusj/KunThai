@@ -43,6 +43,7 @@ export function packTripRoute(route, { pickup = null, dropoff = null } = {}) {
     meters: whole(route.distanceMeters),
     seconds: whole(route.durationSeconds),
     ...(route.provider === "mapbox" ? { mapbox: true } : {}),
+    ...(route.ownTraffic ? { own: true } : {}),
     pickup: point(pickup),
     dropoff: point(dropoff),
   };
@@ -70,6 +71,7 @@ export function unpackTripRoute(packet) {
       distanceMeters: whole(packet.meters),
       durationSeconds: whole(packet.seconds),
       ...(packet.mapbox === true ? { provider: "mapbox" } : {}),
+      ...(packet.own === true ? { ownTraffic: true } : {}),
       ...(congestion.length === coordinates.length - 1 ? { congestion } : {}),
     },
     pickup: point(packet.pickup),

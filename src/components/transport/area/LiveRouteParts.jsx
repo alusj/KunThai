@@ -3,6 +3,8 @@ import { FiAlertTriangle, FiCheck, FiClock, FiInfo, FiTrendingUp, FiX } from "re
 
 import { formatRoadDistance, formatWholeDistance } from "../../../Backend/utils/distanceUnits";
 import { useI18n } from "../../../i18n";
+import { RoadReportIcon } from "./RoadReportParts";
+import { ROAD_REPORT_COLORS } from "./roadReportIcons";
 import { TRAFFIC_COLORS, trafficRuns } from "./trafficFlightPlan";
 import "./trafficFlight.css";
 
@@ -75,8 +77,9 @@ export function TrafficStrip({ route, leftMeters = Infinity, labels = true, clas
   );
 }
 
-// What the colours on the road mean.
-export function TrafficKey() {
+// What the colours on the road mean. `own`: KunThai's own traffic
+// (ownTraffic.js), so it says where it comes from.
+export function TrafficKey({ own = false }) {
   const { t } = useI18n();
   const words = {
     clear: t("liveRouting.key.clear"),
@@ -85,14 +88,17 @@ export function TrafficKey() {
     unknown: t("liveRouting.key.unknown"),
   };
   return (
-    <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-xs font-bold text-slate-600">
-      {Object.entries(words).map(([level, word]) => (
-        <li key={level} className="flex items-center gap-2">
-          <span className="h-1.5 w-6 rounded-full" style={{ background: TRAFFIC_COLORS[level] }} aria-hidden="true" />
-          {word}
-        </li>
-      ))}
-    </ul>
+    <>
+      <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-xs font-bold text-slate-600">
+        {Object.entries(words).map(([level, word]) => (
+          <li key={level} className="flex items-center gap-2">
+            <span className="h-1.5 w-6 rounded-full" style={{ background: TRAFFIC_COLORS[level] }} aria-hidden="true" />
+            {word}
+          </li>
+        ))}
+      </ul>
+      {own ? <p className="mt-2 text-xs font-semibold leading-snug text-slate-600">{t("roadReports.source")}</p> : null}
+    </>
   );
 }
 
@@ -132,6 +138,12 @@ function messageWords(message, t) {
       return minutes
         ? { look: "faster", title: t("liveRouting.message.faster"), body: t("liveRouting.message.fasterBody", { minutes }) }
         : { look: "faster", title: t("liveRouting.message.better"), body: t("liveRouting.message.betterBody") };
+    case "reported":
+      return {
+        report: message.report,
+        title: t(`roadReports.ahead.${message.report}`, { distance: formatRoadDistance(Math.max(50, Math.round(message.aheadMeters / 50) * 50)) }),
+        body: t("roadReports.ahead.body"),
+      };
     case "ready":
       return { look: "good", title: t("liveRouting.message.ready"), body: t("liveRouting.message.readyBody") };
     case "short":
@@ -169,7 +181,7 @@ export function LiveRouteMessage({ message, onClose }) {
           key={key}
           className="kt-area-drop pointer-events-auto absolute inset-x-3 top-[7.25rem] z-40 flex items-start gap-3 rounded-3xl bg-white p-3.5 text-slate-950 shadow-xl sm:left-5 sm:right-auto sm:w-[26rem]"
         >
-          <MessageIcon look={words.look} />
+          <MessageIcon look={words.look} report={words.report} />
           <div className="min-w-0 flex-1 pt-0.5">
             <p className="text-base font-black leading-snug">{words.title}</p>
             {words.body ? <p className="mt-0.5 text-sm font-semibold leading-snug text-slate-600">{words.body}</p> : null}
@@ -183,7 +195,14 @@ export function LiveRouteMessage({ message, onClose }) {
   );
 }
 
-function MessageIcon({ look }) {
+function MessageIcon({ look, report }) {
+  if (report) {
+    return (
+      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-white" style={{ background: ROAD_REPORT_COLORS[report] }}>
+        <RoadReportIcon kind={report} size={22} />
+      </span>
+    );
+  }
   const { icon: Icon, color } = MESSAGE_LOOK[look];
   return (
     <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-white" style={{ background: color }}>

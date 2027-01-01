@@ -58,6 +58,7 @@ import { URRIDE_TRIP_CARD } from "./urrideTripCard";
 import { URRIDE_LIVE_ROUTE } from "./urrideLiveRoute";
 import { NEARBY_QUICK } from "./nearbyQuick";
 import { LIVE_ROUTING } from "./liveRouting";
+import { ROAD_REPORTS } from "./roadReports";
 import { URRIDE_PARCEL } from "./urrideParcel";
 import { URRIDE_DELIVERY } from "./urrideDelivery";
 import { URRIDE_DROPOFF_CODE } from "./urrideDropoffCode";
@@ -59805,6 +59806,12 @@ for (const [locale, section] of Object.entries(NEARBY_QUICK)) {
 for (const [locale, section] of Object.entries(LIVE_ROUTING)) {
   if (TRANSLATIONS[locale]) {
     TRANSLATIONS[locale].liveRouting = section;
+  }
+}
+
+for (const [locale, section] of Object.entries(ROAD_REPORTS)) {
+  if (TRANSLATIONS[locale]) {
+    TRANSLATIONS[locale].roadReports = section;
   }
 }
 

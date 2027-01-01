@@ -18,20 +18,31 @@ function clearSpeed(runs) {
   return meters >= CLEAR_SAMPLE_METERS ? meters / seconds : 0;
 }
 
+// Is this stretch red or yellow for an accident or a closed road, mostly?
+function isReported(run, parts = []) {
+  const covered = parts.reduce((sum, [from, to]) => sum + Math.max(0, Math.min(to, run.toMeters) - Math.max(from, run.fromMeters)), 0);
+  return covered >= (run.toMeters - run.fromMeters) * 0.6;
+}
+
 /** { kind: "heavy"|"slow"|"clear"|"partly"|"none", aheadMeters, addsMinutes, run } */
 export function describeTraffic(route, { traveledMeters = 0 } = {}) {
   if (!hasLiveTraffic(route)) return { kind: "none" };
   const all = trafficRuns(route);
   const runs = all.filter((run) => run.toMeters > traveledMeters + 20);
+  const speed = clearSpeed(all);
+  const addsMinutes = (run) => Math.round((speed ? run.seconds - (run.toMeters - run.fromMeters) / speed : 0) / 60);
+  let onlyReported = false;
   for (const level of ["heavy", "slow"]) {
-    const run = runs.find((item) => item.level === level
+    const worth = runs.filter((item) => item.level === level
       && item.toMeters - item.fromMeters >= WORTH_SAYING[level].meters
-      && item.seconds >= WORTH_SAYING[level].seconds);
-    if (!run) continue;
-    const speed = clearSpeed(all);
-    const extra = speed ? run.seconds - (run.toMeters - run.fromMeters) / speed : 0;
-    return { kind: level, aheadMeters: Math.max(0, run.fromMeters - traveledMeters), addsMinutes: Math.round(extra / 60), run };
+      // A report comes without a speed, so its time says nothing.
+      && (route.ownTraffic || item.seconds >= WORTH_SAYING[level].seconds));
+    // An accident or a closed road has its own message.
+    const run = worth.find((item) => !isReported(item, route.reportedParts) || addsMinutes(item) >= 1);
+    onlyReported ||= worth.length > 0;
+    if (run) return { kind: level, aheadMeters: Math.max(0, run.fromMeters - traveledMeters), addsMinutes: addsMinutes(run), run };
   }
+  if (onlyReported) return { kind: "partly" };
   const length = runs.reduce((sum, run) => sum + run.toMeters - run.fromMeters, 0);
   const known = runs.reduce((sum, run) => sum + (run.level === "unknown" ? 0 : run.toMeters - run.fromMeters), 0);
   return { kind: length > 0 && known / length >= 0.6 ? "clear" : "partly" };

@@ -1004,3 +1004,135 @@ test("a trip's live route reaches only its driver and its passenger, and only wh
     await db.close();
   }
 });
+
+test("KunThai's own traffic: speeds without names, and reports that people confirm or end", async () => {
+  const db = new PGlite();
+  const people = Array.from({ length: 6 }, (_, n) => `a000000${n + 1}-0000-4000-8000-000000000000`);
+  const [AMA, KOFI, FATU, MUSA, JOHN, GUEST] = people;
+  const as = async (user, call) => {
+    await db.exec(`begin; set local role authenticated; set local request.jwt.claim.sub = '${user}'`);
+    try {
+      const { rows } = await db.query(`select ${call} as answer`);
+      await db.exec("commit");
+      return rows[0].answer;
+    } catch (error) {
+      await db.exec("rollback");
+      throw error;
+    }
+  };
+  const share = (user, readings) => as(user, `share_road_speeds('{${readings.flat()}}')`);
+  const PLACE = [51.5, -0.12];
+  const look = (user, squares = [], place = PLACE) => as(user, `road_traffic(${place}, '{${squares}}')`);
+  const report = (user, kind, [lat, lng] = PLACE) => as(user, `report_road('${kind}', ${lat}, ${lng}, 90)`);
+  const answer = (user, id, still) => as(user, `answer_road_report('${id}', ${still})`);
+  try {
+    await db.exec(`
+      create role anon; create role authenticated; create role service_role bypassrls;
+      create schema auth;
+      create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+      grant usage on schema auth to authenticated, service_role;
+      create table auth.users (id uuid primary key, is_anonymous boolean default false);
+      insert into auth.users values ${people.map((id) => `('${id}', ${id === GUEST})`).join(", ")};
+    `);
+    const file = readFileSync(new URL("20270119093700_road_traffic.sql", directory), "utf8");
+    for (let round = 0; round < 2; round += 1) await db.exec(file);
+
+    // The same squares as the app's own sums (roadSquares.test.js).
+    assert.deepEqual((await db.query("select road_square_x(-0.12) as x, road_square_y(51.5) as y")).rows, [{ x: 130984, y: 87178 }]);
+    assert.equal(Math.round((await db.query("select road_meters(8.48, -13.23, 8.49, -13.23) as m")).rows[0].m), 1112);
+
+    // One phone on a road nobody else has used: nothing is shown.
+    await share(AMA, [[100, 200, 4, 100, 5]]);
+    assert.deepEqual((await look(KOFI, [100, 200])).speeds, []);
+    // A second phone, a little to the side of the same direction.
+    await share(KOFI, [[100, 200, 5, 110, 5]]);
+    const clear = (await look(FATU, [100, 200])).speeds;
+    assert.equal(clear.length, 2);
+    for (const [x, y, , level, kmh, few] of clear) assert.deepEqual([x, y, level, kmh, few], [100, 200, 1, 40, 0]);
+    assert.deepEqual((await look(FATU, [101, 200])).speeds, [], "only the squares that were asked for");
+
+    // The square learns its usual speed; then two slow phones are a jam there,
+    // while one slow phone is marked as just one.
+    for (let n = 0; n < 8; n += 1) await share([AMA, KOFI][n % 2], [[300, 400, 8, 100, 1]]);
+    await db.exec("delete from road_speed_now");
+    await share(FATU, [[300, 400, 8, 20, 1]]);
+    assert.deepEqual((await look(JOHN, [300, 400])).speeds, [[300, 400, 8, 3, 5, 1]]);
+    await share(MUSA, [[300, 400, 8, 24, 1]]);
+    assert.deepEqual((await look(JOHN, [300, 400])).speeds, [[300, 400, 8, 3, 10, 0]]);
+    const usual = (await db.query("select speed, shared, mark from road_speed_usual where x = 300")).rows[0];
+    assert.ok(usual.speed > 85 && usual.speed < 100, `slow phones hardly change the usual speed: ${usual.speed}`);
+    assert.deepEqual([usual.shared, usual.mark], [true, null]);
+
+    // Old speeds stop counting, and are gone at the next clean-up.
+    await db.exec("update road_speed_now set at = now() - interval '25 minutes'");
+    assert.deepEqual((await look(JOHN, [300, 400])).speeds, []);
+    await db.exec("update road_speed_now set at = now() - interval '31 minutes'; select road_traffic_cleanup()");
+    assert.equal((await db.query("select count(*)::int as n from road_speed_now")).rows[0].n, 0);
+
+    // Nothing stored says who, and nonsense is left out without an error.
+    const columns = (await db.query("select string_agg(column_name, ',') as names from information_schema.columns where table_name in ('road_speed_now', 'road_speed_usual')")).rows[0].names;
+    assert.doesNotMatch(columns, /user|person|phone|lat|lng|trip/);
+    for (const bad of [[[1, 2, 99, 100, 1]], [[1, 2, 3, 9000, 1]], [[1, 2, 3, 100, 99999]], [[-1, 2, 3, 100, 1]], [[1, 2, 3, 0, 1]], [[1, 2, 3]], [[1, 2, "null", 100, 1]], []]) await share(AMA, bad);
+    await share(GUEST, [[1, 2, 3, 100, 1]]);
+    assert.equal((await db.query("select count(*)::int as n from road_speed_now")).rows[0].n, 0);
+    // A phone that sends more than a phone could measure is not heard.
+    for (let n = 0; n < 6; n += 1) await share(JOHN, Array.from({ length: 60 }, (_, index) => [1000 + n * 60 + index, 7, 3, 100, 1]));
+    assert.ok((await db.query("select count(*)::int as n from road_speed_now")).rows[0].n <= 240);
+
+    // A report is there for everyone near, without who sent it.
+    const jam = await report(AMA, "traffic");
+    assert.deepEqual([jam.ok, jam.joined], [true, false]);
+    const [seen] = (await look(KOFI)).reports;
+    assert.deepEqual(Object.keys(seen).sort(), ["answered", "confirmed", "heading", "id", "kind", "lat", "lng", "meters", "mine", "minutes", "seconds_left"]);
+    assert.deepEqual([seen.kind, seen.confirmed, seen.mine, seen.answered, seen.minutes], ["traffic", false, false, false, 0]);
+    assert.equal((await look(AMA)).reports[0].mine, true);
+    assert.equal((await look(GUEST)).reports.length, 1, "guests see it too");
+    assert.equal((await look(KOFI, [], [8.48, -13.23])).reports.length, 0, "not on another continent");
+    assert.equal((await look(KOFI, [130984, 87178], [8.48, -13.23])).reports.length, 1, "but on a route that goes there");
+
+    // The same thing reported again beside it confirms the first one.
+    const again = await report(KOFI, "traffic", [51.5009, -0.12]);
+    assert.deepEqual([again.id, again.joined], [jam.id, true]);
+    assert.deepEqual((await look(FATU)).reports.map((item) => [item.id, item.confirmed]), [[jam.id, true]]);
+    // Confirmed, so it takes two people to end it; one person counts once.
+    assert.equal((await answer(FATU, jam.id, false)).open, true);
+    assert.equal((await answer(FATU, jam.id, false)).open, true);
+    assert.equal((await answer(MUSA, jam.id, true)).open, true, "still there starts the count again");
+    assert.equal((await answer(JOHN, jam.id, false)).open, true);
+    assert.equal((await answer(KOFI, jam.id, false)).open, false);
+    assert.deepEqual((await look(FATU)).reports, []);
+
+    // Not confirmed: one person who passes can end it, and so can its sender.
+    const crash = await report(AMA, "accident");
+    assert.equal((await answer(KOFI, crash.id, false)).open, false);
+    const closed = await report(KOFI, "closed");
+    await answer(KOFI, closed.id, true);
+    assert.equal((await look(AMA)).reports[0].confirmed, false, "nobody confirms their own report");
+    assert.equal((await answer(KOFI, closed.id, false)).open, false);
+    assert.equal((await answer(AMA, closed.id, true)).open, false, "an ended report stays ended");
+
+    // Limits, guests, wrong kinds, and the switch.
+    for (let n = 1; n <= 3; n += 1) assert.equal((await report(MUSA, "closed", [51 + n, 0])).ok, true);
+    assert.equal((await report(MUSA, "closed", [56, 0])).reason, "limit");
+    assert.equal((await report(GUEST, "traffic")).reason, "off");
+    assert.equal((await report(FATU, "party")).reason, "place");
+    await db.exec("update road_reports set expires_at = now() - interval '1 second'");
+    assert.deepEqual((await look(AMA, [], [52, 0])).reports, []);
+    await db.exec("update road_traffic_settings set enabled = false");
+    assert.equal((await report(FATU, "traffic")).reason, "off");
+    assert.deepEqual(await look(FATU, [1000, 7]), { speeds: [], reports: [] });
+
+    // Nobody reaches the tables or the helpers from the app.
+    for (const sql of ["(select count(*) from road_speed_now)", "(select count(*) from road_speed_usual)", "(select count(*) from road_reports)", "(select count(*) from road_report_answers)", "(select secret from road_traffic_settings)", "road_traffic_cleanup()", `road_traffic_member('${AMA}')`]) {
+      await assert.rejects(as(AMA, sql), /permission denied/);
+    }
+    await db.exec("begin; set local role anon");
+    await assert.rejects(db.query("select road_traffic(1, 1)"), /permission denied/);
+    await db.exec("rollback");
+    // An account that is deleted takes its reports with it.
+    await db.exec(`delete from auth.users where id = '${MUSA}'`);
+    assert.equal((await db.query(`select count(*)::int as n from road_reports where reporter_id = '${MUSA}'`)).rows[0].n, 0);
+  } finally {
+    await db.close();
+  }
+});

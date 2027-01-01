@@ -13,6 +13,7 @@ export const DIRECTION_CARDS = {
       "urride-availability": ["Go active to get bookings", "Passengers can only find and book you while you are active."],
       "area-sos": ["Emergency help in one tap", "Tap SOS for police, ambulance and fire numbers, and help nearby."],
       "area-live": ["See the traffic ahead", "Live routing shows clear, slow and heavy roads on your way, and finds a quicker one. You start with free distance."],
+      "area-report": ["Tell others about the road", "Traffic, an accident or a closed road: one tap shows it to people near here."],
       "area-lock": ["Lock the map while you move", "Stops accidental taps and exits. The screen stays on until you unlock."],
       "area-focus": ["Focus on the map", "Hides the buttons so you see more map. The screen stays on."],
       "urride-open-booking": ["Book a ride from here", "Tap to send one ride request. Nearby operators see it and can accept."],
@@ -42,6 +43,7 @@ export const DIRECTION_CARDS = {
       "urride-availability": ["Passez actif pour être réservé", "Les passagers ne peuvent vous trouver et réserver que lorsque vous êtes actif."],
       "area-sos": ["L’aide d’urgence en un geste", "Touchez SOS pour les numéros police, ambulance, pompiers et l’aide proche."],
       "area-live": ["Voyez le trafic devant vous", "L’itinéraire en direct montre les routes libres, lentes ou chargées et en trouve une plus rapide. Vous commencez avec une distance gratuite."],
+      "area-report": ["Prévenez les autres", "Bouchon, accident ou route fermée : un geste le montre aux personnes proches."],
       "area-lock": ["Verrouillez la carte en route", "Évite les touches et sorties accidentelles. L’écran reste allumé jusqu’au déverrouillage."],
       "area-focus": ["Concentrez-vous sur la carte", "Masque les boutons pour voir plus de carte. L’écran reste allumé."],
       "urride-open-booking": ["Réservez un trajet ici", "Touchez pour envoyer une demande de trajet. Les opérateurs proches la voient et peuvent l’accepter."],
@@ -71,6 +73,7 @@ export const DIRECTION_CARDS = {
       "urride-availability": ["Actívate para recibir reservas", "Los pasajeros solo pueden encontrarte y reservarte mientras estás activo."],
       "area-sos": ["Ayuda de emergencia en un toque", "Toca SOS para ver números de policía, ambulancia, bomberos y ayuda cercana."],
       "area-live": ["Mira el tráfico por delante", "La ruta en vivo muestra calles libres, lentas y con mucho tráfico, y busca una más rápida. Empiezas con distancia gratis."],
+      "area-report": ["Avisa a los demás", "Tráfico, un accidente o una vía cerrada: un toque lo muestra a la gente cercana."],
       "area-lock": ["Bloquea el mapa mientras avanzas", "Evita toques y salidas accidentales. La pantalla sigue encendida hasta desbloquear."],
       "area-focus": ["Céntrate en el mapa", "Oculta los botones para ver más mapa. La pantalla sigue encendida."],
       "urride-open-booking": ["Reserva un viaje desde aquí", "Toca para enviar una solicitud de viaje. Los operadores cercanos la ven y pueden aceptarla."],
@@ -100,6 +103,7 @@ export const DIRECTION_CARDS = {
       "urride-availability": ["فعّل حالتك لتتلقى الحجوزات", "لا يمكن للركاب العثور عليك أو حجزك إلا عندما تكون نشطًا."],
       "area-sos": ["مساعدة الطوارئ بلمسة واحدة", "اضغط SOS لأرقام الشرطة والإسعاف والإطفاء والمساعدة القريبة."],
       "area-live": ["شاهد حركة المرور أمامك", "يعرض المسار المباشر الطرق السالكة والبطيئة والمزدحمة، ويجد طريقًا أسرع. تبدأ بمسافة مجانية."],
+      "area-report": ["أخبر الآخرين عن الطريق", "ازدحام أو حادث أو طريق مغلق: لمسة واحدة تُظهره للقريبين من هنا."],
       "area-lock": ["اقفل الخريطة أثناء تنقلك", "يمنع اللمسات والخروج غير المقصود. تبقى الشاشة مضاءة حتى تفتح القفل."],
       "area-focus": ["ركّز على الخريطة", "يخفي الأزرار لترى مساحة أكبر من الخريطة. تبقى الشاشة مضاءة."],
       "urride-open-booking": ["احجز رحلة من هنا", "اضغط لإرسال طلب رحلة واحد. يراه المشغلون القريبون ويمكنهم قبوله."],
@@ -129,6 +133,7 @@ export const DIRECTION_CARDS = {
       "urride-availability": ["切换为在线以接收预订", "只有在线时，乘客才能找到并预订你。"],
       "area-sos": ["一键紧急求助", "点击 SOS 查看报警、急救、消防电话及附近帮助。"],
       "area-live": ["查看前方路况", "实时路线会显示畅通、缓行和拥堵的路段，并为你找到更快的路。开始时有免费里程。"],
+      "area-report": ["告诉大家路况", "堵车、事故或道路封闭：点一下，附近的人就能看到。"],
       "area-lock": ["移动时锁定地图", "防止误触和误退出。解锁前屏幕保持常亮。"],
       "area-focus": ["专注查看地图", "隐藏按钮以显示更多地图，屏幕保持常亮。"],
       "urride-open-booking": ["在这里预订行程", "点击发送一次用车请求，附近的运营者都能看到并接单。"],
@@ -188,6 +193,7 @@ export const DIRECTION_CARDS = {
         "Toque em SOS para obter números de polícia, ambulância e bombeiros e ajuda nas proximidades."
       ],
       "area-live": ["Veja o trânsito à frente", "A rota ao vivo mostra vias livres, lentas e congestionadas e encontra uma mais rápida. Você começa com distância grátis."],
+      "area-report": ["Avise os outros sobre a via", "Trânsito, acidente ou via fechada: um toque mostra a quem está perto."],
       "area-lock": [
         "Bloqueie o mapa enquanto você se move",
         "Interrompe toques e saídas acidentais. A tela permanece ligada até você desbloquear."
@@ -256,6 +262,7 @@ export const DIRECTION_CARDS = {
         "पुलिस, एम्बुलेंस और अग्निशमन नंबरों और आस-पास की सहायता के लिए SOS पर टैप करें।"
       ],
       "area-live": ["आगे का ट्रैफ़िक देखें", "लाइव रूट आपके रास्ते में साफ़, धीमी और भारी ट्रैफ़िक वाली सड़कें दिखाता है और तेज़ रास्ता ढूँढता है। शुरुआत में दूरी मुफ़्त मिलती है।"],
+      "area-report": ["दूसरों को सड़क का हाल बताएँ", "ट्रैफ़िक, दुर्घटना या बंद सड़क: एक टैप से आसपास के लोग देख लेते हैं।"],
       "area-lock": [
         "चलते समय मानचित्र को लॉक करें",
         "आकस्मिक नल बंद कर देता है और बाहर निकल जाता है। जब तक आप अनलॉक नहीं करते तब तक स्क्रीन चालू रहती है।"
@@ -324,6 +331,7 @@ export const DIRECTION_CARDS = {
         "পুলিশ, অ্যাম্বুলেন্স এবং ফায়ার নম্বর এবং কাছাকাছি সাহায্যের জন্য SOS এ আলতো চাপুন।"
       ],
       "area-live": ["সামনের যানজট দেখুন", "লাইভ রুট আপনার পথে ফাঁকা, ধীর ও ভারী যানজটের রাস্তা দেখায় এবং দ্রুততর পথ খুঁজে দেয়। শুরুতে বিনামূল্যে দূরত্ব পাবেন।"],
+      "area-report": ["অন্যদের রাস্তার খবর জানান", "যানজট, দুর্ঘটনা বা বন্ধ রাস্তা: এক ট্যাপেই কাছের মানুষ দেখতে পান।"],
       "area-lock": [
         "আপনি সরানোর সময় মানচিত্র লক করুন",
         "দুর্ঘটনাজনিত ট্যাপ এবং প্রস্থান বন্ধ করে। আপনি আনলক না করা পর্যন্ত স্ক্রীন চালু থাকে।"
@@ -392,6 +400,7 @@ export const DIRECTION_CARDS = {
         "Ketuk SOS untuk nomor polisi, ambulans, dan pemadam kebakaran, serta bantuan di sekitar."
       ],
       "area-live": ["Lihat lalu lintas di depan", "Rute langsung menunjukkan jalan lancar, lambat, dan macet, serta mencari jalan yang lebih cepat. Anda mulai dengan jarak gratis."],
+      "area-report": ["Beri tahu orang lain tentang jalan", "Macet, kecelakaan, atau jalan ditutup: satu ketukan menunjukkannya kepada orang di sekitar sini."],
       "area-lock": [
         "Kunci peta saat Anda bergerak",
         "Menghentikan ketukan dan keluar yang tidak disengaja. Layar tetap menyala hingga Anda membuka kuncinya."
@@ -460,6 +469,7 @@ export const DIRECTION_CARDS = {
         "پولیس، ایمبولینس اور فائر نمبرز کے لیے SOS کو تھپتھپائیں، اور قریبی مدد کریں۔"
       ],
       "area-live": ["آگے کا ٹریفک دیکھیں", "لائیو روٹ آپ کے راستے میں صاف، سست اور بھاری ٹریفک والی سڑکیں دکھاتا ہے اور تیز تر راستہ ڈھونڈتا ہے۔ شروع میں مفت فاصلہ ملتا ہے۔"],
+      "area-report": ["دوسروں کو سڑک کا حال بتائیں", "ٹریفک، حادثہ یا بند سڑک: ایک ٹیپ سے آس پاس کے لوگ دیکھ لیتے ہیں۔"],
       "area-lock": [
         "جب آپ حرکت کرتے ہو تو نقشہ کو مقفل کریں۔",
         "حادثاتی نلکوں اور باہر نکلنے کو روکتا ہے۔ اسکرین اس وقت تک آن رہتی ہے جب تک آپ غیر مقفل نہ کریں۔"
@@ -528,6 +538,7 @@ export const DIRECTION_CARDS = {
         "Нажмите SOS, чтобы узнать номера полиции, скорой помощи и пожарных, а также помощь поблизости."
       ],
       "area-live": ["Смотрите пробки впереди", "Живой маршрут показывает свободные, медленные и загруженные дороги и находит путь быстрее. Вначале вы получаете бесплатное расстояние."],
+      "area-report": ["Расскажите о дороге другим", "Пробка, авария или закрытая дорога: одно нажатие — и это видят люди рядом."],
       "area-lock": [
         "Блокируйте карту во время движения",
         "Останавливает случайные нажатия и выходы. Экран будет гореть до тех пор, пока вы его не разблокируете."
@@ -597,6 +608,7 @@ export const DIRECTION_CARDS = {
         "SOS をタップすると、警察、救急車、消防車の番号が表示され、近くの助けが表示されます。"
       ],
       "area-live": ["この先の交通状況を確認", "ライブルートは、空いている道・ゆっくりの道・渋滞の道を表示し、より早い道を探します。最初に無料の距離が付いています。"],
+      "area-report": ["道路の状況をみんなに知らせる", "渋滞、事故、通行止め。1回のタップで近くの人に伝わります。"],
       "area-lock": [
         "移動中はマップをロックする",
         "誤ってタップして終了するのを防ぎます。ロックを解除するまで画面は点灯したままになります。"
@@ -665,6 +677,7 @@ export const DIRECTION_CARDS = {
         "पोलीस, रुग्णवाहिका आणि अग्निशमन क्रमांक आणि जवळपासच्या मदतीसाठी SOS वर टॅप करा."
       ],
       "area-live": ["पुढची वाहतूक पाहा", "लाइव्ह मार्ग तुमच्या वाटेवरील मोकळे, संथ आणि जास्त गर्दीचे रस्ते दाखवतो आणि अधिक जलद रस्ता शोधतो. सुरुवातीला मोफत अंतर मिळते."],
+      "area-report": ["इतरांना रस्त्याबद्दल कळवा", "वाहतूक कोंडी, अपघात किंवा बंद रस्ता: एका टॅपने जवळच्या लोकांना दिसते."],
       "area-lock": [
         "तुम्ही हलवत असताना नकाशा लॉक करा",
         "अपघाती नळ आणि बाहेर पडणे थांबवते. तुम्ही अनलॉक करेपर्यंत स्क्रीन चालू राहते."
@@ -733,6 +746,7 @@ export const DIRECTION_CARDS = {
         "Nhấn vào SOS để biết số điện thoại của cảnh sát, xe cứu thương và cứu hỏa cũng như sự trợ giúp ở gần."
       ],
       "area-live": ["Xem giao thông phía trước", "Tuyến đường trực tiếp cho thấy đoạn thông thoáng, chậm và kẹt xe, đồng thời tìm đường nhanh hơn. Bạn bắt đầu với quãng đường miễn phí."],
+      "area-report": ["Báo cho người khác về đường", "Kẹt xe, tai nạn hoặc đường bị chặn: chạm một lần để người gần đây thấy."],
       "area-lock": [
         "Khóa bản đồ trong khi bạn di chuyển",
         "Dừng các thao tác chạm và thoát vô tình. Màn hình vẫn sáng cho đến khi bạn mở khóa."
@@ -801,6 +815,7 @@ export const DIRECTION_CARDS = {
         "Tippen Sie auf SOS, um die Nummern von Polizei, Krankenwagen und Feuerwehr sowie Hilfe in der Nähe anzuzeigen."
       ],
       "area-live": ["Sieh den Verkehr voraus", "Die Live-Route zeigt freie, langsame und volle Straßen auf deinem Weg und findet eine schnellere. Du startest mit kostenloser Strecke."],
+      "area-report": ["Sag anderen, was los ist", "Stau, Unfall oder gesperrte Straße: Ein Tipp zeigt es den Leuten in der Nähe."],
       "area-lock": [
         "Sperren Sie die Karte, während Sie sich bewegen",
         "Stoppt versehentliches Tippen und Beenden. Der Bildschirm bleibt eingeschaltet, bis Sie ihn entsperren."

@@ -14,6 +14,7 @@ import {
   shouldPublishFix,
 } from "./operatorLocationPolicy";
 import { getPreciseCurrentPosition } from "../../Backend/utils/precisePosition";
+import { noteRoadPosition } from "../../Backend/services/roadTrafficService";
 import { createNativeLocationSession } from "./operatorNativeLocationSession";
 import { PRECISE_PURPOSE_OPERATOR, askPreciseIfApproximate, requestPreciseLocation } from "./preciseLocationAccess";
 
@@ -461,6 +462,7 @@ function startNativeWatch(publisher, plugin, { interactive = false } = {}) {
     onLocation: (position) => {
       if (activePublisher !== publisher) return;
       writeFlag(LOCATION_GRANTED_KEY);
+      noteRoadPosition("driver", position);
       publishRow(publisher, position);
     },
     // Denied, or location services off: the amber line offers Settings.
@@ -513,6 +515,7 @@ function startWebWatch(publisher) {
   publisher.watchId = navigator.geolocation.watchPosition(
     (position) => {
       writeFlag(LOCATION_GRANTED_KEY);
+      noteRoadPosition("driver", position);
       publishRow(publisher, position);
     },
     (positionError) => {

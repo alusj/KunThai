@@ -60,3 +60,10 @@ test("the time shown is to the pickup first, then to the destination", () => {
   assert.equal(leftToNextStop({ meters: 9000, seconds: null, legs }).seconds, null);
   assert.equal(leftToNextStop({ meters: NaN, seconds: 5 }), null);
 });
+
+test("a road with KunThai's own traffic keeps its colours on the passenger's map", () => {
+  const own = { geometry: { type: "LineString", coordinates: [[1, 1], [1, 1.01], [1, 1.02]] }, congestion: ["low", "heavy"], ownTraffic: true, distanceMeters: 2220, durationSeconds: 300 };
+  const { route } = unpackTripRoute(JSON.parse(JSON.stringify(packTripRoute(own))));
+  assert.deepEqual([route.ownTraffic, route.provider, route.congestion], [true, undefined, ["low", "heavy"]]);
+  assert.equal(unpackTripRoute(packTripRoute({ ...own, ownTraffic: undefined })).route.ownTraffic, undefined);
+});

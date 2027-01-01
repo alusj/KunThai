@@ -2,6 +2,14 @@ import { legalConfig } from "../../config/legalConfig.js";
 
 export const policyChangelog = [
   {
+    id: "own-traffic-reports-v2-3",
+    date: "January 1, 2027",
+    version: "2.3",
+    effectiveDate: "January 1, 2027",
+    policiesAffected: ["Privacy Policy"],
+    summary: "Explained how KunThai learns traffic from phones on the road without keeping names, and what happens to the road reports people send.",
+  },
+  {
     id: "routes-live-traffic-v2-2",
     date: "January 1, 2027",
     version: "2.2",

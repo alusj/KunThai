@@ -3,6 +3,7 @@ import test from "node:test";
 
 import { LIVE_ROUTING } from "./liveRouting.js";
 import { NEARBY_QUICK } from "./nearbyQuick.js";
+import { ROAD_REPORTS } from "./roadReports.js";
 
 const LOCALES = ["en", "fr", "es", "zh", "ar", "pt", "hi", "bn", "id", "ur", "ru", "ja", "mr", "vi", "de"];
 
@@ -14,7 +15,7 @@ function words(section, path = "") {
 }
 const places = (text) => (text.match(/\{\w+\}/g) || []).sort();
 
-for (const [name, sections] of Object.entries({ LIVE_ROUTING, NEARBY_QUICK })) {
+for (const [name, sections] of Object.entries({ LIVE_ROUTING, NEARBY_QUICK, ROAD_REPORTS })) {
   test(`${name}: every language has every word and fills in the same values`, () => {
     assert.deepEqual(Object.keys(sections).sort(), [...LOCALES].sort());
     const english = words(sections.en);

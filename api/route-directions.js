@@ -2,6 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 
 import { handleCors } from "../server/cors.js";
 import { admitLiveRoute, recordLiveAnswer } from "../server/liveRouting.js";
+import { hasLiveTraffic } from "../src/components/transport/area/liveRouteUpdates.js";
 import { getMapboxRoute } from "../server/mapboxDirections.js";
 import { checkRateLimits, requestIp } from "../server/rateLimit.js";
 
@@ -292,7 +293,11 @@ export default async function handler(req, res) {
         alternatives: alternatives === true,
       });
       await recordLiveAnswer(session, route);
-      return json(res, 200, { ...route, ...answer });
+      if (hasLiveTraffic(route)) return json(res, 200, { ...route, ...answer });
+      // No traffic is known there: the road is found as usual below, and the
+      // app puts KunThai's own traffic on it. That never goes on a route of
+      // the live service.
+      Object.assign(answer, { liveRouting: false, liveReason: "none" });
     } catch (error) {
       console.warn("[KunThai Live Route Failed]", error?.message || error);
       // The road is found as usual below; the app waits before asking again.

@@ -55,6 +55,7 @@ import {
   chooseFreshRoute,
   hasLiveTraffic,
   isLiveRoute,
+  knowsTravelTime,
   liveEtaSeconds,
   shouldRefreshLiveRoute,
   trafficOnRoute,
@@ -69,6 +70,10 @@ import { describeTraffic, trafficNews } from "./liveRouteMessages";
 import { createRouteMeter, tripNeedsMore } from "./liveRoutingModel";
 import { removeLiveCase, setLiveCase, setTrafficTag, skipTrafficFlight, startTrafficFlight, stopTrafficFlight } from "./trafficFlight";
 import { TRAFFIC_COLORS, pointOnLine, trafficFeatures } from "./trafficFlightPlan";
+import { getRoadTraffic, noteRoadPosition } from "../../../Backend/services/roadTrafficService";
+import { sameOwnTraffic, segmentAtSamePlace, squaresOnRoute, trafficWindowStart, withOwnTraffic, withoutOwnTraffic } from "./ownTraffic";
+import { asRoadSignals, reportOnRoute } from "./roadReportsModel";
+import { createRoadReportPin, paintRoadReportPin } from "./roadReportIcons";
 
 // Map data is kept on the phone (mapOfflineCache.js): the map opens at once
 // after a restart and keeps working without a connection where it was used.
@@ -244,6 +249,13 @@ const EDGE_RECENTER_SETTINGS = {
   settleAfterPanMs: 1_800,
   duration: 520,
 };
+
+// KunThai's own traffic on the drawn road: looked up again this often, and how
+// long the road waits for its colours the first time.
+const OWN_TRAFFIC_SETTINGS = { refreshMs: 120_000, retryMs: 20_000, waitMs: 2_000, keepMs: 300_000 };
+// Nearer than the first, the question "Still there?" comes instead.
+const REPORT_SAY_BEFORE_M = 100;
+const REPORT_SAY_WITHIN_M = 3000;
 
 const TRAFFIC_AHEAD_SETTINGS = {
   checkThrottleMs: 12000,
@@ -1152,6 +1164,7 @@ function detectTrafficAhead({
   currentSegmentIndex = 0,
   reports = [],
   trafficSnapshots = [],
+  traveledMeters = 0,
 }) {
   if (!position || routeCoordinates.length < 2) return null;
 
@@ -1175,6 +1188,25 @@ function detectTrafficAhead({
       const point = getTrafficSignalPoint(signal);
       const status = getSignalStatus(signal);
       if (!point || !["yellow", "red"].includes(status)) return null;
+
+      // A person's report (useRoadReports.js) knows its side of the road.
+      if (signal.roadReport) {
+        const place = reportOnRoute(signal.roadReport, routeCoordinates, traveledMeters);
+        return place ? {
+          id: signal.id,
+          status,
+          label: signal.label,
+          detail: signal.label,
+          roadName: t("urride.areaMap.taRoadFallback"),
+          distanceMeters: place.aheadMeters,
+          routeDistanceMeters: 0,
+          segmentIndex: place.segment,
+          geometry: place.geometry,
+          point,
+          source: "report",
+          roadReport: signal.roadReport,
+        } : null;
+      }
 
       const nearest = getNearestRouteInfo(point, routeCoordinates);
       const routeDistanceLimit = Math.min(
@@ -1545,6 +1577,8 @@ function upsertRouteLayers(map, geometry, color = ROUTE_STATUS.correct.color, { 
     // Lets the line be uncovered along its length (line-gradient).
     lineMetrics: true,
   });
+  // A report or traffic can be on the map before the road: it stays on top.
+  const above = ["route-congestion-line", "route-traffic-ahead-glow"].find((id) => map.getLayer(id));
 
   map.addLayer({
     id: "route-line-glow",
@@ -1559,7 +1593,7 @@ function upsertRouteLayers(map, geometry, color = ROUTE_STATUS.correct.color, { 
       "line-width": 15,
       "line-opacity": 0.22,
     },
-  });
+  }, above);
 
   map.addLayer({
     id: "route-line",
@@ -1574,7 +1608,7 @@ function upsertRouteLayers(map, geometry, color = ROUTE_STATUS.correct.color, { 
       "line-width": 7,
       "line-opacity": 0.95,
     },
-  });
+  }, above);
   if (hidden) setRouteLineShown(map, 0);
 }
 
@@ -1899,6 +1933,12 @@ export default function NearbyAreaMap({
   // than the distance left.
   liveRouting = null,
   onLiveNeedsMore,
+  // People's road reports (useRoadReports.js): the pins, a tap on one, every
+  // good position, and whether their own card is where messages would be.
+  roadReports: roadReportsProp,
+  onRoadReportSelect,
+  onRoadPosition,
+  messagesHidden = false,
 }) {
   useI18n();
   // Cached or half-loaded data can arrive as null instead of a list.
@@ -1906,6 +1946,7 @@ export default function NearbyAreaMap({
   const nearbyMapLocations = listOrEmpty(nearbyMapLocationsProp);
   const reportLocations = listOrEmpty(reportLocationsProp);
   const trafficSnapshots = listOrEmpty(trafficSnapshotsProp);
+  const roadReports = listOrEmpty(roadReportsProp);
   const initialAreaCacheRef = useRef(readPlaceableAreaCache());
   const initialCachedPosition = initialAreaCacheRef.current.position || DEFAULT_CENTER;
   const mapContainerRef = useRef(null);
@@ -1950,12 +1991,25 @@ export default function NearbyAreaMap({
   // the distance left, and the trip's top speed (a vehicle or a walker).
   const liveRouteFetchRef = useRef({ at: 0, position: null });
   const remainingMetersRef = useRef(0);
+  // KunThai's own traffic: when it was last looked up and what came, and the
+  // reports already said on this trip.
+  const ownLookedAtRef = useRef(0);
+  const ownAnswerRef = useRef(null);
+  const refreshOwnTrafficRef = useRef(null);
+  const roadSignalsRef = useRef([]);
+  const routeAnnouncedRef = useRef(false);
+  const saidReportsRef = useRef(new Set());
   const topSpeedRef = useRef(0);
   const refreshLiveRouteRef = useRef(null);
   const liveRoutingRef = useRef(liveRouting);
   liveRoutingRef.current = liveRouting;
   const onLiveNeedsMoreRef = useRef(onLiveNeedsMore);
   onLiveNeedsMoreRef.current = onLiveNeedsMore;
+  const onRoadPositionRef = useRef(onRoadPosition);
+  onRoadPositionRef.current = onRoadPosition;
+  const onRoadReportSelectRef = useRef(onRoadReportSelect);
+  onRoadReportSelectRef.current = onRoadReportSelect;
+  const roadReportPinsRef = useRef(new Map());
   const routeMeterRef = useRef(null);
   routeMeterRef.current ||= createRouteMeter();
   // The traffic last spoken of, the live route kept while live routing is off
@@ -2052,8 +2106,14 @@ export default function NearbyAreaMap({
   const [userLocation, setUserLocation] = useState(() => initialAreaCacheRef.current.position);
   const [routeInfo, setRouteInfo] = useState(null);
   const [liveMessage, setLiveMessage] = useState(null);
+  const nextMessageRef = useRef(null);
   // The map is flying along the route: a tap goes straight to the end.
-  const [flying, setFlying] = useState(false);
+  const [flying, setFlyingState] = useState(false);
+  const flyingRef = useRef(false);
+  function setFlying(value) {
+    flyingRef.current = value;
+    setFlyingState(value);
+  }
   // The street the person is on ("Wilkinson Road, Freetown"), shown as the
   // route start instead of a generic "current location". Looked up when a
   // route is shown, then again only after moving ~150 m (at most every 30 s).
@@ -2661,7 +2721,7 @@ export default function NearbyAreaMap({
   // A route from `position` to the destination (through a passenger's pickup
   // until it has been reached), live when live routing is on.
   // { route, live, reason }: `live` when it knows the traffic.
-  async function askForRoute(position, { alternatives = false, live = true } = {}) {
+  async function askForRoute(position, { alternatives = false, live = true, ownTraffic = true } = {}) {
     const target = operatorDropoff || selectedLocation;
     const pickup = hasOperatorRoutePlan && !pickupPassedRef.current ? operatorPickup : null;
     const trip = liveRoutingRef.current?.trip;
@@ -2680,28 +2740,121 @@ export default function NearbyAreaMap({
           },
         }
       : {};
-    const route = pickup
+    const found = pickup
       ? await getRouteThroughPoints([position, pickup, target], options)
       : await getRouteBetweenPoints(position, target, { ...options, alternatives });
+    // Where the live service has no traffic, KunThai's own goes on the road.
+    const route = session && ownTraffic && !isLiveRoute(found) ? await withTrafficNow(found, position) : found;
     return { route, live: hasLiveTraffic(route), reason: answer?.ok ? "none" : answer?.reason || "" };
   }
 
+  // --- KunThai's own traffic (ownTraffic.js) --------------------------------
+
+  // The look-up's speeds stay with the road they were asked for, so a new
+  // report can colour it without asking again.
+  async function lookUpOwnTraffic(plain, position, traveledMeters) {
+    const fromMeters = trafficWindowStart(plain.distanceMeters, traveledMeters);
+    ownLookedAtRef.current = Date.now();
+    const answer = await getRoadTraffic(position, squaresOnRoute(plain, { fromMeters }));
+    if (answer) ownAnswerRef.current = { ...answer, line: plain.geometry.coordinates, fromMeters, at: Date.now() };
+    return answer ? ownAnswerRef.current : null;
+  }
+
+  async function withTrafficNow(route, position) {
+    if (!route?.geometry?.coordinates?.length || route.approximate) return route;
+    let timer = 0;
+    // The road is not kept waiting for its colours: late ones come with the
+    // next look-up, a few seconds later.
+    const tooLong = new Promise((resolve) => {
+      timer = window.setTimeout(() => resolve(null), OWN_TRAFFIC_SETTINGS.waitMs);
+    });
+    const answer = await Promise.race([lookUpOwnTraffic(route, position, 0), tooLong]);
+    window.clearTimeout(timer);
+    if (!answer) {
+      ownLookedAtRef.current = Date.now() - OWN_TRAFFIC_SETTINGS.refreshMs + OWN_TRAFFIC_SETTINGS.retryMs;
+      return route;
+    }
+    return withOwnTraffic(route, answer, { fromMeters: answer.fromMeters });
+  }
+
+  function ownTrafficRoute() {
+    const drawn = originalRouteRef.current;
+    if (
+      !liveRoutingRef.current?.on || !mapRef.current || !drawn || drawn.approximate || isLiveRoute(drawn)
+      || arrivalReachedRef.current || flyingRef.current || document.visibilityState !== "visible"
+    ) return null;
+    return drawn;
+  }
+
+  // The same road with other traffic on it: only its colours and its time
+  // change, and the traveller keeps their place on it.
+  function showOwnTraffic(drawn, next) {
+    if (sameOwnTraffic(drawn, next)) return;
+    const index = segmentAtSamePlace(routeCoordinatesRef.current, lastRouteSegmentIndexRef.current, next.geometry.coordinates);
+    routeCoordinatesRef.current = next.geometry.coordinates;
+    lastRouteSegmentIndexRef.current = index;
+    originalRouteRef.current = next;
+    paintTraffic(next);
+    setRouteInfo((current) => current
+      ? {
+          ...current,
+          ...(!hasStartedMovingRef.current && knowsTravelTime(next) ? { duration: formatDuration(next.durationSeconds) } : {}),
+          raw: next,
+        }
+      : current);
+    setTrafficInsight(getLiveTrafficInsight(trafficSnapshotsRef.current, next, routeStatusRef.current));
+    const before = lastTrafficRef.current;
+    const traffic = describeTraffic(next, { traveledMeters: traveledOnRoute() });
+    lastTrafficRef.current = traffic;
+    if (trafficNews(before, traffic)) showLiveMessage({ ...traffic, run: undefined });
+  }
+
+  async function refreshOwnTraffic({ now = false } = {}) {
+    const drawn = ownTrafficRoute();
+    const position = lastRawPositionRef.current || userLocationRef.current;
+    if (!drawn || !position || getNetworkStatus().online === false) return;
+    if (!now && Date.now() - ownLookedAtRef.current < OWN_TRAFFIC_SETTINGS.refreshMs) return;
+    const plain = withoutOwnTraffic(drawn);
+    const answer = await lookUpOwnTraffic(plain, position, traveledOnRoute());
+    if (!answer) {
+      ownLookedAtRef.current = Date.now() - OWN_TRAFFIC_SETTINGS.refreshMs + OWN_TRAFFIC_SETTINGS.retryMs;
+      return;
+    }
+    // Another route, or turned off, meanwhile.
+    if (ownTrafficRoute() !== drawn) return;
+    showOwnTraffic(drawn, withOwnTraffic(plain, answer, { fromMeters: answer.fromMeters }));
+  }
+  refreshOwnTrafficRef.current = refreshOwnTraffic;
+
+  function traveledOnRoute() {
+    const total = originalRouteRef.current?.distanceMeters || 0;
+    return hasStartedMovingRef.current ? Math.max(0, total - remainingMetersRef.current) : 0;
+  }
+
   function showLiveMessage(message) {
+    nextMessageRef.current = null;
     setLiveMessage(message ? { ...message, key: `${Date.now()}-${Math.random()}` } : null);
   }
 
   // What to say once the road is on the map: too little distance for this
   // trip, or the traffic on the way.
   function announceRoute({ route, live, reason }) {
+    routeAnnouncedRef.current = true;
     const routing = liveRoutingRef.current;
+    const reported = sayReportAhead({ asRouteStarts: true });
     if (!routing?.on) return;
     if (!live) {
       const kind = { none: "none", resting: "resting", failed: "paused", wait: "paused" }[reason];
-      if (kind) showLiveMessage({ kind });
+      if (kind && !reported) showLiveMessage({ kind });
       return;
     }
     const traffic = describeTraffic(route);
     lastTrafficRef.current = traffic;
+    // KunThai's own traffic uses no distance, and says nothing about other roads.
+    if (!isLiveRoute(route)) {
+      sayTraffic({ ...traffic, run: undefined }, reported);
+      return;
+    }
     if (tripNeedsMore(routing.status, route.distanceMeters)) {
       if (routing.status.buying && standingStill()) {
         onLiveNeedsMoreRef.current?.(route.distanceMeters);
@@ -2710,7 +2863,30 @@ export default function NearbyAreaMap({
       showLiveMessage({ kind: "short", meters: routing.status.metersLeft });
       return;
     }
-    showLiveMessage({ ...traffic, run: undefined, quickest: true });
+    sayTraffic({ ...traffic, run: undefined, quickest: true }, reported);
+  }
+
+  // After a report ahead, the traffic waits for its turn, if it is slow at all.
+  function sayTraffic(message, afterReport) {
+    if (!afterReport) showLiveMessage(message);
+    else if (message.kind === "heavy" || message.kind === "slow") nextMessageRef.current = message;
+  }
+
+  // An accident or a closed road on the way is said once, when it is near
+  // enough to matter; traffic is part of what live routing says itself.
+  function sayReportAhead({ asRouteStarts = false } = {}) {
+    if (!routeAnnouncedRef.current || (flyingRef.current && !asRouteStarts) || arrivalReachedRef.current) return false;
+    const trafficShown = liveRoutingRef.current?.on && hasLiveTraffic(originalRouteRef.current);
+    const traveled = traveledOnRoute();
+    const next = roadSignalsRef.current
+      .map(({ roadReport }) => ({ report: roadReport, place: reportOnRoute(roadReport, routeCoordinatesRef.current, traveled) }))
+      .filter(({ report, place }) => place && place.aheadMeters >= REPORT_SAY_BEFORE_M && place.aheadMeters <= REPORT_SAY_WITHIN_M
+        && !saidReportsRef.current.has(report.id) && !report.mine && !(report.kind === "traffic" && trafficShown))
+      .sort((a, b) => a.place.aheadMeters - b.place.aheadMeters)[0];
+    if (!next) return false;
+    saidReportsRef.current.add(next.report.id);
+    showLiveMessage({ kind: "reported", report: next.report.kind, aheadMeters: next.place.aheadMeters });
+    return true;
   }
 
   function trafficTagFor(route, traffic = describeTraffic(route)) {
@@ -2821,7 +2997,7 @@ export default function NearbyAreaMap({
       ? {
           ...current,
           distance: formatDistance(route.distanceMeters),
-          duration: hasOperatorRoutePlan || hasLiveTraffic(route) ? formatDuration(route.durationSeconds) : current.duration,
+          duration: hasOperatorRoutePlan || knowsTravelTime(route) ? formatDuration(route.durationSeconds) : current.duration,
           legs: route.legs || (hasOperatorRoutePlan ? [] : current.legs) || [],
           totalMeters: route.distanceMeters,
           remainingMeters: route.distanceMeters,
@@ -2887,8 +3063,14 @@ export default function NearbyAreaMap({
     setRouteCardHeld(false);
     lastTrafficRef.current = null;
     if (!hasLiveTraffic(route)) return;
-    const plain = { ...route, congestion: undefined, segmentSeconds: undefined };
-    pausedLiveRouteRef.current = { route, drawn: plain, at: liveRouteFetchRef.current.at, position: liveRouteFetchRef.current.position };
+    let plain = { ...route, congestion: undefined, segmentSeconds: undefined };
+    if (isLiveRoute(route)) {
+      pausedLiveRouteRef.current = { route, drawn: plain, at: liveRouteFetchRef.current.at, position: liveRouteFetchRef.current.position };
+    } else {
+      plain = withoutOwnTraffic(route);
+      lastRouteSegmentIndexRef.current = segmentAtSamePlace(routeCoordinatesRef.current, lastRouteSegmentIndexRef.current, plain.geometry.coordinates);
+      routeCoordinatesRef.current = plain.geometry.coordinates;
+    }
     originalRouteRef.current = plain;
     upsertCongestionLayer(mapRef.current, null);
     setTrafficTag(mapRef.current);
@@ -2900,7 +3082,8 @@ export default function NearbyAreaMap({
   function countLiveDistance(remainingMeters) {
     const routing = liveRoutingRef.current;
     const route = originalRouteRef.current;
-    if (!routing?.on || !hasLiveTraffic(route) || routeStatusRef.current !== "correct") return;
+    // Only the live service's traffic uses distance, never KunThai's own.
+    if (!routing?.on || !isLiveRoute(route) || !hasLiveTraffic(route) || routeStatusRef.current !== "correct") return;
     routing.trip.moved(routeMeterRef.current(route, remainingMeters, Date.now()));
   }
 
@@ -2927,7 +3110,7 @@ export default function NearbyAreaMap({
         || backgroundRerouteBusyRef.current || Boolean(rerouteTimerRef.current) || rescueActiveRef.current,
       onRoute: routeStatusRef.current === "correct",
       ownRoad: ownRoadRef.current,
-      mayRetry: mayAskForLiveRoute(),
+      mayRetry: mayAskForLiveRoute(position),
     })) return;
 
     backgroundRerouteBusyRef.current = true;
@@ -2935,7 +3118,7 @@ export default function NearbyAreaMap({
     const requestId = routeRequestIdRef.current;
     const searchId = alternativeRouteRequestRef.current;
     try {
-      const asked = await askForRoute(position, { alternatives: true });
+      const asked = await askForRoute(position, { alternatives: true, ownTraffic: false });
       // Arrived, left the route, or another route was picked meanwhile.
       if (
         requestId !== routeRequestIdRef.current || originalRouteRef.current !== drawn || !mapRef.current
@@ -2949,6 +3132,8 @@ export default function NearbyAreaMap({
         }
         return;
       }
+      // Still no live service here: KunThai's own traffic has its own look-up.
+      if (!isLiveRoute(asked.route)) return;
       // Live at last, on a route that came without it.
       if (!isLiveRoute(drawn)) {
         presentLiveRoute(asked, position);
@@ -2982,9 +3167,27 @@ export default function NearbyAreaMap({
 
   useEffect(() => {
     if (!active || !routeVisible) return undefined;
-    const timer = window.setInterval(() => refreshLiveRouteRef.current?.(), LIVE_ROUTE_SETTINGS.checkEveryMs);
+    const timer = window.setInterval(() => {
+      refreshLiveRouteRef.current?.();
+      refreshOwnTrafficRef.current?.();
+    }, LIVE_ROUTE_SETTINGS.checkEveryMs);
     return () => window.clearInterval(timer);
   }, [active, routeVisible]);
+
+  // People's reports: on the way (also without live routing), and on the
+  // colours of a road KunThai found itself.
+  useEffect(() => {
+    roadSignalsRef.current = asRoadSignals(roadReports, (kind) => t(`roadReports.kinds.${kind}`));
+    if (routeCoordinatesRef.current.length) evaluateTrafficAhead({ force: true });
+    const drawn = ownTrafficRoute();
+    if (!drawn) return;
+    const plain = withoutOwnTraffic(drawn);
+    const known = ownAnswerRef.current;
+    const fresh = known?.line === plain.geometry.coordinates && Date.now() - known.at < OWN_TRAFFIC_SETTINGS.keepMs;
+    if (!fresh && !roadReports.length && !drawn.ownTraffic) return;
+    showOwnTraffic(drawn, withOwnTraffic(plain, { speeds: fresh ? known.speeds : [], reports: roadReports }, { fromMeters: fresh ? known.fromMeters : 0 }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- answers new reports only; the helpers read live refs.
+  }, [roadReports]);
 
   // How good the internet is decides whether the map may fly.
   useEffect(() => {
@@ -3187,13 +3390,20 @@ export default function NearbyAreaMap({
           className: "bg-blue-100 text-blue-700",
         }
       : routeStatus;
-  const activeTrafficInsight = trafficAhead
+  const reportAhead = trafficAhead?.roadReport;
+  const activeTrafficInsight = reportAhead
     ? {
-        label: trafficAhead.label || t("urride.areaMap.taLabel"),
-        detail: `${trafficAhead.roadName || t("urride.areaMap.taAffectedRoad")} - ${trafficAhead.detail}`,
+        label: trafficAhead.label,
+        detail: reportAhead.mine ? t("roadReports.mine") : reportAhead.confirmed ? t("roadReports.confirmed") : t("roadReports.onePerson"),
         className: trafficAhead.status === "red" ? "bg-red-100 text-red-700" : "bg-yellow-100 text-yellow-700",
       }
-    : trafficInsight;
+    : trafficAhead
+      ? {
+          label: trafficAhead.label || t("urride.areaMap.taLabel"),
+          detail: `${trafficAhead.roadName || t("urride.areaMap.taAffectedRoad")} - ${trafficAhead.detail}`,
+          className: trafficAhead.status === "red" ? "bg-red-100 text-red-700" : "bg-yellow-100 text-yellow-700",
+        }
+      : trafficInsight;
 
   function publishTrafficAhead(nextTrafficAhead, options = {}) {
     const previous = trafficAheadRef.current;
@@ -3226,11 +3436,13 @@ export default function NearbyAreaMap({
       position,
       routeCoordinates: routeCoordinatesRef.current,
       currentSegmentIndex: lastRouteSegmentIndexRef.current,
-      reports: reportLocationsRef.current,
+      reports: [...roadSignalsRef.current, ...reportLocationsRef.current],
       trafficSnapshots: trafficSnapshotsRef.current,
+      traveledMeters: traveledOnRoute(),
     });
 
     publishTrafficAhead(nextTrafficAhead, options);
+    sayReportAhead();
     return nextTrafficAhead;
   }
 
@@ -3242,14 +3454,15 @@ export default function NearbyAreaMap({
     const requestId = alternativeRouteRequestRef.current + 1;
     alternativeRouteRequestRef.current = requestId;
     const start = smoothedPositionRef.current || userLocationRef.current || markerRenderedPositionRef.current || DEFAULT_CENTER;
-    const issueOn = (line, from = start, segmentIndex = 0) => detectTrafficAhead({
+    const issueOn = (line, from = start, segmentIndex = 0, traveledMeters = 0) => detectTrafficAhead({
       position: from,
       routeCoordinates: line,
       currentSegmentIndex: segmentIndex,
-      reports: reportLocationsRef.current,
+      reports: [...roadSignalsRef.current, ...reportLocationsRef.current],
       trafficSnapshots: trafficSnapshotsRef.current,
+      traveledMeters,
     });
-    const issueAhead = issueOn(routeCoordinatesRef.current, start, lastRouteSegmentIndexRef.current);
+    const issueAhead = issueOn(routeCoordinatesRef.current, start, lastRouteSegmentIndexRef.current, traveledOnRoute());
 
     setAlternativeLoading(true);
     setAlternativeError("");
@@ -3340,7 +3553,10 @@ export default function NearbyAreaMap({
     upsertRouteLayers(mapRef.current, route.geometry, ROUTE_STATUS.correct.color);
     paintTraffic(route);
     forgetAlternativeRoute();
-    if (liveRoutingRef.current?.on && !hasLiveTraffic(route)) showLiveMessage({ kind: "none" });
+    lastTrafficRef.current = null;
+    refreshOwnTraffic({ now: true }).then(() => {
+      if (liveRoutingRef.current?.on && originalRouteRef.current && !hasLiveTraffic(originalRouteRef.current)) showLiveMessage({ kind: "none" });
+    });
     setRouteInfo((info) => ({
       ...info,
       distance: formatDistance(route.distanceMeters),
@@ -3502,6 +3718,7 @@ export default function NearbyAreaMap({
     const operatorMarkers = operatorMarkersRef.current;
     const areaLocationMarkers = areaLocationMarkersRef.current;
     const reportMarkers = reportMarkersRef.current;
+    const roadReportPins = roadReportPinsRef.current;
     const trafficMarkers = trafficMarkersRef.current;
 
     return () => {
@@ -3531,6 +3748,8 @@ export default function NearbyAreaMap({
       areaLocationMarkers.clear();
       reportMarkers.forEach((marker) => marker.remove());
       reportMarkers.clear();
+      roadReportPins.forEach((pin) => pin.marker.remove());
+      roadReportPins.clear();
       trafficMarkers.forEach((marker) => marker.remove());
       trafficMarkers.clear();
 
@@ -4045,9 +4264,11 @@ export default function NearbyAreaMap({
         etaSecondsRef.current = null;
         lastTrafficRef.current = null;
         pausedLiveRouteRef.current = null;
+        saidReportsRef.current.clear();
         showLiveMessage(null);
       }
       ownRoadRef.current = false;
+      routeAnnouncedRef.current = false;
       lastDrawnDestinationKeyRef.current = destinationKey;
       const previewOnly = !isSustainedMovement(movingStreakRef.current)
         && (isNewDestination || routePreviewHoldRef.current);
@@ -4210,7 +4431,7 @@ export default function NearbyAreaMap({
         // Without live traffic the ETA is withheld until movement is detected:
         // the routing engine's static duration is not trustworthy for a live
         // traveller, so we compute it from real GPS speed instead.
-        duration: hasOperatorRoutePlan || hasLiveTraffic(route) ? formatDuration(route.durationSeconds) : t("urride.areaMap.etaPlaceholder"),
+        duration: hasOperatorRoutePlan || knowsTravelTime(route) ? formatDuration(route.durationSeconds) : t("urride.areaMap.etaPlaceholder"),
         legs: route.legs || [],
         routePlan: hasOperatorRoutePlan,
         totalMeters: route.distanceMeters,
@@ -4374,6 +4595,16 @@ export default function NearbyAreaMap({
           travelBearingAtRef.current = now;
           publishHeadingUi(travelBearingRef.current);
         }
+
+        // For the road's speed, worked out on the phone, and "Still there?".
+        noteRoadPosition("map", position);
+        onRoadPositionRef.current?.({
+          lat: rawLivePosition.lat,
+          lng: rawLivePosition.lng,
+          accuracy,
+          heading: isTravellerMovingRef.current ? travelBearingRef.current : null,
+          at: now,
+        });
 
         lastRawPositionRef.current = rawLivePosition;
         lastRawTimestampRef.current = now;
@@ -4828,6 +5059,34 @@ export default function NearbyAreaMap({
   }, [nearbyMapLocations, onMapLocationSelect]);
 
   useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const pins = roadReportPinsRef.current;
+    const here = new Map(roadReports.map((report) => [report.id, report]));
+    pins.forEach((pin, id) => {
+      if (here.has(id)) return;
+      pin.marker.remove();
+      pins.delete(id);
+    });
+    here.forEach((report, id) => {
+      const label = t(`roadReports.kinds.${report.kind}`);
+      const known = pins.get(id);
+      if (known) {
+        known.report = report;
+        paintRoadReportPin(known.element, report, label);
+        return;
+      }
+      const element = createRoadReportPin(report, label);
+      const pin = { element, report, marker: new maplibregl.Marker({ element, anchor: "center" }).setLngLat([report.lng, report.lat]).addTo(map) };
+      element.addEventListener("click", (event) => {
+        event.stopPropagation();
+        onRoadReportSelectRef.current?.(pin.report);
+      });
+      pins.set(id, pin);
+    });
+  }, [roadReports]);
+
+  useEffect(() => {
     if (!mapRef.current) return;
 
     const map = mapRef.current;
@@ -5017,7 +5276,8 @@ export default function NearbyAreaMap({
             </button>}
 
             <div className="flex items-center gap-2">
-              {smallLiveCard ? null : <span className={`rounded-full px-2.5 py-1 text-[11px] font-black ${routeCardStatus.className}`}>
+              {/* Side by side with "Correct" below, it has no room and says the same. */}
+              {liveTrafficShown ? null : <span className={`rounded-full px-2.5 py-1 text-[11px] font-black ${routeCardStatus.className}`}>
                 {routeCardStatus.label}
               </span>}
 
@@ -5089,7 +5349,7 @@ export default function NearbyAreaMap({
 
               {mapboxShown ? <LiveRouteCredit liveTraffic={hasLiveTraffic(routeInfo.raw)} /> : null}
 
-              {liveTrafficShown ? <TrafficKey /> : <RouteHealthLegend activeKey={routeError || routeLoading ? "" : routeStatusKey} />}
+              {liveTrafficShown ? <TrafficKey own={Boolean(routeInfo.raw.ownTraffic)} /> : <RouteHealthLegend activeKey={routeError || routeLoading ? "" : routeStatusKey} />}
 
               <div className={`mt-3 grid gap-2 ${showWeatherBadge ? "sm:grid-cols-2" : ""}`}>
                 {showWeatherBadge ? (
@@ -5104,7 +5364,7 @@ export default function NearbyAreaMap({
                 </div>
               </div>
 
-              {trafficAhead ? (
+              {trafficAhead && !reportAhead ? (
                 <div className="mt-3 rounded-2xl border border-yellow-200 bg-yellow-50 px-3 py-2 text-xs font-bold text-yellow-800">
                   <span className="block font-black">{t("urride.areaMap.trafficAheadNear", { road: trafficAhead.roadName || t("urride.areaMap.taThisRoute") })}</span>
                   <span className="mt-1 block opacity-80">{trafficAhead.detail}</span>
@@ -5217,7 +5477,7 @@ export default function NearbyAreaMap({
           className="absolute inset-0 z-[15] h-full w-full cursor-pointer bg-transparent"
         />
       ) : null}
-      <LiveRouteMessage message={liveMessage} onClose={() => setLiveMessage(null)} />
+      <LiveRouteMessage message={messagesHidden ? null : liveMessage} onClose={() => showLiveMessage(nextMessageRef.current)} />
 
       {children}
     </div>
