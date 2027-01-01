@@ -72,6 +72,7 @@ import { URRIDE_LOCATION_TRUST } from "./urrideLocationTrust";
 import { LIVE_SHARING } from "./liveSharing";
 import { ACTIVITY_BANNERS } from "./activityBanners";
 import { PUSH_ACTIONS } from "./pushActions";
+import { ANOTHER_ROUTE } from "./anotherRoute";
 import { ICON_MENU } from "./iconMenu";
 import { INVITE_LIST_END } from "./inviteListEnd";
 import { ONBOARDING_FINISH } from "./onboardingFinish";
@@ -59893,6 +59894,11 @@ for (const [locale, section] of Object.entries(PUSH_ACTIONS)) {
 for (const [locale, section] of Object.entries(ICON_MENU)) {
   if (TRANSLATIONS[locale]) {
     TRANSLATIONS[locale].iconMenu = section;
+  }
+}
+for (const [locale, section] of Object.entries(ANOTHER_ROUTE)) {
+  if (TRANSLATIONS[locale]) {
+    TRANSLATIONS[locale].anotherRoute = section;
   }
 }
 

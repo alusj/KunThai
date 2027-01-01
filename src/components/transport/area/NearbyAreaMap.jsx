@@ -4,6 +4,8 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { placeDisplayLabel, reverseGeocodeLabel } from "../../../Backend/services/locationSearchService";
 import { FiChevronDown, FiChevronUp, FiCrosshair } from "react-icons/fi";
 import {
+  findAnotherRoute,
+  findAnotherRouteThroughPoints,
   formatDistance,
   formatDuration,
   getRouteBetweenPoints,
@@ -114,6 +116,8 @@ const ROUTE_REVEAL_DELAY_MS = 300;
 // The route card waits for the line to finish; on a slow connection it shows
 // "Finding route" after this long rather than leave the map silent.
 const ROUTE_CARD_WAIT_LIMIT_MS = 4000;
+// On the move, how long the map shows another road before it follows again.
+const OTHER_ROUTE_LOOK_MS = 6000;
 
 // The route card's entrance when it is let through: it rises into place with
 // a small settle. A transition rather than keyframes, which WebKit can skip
@@ -384,11 +388,14 @@ function isMapTilerRequestError(event) {
   return String(url).includes("api.maptiler.com") || status === 401 || status === 403;
 }
 
+// Pins for the map. Their own element must keep the map's absolute position:
+// with any other, every pin pushes the next one down the page and it stands
+// beside its real place.
 function createLabeledMarker(label, bgColor) {
   const wrapper = document.createElement("div");
-  wrapper.style.position = "relative";
   wrapper.style.width = "78px";
-  wrapper.style.height = "66px";
+  // Twice the dot's centre (27 + 15), so the dot is exactly on the place.
+  wrapper.style.height = "84px";
   wrapper.style.display = "flex";
   wrapper.style.alignItems = "center";
   wrapper.style.justifyContent = "center";
@@ -510,7 +517,6 @@ function createLiveUserMarker() {
   const wrapper = document.createElement("div");
   wrapper.style.width = "74px";
   wrapper.style.height = "74px";
-  wrapper.style.position = "relative";
   wrapper.style.display = "grid";
   wrapper.style.placeItems = "center";
   wrapper.style.pointerEvents = "auto";
@@ -684,7 +690,6 @@ const ROUGH_OPERATOR_MARKER_METERS = 100;
 
 function createLiveFleetOperatorMarker(operator) {
   const wrapper = document.createElement("div");
-  wrapper.style.position = "relative";
   wrapper.style.width = "78px";
   wrapper.style.height = "78px";
   wrapper.style.display = "grid";
@@ -1170,6 +1175,7 @@ function detectTrafficAhead({
         routeDistanceMeters: nearest.distance,
         segmentIndex: nearest.segmentIndex,
         geometry: getAffectedRouteGeometry(routeCoordinates, nearest.segmentIndex),
+        point,
         source: signal.signalKind || signal.source || "live",
       };
     })
@@ -1670,6 +1676,13 @@ function clearTrafficAheadRouteLayer(map) {
   if (map.getSource("route-traffic-ahead")) map.removeSource("route-traffic-ahead");
 }
 
+// Another road on offer: a solid blue line with a white edge, under the current
+// route, so only the part that really differs is seen.
+const ALTERNATIVE_ROUTE_LAYERS = [
+  { id: "route-alternative-edge", color: "#ffffff", width: 10 },
+  { id: "route-alternative-line", color: "#2563eb", width: 6 },
+];
+
 function upsertAlternativeRouteLayer(map, geometry) {
   if (map && deferUntilStyleReady(map, "alternative", () => upsertAlternativeRouteLayer(map, geometry))) return;
   if (!map || !geometry) return;
@@ -1689,8 +1702,9 @@ function upsertAlternativeRouteLayer(map, geometry) {
     data,
   });
 
-  map.addLayer({
-    id: "route-alternative-line",
+  const below = map.getLayer("route-line-glow") ? "route-line-glow" : undefined;
+  ALTERNATIVE_ROUTE_LAYERS.forEach(({ id, color, width }) => map.addLayer({
+    id,
     type: "line",
     source: "route-alternative",
     layout: {
@@ -1698,19 +1712,27 @@ function upsertAlternativeRouteLayer(map, geometry) {
       "line-cap": "round",
     },
     paint: {
-      "line-color": "#0f172a",
-      "line-width": 5,
-      "line-opacity": 0.7,
-      "line-dasharray": [1.2, 1.2],
+      "line-color": color,
+      "line-width": width,
+      "line-opacity": 0.95,
     },
-  });
+  }, below));
 }
 
 function clearAlternativeRouteLayer(map) {
   if (map && deferUntilStyleReady(map, "alternative", () => clearAlternativeRouteLayer(map))) return;
   if (!map) return;
-  if (map.getLayer("route-alternative-line")) map.removeLayer("route-alternative-line");
+  ALTERNATIVE_ROUTE_LAYERS.forEach(({ id }) => {
+    if (map.getLayer(id)) map.removeLayer(id);
+  });
   if (map.getSource("route-alternative")) map.removeSource("route-alternative");
+}
+
+// "About 4 min longer", told simply; under a minute is the same time.
+function otherRouteTimeLabel(extraSeconds) {
+  const time = formatDuration(Math.abs(extraSeconds));
+  if (Math.abs(extraSeconds) < 60) return t("anotherRoute.same");
+  return extraSeconds > 0 ? t("anotherRoute.longer", { time }) : t("anotherRoute.shorter", { time });
 }
 
 function removeMarkerById(markers, id) {
@@ -1856,6 +1878,10 @@ export default function NearbyAreaMap({
   const originalRouteRef = useRef(null);
   const alternativeRouteRef = useRef(null);
   const alternativeRouteRequestRef = useRef(0);
+  // Every other road offered for this route: pressing again looks further.
+  const offeredRoutesRef = useRef([]);
+  const showOtherRouteUntilRef = useRef(0);
+  const otherRouteCardRef = useRef(null);
   const rerouteTimerRef = useRef(null);
   const lastRerouteAtRef = useRef(0);
   const arrivalReachedRef = useRef(false);
@@ -2079,6 +2105,7 @@ export default function NearbyAreaMap({
   // (routePlan) keep the regular half-open behavior.
   const collapseForSearchSelectionRef = useRef(false);
   useEffect(() => {
+    cardOpenedByHandRef.current = false;
     if (selectedLocation && !routePlan) {
       collapseForSearchSelectionRef.current = true;
       setNavigationSnap("collapsed");
@@ -2094,6 +2121,10 @@ export default function NearbyAreaMap({
   // The route line and the collapsed card keep the problem colour. Cleared
   // once they are back on route, or when a new route is drawn.
   const problemCardDismissedRef = useRef(false);
+  // A card the person opened stays open until they close it (or take the road
+  // it offers). Every GPS update on the right road used to close it, about
+  // once a second while driving, so its buttons could not be used.
+  const cardOpenedByHandRef = useRef(false);
 
   function snapForRouteUpdate() {
     problemCardDismissedRef.current = false;
@@ -2107,6 +2138,7 @@ export default function NearbyAreaMap({
 
   function collapseNavigationOnRoute() {
     problemCardDismissedRef.current = false;
+    if (cardOpenedByHandRef.current) return;
     setNavigationSnap("collapsed");
   }
 
@@ -2120,6 +2152,7 @@ export default function NearbyAreaMap({
       ? Math.min(snaps.length - 1, index + 1)
       : Math.max(0, index - 1);
     const nextSnap = snaps[nextIndex];
+    cardOpenedByHandRef.current = nextSnap !== "collapsed";
     if (nextSnap === "collapsed") {
       const status = routeStatusRef.current;
       problemCardDismissedRef.current = Boolean(routeError || status === "warning" || status === "wrong");
@@ -2262,6 +2295,16 @@ export default function NearbyAreaMap({
     return headingRef.current || mapRef.current?.getBearing?.() || 0;
   }
 
+  // How much of the map's bottom the open route card covers (0 when it is
+  // collapsed, or beside the map on a wide screen). Read from the page, as the
+  // GPS watcher keeps an older render's values.
+  function openCardHeight() {
+    const area = mapContainerRef.current?.parentElement;
+    const card = area?.querySelector(".area-route-sheet");
+    if (!card || card.dataset.snap === "collapsed" || card.offsetWidth < area.clientWidth * 0.6) return 0;
+    return card.offsetHeight;
+  }
+
   function applySmartCamera(position, destination = selectedLocation, routeSegmentIndex, options = {}) {
     const map = mapRef.current;
     if (isMapGone(map) || !toMapPoint(position) || !smartCameraRef.current) return;
@@ -2315,6 +2358,8 @@ export default function NearbyAreaMap({
       // Route previews use asymmetric fitBounds padding. Reset it when live
       // follow resumes so the coordinate is the actual viewport centre.
       padding: 0,
+      // With the card open the traveller stays in the part still visible.
+      offset: [0, -Math.min(openCardHeight() / 2, (map.getContainer?.().clientHeight || 0) * 0.22)],
       duration: options.duration ?? (options.force ? 420 : 480),
       easing: options.easing || easeOutCubic,
       essential: true,
@@ -2326,6 +2371,7 @@ export default function NearbyAreaMap({
   // slides underneath the icon without the two animations drifting apart.
   function followTravellerCamera(target, routeSegmentIndex, duration) {
     if (!followLockRef.current || hasOperatorRoutePlan) return;
+    if (performance.now() < showOtherRouteUntilRef.current) return;
     applySmartCamera(target, selectedLocation, routeSegmentIndex, {
       duration,
       // Same linear curve and duration as the marker animation below so the
@@ -2378,6 +2424,7 @@ export default function NearbyAreaMap({
     })) return;
 
     const now = performance.now();
+    if (now < showOtherRouteUntilRef.current) return;
     if (!options.force && now - lastEdgeCheckAtRef.current < EDGE_RECENTER_SETTINGS.checkThrottleMs) return;
     lastEdgeCheckAtRef.current = now;
 
@@ -2421,6 +2468,18 @@ export default function NearbyAreaMap({
     } catch (error) {
       console.warn("Compass permission request failed", error);
     }
+  }
+
+  // Forgets the road on offer, also one still being looked for: it belongs to
+  // the route that was on the map when it was asked.
+  function forgetAlternativeRoute() {
+    alternativeRouteRequestRef.current += 1;
+    alternativeRouteRef.current = null;
+    offeredRoutesRef.current = [];
+    setAlternativeRoute(null);
+    setAlternativeError("");
+    setAlternativeLoading(false);
+    clearAlternativeRouteLayer(mapRef.current);
   }
 
   function clearPendingReroute() {
@@ -2476,10 +2535,7 @@ export default function NearbyAreaMap({
       routeSnappedRef.current = false;
       rerouteFailedRef.current = false;
       upsertRouteLayers(mapRef.current, route.geometry, ROUTE_STATUS.correct.color);
-      clearAlternativeRouteLayer(mapRef.current);
-      alternativeRouteRef.current = null;
-      setAlternativeRoute(null);
-      setAlternativeError("");
+      forgetAlternativeRoute();
 
       routeStatusRef.current = "correct";
       setRouteStatusKey("correct");
@@ -2647,47 +2703,58 @@ export default function NearbyAreaMap({
   }
 
   async function handleFindAlternativeRoute() {
-    if (!selectedLocation?.lat || !selectedLocation?.lng || !mapRef.current) return;
+    const destination = operatorDropoff || selectedLocation;
+    const current = originalRouteRef.current;
+    if (!destination?.lat || !destination?.lng || !current || !mapRef.current) return;
 
     const requestId = alternativeRouteRequestRef.current + 1;
     alternativeRouteRequestRef.current = requestId;
     const start = smoothedPositionRef.current || userLocationRef.current || markerRenderedPositionRef.current || DEFAULT_CENTER;
+    const issueOn = (line, from = start, segmentIndex = 0) => detectTrafficAhead({
+      position: from,
+      routeCoordinates: line,
+      currentSegmentIndex: segmentIndex,
+      reports: reportLocationsRef.current,
+      trafficSnapshots: trafficSnapshotsRef.current,
+    });
+    const issueAhead = issueOn(routeCoordinatesRef.current, start, lastRouteSegmentIndexRef.current);
 
     setAlternativeLoading(true);
     setAlternativeError("");
 
     try {
+      const question = {
+        current,
+        shown: offeredRoutesRef.current,
+        issues: issueAhead?.point ? [issueAhead.point] : [],
+        hasIssue: (line) => Boolean(issueOn(line)),
+      };
       const route = hasOperatorRoutePlan
-        ? await getRouteThroughPoints([start, operatorPickup, operatorDropoff])
-        : await getRouteBetweenPoints(start, selectedLocation);
+        ? await findAnotherRouteThroughPoints({ ...question, points: [start, operatorPickup, destination] })
+        : await findAnotherRoute({ ...question, start, end: destination });
       if (alternativeRouteRequestRef.current !== requestId) return;
+      if (!route) {
+        setAlternativeError(t("anotherRoute.none"));
+        return;
+      }
 
-      const routeTrafficAhead = detectTrafficAhead({
-        position: start,
-        routeCoordinates: route.geometry?.coordinates || [],
-        currentSegmentIndex: 0,
-        reports: reportLocationsRef.current,
-        trafficSnapshots: trafficSnapshotsRef.current,
-      });
+      offeredRoutesRef.current = [...offeredRoutesRef.current, route];
       const nextAlternative = {
         route,
-        avoidsIssue: !routeTrafficAhead,
-        trafficAhead: routeTrafficAhead,
         distance: formatDistance(route.distanceMeters),
-        duration: formatDuration(route.durationSeconds),
+        time: otherRouteTimeLabel(route.extraSeconds),
+        note: route.passesIssue ? "passes" : issueAhead ? "avoids" : "",
       };
-
       alternativeRouteRef.current = nextAlternative;
       setAlternativeRoute(nextAlternative);
       await waitForMapStyle(mapRef.current);
-      upsertAlternativeRouteLayer(mapRef.current, route.geometry);
-    } catch {
       if (alternativeRouteRequestRef.current !== requestId) return;
-      setAlternativeError(t("urride.areaMap.altUnavailable"));
-      showToast("No alternative route", "warning", {
-        title: t("urride.areaMap.altToastTitle"),
-      });
-      clearAlternativeRouteLayer(mapRef.current);
+      upsertAlternativeRouteLayer(mapRef.current, route.geometry);
+      showBothRoutes(route, start);
+    } catch (error) {
+      if (alternativeRouteRequestRef.current !== requestId) return;
+      console.warn("[KunThai] Another route not found", error);
+      setAlternativeError(t("anotherRoute.failed"));
     } finally {
       if (alternativeRouteRequestRef.current === requestId) {
         setAlternativeLoading(false);
@@ -2695,27 +2762,60 @@ export default function NearbyAreaMap({
     }
   }
 
+  // The answer (and its button) comes into view in the card by itself.
+  useEffect(() => {
+    if (!alternativeRoute && !alternativeError) return;
+    otherRouteCardRef.current?.scrollIntoView({ block: "nearest", behavior: prefersReducedMotion() ? "auto" : "smooth" });
+  }, [alternativeRoute, alternativeError]);
+
+  // Both roads on the map, above the card. Standing still it stays; on the
+  // move it is a short look before the map follows the traveller again.
+  function showBothRoutes(route, start) {
+    if (isSustainedMovement(movingStreakRef.current)) {
+      showOtherRouteUntilRef.current = performance.now() + OTHER_ROUTE_LOOK_MS;
+    } else {
+      followLockRef.current = false;
+      routePreviewHoldRef.current = true;
+      routePreviewAnchorRef.current = { lat: start.lat, lng: start.lng };
+    }
+    const sheetHeight = mapContainerRef.current?.parentElement?.querySelector(".area-route-sheet")?.offsetHeight || 0;
+    const mapHeight = mapRef.current?.getContainer?.().clientHeight || 0;
+    safeFitBounds(mapRef.current, boundsAroundPoints([
+      ...(route.geometry?.coordinates || []),
+      ...routeCoordinatesRef.current,
+    ]), {
+      padding: { top: 170, bottom: Math.min(sheetHeight + 50, Math.max(120, mapHeight - 270)), left: 50, right: 60 },
+      // Straight down: a tilted map would slide part of the roads under the card.
+      pitch: 0,
+      bearing: 0,
+      duration: 800,
+    });
+  }
+
   function handleUseAlternativeRoute() {
-    const nextAlternative = alternativeRouteRef.current || alternativeRoute;
-    const route = nextAlternative?.route;
+    const route = (alternativeRouteRef.current || alternativeRoute)?.route;
     if (!route?.geometry || !mapRef.current) return;
 
     routeCoordinatesRef.current = route.geometry.coordinates || [];
     originalRouteRef.current = route;
+    lastRouteSegmentIndexRef.current = 0;
+    routeSnappedRef.current = false;
+    rerouteFailedRef.current = false;
+    showOtherRouteUntilRef.current = 0;
     routeStatusRef.current = "correct";
     setRouteStatusKey("correct");
     upsertRouteLayers(mapRef.current, route.geometry, ROUTE_STATUS.correct.color);
-    clearAlternativeRouteLayer(mapRef.current);
-    setAlternativeRoute(null);
-    alternativeRouteRef.current = null;
-    setAlternativeError("");
-    setRouteInfo({
-      from: userLocationRef.current ? t("urride.areaMap.fromCurrentLocation") : DEFAULT_CENTER.label,
-      to: placeDisplayLabel(selectedLocation) || selectedLocation.name,
+    forgetAlternativeRoute();
+    setRouteInfo((info) => ({
+      ...info,
       distance: formatDistance(route.distanceMeters),
-      duration: formatDuration(route.durationSeconds),
+      duration: hasOperatorRoutePlan ? formatDuration(route.durationSeconds) : info?.duration,
+      legs: route.legs || [],
+      totalMeters: route.distanceMeters,
+      remainingMeters: route.distanceMeters,
       raw: route,
-    });
+    }));
+    cardOpenedByHandRef.current = false;
     setNavigationSnap(snapForRouteUpdate());
     setTrafficInsight(getLiveTrafficInsight(trafficSnapshotsRef.current, route, "correct"));
     evaluateTrafficAhead({ force: true });
@@ -3383,10 +3483,7 @@ export default function NearbyAreaMap({
       setRouteStatusKey("correct");
       routeStatusRef.current = "correct";
       setNavigationSnap(snapForRouteUpdate());
-      setAlternativeRoute(null);
-      setAlternativeError("");
-      alternativeRouteRef.current = null;
-      clearAlternativeRouteLayer(map);
+      forgetAlternativeRoute();
       lastRouteSegmentIndexRef.current = 0;
       arrivalReachedRef.current = false;
       // A fresh route means a fresh trip: the ETA stays hidden until the
@@ -4383,7 +4480,7 @@ export default function NearbyAreaMap({
                   </p>
                 </div>
 
-                <div className={`rounded-2xl px-3 py-2 text-xs font-black ${routeCardStatus.className}`}>
+                <div className={`shrink-0 rounded-2xl px-3 py-2 text-xs font-black ${routeCardStatus.className}`}>
                   {routeError ? t("urride.areaMap.pillCheck") : routeLoading ? t("urride.areaMap.pillWait") : routeStatusPill}
                 </div>
               </div>
@@ -4434,38 +4531,44 @@ export default function NearbyAreaMap({
               ) : null}
 
               {routeInfo?.raw && !routeLoading ? (
-                <div className="mt-3 grid gap-2">
+                <div ref={otherRouteCardRef} className="mt-3 grid scroll-mb-3 gap-2">
                   <button
                     type="button"
                     onClick={handleFindAlternativeRoute}
                     disabled={alternativeLoading}
-                    className="h-10 rounded-2xl border border-slate-200 bg-white px-3 text-xs font-black text-slate-800 transition hover:bg-slate-50 disabled:opacity-60"
+                    className="h-11 rounded-2xl border border-slate-200 bg-white px-3 text-xs font-black text-slate-800 transition hover:bg-slate-50 disabled:opacity-60"
                   >
-                    {alternativeLoading ? t("urride.areaMap.findingAlt") : t("urride.areaMap.findAlt")}
+                    {alternativeLoading ? t("anotherRoute.finding") : t("anotherRoute.find")}
                   </button>
 
                   {alternativeRoute ? (
-                    <div className="rounded-2xl bg-slate-100 px-3 py-2 text-xs font-bold text-slate-700">
-                      <div className="flex items-center justify-between gap-3">
-                        <span>
-                          {t("urride.areaMap.altPrefix", { distance: alternativeRoute.distance, duration: alternativeRoute.duration })}
-                        </span>
-                        <span className={alternativeRoute.avoidsIssue ? "text-green-700" : "text-yellow-700"}>
-                          {alternativeRoute.avoidsIssue ? t("urride.areaMap.cleaner") : t("urride.areaMap.caution")}
+                    <div className="rounded-2xl bg-slate-100 px-3 py-2.5 text-xs font-bold text-slate-700">
+                      <div className="flex items-start gap-2">
+                        <span className="mt-1.5 h-1.5 w-5 shrink-0 rounded-full bg-blue-600" aria-hidden="true" />
+                        <span className="min-w-0">
+                          <span className="block text-sm font-black text-slate-900">
+                            {t("anotherRoute.found", { distance: alternativeRoute.distance })}
+                          </span>
+                          <span className="block">{alternativeRoute.time}</span>
+                          {alternativeRoute.note ? (
+                            <span className={`block ${alternativeRoute.note === "avoids" ? "text-green-700" : "text-yellow-700"}`}>
+                              {alternativeRoute.note === "avoids" ? t("anotherRoute.avoids") : t("anotherRoute.passes")}
+                            </span>
+                          ) : null}
                         </span>
                       </div>
                       <button
                         type="button"
                         onClick={handleUseAlternativeRoute}
-                        className="mt-2 h-9 w-full rounded-xl bg-slate-950 text-xs font-black text-white"
+                        className="mt-2 h-11 w-full rounded-xl bg-blue-600 text-sm font-black text-white"
                       >
-                        {t("urride.areaMap.useAlt")}
+                        {t("anotherRoute.use")}
                       </button>
                     </div>
                   ) : null}
 
                   {alternativeError ? (
-                    <div className="rounded-2xl bg-red-50 px-3 py-2 text-xs font-bold text-red-700">
+                    <div role="status" className="rounded-2xl bg-slate-100 px-3 py-2 text-xs font-bold text-slate-700">
                       {alternativeError}
                     </div>
                   ) : null}

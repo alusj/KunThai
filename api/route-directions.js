@@ -107,10 +107,22 @@ function normalizeOpenRouteFeature(feature) {
   };
 }
 
-async function getOpenRouteServiceRoute(apiKey, routeStart, routeEnd) {
+function normalizeOsrmRoute(route) {
+  return {
+    ok: true,
+    geometry: route.geometry,
+    distanceMeters: route.distance || 0,
+    durationSeconds: route.duration || 0,
+  };
+}
+
+// openrouteservice moved here in 2026; api.openrouteservice.org answers 410.
+const OPENROUTESERVICE_URL = "https://api.heigit.org/openrouteservice/v2/directions/driving-car/geojson";
+
+async function getOpenRouteServiceRoutes(apiKey, routeStart, routeEnd, options = {}) {
   if (!apiKey) throw new Error("Missing OPENROUTESERVICE_KEY.");
 
-  const response = await timedFetch("https://api.openrouteservice.org/v2/directions/driving-car/geojson", {
+  const response = await timedFetch(OPENROUTESERVICE_URL, {
     method: "POST",
     headers: {
       Authorization: apiKey,
@@ -121,25 +133,32 @@ async function getOpenRouteServiceRoute(apiKey, routeStart, routeEnd) {
         [routeStart.lng, routeStart.lat],
         [routeEnd.lng, routeEnd.lat],
       ],
+      instructions: false,
+      ...options,
     }),
   });
 
   const data = await response.json().catch(() => null);
 
   if (!response.ok) {
-    throw new Error(data?.error?.message || data?.message || "Unable to calculate route.");
+    const error = new Error(data?.error?.message || data?.message || `Unable to calculate route (${response.status}).`);
+    // 400 and 404 are real answers ("no such road", "too far"); anything else
+    // (the 40-a-minute limit, an outage) means the service could not look.
+    error.noRoad = response.status === 400 || response.status === 404;
+    throw error;
   }
 
-  const feature = data?.features?.[0];
-  if (!feature) throw new Error("No route found.");
-  return normalizeOpenRouteFeature(feature);
+  const routes = (data?.features || []).filter((feature) => feature?.geometry?.coordinates?.length >= 2);
+  if (!routes.length) throw new Error("No route found.");
+  return routes.map(normalizeOpenRouteFeature);
 }
 
-async function getOsrmRoute(routeStart, routeEnd) {
+async function getOsrmRoutes(routeStart, routeEnd, { alternatives = false } = {}) {
   const params = new URLSearchParams({
     overview: "full",
     geometries: "geojson",
     steps: "false",
+    ...(alternatives ? { alternatives: "3" } : {}),
   });
   const response = await timedFetch(
     `https://router.project-osrm.org/route/v1/driving/${routeStart.lng},${routeStart.lat};${routeEnd.lng},${routeEnd.lat}?${params}`,
@@ -150,12 +169,71 @@ async function getOsrmRoute(routeStart, routeEnd) {
     throw new Error(data?.message || "Unable to calculate route.");
   }
 
-  const route = data.routes[0];
+  return data.routes.filter((route) => route.geometry).map(normalizeOsrmRoute);
+}
+
+// Once in a while openrouteservice sends people far around (57 km for a 17 km
+// trip inside Mumbai). When its route is much longer than the straight line,
+// the second service is asked too, and a far shorter answer wins.
+async function getBestRoute(apiKey, routeStart, routeEnd) {
+  const [route] = await getOpenRouteServiceRoutes(apiKey, routeStart, routeEnd);
+  const straight = distanceInMeters(routeStart, routeEnd);
+  if (route.distanceMeters < 5000 || route.distanceMeters < straight * 2.5) return route;
+  const [second] = await getOsrmRoutes(routeStart, routeEnd).catch(() => []);
+  return second && second.distanceMeters < route.distanceMeters * 0.6 ? second : route;
+}
+
+// A closed square around a place the route must not use.
+function avoidSquare({ lat, lng, radiusMeters }) {
+  const dLat = radiusMeters / 111195;
+  const dLng = dLat / Math.max(0.05, Math.cos(toRadians(lat)));
+  return [[
+    [lng - dLng, lat - dLat],
+    [lng + dLng, lat - dLat],
+    [lng + dLng, lat + dLat],
+    [lng - dLng, lat + dLat],
+    [lng - dLng, lat - dLat],
+  ]];
+}
+
+function readAvoidSpots(value) {
+  return (Array.isArray(value) ? value : [])
+    .filter(hasValidPoint)
+    .slice(0, 6)
+    .map((spot) => ({
+      ...normalizePoint(spot),
+      radiusMeters: Math.min(500, Math.max(30, Number(spot.radiusMeters) || 100)),
+    }));
+}
+
+// Every road the services know for "Find another route". The app picks the
+// one that differs from the road already shown (src/Backend/services/
+// anotherRoute.js). `main` marks a service's own first choice.
+async function getOtherRoutes(apiKey, routeStart, routeEnd, avoid) {
+  const tagged = (engine, main) => (routes) => routes.map(({ geometry, distanceMeters, durationSeconds }, index) => ({
+    engine,
+    main: main && index === 0,
+    geometry,
+    distanceMeters,
+    durationSeconds,
+  }));
+  const requests = avoid.length
+    ? [getOpenRouteServiceRoutes(apiKey, routeStart, routeEnd, {
+      options: { avoid_polygons: { type: "MultiPolygon", coordinates: avoid.map(avoidSquare) } },
+    }).then(tagged("ors", false))]
+    : [
+      getOpenRouteServiceRoutes(apiKey, routeStart, routeEnd, {
+        alternative_routes: { target_count: 3, share_factor: 0.6, weight_factor: 1.8 },
+      }).then(tagged("ors", true)),
+      getOsrmRoutes(routeStart, routeEnd, { alternatives: true }).then(tagged("osrm", true)),
+    ];
+  const answers = await Promise.allSettled(requests);
+  const failed = answers.filter(({ status }) => status === "rejected").map(({ reason }) => reason);
+  failed.forEach((reason) => console.warn("[KunThai Other Route Failed]", reason?.message || reason));
   return {
-    ok: true,
-    geometry: route.geometry,
-    distanceMeters: route.distance || 0,
-    durationSeconds: route.duration || 0,
+    routes: answers.flatMap((answer) => answer.value || []),
+    // False when a service could not look: "none found" then proves nothing.
+    complete: failed.every((reason) => reason?.noRoad),
   };
 }
 
@@ -170,7 +248,7 @@ export default async function handler(req, res) {
 
   const apiKey = process.env.OPENROUTESERVICE_KEY;
 
-  const { start, end } = req.body || {};
+  const { start, end, another, avoid } = req.body || {};
 
   if (!hasValidPoint(start) || !hasValidPoint(end)) {
     return json(res, 400, {
@@ -185,12 +263,17 @@ export default async function handler(req, res) {
   const limit = await checkRateLimits(routeLimitRules(await sessionUserId(req), requestIp(req)));
   if (!limit.ok) {
     res.setHeader("Retry-After", String(limit.retryAfterSeconds || 60));
+    if (another) return json(res, 200, { ok: true, limited: true, complete: false, routes: [] });
     return json(res, 200, { ...approximateRoute(routeStart, routeEnd), limited: true });
   }
 
+  if (another) {
+    return json(res, 200, { ok: true, ...(await getOtherRoutes(apiKey, routeStart, routeEnd, readAvoidSpots(avoid))) });
+  }
+
   const attempts = [
-    () => getOpenRouteServiceRoute(apiKey, routeStart, routeEnd),
-    () => getOsrmRoute(routeStart, routeEnd),
+    () => getBestRoute(apiKey, routeStart, routeEnd),
+    async () => (await getOsrmRoutes(routeStart, routeEnd))[0],
   ];
 
   for (const attempt of attempts) {
