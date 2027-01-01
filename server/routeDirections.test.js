@@ -30,7 +30,7 @@ async function call(body, { env = {}, signedIn = true, mapbox = () => reply({ co
     if (url.pathname.endsWith("/auth/v1/user")) return reply({ id: "user-1", aud: "authenticated" });
     if (url.pathname.includes("/rpc/kunthai_rate_limit_hit")) return count(JSON.parse(init.body));
     if (url.host === "api.mapbox.com") return mapbox();
-    if (url.host === "api.openrouteservice.org") return reply({ features: [{ geometry: line, properties: { summary: { distance: 9, duration: 9 } } }] });
+    if (url.host === "api.heigit.org") return reply({ features: [{ geometry: line, properties: { summary: { distance: 9, duration: 9 } } }] });
     throw new Error(`unexpected ${url.host}`);
   };
   const res = { setHeader() {}, status(code) { this.code = code; return this; }, json(payload) { this.body = payload; return this; }, end() {} };
@@ -74,4 +74,10 @@ test("Mapbox failing falls back to OpenRouteService", async () => {
   assert.equal(askedMapbox, true);
   assert.equal(body.distanceMeters, 9);
   assert.equal(body.provider, undefined);
+});
+
+test("Find another route keeps its own services, with Mapbox on or off", async () => {
+  const { body, askedMapbox } = await call({ another: true, avoid: [{ lat: 8.47, lng: -13.21 }] }, on);
+  assert.equal(askedMapbox, false);
+  assert.equal(body.routes.length, 1);
 });

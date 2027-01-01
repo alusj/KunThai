@@ -993,6 +993,9 @@
     right: 5.15rem;
     bottom: calc(env(safe-area-inset-bottom) + 1rem);
     max-height: 58dvh;
+    /* The body takes what the header leaves, so its end is never cut off. */
+    display: flex;
+    flex-direction: column;
     overflow: hidden;
     transition-duration: 220ms;
     transition-property: bottom, max-height, transform;
@@ -1010,6 +1013,15 @@
   .area-route-sheet[data-snap="expanded"] {
     right: 0.75rem;
     max-height: min(82dvh, 44rem);
+  }
+
+  .area-route-sheet > * {
+    flex-shrink: 0;
+  }
+
+  .area-route-sheet > .area-route-sheet-body {
+    min-height: 0;
+    flex-shrink: 1;
   }
 
   .area-route-sheet-body {
